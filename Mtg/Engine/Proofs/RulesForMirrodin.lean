@@ -275,7 +275,8 @@ private def maskAddPlayerSpecFm (m : BatchEventMask) : PlayerEvent → BatchEven
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
-  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting .. =>
+  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting ..
+  | .planeswalked .. | .chaosEnsued .. | .rolledPlanarDie .. | .encounteredPhenomenon .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -2154,7 +2155,13 @@ theorem attachSourceTo_legal_records_attached_fm (g : Game) (src host : GameObje
     (hnoCraft : (((g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id
       (previous := src.attachedTo)
       (cause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)))).findObject?
-      src.id).getD src).status.craftedWith = #[]) :
+      src.id).getD src).status.craftedWith = #[])
+    (hnoStat :
+      let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
+      let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
+      let srcObj := (g1.findObject? src.id).getD src
+      let hostObj := (g1.findObject? host.id).getD host
+      (g1.logMsg s!"{g1.name srcObj} attaches to {g1.name hostObj}").staticAbilities srcObj = #[]) :
     g.attachSourceTo src host cause =
       let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
       let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
@@ -2177,7 +2184,8 @@ theorem attachSourceTo_legal_records_attached_fm (g : Game) (src host : GameObje
           rw [h'] at h
           exact Bool.noConfusion h
       exact hne (by rw [hat, haid])
-  simp [hbeq, hlegal, hnoCraft]
+  dsimp only at hnoStat
+  simp [hbeq, hlegal, hnoCraft, hnoStat]
 
 /-- CR 609.3 / CR 702.163a: In For Mirrodin! Step 2, if no live battlefield hosts were bound in
 `⟨0⟩` (e.g. token creation was replaced to zero or all created tokens left the battlefield),

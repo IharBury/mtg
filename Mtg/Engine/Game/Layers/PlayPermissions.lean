@@ -203,7 +203,22 @@ def foretellPlayPermission? (g : Game) (p : PlayerId) (o : GameObject) : Option 
              faceDown := o.status.faceDown
              landsAllowed := false
              foretellCost? := some ftCost }
-    | none => none
+    | none =>
+      -- CR 702.143 (Singing Towers of Darillium, The Foretold Soldier): cards foretold without
+      -- printed foretell gain a foretell cost equal to their mana cost reduced by {2}
+      -- (unless an explicit `.playFromExile` permission already specifies a custom foretell cost).
+      if !bc.isLand && !bc.manaCost.symbols.isEmpty &&
+          !g.activeEffects.any (fun (_, eff) =>
+            match eff with
+            | .permission _ (.playFromExile oid pm) d =>
+              oid == o.id && pm.foretellCost?.isSome && g.durationActive d
+            | _ => false) then
+        some { player := p
+               whileExiled := true
+               faceDown := o.status.faceDown
+               landsAllowed := false
+               foretellCost? := some (CostSpec.ofMana (bc.manaCost.reduceGeneric 2)) }
+      else none
   else none
 
 /-- Synthetic `PlayPermission` when `o` is a plotted card in exile that its owner may cast

@@ -110,6 +110,7 @@ theorem maxTs_idem (a : Nat × Nat) : maxTs a a = a := by
 theorem copiableValues_faceDown (g : Game) (o : GameObject)
     (hfd : o.status.faceDown = true)
     (hnf : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hnw : o.status.faceDownWard = false)
     (hz : o.zone = .battlefield ∨ o.zone = .stack) :
     g.copiableValues o =
@@ -117,11 +118,12 @@ theorem copiableValues_faceDown (g : Game) (o : GameObject)
   unfold copiableValues isFaceDownMasked
   have hm : (o.status.faceDown && (o.zone == .battlefield || o.zone == .stack)) = true := by
     rcases hz with hz | hz <;> rw [hfd, hz] <;> decide
-  simp [hm, hnf, hnw]
+  simp [hm, hnf, hnc, hnw]
 
 theorem copiableValues_faceDown_ward (g : Game) (o : GameObject)
     (hfd : o.status.faceDown = true)
     (hnf : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hw : o.status.faceDownWard = true)
     (hz : o.zone = .battlefield ∨ o.zone = .stack) :
     g.copiableValues o =
@@ -130,7 +132,7 @@ theorem copiableValues_faceDown_ward (g : Game) (o : GameObject)
   unfold copiableValues isFaceDownMasked
   have hm : (o.status.faceDown && (o.zone == .battlefield || o.zone == .stack)) = true := by
     rcases hz with hz | hz <;> rw [hfd, hz] <;> decide
-  simp [hm, hnf, hw]
+  simp [hm, hnf, hnc, hw]
 
 theorem unmaskedCopiableValues_lki (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = true) :

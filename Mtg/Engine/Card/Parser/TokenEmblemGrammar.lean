@@ -134,9 +134,16 @@ def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
       if tokenName.isEmpty then body
       else replaceCardNameOutsideQuotes body tokenName "this permanent"
     b1.replace "this token" "this permanent" |>.replace "This token" "This permanent"
-  -- Top-level `:` -> activated ability
+  -- Top-level `:` -> activated ability (preserve mechanic label like `Boast —`, `Exhaust —`, `Power-up —`)
   if hasTopLevelColon normBody then
-    if let some ab := qp.parseActivated normBody selfAlias then
+    let actInput :=
+      if lbl?.isSome then
+        let b1 :=
+          if tokenName.isEmpty then s
+          else replaceCardNameOutsideQuotes s tokenName "this permanent"
+        b1.replace "this token" "this permanent" |>.replace "This token" "This permanent"
+      else normBody
+    if let some ab := qp.parseActivated actInput selfAlias then
       return some (.activated ab)
   -- Starts with When / Whenever / At -> triggered ability
   let bLow := lower normBody
@@ -164,8 +171,8 @@ private def copyModClauseSeps : Array (String × Nat) := #[
   (", it ", 2), (", it's ", 2), (", its ", 2), (", he ", 2), (", he's ", 2), (", his ", 2), (", she ", 2), (", she's ", 2), (", her ", 2),
   (" and it ", 5), (" and it's ", 5), (" and its ", 5), (" and he ", 5), (" and he's ", 5), (" and his ", 5),
   (" and she ", 5), (" and she's ", 5), (" and her ", 5), (" and they ", 5), (" and they're ", 5),
-  (", and has ", 6), (" and has ", 5),
-  (", and is ", 6), (" and is ", 5), (", and are ", 6), (" and are ", 5)
+  (", and has ", 6), (" and has ", 5), (", has ", 2),
+  (", and is ", 6), (" and is ", 5), (", is ", 2), (", and are ", 6), (" and are ", 5), (", are ", 2)
 ]
 
 /-- Split a copy-modification exception body on top-level pronoun/verb clause boundaries
@@ -386,6 +393,13 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
               | none => (core3, #[], #[])
             else (core3, #[], #[])
         | none => (core3, #[], #[])
+      let (core4, namedOpt?) : String × Option String :=
+        match splitLastUnquotedCI? core4 " named " with
+        | some (preN, nm) =>
+          let nmClean := cleanClause nm
+          if !nmClean.isEmpty && !nmClean.contains '"' then (preN, some nmClean)
+          else (core4, none)
+        | none => (core4, none)
       let ws := splitWordsRaw core4
       if ws.isEmpty then return none
       let mut sups : Array Supertype := #[]
@@ -423,6 +437,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
         else mods := mods.push (.replaceCreatureSubtypes subs)
       if !extraKws.isEmpty then mods := mods.push (.addKeywords extraKws)
       if !extraAbs.isEmpty then mods := mods.push (.addAbilities extraAbs)
+      if let some nm := namedOpt? then mods := mods.push (.setName nm)
       if inAddColors && cols.isColorless then return none
       continue
     if low == "it has no mana cost" || low == "they have no mana cost" || low == "has no mana cost" then
@@ -581,8 +596,9 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
         ctx := ctx1
         body := beforeLink
 
-  -- Peel trailing `"that attack <who> this turn if able"` (`Furygale Flocking`, `Encore`)
-  if let some (beforeMa, maTail) := splitLastUnquotedCI? body " that attack " then
+  -- Peel trailing `"that attack(s) <who> this turn if able"` (`Furygale Flocking`, `Encore`, `City of the Daleks`)
+  if let some (beforeMa, maTail) := (splitLastUnquotedCI? body " that attack ").orElse
+      (fun _ => splitLastUnquotedCI? body " that attacks ") then
     if let some whoStr := dropSuffixCI? maTail " this turn if able" then
       let who? : Option PlayerExpr :=
         if lower whoStr == "that opponent" || lower whoStr == "that player" then

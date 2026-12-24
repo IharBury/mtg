@@ -834,6 +834,8 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (evalObjectIdWith? ops g env obj).map EffectDuration.untilAnotherExiledWith
   | .whileTapped obj =>
     (evalObjectIdWith? ops g env obj).map EffectDuration.whileTapped
+  | .whileFaceUp obj =>
+    (evalObjectIdWith? ops g env obj).map EffectDuration.whileFaceUp
   | .untilLeavesBattlefield obj =>
     (evalObjectIdWith? ops g env obj).map EffectDuration.untilSourceLeaves
   | .whileHasCounter obj k =>

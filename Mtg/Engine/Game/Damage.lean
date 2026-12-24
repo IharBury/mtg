@@ -119,6 +119,9 @@ structure DamageReplacementResult where
   /-- Sokrates, Athenian Teacher prevent-and-draw-half specs:
   `(sourceController, damagedPlayer, drawCount, sourceId?)`. -/
   drawHalfSpecs : Array (PlayerId × PlayerId × Nat × Option ObjectId) := #[]
+  /-- Weeping Angel prevent-combat-damage-to-creature-and-shuffle specs:
+  `(creatureId, sourceId?)`. -/
+  shuffleCreatureTargets : Array (ObjectId × Option ObjectId) := #[]
   /-- Redirected permanent recipient when a damage redirection replacement applies (Heroic Sacrifice). -/
   redirectedTo? : Option ObjectId := none
   /-- Split redirected damage batches `(toId, amount)` when a finite-shield redirect (Carom)
@@ -535,6 +538,7 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                     | .playerOrObject pf of =>
                       curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
                         curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                    | .ownerOfSource => curPlayer?.any fun p => effSrc?.any (·.owner == p)
                   if recMatches then
                     items := items.push (.prevention {
                       id := { kind := .preventHalfDamage, object := some bObj.id }
@@ -543,8 +547,19 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                       affectedPlayer := curAffected
                       kind := .preventHalfDamage bObj.id recipient roundUp
                     })
-              | .modifyDamage sourceScope noncombatOnly recipient mult addExpr minAmt? =>
-                if checkDmgMods && (!noncombatOnly || !combat) then
+              | .preventCombatDamageToCreatureShuffle _ =>
+                if combat && effSrc?.any (·.id == bObj.id) then
+                  if let some perm := curPerm? then
+                    if g.isCreature perm then
+                      items := items.push (.prevention {
+                        id := { kind := .preventCombatDamageToCreatureShuffle, object := some bObj.id }
+                        source := some bObj.id
+                        controller := g.controllerOf bObj
+                        affectedPlayer := (g.controllerOf perm).getD perm.owner
+                        kind := .preventCombatDamageToCreatureShuffle bObj.id perm.id
+                      })
+              | .modifyDamage sourceScope noncombatOnly recipient mult addExpr minAmt? combatOnly =>
+                if checkDmgMods && (!noncombatOnly || !combat) && (!combatOnly || combat) then
                   if let (some src, some srcView) := (effSrc?, srcView?) then
                     let srcMatches : Bool :=
                       if StaticAbility.isScopeEquippedCreature sourceScope then
@@ -563,6 +578,7 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                       | .playerOrObject pf of =>
                         curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
                           curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                      | .ownerOfSource => curPlayer?.any fun p => src.owner == p
                     if srcMatches && recMatches then
                       if let some minExpr := minAmt? then
                         let minVal := EvalExpr.evalValue g bEnv minExpr
@@ -614,6 +630,7 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                         | .playerOrObject pf of =>
                           curPlayer?.any (EvalExpr.matchesPlayerFilter g bEnv pf) ||
                             curPerm?.any (fun perm => EvalExpr.evalObjectPred g bEnv (.live perm) of.pred)
+                        | .ownerOfSource => curPlayer?.any fun p => effSrc?.any (·.owner == p)
                       if matchesFrom then
                         items := items.push (.replacement {
                           id := { kind := .redirectDamage, object := some bObj.id }
@@ -744,6 +761,8 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             curPlayer? == some pid
           | .preventCombatDamageToPlayerDrawHalf sid _ pid =>
             combat && curPlayer? == some pid && effSrc?.any (·.id == sid)
+          | .preventCombatDamageToCreatureShuffle sid tid =>
+            combat && curPerm?.any (·.id == tid) && effSrc?.any (·.id == sid)
           | .preventHalfDamage _ recipient _ =>
             if unpreventable then false
             else
@@ -755,6 +774,7 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
               | .playerOrObject pf of =>
                 curPlayer?.any (EvalExpr.matchesPlayerFilter g pEnv pf) ||
                   curPerm?.any (fun perm => EvalExpr.evalObjectPred g pEnv (.live perm) of.pred)
+              | .ownerOfSource => curPlayer?.any fun p => effSrc?.any (·.owner == p)
         if matchesTarget then
           let ctrl := spec.controller.orElse (fun _ => spec.source.bind g.findObject? |>.bind g.controllerOf)
           let specId :=
@@ -796,6 +816,7 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
                     | .playerOrObject pf of =>
                       curPlayer?.any (EvalExpr.matchesPlayerFilter g rEnv pf) ||
                         curPerm?.any (fun perm => EvalExpr.evalObjectPred g rEnv (.live perm) of.pred)
+                    | .ownerOfSource => curPlayer?.any fun p => effSrc?.any (·.owner == p)
                 if matchesFrom then
                   let specId := { spec.id with effectId := some eid }
                   items := items.push (.replacement { spec with id := specId, affectedPlayer := curAffected })
@@ -1028,6 +1049,18 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
           prevented := true
           preventedAmount := st.preventedAmount + prevAmt
           drawHalfSpecs := drawSpecs'
+          cause := curCause }
+    | .preventCombatDamageToCreatureShuffle _ tid =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let shuf' := st.shuffleCreatureTargets.push (tid, pspec.source)
+      if unpreventable then
+        { st with shuffleCreatureTargets := shuf', cause := curCause }
+      else
+        { st with
+          amount := 0
+          prevented := true
+          preventedAmount := st.preventedAmount + prevAmt
+          shuffleCreatureTargets := shuf'
           cause := curCause }
     | _ =>
       let preventedAmt :=
@@ -1826,6 +1859,17 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
             else g
           | none => g) g
     let g := g.logMsg s!"Damage that would be dealt to {g.name o} is prevented"
+    let g := rep.shuffleCreatureTargets.foldl (fun g (tid, srcId?) =>
+      match g.findObject? tid with
+      | some tgt =>
+        if tgt.isOnBattlefield then
+          let owner := tgt.owner
+          let shufCause := EventCause.oneShotEffect none srcId? (srcId?.bind g.findObject? |>.bind g.controllerOf)
+          let (g, _) := g.move tid (.library owner) none (actor := some owner) (cause := some shufCause)
+          let g := g.logMsg s!"{g.playerName owner} shuffles {g.name tgt} into their library"
+          g.requestShuffle owner
+        else g
+      | none => g) g
     if rep.splitRedirectSpecs.isEmpty then g
     else
       let defaultCause :=

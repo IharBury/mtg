@@ -487,6 +487,8 @@ def becomeTapped (g : Game) (o : GameObject)
   let oName := g.name o
   if o.status.tapped then
     g.logMsg s!"{oName} is already tapped"
+  else if cause != some (.turnBased .declareAttackers) && g.cantBecomeTappedExceptAttacking o then
+    g.logMsg s!"{oName} can't become tapped unless it's being declared as an attacker"
   else
     let during := (g.controllerOf o).any g.isOnActiveTeam
     let happened := GameEvent.tapped g.turnNumber (g.snapshot o) true during

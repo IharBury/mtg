@@ -1811,7 +1811,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           stack := stack.push (.bindClose v startIdx id .noop none)
           ctx := { ctx with oneShotEffectId := id }
         queue := #[step]; pc := 0
-  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched isVote majorityChoice secret =>
+  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched isVote majorityChoice secret currentOptional deliverCounts =>
     let mut vA := votesA
     let mut vB := votesB
     let verbPl := if isVote then "votes for" else "chooses"
@@ -1822,23 +1822,39 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         vA := vA.push voter
         if !secret then
           g := g.logMsg s!"{g.playerName voter} {verbPl} {optA}"
-      | some _ =>
+      | some 1 =>
         vB := vB.push voter
         if !secret then
           g := g.logMsg s!"{g.playerName voter} {verbPl} {optB}"
+      | some _ =>
+        if currentOptional then
+          if !secret then
+            g := g.logMsg s!"{g.playerName voter} declines to vote an additional time"
+        else
+          vB := vB.push voter
+          if !secret then
+            g := g.logMsg s!"{g.playerName voter} {verbPl} {optB}"
       | none => pure ()
-    let livingRem := remainingVoters.filter g.stillInGame
-    if let some nextVoter := livingRem[0]? then
+    let livingRem := remainingVoters.filter fun (pid, _) => g.stillInGame pid
+    if let some (nextVoter, nextOptional) := livingRem[0]? then
       let restVoters := livingRem.extract 1 livingRem.size
-      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched isVote majorityChoice secret)
+      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched isVote majorityChoice secret nextOptional deliverCounts)
+      let avail : Array Nat := if nextOptional then #[0, 1, 2] else #[0, 1]
       let promptStr :=
-        if secret then s!"secretly {verbImp} {optA} (mode 0) or {optB} (mode 1)"
+        if nextOptional then
+          if secret then s!"may secretly vote an additional time for {optA} (mode 0) or {optB} (mode 1), or decline (mode 2)"
+          else s!"may vote an additional time for {optA} (mode 0) or {optB} (mode 1), or decline (mode 2)"
+        else if secret then s!"secretly {verbImp} {optA} (mode 0) or {optB} (mode 1)"
         else s!"{verbImp} {optA} (mode 0) or {optB} (mode 1)"
       let logStr :=
-        if secret then s!"{g.playerName nextVoter} secretly {verbPl} {optA} or {optB}"
+        if nextOptional then
+          if secret then s!"{g.playerName nextVoter} may secretly vote an additional time for {optA} or {optB}"
+          else s!"{g.playerName nextVoter} may vote an additional time for {optA} or {optB}"
+        else if secret then s!"{g.playerName nextVoter} secretly {verbPl} {optA} or {optB}"
         else s!"{g.playerName nextVoter} {verbPl} {optA} or {optB}"
+      let topLbl := if nextOptional then "optionalExtraVote" else optA
       g := g.beginResolutionChoice nextVoter
-        (.chooseOption (.mode (.interp false optA none false 0) #[0, 1] promptStr))
+        (.chooseOption (.mode (.interp false topLbl none false 0) avail promptStr))
         logStr
     else
       if secret && (!vA.isEmpty || !vB.isEmpty) then
@@ -1851,7 +1867,12 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         let allVotes : Array (PlayerId × VoteChoice) :=
           vA.map (·, .label optA) ++ vB.map (·, .label optB)
         g := g.record (GameEvent.finishedVoting g.turnNumber allVotes (cause := some (interpCause g ctx)))
-      if majorityChoice then
+      if deliverCounts then
+        let votedPlayers := (vA ++ vB).foldl (fun acc pid => if acc.contains pid then acc else acc.push pid) #[]
+        let (g1, st') := deliverStepOutcomeOverride g stack
+          { players := votedPlayers, optACount := vA.size, optBCount := vB.size, succeeded := !vA.isEmpty || !vB.isEmpty }
+        g := g1; stack := st'
+      else if majorityChoice then
         let chosen := if vA.size > vB.size then onA else onB
         if chosen != .noop then
           queue := #[chosen]; pc := 0
@@ -1868,7 +1889,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           stack := stack.push (.forEachPlayerRest v vB onB)
         if !vA.isEmpty && onA != .noop then
           stack := stack.push (.forEachPlayerRest v vA onA)
-  | .willOfTheCouncilVote candidates currentVoter? remainingVoters votes cause deliveredChoice? secret upToOne destroyInstead deliveredDeclined =>
+  | .willOfTheCouncilVote candidates currentVoter? remainingVoters votes cause deliveredChoice? secret upToOne destroyInstead deliveredDeclined currentOptional =>
     let mut votes' := votes
     if let some voter := currentVoter? then
       match deliveredChoice? with
@@ -1879,29 +1900,36 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           g := g.logMsg s!"{g.playerName voter} votes for {nm}"
       | none =>
         if deliveredDeclined && !secret then
-          g := g.logMsg s!"{g.playerName voter} votes for no creature"
+          if currentOptional then
+            g := g.logMsg s!"{g.playerName voter} declines to vote an additional time"
+          else
+            g := g.logMsg s!"{g.playerName voter} votes for no creature"
     let liveCands := candidates.filter fun id => (g.findObject? id).any (·.isOnBattlefield)
-    let livingRem := remainingVoters.filter g.stillInGame
-    if let some nextVoter := livingRem[0]? then
+    let livingRem := remainingVoters.filter fun (pid, _) => g.stillInGame pid
+    if let some (nextVoter, nextOptional) := livingRem[0]? then
       if liveCands.isEmpty then
         let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], succeeded := !votes'.isEmpty }
         g := g1; stack := st'
       else
         let restVoters := livingRem.extract 1 livingRem.size
-        stack := stack.push (.willOfTheCouncilVote liveCands (some nextVoter) restVoters votes' cause none secret upToOne destroyInstead false)
+        stack := stack.push (.willOfTheCouncilVote liveCands (some nextVoter) restVoters votes' cause none secret upToOne destroyInstead false nextOptional)
+        let allowDecline := upToOne || nextOptional
         let promptStr :=
-          if upToOne then "vote for up to one creature (choose <id>), or decline"
+          if nextOptional then "may vote an additional time for a permanent (choose <id>), or decline"
+          else if upToOne then "vote for up to one creature (choose <id>), or decline"
           else "vote for a permanent (choose <id>)"
         g := g.beginResolutionChoice nextVoter
           (.chooseObjects {
             candidates := liveCands
             prompt := promptStr
-            policy := if upToOne then .range 0 1 true else .range 1 1 false
+            policy := if allowDecline then .range 0 1 true else .range 1 1 false
             defaultPick := if upToOne then .decline else .first 1
             action := .resumeInterp
             liveZone? := some .battlefield
           })
-          (if secret then s!"{g.playerName nextVoter} secretly votes" else s!"{g.playerName nextVoter} votes for a permanent")
+          (if nextOptional then s!"{g.playerName nextVoter} may vote an additional time"
+           else if secret then s!"{g.playerName nextVoter} secretly votes"
+           else s!"{g.playerName nextVoter} votes for a permanent")
     else
       if secret && !votes'.isEmpty then
         for (voter, picked) in votes' do

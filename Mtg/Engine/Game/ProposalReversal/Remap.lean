@@ -169,7 +169,10 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .discardSelfToBattlefield oid => .discardSelfToBattlefield (ro oid)
   | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p
   | .asEntersChoosePlayer oid p => .asEntersChoosePlayer (ro oid) p
-  | .entersWithAddedSubtypes oid subs ctrs? => .entersWithAddedSubtypes (ro oid) subs ctrs?
+  | .entersWithAddedSubtypes oid subs ctrs? addTypes basePT? =>
+    .entersWithAddedSubtypes (ro oid) subs ctrs? addTypes basePT?
+  | .shuffleInsteadOfEnteringFromExile oid =>
+    .shuffleInsteadOfEnteringFromExile (ro oid)
   | .asEntersBounceForCounters oid bid k n => .asEntersBounceForCounters (ro oid) (ro bid) k n
   | .declineAsEntersBounceForCounters oid => .declineAsEntersBounceForCounters (ro oid)
   | .replaceDrawInstr p sid ctrl repl => .replaceDrawInstr p (ro sid) ctrl repl
@@ -187,6 +190,7 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
   | .preventDamageRemoveCounter tid k pd gk => .preventDamageRemoveCounter (ro tid) k pd gk
   | .preventStaticDamageToPermanent tid n => .preventStaticDamageToPermanent (ro tid) n
   | .preventHalfDamage sid rec ru => .preventHalfDamage (ro sid) rec ru
+  | .preventCombatDamageToCreatureShuffle sid tid => .preventCombatDamageToCreatureShuffle (ro sid) (ro tid)
   | k => k
 
 def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → EffectDuration
@@ -198,6 +202,7 @@ def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → Effe
   | .whileControlledBy s p => .whileControlledBy (ro s) p
   | .whileInZone o z => .whileInZone (ro o) z
   | .whileEncoded ex cr => .whileEncoded (ro ex) (ro cr)
+  | .whileFaceUp s => .whileFaceUp (ro s)
   | .untilControllersNextUntap o => .untilControllersNextUntap (ro o)
   | .untilAnotherExiledWith s => .untilAnotherExiledWith (ro s)
   | d => d
@@ -230,6 +235,10 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .cantAttack o => .cantAttack (ro o)
   | .detained o => .detained (ro o)
   | .mergedPermanent o => .mergedPermanent (ro o)
+  | .cantPhaseIn o => .cantPhaseIn (ro o)
+  | .cantBecomeTappedExceptAttacking o => .cantBecomeTappedExceptAttacking (ro o)
+  | .cantBeBlockedUnlessAttackingOwner o => .cantBeBlockedUnlessAttackingOwner (ro o)
+  | .mustBeBlockedByMatching o ctrl pred => .mustBeBlockedByMatching (ro o) ctrl pred
   | r => r
 
 def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :

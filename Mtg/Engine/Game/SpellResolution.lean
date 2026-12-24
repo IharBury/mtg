@@ -91,7 +91,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
   | .endStepExile id =>
     match g.findObject? id with
     | some o =>
-      if o.isOnBattlefield then
+      if o.isOnBattlefield && !g.cantSacrificeOrExileFromOwnTriggersRule controller o then
         let msg := s!"{g.name o} is exiled (beginning of end step)"
         let (g', _) := g.move id .exile none (cause := some cause)
         if g'.sbaPaused then
@@ -132,7 +132,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
   | .endStepSacrifice id =>
     match g.findObject? id with
     | some o =>
-      if o.isOnBattlefield && g.controlledBy o controller && !g.cantSacrificeObject controller o then
+      if o.isOnBattlefield && g.controlledBy o controller &&
+          !g.cantSacrificeObject controller o && !g.cantSacrificeOrExileFromOwnTriggersRule controller o then
         g.sacrificeToGraveyard o s!"{g.name o} is sacrificed" (cause := some cause)
       else g
     | none => g
@@ -142,7 +143,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     | some o =>
       if o.isOnBattlefield then
         let curCtrl := (g.controllerOf o).getD controller
-        if !g.cantSacrificeObject curCtrl o then
+        if !g.cantSacrificeObject curCtrl o && !g.cantSacrificeOrExileFromOwnTriggersRule curCtrl o then
           g.sacrificeToGraveyard o s!"{g.name o} is sacrificed (cleanup)" (cause := some cause)
         else g
       else g
@@ -152,7 +153,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     | some o =>
       let env : EvalEnv := { controller, sourceId := some o.id }
       if o.isOnBattlefield && g.controlledBy o controller &&
-          !g.cantSacrificeObject controller o && !EvalExpr.evalCondition g env cond then
+          !g.cantSacrificeObject controller o && !g.cantSacrificeOrExileFromOwnTriggersRule controller o &&
+          !EvalExpr.evalCondition g env cond then
         g.sacrificeToGraveyard o s!"{g.name o} is sacrificed" (cause := some cause)
       else g
     | none => g
@@ -167,7 +169,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
           src.isOnBattlefield &&
             EvalExpr.evalCondition g { controller, sourceId := some src.id } cond
         | none => false
-      if o.isOnBattlefield && !keepCond then
+      if o.isOnBattlefield && !keepCond && !g.cantSacrificeOrExileFromOwnTriggersRule controller o then
         let msg := s!"{g.name o} is exiled"
         let (g', _) := g.move id .exile none (cause := some cause)
         if g'.sbaPaused then
@@ -180,7 +182,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
   | .endOfCombatExile id =>
     match g.findObject? id with
     | some o =>
-      if o.isOnBattlefield then
+      if o.isOnBattlefield && !g.cantSacrificeOrExileFromOwnTriggersRule controller o then
         let msg := s!"{g.name o} is exiled (end of combat)"
         let (g', _) := g.move id .exile none (cause := some cause)
         if g'.sbaPaused then
@@ -193,7 +195,8 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
   | .endOfCombatSacrifice id =>
     match g.findObject? id with
     | some o =>
-      if o.isOnBattlefield && g.controlledBy o controller && !g.cantSacrificeObject controller o then
+      if o.isOnBattlefield && g.controlledBy o controller &&
+          !g.cantSacrificeObject controller o && !g.cantSacrificeOrExileFromOwnTriggersRule controller o then
         g.sacrificeToGraveyard o s!"{g.name o} is sacrificed (end of combat)" (cause := some cause)
       else g
     | none => g

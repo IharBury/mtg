@@ -411,7 +411,8 @@ def playerAttackedTargetDuringLastTurn (g : Game) (attacker victim : PlayerId) :
       | _ => pure ()
     return attacked
 
-/-- Living players in turn order from `start` who satisfy `eligible`. -/
+/-- Living players in turn order from `start` who satisfy `eligible`
+(respecting `g.turnOrderReversed`, CR 101.4 / 800.4 / Temple of Atropos). -/
 def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool) :
     Array PlayerId :=
   let n := g.players.size
@@ -419,8 +420,11 @@ def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool
     let mut acc : Array PlayerId := #[]
     for h : k in [0:n] do
       have hk : k < n := h.upper
-      have hq : (start.idx + k) % n < g.players.size := Nat.mod_lt (start.idx + k) (by omega)
-      let q : PlayerId := ⟨(start.idx + k) % n⟩
+      let idx := if g.turnOrderReversed then (start.idx + n - k) % n else (start.idx + k) % n
+      have hq : idx < g.players.size := by
+        dsimp only [idx]
+        split <;> exact Nat.mod_lt _ (by omega)
+      let q : PlayerId := ⟨idx⟩
       if eligible (g.playerOf q hq) then
         acc := acc.push q
     return acc
@@ -647,6 +651,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       faceDown := eo.faceDown
       manifested := eo.manifested
       faceDownForest := eo.faceDownForest
+      faceDownCyberman := eo.faceDownCyberman
       faceDownWard := eo.faceDownWard
       transformed := eo.transformed
       prepared := prepared.getD eo.prepared

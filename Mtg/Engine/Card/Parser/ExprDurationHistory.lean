@@ -417,6 +417,8 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
       return (parseObjectExpr? objStr).map (DurationExpr.whileInZone · .battlefield)
     if let some objStr := rSl.dropSuffixLow? " remains tapped" then
       return (parseObjectExpr? objStr).map DurationExpr.whileTapped
+    if let some objStr := rSl.dropSuffixLow? " remains face up" then
+      return (parseObjectExpr? objStr).map DurationExpr.whileFaceUp
     if let some objStr := rSl.dropSuffixLow? " remains exiled" then
       return (parseObjectExpr? objStr).map (DurationExpr.whileInZone · .exile)
     if let some (attStr, hostStr) := (rSl.splitFirstLow? " remains attached to " false).orElse

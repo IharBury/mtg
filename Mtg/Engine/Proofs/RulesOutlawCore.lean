@@ -2479,7 +2479,24 @@ theorem copiableValues_faceDownMasked_not_outlaw (g : Game) (o : GameObject)
       (by unfold CardSubtype.basicLandSubtypes; simp)
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
-    simp
+    cases o.status.faceDownCyberman with
+    | true =>
+      simp only [↓reduceIte]
+      apply Bool.eq_false_iff.mpr
+      intro hany
+      rcases array_any_iff_exists_mem.mp hany with ⟨s, hmem, hout⟩
+      have hlist : s ∈ [CardSubtype.ofName "Cyberman"] := by simpa using hmem
+      simp only [List.mem_singleton] at hlist
+      have heng : s.englishName = "Cyberman" := by rw [hlist, CardSubtype.ofName_englishName]
+      rcases (CardSubtype.isOutlawSubtype_iff s).mp hout with rfl | rfl | rfl | rfl | rfl
+      · rw [CardSubtype.assassin_englishName] at heng; exact absurd heng (by decide)
+      · rw [CardSubtype.mercenary_englishName] at heng; exact absurd heng (by decide)
+      · rw [CardSubtype.pirate_englishName] at heng; exact absurd heng (by decide)
+      · rw [CardSubtype.rogue_englishName] at heng; exact absurd heng (by decide)
+      · rw [CardSubtype.warlock_englishName] at heng; exact absurd heng (by decide)
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      simp
 
 /-- CR 708.2a / CR 700.12: Any face-down masked permanent or spell has no outlaw subtypes in
 `Game.baseCard`. -/
@@ -2499,6 +2516,7 @@ theorem baseCard_faceDownMasked_not_outlaw (g : Game) (o : GameObject)
 hidden front face is an Assassin, Mercenary, Pirate, Rogue, Warlock, or Changeling. -/
 theorem evalLayer4NonBattlefield_faceDownMasked_not_outlaw (g : Game) (o : GameObject)
     (hfd : isFaceDownMasked o = true) (hfor : o.status.faceDownForest = false)
+    (hcyb : o.status.faceDownCyberman = false)
     (hnb : isBestowAura o = false) :
     (g.evalLayer4NonBattlefield o).subtypes = #[] ∧
     (g.evalLayer4NonBattlefield o).subtypes.any CardSubtype.isOutlawSubtype = false := by
@@ -2510,7 +2528,7 @@ theorem evalLayer4NonBattlefield_faceDownMasked_not_outlaw (g : Game) (o : GameO
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] } := by
     unfold baseCard copiableValues
-    simp only [hsd, Bool.not_true, Bool.and_false, Bool.false_and, ↓reduceIte, hfd, hfor,
+    simp only [hsd, Bool.not_true, Bool.and_false, Bool.false_and, ↓reduceIte, hfd, hfor, hcyb,
       Bool.false_eq_true]
   simp only [hfd, ↓reduceIte, hnb, Bool.not_true, Bool.false_and, Bool.false_eq_true]
   rw [hbc]
@@ -2528,6 +2546,7 @@ for *Shoot the Sheriff*). -/
 theorem evalLayer4Full_battlefield_faceDown_clean_not_outlaw (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hbf : o.isOnBattlefield = true)
     (hsd : o.status.faceDown = true) (hfor : o.status.faceDownForest = false)
+    (hcyb : o.status.faceDownCyberman = false)
     (hnb : isBestowAura o = false)
     (hpend : (g.evalLayer4Prepare o none).pending = #[]) :
     (g.evalLayer4Full o).subtypes = #[] ∧
@@ -2550,7 +2569,7 @@ theorem evalLayer4Full_battlefield_faceDown_clean_not_outlaw (g : Game) (o : Gam
         { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
           keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] } := by
       unfold fastBaseCard baseCard copiableValues
-      simp [hsd, hfd, hfor]
+      simp [hsd, hfd, hfor, hcyb]
     dsimp only
     simp only [hfbc, hsd, Bool.true_or, ↓reduceIte, hnb, Bool.not_true, Bool.false_and,
       Bool.false_eq_true, Array.foldl_empty]

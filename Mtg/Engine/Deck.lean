@@ -250,14 +250,30 @@ def CardDef.partnerWithNames (c : CardDef) : Array String :=
     | .partnerWith nm => some nm
     | _ => none
 
-/-- CR 702.124f / 702.124h / 702.124i / 702.124j: Two commanders can legally partner
+/-- CR 702.124m: True when `c` is "the Doctor" — a legendary Time Lord Doctor creature card
+with no other creature types (and no changeling / all-creature-types CDA). -/
+def isTheDoctorCard (c : CardDef) : Bool :=
+  let hasAllCreatureTypes :=
+    c.hasSimpleKeyword .changeling ||
+      c.staticAbilities.any fun
+        | .characteristicDefining .allCreatureTypes => true
+        | _ => false
+  let creatureSubtypes := c.subtypes.filter (·.kind == .creature)
+  c.hasSupertype .legendary && isCreatureOutsideBattlefield c && !hasAllCreatureTypes &&
+    creatureSubtypes.size == 2 &&
+    creatureSubtypes.contains .timeLord && creatureSubtypes.contains .doctor
+
+/-- CR 702.124f / 702.124h / 702.124i / 702.124j / 702.124m: Two commanders can legally partner
 if both have bare `Partner` (702.124h), both have `Partner—[label]` with the same
-label (702.124i), or each has `Partner with [the other's name]` (702.124j). Different
-partner abilities cannot be combined (702.124f). -/
+label (702.124i), each has `Partner with [the other's name]` (702.124j), or one has
+`Doctor's companion` and the other is the Doctor (702.124m). Different partner abilities
+cannot be combined (702.124f). -/
 def canPartnerCommanders (c1 c2 : CardDef) : Bool :=
   (c1.hasSimpleKeyword (.mechanic .partner) && c2.hasSimpleKeyword (.mechanic .partner)) ||
   (c1.partnerLabels.any fun l => c2.partnerLabels.contains l) ||
-  (c1.partnerWithNames.contains c2.name && c2.partnerWithNames.contains c1.name)
+  (c1.partnerWithNames.contains c2.name && c2.partnerWithNames.contains c1.name) ||
+  (c1.hasSimpleKeyword (.mechanic .doctorsCompanion) && isTheDoctorCard c2) ||
+  (c2.hasSimpleKeyword (.mechanic .doctorsCompanion) && isTheDoctorCard c1)
 
 /-- Pure printed-card evaluation of a pre-game `RulebreakerSpec` predicate.
 Per CR 202.3e, `{X}` in a card's mana cost is 0 in a deck. -/
@@ -341,9 +357,19 @@ def checkCommanderCounts (allCards : Array CardDef) :
       else checkCommanderCounts allCards rest
     | none => checkCommanderCounts allCards rest
 
-/-- Combined CR 903.4 color identity of all designated commanders. -/
-def commanderColorIdentity (commanders : Array CardDef) : ColorSet :=
-  commanders.foldl (fun acc c => acc.union (cardFullColorIdentity c)) ColorSet.empty
+/-- Combined CR 903.4 color identity of all designated commanders (including a pre-game
+chosen color for commanders with `RulebreakerSpec.chooseCommanderColor` such as Clara Oswald
+when `extraColor?` is supplied). -/
+def commanderColorIdentity (commanders : Array CardDef)
+    (extraColor? : Option Color := none) : ColorSet :=
+  let base := commanders.foldl (fun acc c => acc.union (cardFullColorIdentity c)) ColorSet.empty
+  let hasChooseColor :=
+    (commanders.filterMap CardDef.rulebreaker?).any fun
+      | .chooseCommanderColor => true
+      | _ => false
+  match hasChooseColor, extraColor? with
+  | true, some c => base.insert c
+  | _, _ => base
 
 /-- True when a `RulebreakerSpec.anyColorIdentity` on a commander exempts `card`
 from the commander color identity restriction. -/
@@ -391,7 +417,11 @@ def CommanderDeckValid (commanders cards : Array CardDef)
   let hasNoMaxSize : Bool := rbs.any fun | .noMaxDeckSize => true | _ => false
   let totalSize : Nat := commanders.size + cards.size
   let allCards : Array CardDef := commanders ++ cards
-  let cmdCI : ColorSet := commanderColorIdentity commanders
+  let cmdCI : ColorSet := commanderColorIdentity commanders extraColor?
+  let hasChooseColor : Bool :=
+    rbs.any fun
+      | .chooseCommanderColor => true
+      | _ => false
   let anyBasicLandsAllowed : Bool :=
     rbs.any fun
       | .anyColorIdentity _ true | .extraColorFor _ true => true
@@ -399,6 +429,7 @@ def CommanderDeckValid (commanders cards : Array CardDef)
   let extraColorSpecs : Array ObjectPred :=
     rbs.filterMap fun
       | .extraColorFor pred _ => some pred
+      | .chooseCommanderColor => some .anyObject
       | _ => none
   let extraCandidates : List CardDef :=
     cards.toList.filter fun card =>
@@ -412,7 +443,7 @@ def CommanderDeckValid (commanders cards : Array CardDef)
     allCards.find? (fun card => card.name == name) = some c →
     commanderDeckCopyLimit? c = some maxAllowed →
     allCards.toList.countP (fun card => card.name == name) ≤ maxAllowed) ∧
-  (∀ ec, extraColor? = some ec → !extraColorSpecs.isEmpty → cmdCI.contains ec = false) ∧
+  (∀ ec, extraColor? = some ec → !extraColorSpecs.isEmpty → hasChooseColor = false → cmdCI.contains ec = false) ∧
   (∀ card ∈ extraCandidates, extraColorSpecs.any (cardMatchesDeckPred card) = true) ∧
   (extraCandidates ≠ [] →
     match extraColor? with
@@ -420,7 +451,7 @@ def CommanderDeckValid (commanders cards : Array CardDef)
       ∀ card ∈ extraCandidates,
         colorSetSubset (cardFullColorIdentity card) (cmdCI.insert ec) = true
     | none =>
-      ∃ col : Color, cmdCI.contains col = false ∧
+      ∃ col : Color, (hasChooseColor = true ∨ cmdCI.contains col = false) ∧
         ∀ card ∈ extraCandidates,
           colorSetSubset (cardFullColorIdentity card) (cmdCI.insert col) = true)
 
@@ -450,7 +481,11 @@ def validateCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
   let allCards := commanders ++ cards
   checkCommanderCounts allCards (countNames allCards)
   -- CR 903.5c–d + Rulebreaker color-identity exceptions.
-  let cmdCI : ColorSet := commanderColorIdentity commanders
+  let cmdCI : ColorSet := commanderColorIdentity commanders extraColor?
+  let hasChooseColor : Bool :=
+    rbs.any fun
+      | .chooseCommanderColor => true
+      | _ => false
   let anyBasicLandsAllowed : Bool :=
     rbs.any fun
       | .anyColorIdentity _ true | .extraColorFor _ true => true
@@ -458,10 +493,11 @@ def validateCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
   let extraColorSpecs : Array ObjectPred :=
     rbs.filterMap fun
       | .extraColorFor pred _ => some pred
+      | .chooseCommanderColor => some .anyObject
       | _ => none
   -- Validate explicit extraColor? if supplied for an `extraColorFor` rulebreaker.
   if let some ec := extraColor? then
-    if !extraColorSpecs.isEmpty && cmdCI.contains ec then
+    if !extraColorSpecs.isEmpty && !hasChooseColor && cmdCI.contains ec then
       throw (.invalidExtraColorChoice ec)
   -- Collect cards that need an `extraColorFor` allowance beyond `cmdCI`.
   let extraCandidates ←
@@ -472,7 +508,7 @@ def validateCommanderDeck (commanders : Array CardDef) (cards : Array CardDef)
       checkExpandedColorIdentity (cmdCI.insert ec) extraCandidates.toList
     | none =>
       let validColors := Color.all.filter fun col =>
-        !cmdCI.contains col &&
+        (hasChooseColor || !cmdCI.contains col) &&
           let expanded := cmdCI.insert col
           extraCandidates.all fun card => colorSetSubset (cardFullColorIdentity card) expanded
       if validColors.isEmpty then

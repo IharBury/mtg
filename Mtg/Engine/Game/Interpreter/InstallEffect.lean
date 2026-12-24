@@ -460,6 +460,14 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .setName nm =>
     (g.createEffect (.layered (.objects #[o.id]) (.setName nm) dur) (cause := some cause)).logMsg
       s!"{g.name o} is named {nm}"
+  | .setChosenCardName =>
+    match env.sourceId.bind g.findObject? |>.bind (·.status.chosenName) with
+    | some nm =>
+      if nm.isEmpty then g
+      else
+        (g.createEffect (.layered (.objects #[o.id]) (.setName nm) dur) (cause := some cause)).logMsg
+          s!"{g.name o} is named {nm}"
+    | none => g
   | .setEnchantRestriction slot =>
     g.createEffect (.layered (.objects #[o.id])
       (.abilities { enchantRestrictionOverride? := some slot } .none) dur) (cause := some cause)
@@ -498,6 +506,15 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .game (.cantBecomeSuspected _) =>
     g.createEffect (.gameRule (.cantBecomeSuspected o.id) dur) (cause := some cause)
       |>.logMsg s!"{g.name o} can't become suspected"
+  | .game (.cantBecomeTappedExceptAttacking _) =>
+    g.createEffect (.gameRule (.cantBecomeTappedExceptAttacking o.id) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} can't become tapped unless it's being declared as an attacker"
+  | .combat (.cantBeBlockedUnlessAttackingOwner _) =>
+    g.createEffect (.gameRule (.cantBeBlockedUnlessAttackingOwner o.id) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} can't be blocked unless it's attacking its owner or a permanent its owner controls"
+  | .combat (.mustBeBlockedByMatching _ pred) =>
+    g.createEffect (.gameRule (.mustBeBlockedByMatching o.id ctx.controller pred) dur) (cause := some cause)
+      |>.logMsg s!"{g.name o} must be blocked by a matching creature if able"
   | .combat (.mustBlockObject _ atkExpr) =>
     (resolveLiveObjects g env atkExpr).foldl (fun g atk =>
       (g.createEffect (.gameRule (.mustBlockObject o.id atk.id) dur) (cause := some cause)).logMsg
@@ -593,7 +610,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .becomeCopyOf srcExpr mods =>
     applyContinuousModBecomeCopy g env ctx o dur srcExpr mods cause
   | .grantActivated .. | .grantTriggered .. | .grantStatic ..
-  | .copyActivatedFrom .. | .copyActivatedFromExpr .. | .gainOtherAbilitiesOf .. | .setName .. | .setEnchantRestriction ..
+  | .copyActivatedFrom .. | .copyActivatedFromExpr .. | .gainOtherAbilitiesOf .. | .setName .. | .setChosenCardName | .setEnchantRestriction ..
   | .gainControl .. | .exchangeControl .. =>
     applyContinuousModAbilitiesAndControl g env o dur mod cause
   | .applyRule rule =>
@@ -646,6 +663,16 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .gainLifeFromRadiation dur) (cause := some cause)).logMsg
           s!"{g.playerName p} gains life rather than loses life from radiation") g
+    | .drawFromBottom who =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p .drawFromBottom dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} draws cards from the bottom of their library instead of the top") g
+    | .extraVote who extra optional =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.createEffect (.playerRule p (.extraVote extra optional) dur) (cause := some cause)) g
+    | .cantSacrificeOrExileFromOwnTriggers who pred =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.createEffect (.playerRule p (.cantSacrificeOrExileFromOwnTriggers pred) dur) (cause := some cause)) g
     | .cantCastSpells who spellPred onlyOutsideZone? =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         match onlyOutsideZone? with
@@ -806,9 +833,12 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.jaceLoyaltyAtInstantSpeedThisTurn p) (cause := some cause)).logMsg
           s!"Until end of turn, {g.playerName p} may activate loyalty abilities of planeswalkers they control any time they could cast an instant") g
-    | .grantKeywordToSpells who spellPred kw true _ _ _ _ =>
+    | .grantKeywordToSpells who spellPred kw true _ _ _ _ _ _ _ =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
+    | .grantForetell who cardPred red =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        g.createEffect (.playerRule p (.grantForetell cardPred red) dur) (cause := some cause)) g
     | .castAsThoughFlash who spellPred false _ true _ _ =>
       let chosenSub? : Option CardSubtype :=
         ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCreatureType)
@@ -944,6 +974,30 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.mustBeBlockedByAll o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} must be blocked by all creatures able to block it") g
+    | .mustBeBlockedByMatching subj pred =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.mustBeBlockedByMatching o.id ctx.controller pred) dur) (cause := some cause)).logMsg
+          s!"{g.name o} must be blocked by a matching creature if able") g
+    | .cantBeBlockedUnlessAttackingOwner subj =>
+      let live : Array GameObject :=
+        match subj with
+        | .self =>
+          let selfLive := (resolveLiveObjects g env .this).filter (·.isOnBattlefield)
+          if !selfLive.isEmpty then selfLive
+          else (resolveLiveObjects g env (.target 0)).filter (·.isOnBattlefield)
+        | .matching filter =>
+          (resolveLiveObjects g env filter.toExpr).filter (·.isOnBattlefield)
+      live.foldl (fun g o =>
+        (g.createEffect (.gameRule (.cantBeBlockedUnlessAttackingOwner o.id) dur) (cause := some cause)).logMsg
+          s!"{g.name o} can't be blocked unless it's attacking its owner or a permanent its owner controls") g
     | .mustBlockIfAble subj =>
       let live : Array GameObject :=
         match subj with
@@ -1051,6 +1105,33 @@ termination_by p => sizeOf p
       live.foldl (fun g o =>
         (g.createEffect (.gameRule (.cantTransform o.id) dur) (cause := some cause)).logMsg
           s!"{g.name o} can't transform") g
+    | .cantPhaseIn sc =>
+      -- Include phased-out battlefield permanents (e.g., *The Doctor's Childhood Barn*
+      -- phases targets out before installing `"They can't phase in for as long as ..."`).
+      let ids : Array ObjectId :=
+        match sc.pred with
+        | .sameAs (.target slot) =>
+          let slotTs := ctx.targetSlots[slot]?.getD #[]
+          let ts := if !slotTs.isEmpty then slotTs else if slot == 0 then ctx.targets else #[]
+          ts.filterMap fun
+            | .permanent oid =>
+              (g.findObject? oid).bind fun o =>
+                if o.zone == .battlefield then some o.id else none
+            | _ => none
+        | .sameAs (.stepVar v) =>
+          ((env.stepOutcome? v).map (·.objects) |>.getD #[]).filter fun oid =>
+            (g.findObject? oid).any (·.zone == .battlefield)
+        | .sameAs .this =>
+          (ctx.sourceId.bind g.findObject?).toArray.filterMap fun o =>
+            if o.zone == .battlefield then some o.id else none
+        | _ =>
+          (g.objects.filter fun o =>
+            o.zone == .battlefield &&
+              EvalExpr.evalObjectPred g env (.live o) sc.pred).map (·.id)
+      ids.foldl (fun g oid =>
+        let nm := ((g.findObject? oid).map g.name).getD "permanent"
+        (g.createEffect (.gameRule (.cantPhaseIn oid) dur) (cause := some cause)).logMsg
+          s!"{nm} can't phase in") g
     | _ => g
   | .costMod target mod nextOnly =>
     match target, mod with
@@ -1189,6 +1270,8 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
   | .whileEncoded exId crId =>
     (g.findObject? exId).any (fun o => o.zone == .exile && o.encodedOn? == some crId) &&
       (g.findObject? crId).any (·.isOnBattlefield)
+  | .whileFaceUp sid =>
+    (g.findObject? sid).any (fun o => (o.zone == .command || o.zone == .battlefield) && !o.status.faceDown)
   | _ => true
 
 @[noinline] private def execInstallOneReplacement (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -1233,9 +1316,10 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       }
       (g.createEffect (.replacement rspec dur) (cause := some cause)).logMsg
         s!"If a card would be put into {g.playerName p}'s graveyard from anywhere, exile it instead") g
-  | .exileSpellOnResolve spellExpr withCtr? becomesPlotted ctrCount grantSuspend =>
+  | .exileSpellOnResolve spellExpr withCtr? becomesPlotted ctrCount grantSuspend linkToSource =>
     let objs := resolveLiveObjects g env spellExpr
-    let linkSrc? := if !becomesPlotted && withCtr?.isNone && !grantSuspend then ctx.sourceId else none
+    let linkSrc? :=
+      if linkToSource || (!becomesPlotted && withCtr?.isNone && !grantSuspend) then ctx.sourceId else none
     objs.foldl (fun g o =>
       let rspec : ReplacementSpec := {
         id := {
@@ -1250,6 +1334,10 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .exileSpellOnResolve o.id withCtr? becomesPlotted linkSrc? ctrCount grantSuspend
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)) g
+  | .shuffleInsteadOfEnteringFromExile scope =>
+    g.createEffect (.gameRule (.shuffleInsteadOfEnteringFromExile ctx.controller scope) dur) (cause := some cause)
+  | .planeswalkBecomesChaos =>
+    g.createEffect (.gameRule .planeswalkBecomesChaos dur) (cause := some cause)
   | .preventDamageFrom srcPred combatOnly =>
     let live := resolveLiveObjects g env (.inZones { zones := #[.battlefield, .stack], owner := .any } srcPred)
     live.foldl (fun g o =>

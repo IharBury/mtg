@@ -257,7 +257,9 @@ structure EtbLoopState where
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersSubtypes : Array CardSubtype := #[]
+  entersTypes : Array CardType := #[]
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
+  entersBasePtOnly? : Option (Int × Int) := none
   playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
 deriving Inhabited, BEq
 

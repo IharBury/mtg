@@ -96,7 +96,8 @@ Jurassic World Collection (REX) live in
 Tales of Middle-earth (LTR) live in
 `Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth`. Cards from The Lord of
 the Rings: Tales of Middle-earth Commander (LTC) live in
-`Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander`.
+`Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander`. Cards from
+Magic: The Gathering—Doctor Who (WHO) live in `Mtg.Engine.Catalog.DoctorWho`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

@@ -878,7 +878,30 @@ private inductive ForEachPlayerBatchKind where
     match resolveLivingPlayerOpt g (interpEnv g ctx) spec.chooser? ctx.controller with
     | none => (g, { ctx, queue, pc, stack }, false)
     | some chooser =>
-      let stack := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+      -- CR 701.55 / The Valeyard: check if any battlefield static replacement causes
+      -- `chooser` to face this villainous choice one or more additional times.
+      let extraTimes : Nat :=
+        if !spec.isVillainousChoice then 0
+        else
+          g.battlefieldAndEmblems.foldl (fun acc src =>
+            let srcCtrl := (g.controllerOf src).getD src.owner
+            let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+            (g.staticAbilities src).foldl (fun a ab =>
+              match ab with
+              | .replacement cond? rspec =>
+                if cond?.all (EvalExpr.evalCondition g sEnv) then
+                  rspec.flatten.foldl (fun b sp =>
+                    match sp with
+                    | .extraVillainousChoice who extra =>
+                      if EvalExpr.matchesPlayerFilter g sEnv who chooser then b + extra else b
+                    | _ => b) a
+                else a
+              | _ => a) acc) 0
+      let extraQueue : Array Instruction :=
+        if extraTimes == 0 then #[]
+        else Array.replicate extraTimes (.chooseModes { spec with isVillainousChoice := false })
+      let remQueue := extraQueue ++ queue.extract pc queue.size
+      let stack := (if !remQueue.isEmpty then stack.push (.seqRest remQueue 0) else stack).push
         (.chooseBranch (spec.modes.map (·.body)) false)
       let phrases := String.intercalate " or " (spec.modes.toList.map (·.toNotation))
       let avail := (List.range spec.modes.size).toArray
@@ -1077,6 +1100,7 @@ private inductive ForEachPlayerBatchKind where
           | .afterFaceDownFaceUpPileChoice .. | .afterInspectAttachEquipment ..
           | .afterDiscardHandBatch .. | .afterDiscardHandDrawLoop ..
           | .vexingDevilStep .. | .desecrationDemonStep .. | .killingWaveStep ..
+          | .councilsDilemmaVote .. | .willOfTheCouncilVote ..
           | .limDulsVaultLoop .. | .limDulsVaultTop .. | .ext _ => true
           | _ => false
         match stack.back? with
@@ -1173,27 +1197,29 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
   | .councilsDilemma optA optB v onA onB batched votersFilter isVote secret =>
     let env := interpEnv g ctx
     let n := g.players.size
-    let voters : Array PlayerId :=
+    let baseVoters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
         if g.stillInGame q && EvalExpr.matchesPlayerFilter g env votersFilter q then some q else none
+    let voters : Array (PlayerId × Bool) := g.expandVoterQueue baseVoters isVote
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false secret)
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false secret false false)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | .willOfTheCouncilChoice optA optB onAMore onBOrTie =>
     let n := g.players.size
-    let voters : Array PlayerId :=
+    let baseVoters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
         if g.stillInGame q then some q else none
+    let voters : Array (PlayerId × Bool) := g.expandVoterQueue baseVoters true
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     if voters.isEmpty then
       (g, { ctx, queue := #[onBOrTie], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true false)
+      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true false false false)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 

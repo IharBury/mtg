@@ -657,10 +657,18 @@ multi-sentence mana production, and Emergent Ultimatum. -/
       if s1Low == "then each player sacrifices all other creatures they control that don't share a creature type with the chosen creature they control" then
         return some { st with steps := steps.push (none, .player (.chooseOnePerPlayerThenSacrificeUnshared .you (.hasType .creature))), idx := idx + 2 }
 
-  -- 2a0a1f. `Goliath Daydreamer`: exile spell with counter on it instead of putting it into graveyard as it resolves
+  -- 2a0a1f. `Goliath Daydreamer` / `River Song's Diary`: exile spell with optional counter/link instead of putting it into graveyard as it resolves
   if let some exRest := sl.dropPrefixLow? "exile " then
-    if let some (lhsRes, _) := (splitFirstUnquotedCI? exRest " instead of putting it into your graveyard as it resolves").orElse
-        (fun _ => splitFirstUnquotedCI? exRest " instead of putting it into its owner's graveyard as it resolves") then
+    let resSplit? : Option (String × Bool) :=
+      ((splitFirstUnquotedCI? exRest " instead of putting it into your graveyard as it resolves").map fun (a, _) => (a, false))
+      |>.orElse fun _ => ((splitFirstUnquotedCI? exRest " instead of putting it into its owner's graveyard as it resolves").map fun (a, _) => (a, false))
+      |>.orElse fun _ => ((splitFirstUnquotedCI? exRest " instead of putting it into a graveyard as it resolves").map fun (a, _) => (a, true))
+    if let some (lhsRes0, genericGyLink) := resSplit? then
+      let (lhsRes, explicitLink) :=
+        match dropSuffixCI? lhsRes0 " linked to this permanent" with
+        | some pre => (pre, true)
+        | none => (lhsRes0, false)
+      let linkToSrc := genericGyLink || explicitLink
       let (objStr, ctrKind?) : String × Option CounterKind :=
         match splitFirstUnquotedCI? lhsRes " with " with
         | some (oPart, ctrTail) =>
@@ -674,7 +682,7 @@ multi-sentence mana production, and Emergent Ultimatum. -/
         if ol == "that card" || ol == "that spell" || ol == "that permanent" || ol == "it" then some .triggerSubject
         else (parseObjWithCtx ctx objStr).map Prod.fst
       if let some obj := obj? then
-        return some { st with steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn (.exileSpellOnResolve obj ctrKind?))), idx := idx + 1 }
+        return some { st with steps := steps.push (none, .installEffect (.applyReplacement .untilEndOfTurn (.exileSpellOnResolve obj ctrKind? false 1 false linkToSrc))), idx := idx + 1 }
 
   -- 2a0a1g. `Spinerock Tyrant`: `"You may copy it. If you do, those spells gain <kws>. You may choose new targets for the copy."`
   if sLow == "you may copy it" || sLow == "you may copy that spell" then
@@ -2190,6 +2198,18 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
               }
             | _, _ => pure ()
           | _, _ => pure ()
+    -- 2-sentence Will of the council (`Trial of a Time Lord` Ch IV: `"Starting with you, each player votes for innocent or guilty. If guilty gets more votes, ..."`)
+    if h1 : idx + 1 < sents.size then
+      if let some (optA, optB) := splitFirstUnquotedCI? voteTail " or " then
+        let s1 := cleanClause sents[idx + 1]
+        let wPfxB := s!"if {optB} gets more votes, "
+        if let some bodyBStr := dropPrefixCI? s1 wPfxB then
+          if let some (onB, _, ctx1) := parseSingleClause qp ctx bodyBStr then
+            return some {
+              ctx := ctx1
+              steps := steps.push (none, .willOfTheCouncilChoice (lower (cleanClause optB)) (lower (cleanClause optA)) onB .noop)
+              idx := idx + 2
+            }
 
   -- 2d1a2. 3-sentence `Zara, Renegade Recruiter`:
   -- `"Look at defending player's hand. You may put a creature card from it onto the battlefield under your control tapped and attacking that player or a planeswalker they control. Return that creature to its owner's hand at the beginning of the next end step."`
@@ -5763,13 +5783,17 @@ cards and their canonical `PrintOracle` round-trip forms. -/
       if s1 == "you may play those cards for as long as this permanent remains exiled, and mana of any type can be spent to cast them" then
         return some { ctx, steps := steps.push (none, body), idx := idx + 2 }
 
-  -- 5. `Council's Judgment`: Will of the council — vote for a nonland permanent you don't control; exile most votes
-  if sLow == "starting with you, each player votes for a nonland permanent you don't control" then
+  -- 5. `Council's Judgment` / `Prime Minister's Cabinet Room`: Will of the council — vote for a nonland permanent / creature you don't control; exile most votes
+  if sLow == "starting with you, each player votes for a nonland permanent you don't control" ||
+      sLow == "starting with you, each player votes for a creature you don't control" then
     if h1 : idx + 1 < sents.size then
       let s1 := lower (cleanClause sents[idx + 1])
-      if s1 == "exile each permanent with the most votes or tied for most votes" then
-        let body : Instruction := .player (.willOfTheCouncilExile
-          (.all #[.not (.hasType .land), .not (.controlledBy .you)]))
+      if s1 == "exile each permanent with the most votes or tied for most votes" ||
+          s1 == "exile each creature with the most votes or tied for most votes" then
+        let pred : ObjectPred :=
+          if sLow.contains "creature" then .all #[.hasType .creature, .not (.controlledBy .you)]
+          else .all #[.not (.hasType .land), .not (.controlledBy .you)]
+        let body : Instruction := .player (.willOfTheCouncilExile pred)
         return some { ctx, steps := steps.push (none, body), idx := idx + 2 }
 
   -- 6. `Cunning Rhetoric`: exile top card of that player's library, play while exiled, spend mana as any color
@@ -8310,12 +8334,609 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
 
   return none
 
+/-- Doctor Who (`WHO`) multi-sentence idioms (`Clockspinning`, `The Caves of Androzani`,
+`The Face of Boe`, `The Seventh Doctor`, `The Toymaker's Trap`, `Amy's Home`,
+`The Eleventh Doctor`, `The Wedding of River Song`, `The Second Doctor`,
+`Caught in a Parallel Universe`, `Human–Time Lord Meta-Crisis`, `Amy Pond`,
+`Ecstatic Beauty`, `The Parting of the Ways`, `The Day of the Doctor`,
+`Last Night Together`, `Vislor Turlough`, `The Pandorica`,
+`The Doctor's Childhood Barn`, `Midnight Crusader Shuttle`, `Ensnared by the Mara`,
+`The Master, Gallifrey's End`, `Strax, Sontaran Nurse`, `Heaven Sent`,
+`Hunted by The Family`). -/
+@[noinline] private def tryParseWhoMultiSentenceIdiom? (cardName : String)
+    (recParse : String → EffectParseOpts → Option Effect) (opts : EffectParseOpts)
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := lower (cleanClause (replaceCardNameOutsideQuotes sl.orig cardName "this permanent"))
+
+  -- 1. `Clockspinning`: `"Choose a counter on target permanent or suspended card. Remove that counter from that permanent or card or put another of those counters on it."`
+  if sLow == "choose a counter on target permanent or suspended card" ||
+      sLow == "choose a counter on target permanent or suspended card in exile" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "remove that counter from that permanent or card or put another of those counters on it" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .anyOf #[.object .battlefield .anyObject, .object .exile (.all #[.isKind .suspended, .isKind .card])]
+        }
+        return some { ctx := ctx1, steps := steps.push (none, .permanent (.chooseCounterModify (.target tIdx) true true false)), idx := idx + 2 }
+
+  -- 2. `The Caves of Androzani` Ch II–III: `"For each non-Saga permanent, choose a counter on it. You may put an additional counter of that kind on that permanent."`
+  if sLow == "for each non-saga permanent, choose a counter on it" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "you may put an additional counter of that kind on that permanent" ||
+          s1 == "you may put an additional counter of that kind on it" then
+        let (v, ctx1) := ctx.allocLoopVar
+        let body : Instruction :=
+          .forEach (.eachObject (.inZones .battlefield (.not (.hasSubtype (.literal .saga))))) v
+            (.permanent (.chooseCounterModify (.stepObjects v) true false true))
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 3. `The Face of Boe`: `"You may cast a spell with suspend from your hand. If you do, pay its suspend cost rather than its mana cost."`
+  if sLow == "you may cast a spell with suspend from your hand" then
+    if h1 : idx + 1 < sents.size then
+      if lower (cleanClause sents[idx + 1]) == "if you do, pay its suspend cost rather than its mana cost" then
+        return some { ctx, steps := steps.push (none, .player .mayCastWithSuspendCostFromHand), idx := idx + 2 }
+
+  -- 4. `The Seventh Doctor`: 4-sentence guess + free cast / investigate
+  if sLow == "choose a card in your hand" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause sents[idx + 3])
+      if s1 == "defending player guesses whether that card's mana value is greater than the number of artifacts you control" &&
+          s2 == "if they guessed wrong, you may cast it without paying its mana cost" &&
+          s3 == "if you don't cast a spell this way, investigate" then
+        return some { ctx, steps := steps.push (none, .player .seventhDoctorGuess), idx := idx + 4 }
+
+  -- 5. `The Toymaker's Trap`: 4-sentence secret number 1..5 guess
+  if sLow == "secretly choose a number between 1 and 5 that hasn't been chosen" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 3] cardName "this permanent"))
+      if s1 == "if you do, an opponent guesses which number you chose, then you reveal the number you chose" &&
+          s2 == "if they guessed wrong, they lose life equal to the number they guessed and you draw a card" &&
+          (s3 == "if they guessed right, sacrifice this enchantment" || s3 == "if they guessed right, sacrifice this permanent") then
+        return some { ctx, steps := steps.push (none, .player .toymakersTrapGuess), idx := idx + 4 }
+
+  -- 6. `The Wedding of River Song`: 3-sentence draw 2 + both players exile hand with MV time counters + suspend
+  if sLow == "draw two cards, then you may exile a nonland card from your hand with a number of time counters on it equal to its mana value" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "then target opponent does the same" &&
+          s2 == "cards exiled this way that don't have suspend gain suspend" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .player (.drawCards .you (.const 2)))
+            |>.push (none, .player (.exileHandWithMvSuspend .you (.not (.hasType .land)) true))
+            |>.push (none, .player (.exileHandWithMvSuspend (.target tIdx) (.not (.hasType .land)) true))
+          idx := idx + 3
+        }
+
+  -- 7. `Amy's Home` / `The Eleventh Doctor` / `The Wedding of River Song` RT:
+  -- `"[You may | Target opponent may ]exile a [nonland ]card from [your|their] hand with a number of time counters on it equal to its mana value. If it doesn't have suspend, it gains suspend."`
+  if sLow.endsWith " hand with a number of time counters on it equal to its mana value" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if it doesn't have suspend, it gains suspend" then
+        let spec? : Option (PlayerExpr × ObjectPred × DiscourseCtx) :=
+          if sLow == "you may exile a nonland card from your hand with a number of time counters on it equal to its mana value" then
+            some (.you, .not (.hasType .land), ctx)
+          else if sLow == "you may exile a card from your hand with a number of time counters on it equal to its mana value" then
+            some (.you, .anyObject, ctx)
+          else if sLow == "target opponent may exile a nonland card from their hand with a number of time counters on it equal to its mana value" then
+            let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+            some (.target tIdx, .not (.hasType .land), ctx1)
+          else if sLow == "target opponent may exile a card from their hand with a number of time counters on it equal to its mana value" then
+            let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+            some (.target tIdx, .anyObject, ctx1)
+          else none
+        if let some (who, cardPred, ctx1) := spec? then
+          return some { ctx := ctx1, steps := steps.push (none, .player (.exileHandWithMvSuspend who cardPred true)), idx := idx + 2 }
+
+  -- 8. `The Second Doctor`: `"Each player may draw a card. Each opponent who does can't attack you or permanents you control during their next turn."`
+  if sLow == "each player may draw a card" then
+    if h1 : idx + 1 < sents.size then
+      if lower (cleanClause sents[idx + 1]) == "each opponent who does can't attack you or permanents you control during their next turn" then
+        return some { ctx, steps := steps.push (none, .player .eachPlayerMayDrawNoAttackNextTurn), idx := idx + 2 }
+
+  -- 9. `Caught in a Parallel Universe`: 2-sentence left-creature token copy with menace
+  if sLow == "each player chooses a creature controlled by the player to their left" then
+    if h1 : idx + 1 < sents.size then
+      if lower (cleanClause sents[idx + 1]) == "each player creates a token that's a copy of the creature they chose, except it has menace" then
+        return some { ctx, steps := steps.push (none, .player (.eachPlayerCopiesLeftCreature true)), idx := idx + 2 }
+
+  -- 10. `Human–Time Lord Meta-Crisis`: 3-sentence Phenomenon
+  if sLow == "each player chooses one or two creatures they control" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "each player creates a token that's a copy of the first creature they chose, except it isn't legendary" &&
+          s2 == "then each player who chose a second creature puts a number of +1/+1 counters on the token they created equal to the power of the second creature they chose" then
+        return some { ctx, steps := steps.push (none, .player .humanTimeLordMetaCrisis), idx := idx + 3 }
+
+  -- 11. `Amy Pond`: `"choose a suspended card you own and remove that many time counters from it"`
+  if sLow == "choose a suspended card you own and remove that many time counters from it" then
+    let (v, ctx1) := ctx.allocVar
+    let pool : ObjectExpr := .inZones .exile (.all #[.isKind .suspended, .isKind .card, .ownedBy .you])
+    let body : Instruction := .bind v (.player (.chooseObjects .you pool (.exact (.const 1))))
+      (.permanent (.modifyCounters (.remove (some .time) (.exact .eventAmount)) (.stepObjects v)))
+    return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 12. `Ecstatic Beauty`: 3-sentence exile top 3 + play until EOT + 4 time counters on suspend cards
+  if sLow == "exile the top three cards of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "you may play those cards until end of turn" &&
+          s2 == "put four time counters on each of those cards that has suspend" then
+        let (vEx, ctx1) := ctx.allocVar
+        let body : Instruction :=
+          .bind vEx (.moveZone (.topOfLibrary .you (.const 3)) .exile .exile
+              { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := true } })
+            (.permanent (.modifyCounters (.put .time (.const 4))
+              (.filter (.stepObjects vEx) (.hasKeyword (.param .suspend)))))
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 13. `The Parting of the Ways` Ch I: 3-sentence exile top 5 + MV time counters + suspend on nonlands
+  if sLow == "exile the top five cards of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "for each nonland card exiled this way, put a number of time counters on that card equal to its mana value" &&
+          s2 == "if it doesn't have suspend, it gains suspend" then
+        let (vEx, ctx1) := ctx.allocVar
+        let (vCard, ctx2) := ctx1.allocLoopVar
+        let body : Instruction :=
+          .bind vEx (.moveZone (.topOfLibrary .you (.const 5)) .exile .exile {})
+            (.forEach (.eachObject (.filter (.stepObjects vEx) (.not (.hasType .land)))) vCard
+              (.seq #[
+                .permanent (.modifyCounters (.put .time (.objectStat .manaValue (.stepObjects vCard))) (.stepObjects vCard)),
+                .installEffect (.applyContinuous .indefinite (.stepObjects vCard) (.grantKeywords #[.suspend 0 (CostSpec.ofMana .zero)]))
+              ]))
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 14. `The Day of the Doctor` Ch IV: `"Choose up to three Doctors. You may exile all other creatures. If you do, this Saga deals 13 damage to you."`
+  if sLow == "choose up to three doctors" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 2] cardName "this permanent"))
+      if s1 == "you may exile all other creatures" &&
+          (s2 == "if you do, this saga deals 13 damage to you" || s2 == "if you do, this permanent deals 13 damage to you") then
+        let (vCh, ctx1) := ctx.allocVar
+        let (vEx, ctx2) := ctx1.allocVar
+        let body : Instruction :=
+          .bind vCh (.player (.chooseObjects .you (.inZones .battlefield (.hasSubtype (.literal .doctor))) (.upTo (.const 3))))
+            (.optional .you none
+              (.bind vEx (.moveZone (.diff (.inZones .battlefield (.hasType .creature)) (.stepObjects vCh)) .exile .exile {})
+                (.ifCond (.stepSucceeded vEx) (.damage (.deal .this (.players .you) (.const 13) {})) .noop))
+              .noop)
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 15. `Last Night Together`: `"Choose two target creatures."` (pushes 2-creature target slot for following sentences)
+  if sLow == "choose two target creatures" then
+    let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.hasType .creature), count := .exact 2 }
+    return some { ctx := { ctx1 with lastSubject? := some (.target tIdx) }, steps, idx := idx + 1 }
+
+  -- 16. `Hunted by The Family`: `"Choose up to four target creatures you don't control."`
+  if sLow == "choose up to four target creatures you don't control" then
+    let (tIdx, ctx1) := ctx.pushTargetSlot {
+      domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+      count := .upTo 4
+    }
+    return some { ctx := { ctx1 with lastSubject? := some (.target tIdx) }, steps, idx := idx + 1 }
+
+  -- 17. `Vislor Turlough`: `"you may have an opponent gain control of it. If you do, it's goaded for as long as they control it."`
+  if sLow == "you may have an opponent gain control of it" ||
+      sLow == "you may have an opponent gain control of this permanent" ||
+      sLow == "you may have an opponent gain control of this creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you do, it's goaded for as long as they control it" ||
+          s1 == "if you do, this permanent is goaded for as long as they control it" then
+        let (vOpp, ctx1) := ctx.allocVar
+        let body : Instruction :=
+          .optional .you none
+            (.bind vOpp (.player (.choose .you .opponent))
+              (.seq #[
+                .installEffect (.applyContinuous .indefinite .this (.gainControl (.stepPlayers vOpp))),
+                .installEffect (.applyContinuous (.whileControlledBy .this (.stepPlayers vOpp)) .this (.applyRule (.combat (.goaded .self))))
+              ])) .noop
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 18. `The Pandorica`: 3-sentence untap + phase out + can't phase in while tapped + delayed phase in
+  if sLow == "untap another target nonland permanent, then it phases out" ||
+      sLow == "untap another target nonland permanent" then
+    let is3 := sLow == "untap another target nonland permanent, then it phases out"
+    let off := if is3 then 1 else 2
+    if hEnd : idx + off + 1 < sents.size then
+      let phaseOk := is3 || lower (cleanClause (sents[idx + 1]'(by omega))) == "that permanent phases out"
+      let sCant := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + off]'(by omega)) cardName "this permanent"))
+      let sWhen := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + off + 1] cardName "this permanent"))
+      if phaseOk &&
+          (sCant == "it can't phase in for as long as this permanent remains tapped" ||
+           sCant == "that permanent can't phase in for as long as this permanent remains tapped" ||
+           sCant == "permanents that is that object can't phase in for as long as this permanent remains tapped") &&
+          (sWhen == "when this permanent becomes untapped or leaves the battlefield, that permanent phases in" ||
+           sWhen == "whenever this permanent becomes untapped or leaves the battlefield, that permanent phases in") then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.otherThan .this, .not (.hasType .land)])
+        }
+        let tgt : ObjectExpr := .target tIdx
+        let dt : DelayedTriggerSpec := {
+          pattern := .or (.becomesUntapped (.sameAs .this)) (.permanentLeaves (.sameAs .this))
+          duration := .indefinite
+          oneShot := true
+          effect := { targets := .none, body := .permanent (.phaseIn tgt) }
+        }
+        return some {
+          ctx := { ctx1 with lastSubject? := some tgt }
+          steps := steps.push (none, .permanent (.setTapped tgt false))
+            |>.push (none, .permanent (.phaseOut tgt))
+            |>.push (none, .installEffect (.applyRule (.whileTapped .this) (.game (.cantPhaseIn { zones := .battlefield, pred := .sameAs (.target tIdx) }))))
+            |>.push (none, .installEffect (.createDelayedTrigger dt))
+          idx := idx + off + 2
+        }
+
+  -- 19. `The Doctor's Childhood Barn`: 5-sentence for-each-opponent target phase out + while face up + delayed phase in on planeswalk
+  if sLow == "for each opponent, choose up to one target nonland permanent that opponent controls" ||
+      sLow == "for each opponent, untap up to one target nonland permanent that opponent controls" ||
+      sLow == "untap up to one target nonland permanent an opponent controls for each opponent" then
+    let hasChoose := sLow.startsWith "for each opponent, choose "
+    let off := if hasChoose then 2 else 1
+    if hEnd : idx + off + 2 < sents.size then
+      let untapOk := !hasChoose || lower (cleanClause (sents[idx + 1]'(by omega))) == "untap those permanents"
+      let sPhase := lower (cleanClause (sents[idx + off]'(by omega)))
+      let sCant := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + off + 1]'(by omega)) cardName "this permanent"))
+      let sWhen := lower (cleanClause sents[idx + off + 2])
+      if untapOk &&
+          (sPhase == "they phase out" || sPhase == "each target phases out") &&
+          (sCant == "they can't phase in for as long as this permanent remains face up" ||
+           sCant == "permanents that is that object can't phase in for as long as this permanent remains face up") &&
+          (sWhen == "when a player planeswalks, those permanents phase in" ||
+           sWhen == "when a player planeswalks, each target phases in" ||
+           sWhen == "whenever a player planeswalks, each target phases in") then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.not (.hasType .land), .controlledBy .opponent])
+          count := .upTo 1
+          forEach? := some .opponent
+        }
+        let dt : DelayedTriggerSpec := {
+          pattern := .planeswalk
+          duration := .indefinite
+          oneShot := true
+          effect := { targets := .none, body := .permanent (.phaseIn .allTargets) }
+        }
+        return some {
+          ctx := { ctx1 with lastSubject? := some .allTargets }
+          steps := steps.push (none, .permanent (.setTapped .allTargets false))
+            |>.push (none, .permanent (.phaseOut .allTargets))
+            |>.push (none, .installEffect (.applyRule (.whileFaceUp .this) (.game (.cantPhaseIn { zones := .battlefield, pred := .sameAs (.target tIdx) }))))
+            |>.push (none, .installEffect (.createDelayedTrigger dt))
+          idx := idx + off + 3
+        }
+
+  -- 20. `Midnight Crusader Shuttle` mode 2: `"you gain control of a creature of your choice that player controls until end of turn. If you gain control of a creature this way, tap it, and it's attacking that player."`
+  if sLow == "you gain control of a creature of your choice that player controls until end of turn" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you gain control of a creature this way, tap it, and it's attacking that player" then
+        let lp := ctx.lastPlayer?.getD (.triggerPlayer .actor)
+        let (vCh, ctx1) := ctx.allocVar
+        let body : Instruction :=
+          .bind vCh (.player (.chooseObjects .you (.inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr lp)])) (.exact (.const 1))))
+            (.seq #[
+              .installEffect (.applyContinuous .untilEndOfTurn (.stepObjects vCh) (.gainControl .you)),
+              .permanent (.setTapped (.stepObjects vCh) true),
+              .permanent (.setAttacking (.stepObjects vCh) lp)
+            ])
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 21. `Ensnared by the Mara` mode 1 & mode 2
+  if sLow == "they exile cards from the top of their library until they exile a nonland card, then you may cast that card without paying its mana cost" then
+    let lp := ctx.lastPlayer?.getD (.triggerPlayer .actor)
+    let insp : Instruction := .player (.inspectLibrary {
+      source := .revealUntil lp (.not (.hasType .land)) (.const 1) true
+      action := .moveAll .exile { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true } }
+      rest := .leaveInPlace
+      chooser := .you
+    })
+    return some { ctx, steps := steps.push (none, insp), idx := idx + 1 }
+  if sLow == "that player exiles the top four cards of their library and this permanent deals damage equal to the total mana value of those exiled cards to that player" then
+    let lp := ctx.lastPlayer?.getD (.triggerPlayer .actor)
+    let (vEx, ctx1) := ctx.allocVar
+    let body : Instruction :=
+      .bind vEx (.moveZone (.topOfLibrary lp (.const 4)) .exile .exile {})
+        (.damage (.deal .this (.players lp) (.aggregate .sum (.stat .manaValue) (.stepObjects vEx)) {}))
+    return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 22. `The Master, Gallifrey's End`: `"you may exile it. If you do, choose an opponent with the most life among your opponents. That player faces a villainous choice — ..."`
+  if sLow == "you may exile it" || sLow == "you may exile that permanent" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Raw := cleanClause sents[idx + 2]
+      if s1 == "if you do, choose an opponent with the most life among your opponents" &&
+          (lower s2Raw).startsWith "that player faces a villainous choice — " then
+        if let some bodyStr := dropPrefixCI? s2Raw "that player faces a villainous choice — " then
+          if let some (m1Str, m2Str) := splitFirstUnquotedCI? bodyStr ", or " then
+            let chooserExpr : PlayerExpr := .chosenBy .you (.exact 1) { relation := .opponent, pred := .mostLifeAmongOpponents }
+            let (vEx, ctx1) := ctx.allocVar
+            let mOpts : EffectParseOpts := {
+              opts with
+              initLastPlayer? := some chooserExpr
+              initLastSubject? := some (.stepObjects vEx)
+              initLastActionVar? := some vEx
+              initNextVarIdx := ctx1.nextVarIdx
+            }
+            if let (some e1, some e2) := (recParse m1Str mOpts, recParse m2Str mOpts) then
+              let vc : Instruction := .chooseModes {
+                minModes := .const 1
+                maxModes := .const 1
+                modes := #[e1, e2]
+                chooseAtResolution := true
+                chooser? := some chooserExpr
+                isVillainousChoice := true
+              }
+              let body : Instruction := .optional .you none (.bind vEx (.moveZone .triggerSubject .exile .exile {}) vc) .noop
+              return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 23. `Strax, Sontaran Nurse`: `"Choose a player at random. When you do, this permanent fights another target creature that player controls."`
+  if sLow == "choose a player at random" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] cardName "this permanent"))
+      if s1 == "when you do, this permanent fights another target creature that player controls" then
+        let (vP, ctx1) := ctx.allocVar
+        let refl : Effect := {
+          targets := .single {
+            domain := .object .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy (.ofExpr (.stepPlayers vP))])
+          }
+          body := .damage (.fight .this (.target 0) false)
+        }
+        let body : Instruction := .bind vP (.player (.choose .you (.playerAtRandom .any))) (mkReflexiveWhenYouDo refl)
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 24. `Heaven Sent` Ch III: `"Then if an opponent has 0 or less life, draw seven cards. Otherwise, exile this Saga and you may cast it this turn."`
+  if sLow == "then if an opponent has 0 or less life, draw seven cards" ||
+      sLow == "if an opponent has 0 or less life, draw seven cards" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] cardName "this permanent"))
+      if s1 == "otherwise, exile this saga and you may cast it this turn" ||
+          s1 == "otherwise, exile this permanent and you may cast it this turn" ||
+          s1 == "otherwise, exile this permanent. you may cast those cards until end of turn" ||
+          s1 == "otherwise, exile this permanent. you may cast this permanent until end of turn" then
+        let cond : Condition := .cmp .ge (.playerMetric .one (.matching .opponent (.metric .life .le (.const 0)))) (.const 1)
+        let onYes : Instruction := .player (.drawCards .you (.const 7))
+        let onNo : Instruction := .moveZone .this .exile .exile { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false } }
+        return some { ctx, steps := steps.push (none, .ifCond cond onYes onNo), idx := idx + 2 }
+
+  -- 25. `River Song's Diary`: `"choose one of them at random. You may cast it without paying its mana cost."`
+  if sLow == "choose one of them at random" || sLow == "choose a card exiled with this permanent at random" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "you may cast it without paying its mana cost" then
+        let (vCh, ctx1) := ctx.allocVar
+        let body : Instruction :=
+          .bind vCh (.player (.chooseObjects .you (.linkedExile .this) (.exact (.const 1)) (atRandom := true)))
+            (.stack (.mayCastOrPlay (.stepObjects vCh) { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true }))
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 26. `The Eleventh Doctor`: `"you may exile a card from your hand with a number of time counters on it equal to its mana value. If it doesn't have suspend, it gains suspend."`
+  if sLow == "you may exile a card from your hand with a number of time counters on it equal to its mana value" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if it doesn't have suspend, it gains suspend" then
+        let (vEx, ctx1) := ctx.allocVar
+        let body : Instruction :=
+          .optional .you none
+            (.bind vEx (.moveZone (.inZones .yourHand (.isKind .card)) .exile .exile
+                { choice? := some { chooser := .controller, count := .exact (.const 1) } })
+              (.seq #[
+                .permanent (.modifyCounters (.put .time (.objectStat .manaValue (.stepObjects vEx))) (.stepObjects vEx)),
+                .installEffect (.applyContinuous .indefinite (.stepObjects vEx) (.grantKeywords #[.suspend 0 (CostSpec.ofMana .zero)]))
+              ])) .noop
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 27. `Truth or Consequences`: 4-sentence secret vote + draw truth votes + random opponent + 3 dmg per consequences vote
+  if sLow == "each player secretly votes for truth or consequences, then those votes are revealed" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 3] cardName "this permanent"))
+      if s1 == "you draw cards equal to the number of truth votes" &&
+          (s2 == "then choose an opponent at random" || s2 == "choose an opponent at random") &&
+          s3 == "this permanent deals 3 damage to that player for each consequences vote" then
+        let (vVote, ctx1) := ctx.allocVar
+        let (vOpp, ctx2) := ctx1.allocVar
+        let body : Instruction :=
+          .bind vVote (.player (.secretVoteCount "truth" "consequences"))
+            (.seq #[
+              .player (.drawCards .you (.stepMetric .optACount vVote)),
+              .bind vOpp (.player (.choose .you (.opponentAtRandom .any)))
+                (.damage (.deal .this (.players (.stepPlayers vOpp)) (.binary .mul (.const 3) (.stepMetric .optBCount vVote)) {}))
+            ])
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 4 }
+
+  -- 28. `The Master, Formed Anew`: `"you may exile a creature you control and put a takeover counter on it"`
+  if sLow == "you may exile a creature you control and put a takeover counter on it" then
+    let (vEx, ctx1) := ctx.allocVar
+    let body : Instruction :=
+      .optional .you none
+        (.bind vEx (.moveZone (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])) .exile .exile
+            { choice? := some { chooser := .controller, count := .exact (.const 1) } })
+          (.permanent (.modifyCounters (.put .takeover (.const 1)) (.stepObjects vEx)))) .noop
+    return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 29. `Blink` Ch I, III: `"Choose target creature. Its owner shuffles it into their library, then investigates."`
+  if sLow == "choose target creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "its owner shuffles it into their library, then investigates" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.hasType .creature) }
+        let tgt : ObjectExpr := .target tIdx
+        let body : Instruction := .seq #[
+          .moveZone tgt (.library .owner .shuffledIn false) .shuffleIntoLibrary {},
+          .create (.tokens (.ownerOf tgt) (.const 1) (.predefined .clue) { isInvestigate := true })
+        ]
+        return some { ctx := { ctx1 with lastSubject? := some tgt }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 30. `This Is How It Ends`: `"Target creature's owner shuffles it into their library, then faces a villainous choice — <m1>, or <m2>"`
+  if let some vcTail := sl.dropPrefixLow? "target creature's owner shuffles it into their library, then faces a villainous choice — " then
+    if let some (m1Str, m2Str) := splitFirstUnquotedCI? vcTail ", or " then
+      let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.hasType .creature) }
+      let tgt : ObjectExpr := .target tIdx
+      let ownerP : PlayerExpr := .ownerOf tgt
+      let mOpts : EffectParseOpts := {
+        opts with
+        initLastPlayer? := some ownerP
+        initLastSubject? := some tgt
+        initNextVarIdx := ctx1.nextVarIdx
+      }
+      if let (some e1, some e2) := (recParse m1Str mOpts, recParse m2Str mOpts) then
+        let body : Instruction := .seq #[
+          .moveZone tgt (.library .owner .shuffledIn false) .shuffleIntoLibrary {},
+          .chooseModes {
+            minModes := .const 1
+            maxModes := .const 1
+            modes := #[e1, e2]
+            chooseAtResolution := true
+            chooser? := some ownerP
+            isVillainousChoice := true
+          }
+        ]
+        return some { ctx := { ctx1 with lastSubject? := some tgt, lastPlayer? := some ownerP }, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 31. `Rose Tyler`: `"put a time counter on it for each suspended card you own and each other permanent you control with a time counter on it"`
+  if sLow == "put a time counter on it for each suspended card you own and each other permanent you control with a time counter on it" ||
+      sLow == "put a time counter on this permanent for each suspended card you own and each other permanent you control with a time counter on it" then
+    let suspCnt : ValueExpr := .aggregate .count .one (.inZones .exile (.all #[.isKind .suspended, .isKind .card, .ownedBy .you]))
+    let permCnt : ValueExpr := .aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .controlledBy .you, .counterCount (some .time) .ge (.const 1)]))
+    let body : Instruction := .permanent (.modifyCounters (.put .time (.binary .add suspCnt permCnt)) .this)
+    return some { ctx, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 32. `Dalek Intensive Care`: `"exile a non-Dalek creature you control. If you do, create a 3/3 black Dalek artifact creature token with menace. It gains haste until end of turn."`
+  if sLow == "exile a non-dalek creature you control" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "if you do, create a 3/3 black dalek artifact creature token with menace" &&
+          s2 == "it gains haste until end of turn" then
+        let (vEx, ctx1) := ctx.allocVar
+        let dalekSub := CardSubtype.ofName "Dalek"
+        let dalekSpec : TokenSpec := .custom {
+          types := #[.artifact, .creature]
+          subtypes := #[dalekSub]
+          colors := ColorSet.singleton .black
+          power? := some (.const 3)
+          toughness? := some (.const 3)
+          keywords := #[.simple .menace]
+        }
+        let body : Instruction :=
+          .bind vEx (.moveZone (.inZones .battlefield (.all #[.not (.hasSubtype (.literal dalekSub)), .hasType .creature, .controlledBy .you])) .exile .exile
+              { choice? := some { chooser := .controller, count := .exact (.const 1) } })
+            (.ifCond (.stepSucceeded vEx) (.create (.tokens .you (.const 1) dalekSpec { grantKeywordsUntilEot := #[.simple .haste] })) .noop)
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 33. `Idris, Soul of the TARDIS`: `"exile another artifact you control until this permanent leaves the battlefield"`
+  if sLow == "exile another artifact you control until this permanent leaves the battlefield" ||
+      sLow == "exile another artifact you control until this creature leaves the battlefield" then
+    let body : Instruction :=
+      .moveZone (.inZones .battlefield (.all #[.otherThan .this, .hasType .artifact, .controlledBy .you])) .exile .exile
+        { exileUntilSourceLeaves := true, linkToSource := true, choice? := some { chooser := .controller, count := .exact (.const 1) } }
+    return some { ctx, steps := steps.push (none, body), idx := idx + 1 }
+
+  -- 34. `Hotel of Fears` Trigger 1 & Chaos
+  if sLow == "exile the top card of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "you lose life equal to its mana value" &&
+          (s2 == "you may play that card this turn" || s2 == "you may play that card until end of turn") then
+        let (vEx, ctx1) := ctx.allocVar
+        let body : Instruction :=
+          .bind vEx (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile {})
+            (.seq #[
+              .life (.lose .you (.objectStat .manaValue (.stepObjects vEx))),
+              .stack (.mayCastOrPlay (.stepObjects vEx) { duration := .untilEndOfTurn, landsAllowed := true })
+            ])
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+  if sLow == "choose a color" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "put x +1/+1 counters on target creature you control, where x is your devotion to that color" &&
+          (s2 == "then sacrifice another creature" || s2 == "sacrifice another creature") then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you])
+        }
+        let (vCol, ctx2) := ctx1.allocVar
+        let devVal : ValueExpr := .manaSymbols ColorSet.empty (.inZones .battlefield (.controlledBy .you)) (some vCol)
+        let body : Instruction :=
+          .bind vCol (.player (.choose .you .color))
+            (.seq #[
+              .permanent (.modifyCounters (.put .plusOnePlusOne devVal) (.target tIdx)),
+              .moveZone (.inZones .battlefield (.all #[.otherThan (.target tIdx), .hasType .creature, .controlledBy .you])) .graveyard .sacrifice
+                { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+            ])
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 35. `Ryan Sinclair`: exile until nonland + free cast if MV <= this.power + rest bottom random
+  if sLow == "exile cards from the top of your library until you exile a nonland card" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 1]'(by omega)) cardName "this permanent"))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if (s1 == "you may cast the exiled card without paying its mana cost if it's a spell with mana value less than or equal to this permanent's power" ||
+          s1 == "you may cast the exiled card without paying its mana cost if it's a spell with mana value less than or equal to this creature's power") &&
+          s2 == "put the exiled cards not cast this way on the bottom of your library in a random order" then
+        let (vEx, ctx1) := ctx.allocVar
+        let body : Instruction :=
+          .bind vEx (.player (.inspectLibrary {
+              source := .revealUntil .you (.not (.hasType .land)) (.const 1) true
+              action := .none
+              rest := .leaveInPlace
+              chooser := .you
+            }))
+            (.seq #[
+              .stack (.mayCastOrPlay
+                (.filter (.stepObjects vEx) (.all #[.not (.hasType .land), .stat .manaValue .le (.objectStat .power .this) false]))
+                { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true }),
+              .moveZone (.filter (.stepObjects vEx) (.inZone .exile)) (.library .owner .bottomRandom false) .put {}
+            ])
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 36. `The War Games` Ch I: `"Each player creates three tapped 1/1 white Warrior creature tokens. The tokens are goaded for as long as this Saga remains on the battlefield."`
+  if sLow == "each player creates three tapped 1/1 white warrior creature tokens" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] cardName "this permanent"))
+      if s1 == "the tokens are goaded for as long as this saga remains on the battlefield" ||
+          s1 == "the tokens are goaded for as long as this permanent remains on the battlefield" then
+        let (vTok, ctx1) := ctx.allocVar
+        let warSpec : TokenSpec := .custom {
+          types := #[.creature]
+          subtypes := #[.warrior]
+          colors := ColorSet.singleton .white
+          power? := some (.const 1)
+          toughness? := some (.const 1)
+        }
+        let body : Instruction :=
+          .bind vTok (.create (.tokens .eachPlayer (.const 3) warSpec { tapped := true }))
+            (.installEffect (.applyContinuous (.whileInZone .this .battlefield) (.stepObjects vTok)
+              (.applyRule (.combat (.goaded .self)))))
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseWhoMultiSentenceIdiom? opts.cardName recParse opts sents sl st then return some r
   if let some r := tryParseLtcMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseLtrMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseLciMultiSentenceIdiom? sents sl st then return some r

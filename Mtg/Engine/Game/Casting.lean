@@ -909,10 +909,12 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
       if g.canPayLife p cs.payLife then
         out := out.push (.mayhem cs)
     for cs in g.selfGraveyardExtraCosts p o rawFace do
-      let needsDisc := cs.items.any fun | .discard .. => true | _ => false
-      let discPred? := discardPredOfCostSpec? cs
-      if (!needsDisc || !(g.discardableHandIdsMatching p discPred? (some o.id)).isEmpty) &&
-          g.canPayLife p cs.payLife then
+      if g.canPayLife p cs.payLife &&
+          (if isSimpleSelfGyExtraCost cs then
+            let needsDisc := cs.items.any fun | .discard .. => true | _ => false
+            !needsDisc || !(g.discardableHandIdsMatching p (discardPredOfCostSpec? cs) (some o.id)).isEmpty
+          else
+            g.costPicksPayable p (some o.id) (costPicksOfCostSpec cs)) then
         out := out.push (.selfGraveyardExtra cs)
     for cs in g.selfGraveyardAltCosts p o rawFace do
       if g.canPayStaticAltCostNonMana p o.id cs then

@@ -400,7 +400,7 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
         unfold baseCard copiableValues unmaskedCopiableValues
         simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
         split
-        · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+        · cases o.status.faceDownForest <;> cases o.status.faceDownCyberman <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
         · split
           · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
           · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
@@ -411,7 +411,7 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
           unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
           simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
           split
-          · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+          · cases o.status.faceDownForest <;> cases o.status.faceDownCyberman <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
           · split
             · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
             · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
@@ -591,7 +591,7 @@ theorem evalLayer6Aux_clean_renowned_indep (g : Game) (needStaticsTs : Bool)
         unfold baseCard copiableValues unmaskedCopiableValues
         simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
         split
-        · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+        · cases o.status.faceDownForest <;> cases o.status.faceDownCyberman <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
         · split
           · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
           · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]
@@ -602,7 +602,7 @@ theorem evalLayer6Aux_clean_renowned_indep (g : Game) (needStaticsTs : Bool)
           unfold baseCardWithTs copiableValuesWithTs unmaskedCopiableValuesWithTs
           simp only [hlki, hls, Bool.false_eq_true, ↓reduceIte, Bool.not_false, Bool.or_true]
           split
-          · cases o.status.faceDownForest <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
+          · cases o.status.faceDownForest <;> cases o.status.faceDownCyberman <;> simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
           · split
             · simp [CardDef.isRoomCard, CardDef.isSplitCard, CardDef.splitFace]
             · simp only [hnotRoom, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hostat]

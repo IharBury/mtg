@@ -173,8 +173,12 @@ structure EtbReplacementResult where
   entersKeywords : Array KeywordAbility := #[]
   /-- Indefinite Layer-4 subtypes added on entry in addition to other types (e.g. Master Biomancer). -/
   entersSubtypes : Array CardSubtype := #[]
+  /-- Indefinite Layer-4 types added on entry in addition to other types (e.g. Displaced Dinosaurs). -/
+  entersTypes : Array CardType := #[]
   /-- Indefinite Layer-1 copiable base P/T & keyword set on entry (e.g. Corrupted Shapeshifter, CR 707.2 / MH3 rulings 10183 & 10203). -/
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
+  /-- Indefinite Layer-7b base P/T set on entry without Layer-1 copy (e.g. Displaced Dinosaurs 7/7). -/
+  entersBasePtOnly? : Option (Int × Int) := none
   /-- Player counters given on entry (e.g. Mariposa Military Base: may enter tapped to get 2 rad counters). -/
   playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
   /-- Saved `(loopState, applied)` snapshot when `choice?.isSome` so resuming the entry
@@ -1631,8 +1635,9 @@ selection (CR 303.4f–g). -/
                         affectedPlayer := ctrl
                         kind := .entersWithExtraCounters (some cur.id) k 1
                       }
-                | .entersWithAddedSubtypes sc subs counters? =>
-                  if (!subs.isEmpty || counters?.isSome) && board.matchesStaticScopeFull src srcCtrl curBf sc then
+                | .entersWithAddedSubtypes sc subs counters? addTypes basePT? =>
+                  if (!subs.isEmpty || !addTypes.isEmpty || counters?.isSome || basePT?.isSome) &&
+                      board.matchesStaticScopeFull src srcCtrl curBf sc then
                     let ctrPair? : Option (CounterKind × Nat) :=
                       counters?.bind fun (k, amtExpr, _) =>
                         if !applyHope || srcCtrl != ctrl then none
@@ -1644,7 +1649,7 @@ selection (CR 303.4f–g). -/
                       source := some src.id
                       controller := some srcCtrl
                       affectedPlayer := ctrl
-                      kind := .entersWithAddedSubtypes cur.id subs ctrPair?
+                      kind := .entersWithAddedSubtypes cur.id subs ctrPair? addTypes basePT?
                     }
                 | .entersUntapped sc =>
                   if board.matchesStaticScopeFull src srcCtrl curBf sc then
@@ -2020,13 +2025,19 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
      #[{ kind := .riotPlusOneCounter instIdx, object := some cur.id, player := some ctrl }], false)
   | .entersWithKeywords _ kws =>
     ({ st with entersKeywords := KeywordAbility.merge st.entersKeywords kws }, #[], false)
-  | .entersWithAddedSubtypes _ subs ctrPair? =>
+  | .entersWithAddedSubtypes _ subs ctrPair? addTypes basePT? =>
     let merged := subs.foldl (fun acc s => if acc.contains s then acc else acc.push s) st.entersSubtypes
+    let mergedTypes := addTypes.foldl (fun acc t => if acc.contains t then acc else acc.push t) st.entersTypes
     let nextCounters :=
       match ctrPair? with
       | some (k, n) => if n > 0 then st.rawCounters.add k n else st.rawCounters
       | none => st.rawCounters
-    ({ st with entersSubtypes := merged, rawCounters := nextCounters }, #[], false)
+    let nextPt := basePT?.orElse (fun _ => st.entersBasePtOnly?)
+    ({ st with
+        entersSubtypes := merged
+        entersTypes := mergedTypes
+        entersBasePtOnly? := nextPt
+        rawCounters := nextCounters }, #[], false)
   | .asEntersBounceForCounters _ _ kind cnt =>
     let nextCounters := if cnt > 0 then st.rawCounters.add kind cnt else st.rawCounters
     ({ st with rawCounters := nextCounters },
@@ -2127,20 +2138,24 @@ private def mkEtbLookaheadBoard (g : Game) (cur : GameObject) (st : EtbLoopState
   let kws :=
     if st.riotHaste then KeywordAbility.merge st.entersKeywords #[Keyword.haste]
     else st.entersKeywords
-  if st.entersSubtypes.isEmpty && kws.isEmpty then board
+  if st.entersSubtypes.isEmpty && st.entersTypes.isEmpty && st.entersBasePtOnly?.isNone && kws.isEmpty then board
   else
     let nextId := board.activeEffects.foldl (fun m (eid, _) => max m (eid.raw + 1)) (max 1 board.nextEffectId)
     let effs1 :=
-      if st.entersSubtypes.isEmpty then board.activeEffects
+      if st.entersSubtypes.isEmpty && st.entersTypes.isEmpty then board.activeEffects
       else
         board.activeEffects.push
-          (⟨nextId⟩, .layered (.objects #[cur.id]) (.types .add #[] st.entersSubtypes #[]) .indefinite)
+          (⟨nextId⟩, .layered (.objects #[cur.id]) (.types .add st.entersTypes st.entersSubtypes #[]) .indefinite)
     let effs2 :=
       if kws.isEmpty then effs1
       else
         effs1.push
           (⟨nextId + 1⟩, .layered (.objects #[cur.id]) (.abilities { keywords := kws } .none) .indefinite)
-    { board with activeEffects := effs2 }
+    let effs3 :=
+      match st.entersBasePtOnly? with
+      | some (p0, t0) => effs2.push (⟨nextId + 2⟩, .layered (.objects #[cur.id]) (.ptSet p0 t0) .indefinite)
+      | none => effs2
+    { board with activeEffects := effs3 }
 
 def applyEtbReplacements (g : Game) (candidate : GameObject)
     (fromStackTime : Nat := 0) (applyHope : Bool := true)
@@ -2345,7 +2360,9 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     buddyListSub? := loop.state.buddyListSub?
     entersKeywords := loop.state.entersKeywords
     entersSubtypes := loop.state.entersSubtypes
+    entersTypes := loop.state.entersTypes
     entersBasePt? := loop.state.entersBasePt?
+    entersBasePtOnly? := loop.state.entersBasePtOnly?
     playerCountersOnEnter := loop.state.playerCountersOnEnter
     etbResume? := if choice?.isSome || needsPreEnterDiscards then some (loop.state, loop.applied) else none
   }

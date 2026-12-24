@@ -235,9 +235,23 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
           (suppressReturnLog := !reconcileControl) (preState? := preState?)
           (skipLogIds := skipUnattachIds)
         if reconcileControl then reconcileOnLeave pre g else g
-      if returnLinkedExile && !o.linkedExile.isEmpty then
-        g.returnLinkedExileMoves o.linkedExile
-      else g
+      let g :=
+        if returnLinkedExile && !o.linkedExile.isEmpty then
+          g.returnLinkedExileMoves o.linkedExile
+        else g
+      let toPhaseIn := g.objects.filter fun po =>
+        po.zone == .battlefield && po.status.phasedOut &&
+          po.status.phasedOutUntilSourceLeaves == some o.id
+      if toPhaseIn.isEmpty then g
+      else
+        toPhaseIn.foldl (fun acc po =>
+          match acc.findObject? po.id with
+          | some livePo =>
+            if livePo.zone == .battlefield && livePo.status.phasedOut then
+              acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo)
+                (cause := EventCause.gameRule .continuousEffect))
+            else acc
+          | none => acc) g
     else
       let g := g.ceaseToExist o.id (cause := cause) (reconcileControl := false)
         (suppressReturnLog := !reconcileControl) (preState? := preState?)

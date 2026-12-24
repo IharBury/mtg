@@ -1184,6 +1184,15 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
   if let some (objStr, phaseTail) := (sl.splitFirstLow? " phases out").orElse (fun _ => sl.splitFirstLow? " phase out") then
     let ptTrim := phaseTail.trimAscii.copy
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let ptLow := lower ptTrim
+      let untilLeaves :=
+        ptLow == "until this permanent leaves the battlefield" ||
+        ptLow == "until this enchantment leaves the battlefield" ||
+        ptLow == "until this artifact leaves the battlefield" ||
+        ptLow == "until this creature leaves the battlefield" ||
+        ptLow == "until this leaves the battlefield"
+      if untilLeaves then
+        return some (.permanent (.phaseOut obj none true), true, ctx1)
       let untilP? : Option PlayerExpr :=
         match dropPrefixCI? ptTrim "until " with
         | some r =>
@@ -1192,7 +1201,14 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
           | none => none
         | none => none
       if ptTrim.isEmpty || untilP?.isSome then
-        return some (.permanent (.phaseOut obj untilP?), false, ctx1)
+        return some (.permanent (.phaseOut obj untilP?), true, ctx1)
+  if let some objStr := (sl.dropSuffixLow? " phases in").orElse (fun _ => sl.dropSuffixLow? " phase in") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      return some (.permanent (.phaseIn obj), false, ctx1)
+  if let some (objStr, defStr) := (sl.splitFirstLow? " is attacking ").orElse (fun _ => sl.splitFirstLow? " are attacking ") then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      if let some (defP, ctx2) := parsePlayerWithCtx ctx1 defStr then
+        return some (.permanent (.setAttacking obj defP), false, ctx2)
   if let some objStr := (sl.dropSuffixLow? " becomes saddled until end of turn").orElse
       (fun _ => (sl.dropSuffixLow? " become saddled until end of turn").orElse
         (fun _ => (sl.dropSuffixLow? " becomes saddled").orElse

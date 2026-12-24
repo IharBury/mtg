@@ -809,7 +809,8 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     (hnoRem : rep.removeCounters = #[])
     (hnoRemCnt : rep.removeCounterCounts = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
-    (hnoBack : rep.dealBackSpecs = #[]) :
+    (hnoBack : rep.dealBackSpecs = #[])
+    (hnoShuffle : rep.shuffleCreatureTargets = #[]) :
     g.markDamageOn o n msg deathtouch combat false (source := some srcSnap)
         (sourceObj := srcObj?) (replaced := some rep) (consumeOrder := false) (cause := cause)
         (skipReplace := false) =
@@ -829,7 +830,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
     Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
-    Array.isEmpty_empty, Array.foldl_empty]
+    hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
 
 /-- CR 122.1c / 702.90c: When preventable damage (`n > 0`, `!unpreventable`) is prevented by a
 shield counter (`rep.shieldRemoved = true`), `Game.markDamageOn` removes one shield counter and

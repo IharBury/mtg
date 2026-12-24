@@ -386,8 +386,9 @@ private structure GyCastPermCheck where
       Bool × Option CostSpec × Bool × Option ObjectPred :=
     if !gy.isFlashbackCast then
       let needsSelfExtraDisc := gy.singleSelfGyExtraSpec?.any fun cs =>
-        cs.items.any fun | .discard .. => true | _ => false
-      let discPred? := gy.singleSelfGyExtraSpec?.bind discardPredOfCostSpec?
+        isSimpleSelfGyExtraCost cs && cs.items.any fun | .discard .. => true | _ => false
+      let discPred? := gy.singleSelfGyExtraSpec?.bind fun cs =>
+        if isSimpleSelfGyExtraCost cs then discardPredOfCostSpec? cs else none
       (true, none, needsSelfExtraDisc, discPred?)
     else if h1 : fbOnly.size = 1 then
       let cs := fbOnly[0]'(by omega)
@@ -580,7 +581,8 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     else .normal
   let effOrigPerm : Option PlayPermission :=
     res.origPerm.orElse fun _ =>
-      res.staticGyExtraCost?.map fun ec =>
+      (res.staticGyExtraCost?.orElse fun _ =>
+        res.singleSelfGyExtraSpec?.filter (!isSimpleSelfGyExtraCost ·)).map fun ec =>
         { player := p, landsAllowed := false, extraCost? := some ec }
   let isDisturbDirect := res.singleDisturbSpec?.isSome
   let disturbBackFace? := if isDisturbDirect then g.transformedBackFaceCardDef? card else none

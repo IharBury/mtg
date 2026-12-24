@@ -24,7 +24,10 @@ def drawOneCard (g : Game) (p : PlayerId)
       if pl.keptOpeningHand && g.playerCantDrawCards p then
         g.logMsg s!"{pl.name} can't draw cards"
       else
-      match pl.library.back? with
+      let drawsFromBottom : Bool := pl.keptOpeningHand && g.playerDrawsFromBottom p
+      let cardOpt? : Option ObjectId :=
+        if drawsFromBottom then pl.library[0]? else pl.library.back?
+      match cardOpt? with
       | none =>
         let g := g.record (GameEvent.drawFromEmptyAttempted g.turnNumber p (cause := cause))
         g.logMsg s!"{pl.name} tries to draw from an empty library"

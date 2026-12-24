@@ -91,6 +91,14 @@ open Mtg.Engine.OracleNorm
     some (.history (.saddledThisTurn .this))
   else if low == "'s attacking alone" || low == "is attacking alone" then
     some (.combatRole .attackingAlone)
+  else if low == "'s blocking alone" || low == "is blocking alone" then
+    some (.combatRole .blockingAlone)
+  else if low == "didn't attack or enter this turn" || low == "didn't attack or enter the battlefield this turn" then
+    some (.all #[.not (.history .attackedThisTurn), .not (.history .enteredThisTurn)])
+  else if low == "didn't attack this turn" then
+    some (.not (.history .attackedThisTurn))
+  else if low == "didn't enter this turn" || low == "didn't enter the battlefield this turn" then
+    some (.not (.history .enteredThisTurn))
   else if low == "'s attacking one of your opponents" || low == "is attacking one of your opponents" ||
       low == "are attacking one of your opponents" then
     some (.combatRole (.attackingPlayer .opponents))
@@ -313,6 +321,12 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" other than this", .otherThan .this),
   (" with the chosen name", .named .chosenOnSource),
   (" with that name", .named .chosenOnSource),
+  (" with a name chosen for this permanent", .named .anyChosenOnSource),
+  (" with a name chosen for this enchantment", .named .anyChosenOnSource),
+  (" with a name chosen for this saga", .named .anyChosenOnSource),
+  (" with a name chosen for this creature", .named .anyChosenOnSource),
+  (" with a name chosen for this", .named .anyChosenOnSource),
+  (" blocking alone", .combatRole .blockingAlone),
   (" of the chosen type", .hasSubtype .chosenOnSource),
   (" of the chosen color", .hasColor .chosenOnSource),
   (" in your commander's color identity", .hasColor .commanderIdentity),
@@ -433,6 +447,13 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
         if srcPred?.isSome || lower srcStr == "sources" || lower srcStr == "source" then
           return some (lhs, zones, explicitZone, ctrlPreds,
             #[.controlledBy { relation := .anyPlayer, pred := .wasDealtDamageThisTurn combatOnly srcPred? minD }] ++ extraPreds)
+  if let some (lhs, anchor) := (sl.splitLastLow? " controlled by players who last chose " false).orElse
+      (fun _ => sl.splitLastLow? " controlled by a player who last chose " false) then
+    return some (lhs, zones, explicitZone, ctrlPreds ++ #[.controlledBy { relation := .anyPlayer, pred := .lastChoseAnchor (cleanClause anchor) }], extraPreds)
+  if let some (lhs, rhs) := (sl.splitLastLow? " a player who last chose " false).orElse
+      (fun _ => sl.splitLastLow? " players who last chose " false) then
+    if let some anchor := (dropSuffixCI? rhs " controls").orElse (fun _ => dropSuffixCI? rhs " control") then
+      return some (lhs, zones, explicitZone, ctrlPreds ++ #[.controlledBy { relation := .anyPlayer, pred := .lastChoseAnchor (cleanClause anchor) }], extraPreds)
   for pfx in #[" other than this permanent and the chosen creature",
                " other than this creature and the chosen creature",
                " other than this and the chosen creature",
@@ -563,6 +584,12 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
             return some (lhs, { zones := #[zk], owner := .ofPlayer pe }, true, ctrlPreds, extraPreds)
   if let some (lhs, anchor) := sl.splitLastLow? " whose chosen option is " false then
     return some (lhs, zones, explicitZone, ctrlPreds, extraPreds.push (.chosenAnchorIs (cleanClause anchor)))
+  else if let some pre := (sl.dropSuffixLow? " except those that share a creature type with a creature that convoked this spell").orElse
+      (fun _ => (sl.dropSuffixLow? " that doesn't share a creature type with creatures that convoked this permanent").orElse
+        (fun _ => (sl.dropSuffixLow? " that don't share a creature type with creatures that convoked this permanent").orElse
+          (fun _ => (sl.dropSuffixLow? " that doesn't share a creature type with creatures that convoked this spell").orElse
+            (fun _ => sl.dropSuffixLow? " that don't share a creature type with creatures that convoked this spell")))) then
+    return some (pre, zones, explicitZone, ctrlPreds, extraPreds.push (.not (.shares .creatureType .convokedByThis)))
   else if let some pre := sl.dropSuffixLow? " of their choice" then
     return some (pre, zones, explicitZone, ctrlPreds, extraPreds)
   if ctrlPreds.isEmpty then
@@ -1074,6 +1101,30 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
     | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
     | other => other
   let sl0 := LowerSlice.of s0
+  -- Multi-item `"a <X> card, a <Y> card, or a <Z> card"` disjunction (`An Unearthly Child`).
+  if (sl0.startsWithLow "a " || sl0.startsWithLow "an ") &&
+      (sl0.low.contains ", or a " || sl0.low.contains ", or an ") &&
+      (sl0.low.contains ", a " || sl0.low.contains ", an ") then
+    if let some (headList, lastItem) := (sl0.splitLastLow? ", or " false) then
+      let rawItems := (headList.splitOn ", ").map cleanClause |>.filter (!·.isEmpty)
+      let allItems := rawItems ++ [cleanClause lastItem]
+      if allItems.length ≥ 3 && allItems.all (fun it => let l := lower it; l.startsWith "a " || l.startsWith "an ") then
+        let parsed := allItems.filterMap parseNounPhrase
+        if parsed.length == allItems.length then
+          if let some np0 := parsed.head? then
+            let allHaveCard := parsed.all fun np =>
+              match np.filter.pred with
+              | .isKind .card => true
+              | .all ps => ps.contains (.isKind .card)
+              | _ => false
+            let branchPreds := parsed.toArray.map fun np => stripPlainCard np.filter.pred
+            let anyP := ObjectPred.any branchPreds
+            let finalPred := if allHaveCard then ObjectPred.all #[anyP, .isKind .card] else anyP
+            return some {
+              quantifier := np0.quantifier
+              isTarget := np0.isTarget
+              filter := { zones := np0.filter.zones, pred := finalPred }
+            }
   if let some (lhs, rhs) := sl0.splitFirstLow? " card or " false then
     match parseNounPhrase (lhs ++ " card"), parseNounPhrase rhs with
     | some np1, some np2 =>
@@ -1217,6 +1268,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   -- 4. Infer default zone & sort predicates into canonical MTG Oracle order.
   let zones :=
     if !explicitZone && sawSpellHead then ZoneSetSpec.stack
+    else if !explicitZone && (preds.contains (.isKind .suspended) || preds.contains (.isKind .foretold)) then ZoneSetSpec.exile
     else if !explicitZone && sawCardHead && ctrlPreds.isEmpty then ZoneSetSpec.battlefield
     else zones0
   let rawAllPreds := rankObjectPreds (preds ++ ctrlPreds ++ extraPreds)

@@ -410,7 +410,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         (asBackFace := true)
         (allowFaceDown := false)
       return if g'.pending == .none then g'.finishResolutionChoice else g'
-  | .none =>
+  | .none | .investigateOnDecline .. =>
     let effBackFace := asBackFace || spec.castTransformed
     let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)

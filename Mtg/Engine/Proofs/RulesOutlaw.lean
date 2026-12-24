@@ -799,6 +799,7 @@ theorem restrictionAllowsProposed_onlyForSpells_isOutlaw_faceDown_clean_false (g
     (hkind : prop.kind = .spell) (hfind : g.findObject? prop.spellId = some o)
     (hlki : o.isLkiSnapshot = false) (hbf : o.isOnBattlefield = false)
     (hfd : isFaceDownMasked o = true) (hfor : o.status.faceDownForest = false)
+    (hcyb : o.status.faceDownCyberman = false)
     (hnb : isBestowAura o = false)
     (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries o).isEmpty = true)
     (hnoType : g.layerSummary.hasType = false) :
@@ -807,7 +808,7 @@ theorem restrictionAllowsProposed_onlyForSpells_isOutlaw_faceDown_clean_false (g
   unfold Game.subtypes Game.evalLayer4 Game.evalLayer4Full
   simp only [hlki, hbf, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
   exact g.evalLayer4NonBattlefieldWithPeers_no_outlaw_of_clean o
-    (g.evalLayer4NonBattlefield_faceDownMasked_not_outlaw o hfd hfor hnb).1
+    (g.evalLayer4NonBattlefield_faceDownMasked_not_outlaw o hfd hfor hcyb hnb).1
     hnoPeer (by simp [hnoType])
 
 /-! ### 4. Non-Creature-Type Runtime Choice Exclusion (`Actions.lean`, `Choices.lean`,

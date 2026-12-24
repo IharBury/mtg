@@ -177,7 +177,7 @@ private structure InspectSourceParse where
     | none => (r0, none)
   let (rNoWhere, topWhereX?) : String × Option ValueExpr :=
     match pSplitFirstCI? r ", where x is " with
-    | some (a, b) => (a, parseValueWithCtx ctx b)
+    | some (a, b) => (a, parseValueWithCtx ctx (replaceCardNameOutsideQuotes b ctx.cardName "this permanent"))
     | none => (r, none)
   if let some (cntPart, libPart) := (pSplitFirstCI? rNoWhere " cards of ").orElse
       (fun _ => pSplitFirstCI? rNoWhere " card of ") then
@@ -262,6 +262,15 @@ private structure InspectSourceParse where
           ctx := { c1 with lastPlayer? := some who }
           inlineAction? := ruInlineAct?
         }
+  -- Multi-item disjunction `"a <A> card, a <B> card, or a <C> card"` (`An Unearthly Child`)
+  if ((pLower untilPart).startsWith "a " || (pLower untilPart).startsWith "an ") &&
+      ((pLower untilPart).contains ", or a " || (pLower untilPart).contains ", or an ") then
+    if let some np := parseNounPhrase untilPart then
+      return some {
+        source := .revealUntil who (stripCardKindPred np.filter.pred) (.const 1) exileWhile
+        ctx := { c1 with lastPlayer? := some who }
+        inlineAction? := ruInlineAct?
+      }
   -- Parse `"<count> <pred> card(s)"`
   let mut uCore := untilPart
   for sfx in #[" card cards", " card card", " cards", " card"] do

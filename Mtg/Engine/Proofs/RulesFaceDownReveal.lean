@@ -319,7 +319,7 @@ theorem applyPermanentFaceEvent_turnedFaceUp_mergedUnder_all_faceUp
         else o.mergedUnder
       { o with
         mergedUnder := mergedUnder'
-        status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } } := by
+        status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownCyberman := false, faceDownWard := false } } := by
     have hsplit : g' =
         let o := g.objects[i]'hi
         let mergedUnder' :=
@@ -328,7 +328,7 @@ theorem applyPermanentFaceEvent_turnedFaceUp_mergedUnder_all_faceUp
           else o.mergedUnder
         g.setObjectAt i { o with
           mergedUnder := mergedUnder'
-          status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } } hi rfl rfl := by
+          status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownCyberman := false, faceDownWard := false } } hi rfl rfl := by
       dsimp only [g', applyPermanentFaceEvent]
       split
       · rename_i j hj
@@ -380,6 +380,7 @@ theorem applyPermanentFaceEvent_turnedFaceDown_mergedUnder_all_faceDown
           faceDown := true
           manifested := false
           faceDownForest := false
+          faceDownCyberman := false
           faceDownWard := false
           transformed := false } } := by
     have hsplit : g' =
@@ -394,6 +395,7 @@ theorem applyPermanentFaceEvent_turnedFaceDown_mergedUnder_all_faceDown
             faceDown := true
             manifested := false
             faceDownForest := false
+            faceDownCyberman := false
             faceDownWard := false
             transformed := false } } hi rfl rfl := by
       dsimp only [g', applyPermanentFaceEvent]

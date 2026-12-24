@@ -89,6 +89,8 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
             some (pm.dealDamageToEachPlayerOnPlay, pm.dealDamageSourceId?)
           else none
       else none
+    let reflexiveFoodSrc? : Option GameObject :=
+      if card.zone == .library p then g.staticPlayReflexiveFoodSource? p card .library else none
     let (g, newId) := g.putOntoBattlefield id p
       (tapped := tapped || permLandTapped)
       (nightBack := asBackFace)
@@ -148,6 +150,26 @@ def finishPlayLand (g : Game) (p : PlayerId) (id : ObjectId) (tapped : Bool := f
             checked := true }
         else g
       | none => g
+    let g :=
+      match reflexiveFoodSrc? with
+      | some srcObj =>
+        if g.stillInGame p then
+          let foodEff : Effect := { body := Instruction.createTokensFixed .food 1 }
+          let foodAb : TriggeredAbility := TriggeredAbility.ofPattern .thisEnters foodEff.body (word := .when)
+          g.recordReflexiveTrigger {
+            controller := p
+            source := srcObj
+            ability := foodAb
+            pattern := foodAb.pattern
+            causeId := some card.id
+            cause := some card
+            causeController := some p
+            eventCause := some (.specialAction .playLand p)
+            abilityEffect := some foodEff
+            isReflexive := true
+            checked := true }
+        else g
+      | none => g
     if let .chooseReplacement .. := g.pending then
       g.chainWork (.afterLastPermanentEnters (some id) (isPlayLand := true))
     else
@@ -193,7 +215,7 @@ def playBackFaceLandWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (id
 def manaSources (g : Game) (p : PlayerId) : Array (GameObject × Array ManaType) :=
   g.permanentsOf p |>.filterMap (fun o =>
     let types := g.manaAbilitiesOf o
-    if types.isEmpty || o.status.tapped then none
+    if types.isEmpty || o.status.tapped || g.cantBecomeTappedExceptAttacking o then none
     else if g.hasSummoningSickness o &&
         !(g.isCreature o && g.activatesAsThoughHaste p) then none
     else some (o, types))

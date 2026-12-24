@@ -92,6 +92,24 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("can't be blocked", .applyRule (.combat (.cantBeBlocked .self))),
     ("can't be blocked this turn", .applyRule (.combat (.cantBeBlocked .self))),
     ("can't be blocked until end of turn", .applyRule (.combat (.cantBeBlocked .self))),
+    ("can't be blocked unless it's attacking its owner or a permanent its owner controls",
+      .applyRule (.combat (.cantBeBlockedUnlessAttackingOwner .self))),
+    ("can't be blocked unless it is attacking its owner or a permanent its owner controls",
+      .applyRule (.combat (.cantBeBlockedUnlessAttackingOwner .self))),
+    ("can't become tapped unless they're being declared as attackers",
+      .applyRule (.game (.cantBecomeTappedExceptAttacking { zones := .battlefield, pred := .sameAs .this }))),
+    ("can't become tapped unless it's being declared as an attacker",
+      .applyRule (.game (.cantBecomeTappedExceptAttacking { zones := .battlefield, pred := .sameAs .this }))),
+    ("its name and creature type are the last chosen name and creature type",
+      .all #[.setChosenCardName, .setChosenCreatureType]),
+    ("has the last chosen name", .setChosenCardName),
+    ("have the last chosen name", .setChosenCardName),
+    ("is the chosen creature type", .setChosenCreatureType),
+    ("are the chosen creature type", .setChosenCreatureType),
+    ("has all activated and triggered abilities of the exiled card",
+      .copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } true),
+    ("have all activated and triggered abilities of the exiled card",
+      .copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } true),
     ("can't be blocked except by creatures with haste", .applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))),
     ("can't be blocked this turn except by creatures with haste", .applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))),
     ("can't be blocked by creatures without haste", .applyRule (.combat (.cantBeBlockedBy .self (.not (.hasKeyword (.simple .haste)))))),
@@ -140,6 +158,7 @@ private def compoundModVerbSeps : Array (String × String) := #[
   (", and it loses ", "loses"), (", and it becomes ", "becomes"), (", and it is ", "is"),
   (", it gains ", "gains"), (", it has ", "has"), (", it gets ", "gets"),
   (", it loses ", "loses"), (", it becomes ", "becomes"), (", it is ", "is"),
+  (", it can't ", "can't"), (", and it can't ", "can't"), (", and its name ", "its name"),
   (" and it gains ", "gains"), (" and it has ", "has"), (" and it gets ", "gets"),
   (" and it loses ", "loses"), (" and it becomes ", "becomes"), (" and it is ", "is")
 ]
@@ -453,6 +472,10 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
           return some (.all (flat ++ #[.loseAllAbilities, .grantKeywords kws]), ctx1)
   if let some exactMod := exactContinuousModMap.get? l then
     return some (exactMod, ctx)
+  if let some mbRest := sl.dropPrefixLow? "must be blocked by " then
+    if let some blkStr := dropSuffixCI? mbRest " if able" then
+      if let some np := parseNounPhrase blkStr then
+        return some (.applyRule (.combat (.mustBeBlockedByMatching .self np.filter.pred)), ctx)
   if let some bpStr := (sl.dropPrefixLow? "can't be blocked until end of turn except by ").orElse
       (fun _ => (sl.dropPrefixLow? "can't be blocked this turn except by ").orElse
         (fun _ => sl.dropPrefixLow? "can't be blocked except by ")) then
@@ -539,6 +562,12 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
   if let some gRest := (sl.dropPrefixLow? "gains ").orElse fun _ =>
       (sl.dropPrefixLow? "gain ").orElse fun _ =>
       (sl.dropPrefixLow? "has ").orElse fun _ => sl.dropPrefixLow? "have " then
+    if lower (cleanClause gRest) == "escape" then
+      return some (.grantEscapeEqualManaCost {}, ctx)
+    if let some (_, afterPlus) := splitFirstUnquotedCI? gRest "the escape cost is equal to its mana cost plus " then
+      if (lower gRest).startsWith "escape" then
+        if let some extraCost := parseCostSpec afterPlus then
+          return some (.grantEscapeEqualManaCost extraCost, ctx)
     if let some res := parseContinuousModGains? qp ctx gRest then
       return some res
   -- `"loses/lose <keywords>"` (including bare `"protection"` / `"ward"` wildcards, e.g. Shay Cormac)

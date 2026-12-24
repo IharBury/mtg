@@ -67,10 +67,14 @@ private theorem mem_of_isConsecutiveIdx :
     · exact List.mem_cons_of_mem x (mem_of_isConsecutiveIdx xs (i + 1) h.2 k (by omega)
         (by simp only [List.length_cons] at h2; omega))
 
+set_option maxRecDepth 2048 in
 private theorem ctorIdx_lt_all_length (ck : CounterKind) :
     ck.ctorIdx < CounterKind.all.length := by
+  have hlen : CounterKind.all.length = 124 := by decide
+  rw [hlen]
   cases ck <;> decide
 
+set_option maxRecDepth 2048 in
 private theorem all_isConsecutiveIdx : isConsecutiveIdx 0 CounterKind.all = true := by
   decide
 

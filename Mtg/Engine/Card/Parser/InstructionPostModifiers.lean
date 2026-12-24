@@ -597,6 +597,17 @@ open Mtg.Engine.OracleNorm
       | _ => steps
     return some { st with steps := steps', idx := idx + 1 }
 
+  -- `"The escape cost is equal to its mana cost plus <cost>."` (`Confession Dial`)
+  if let some extraCostStr := (sl.dropPrefixLow? "the escape cost is equal to its mana cost plus ").orElse
+      (fun _ => sl.dropPrefixLow? "its escape cost is equal to its mana cost plus ") then
+    if let some extraCost := parseCostSpec extraCostStr then
+      match prev with
+      | .installEffect (.applyContinuous dur obj (.grantKeywords #[.escape _] _)) =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.applyContinuous dur obj (.grantEscapeEqualManaCost extraCost))) (by omega), idx := idx + 1 }
+      | .installEffect (.applyContinuous dur obj (.grantEscapeEqualManaCost _)) =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .installEffect (.applyContinuous dur obj (.grantEscapeEqualManaCost extraCost))) (by omega), idx := idx + 1 }
+      | _ => pure ()
+
   -- `"The flashback cost is equal to its mana cost."` / `"Its harmonize cost is equal to its mana cost."`
   if sLow == "the flashback cost is equal to its mana cost" ||
       sLow == "the flashback cost is equal to that card's mana cost" ||
@@ -631,14 +642,21 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .ifCond c (.turn (.extraPhase .combat ac ap fm ua att? true)) .noop) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"Only <pred> can attack during that combat phase."` (`Bumi, Unleashed`)
+  -- `"Only <pred> can attack during that combat phase."` (`Bumi, Unleashed`, `Last Night Together`)
   if let some restOnly := sl.dropPrefixLow? "only " then
     if let some predStr := (dropSuffixCI? restOnly " can attack during that combat phase").orElse
         (fun _ => dropSuffixCI? restOnly " can attack during that combat") then
-      if let some np := parseNounPhrase predStr then
+      let pLow := lower (cleanClause predStr)
+      let atkPred? : Option ObjectPred :=
+        if pLow == "the chosen creatures" || pLow == "those creatures" || pLow == "that creature" ||
+            pLow == "the chosen permanents" || pLow == "those permanents" ||
+            pLow == "permanents that is that object" || pLow == "creatures that is that object" then
+          some (.sameAs (.target (st.ctx.lastTargetSlot?.getD 0)))
+        else (parseNounPhrase predStr).map (·.filter.pred)
+      if let some atkPred := atkPred? then
         match prev with
-        | .turn (.extraPhase .combat ac ap fm u _ uac) =>
-          return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm u (some np.filter.pred) uac)) (by omega), idx := idx + 1 }
+        | .turn (.extraPhase .combat ac ap fm u _ uac mo cnt) =>
+          return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraPhase .combat ac ap fm u (some atkPred) uac mo cnt)) (by omega), idx := idx + 1 }
         | _ => pure ()
 
   -- `"Each of them enters with an additional <ctr> on it."` / `"It enters with an additional <ctr> on it."` (`Aberrant Return`)
@@ -757,6 +775,15 @@ open Mtg.Engine.OracleNorm
         return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .optional w c bound noI mt) (by omega), idx := idx + 1 }
       | _ => pure ()
 
+  -- `"It becomes foretold."` (`The Foretold Soldier`)
+  if sLow == "it becomes foretold" || sLow == "that card becomes foretold" then
+    match prev with
+    | .moveZone obj .exile .exile mods =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with becomesForetold := true }) (by omega), idx := idx + 1 }
+    | .optional w c (.moveZone obj .exile .exile mods) noI mt =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj .exile .exile { mods with becomesForetold := true }) noI mt) (by omega), idx := idx + 1 }
+    | _ => pure ()
+
   -- `"It becomes plotted."` / `"If you do, it becomes plotted."` (`Aven Interrupter`, `Lilah`, `Jace Reawakened`, `Kellan Joins Up`)
   if sLow == "it becomes plotted" || sLow == "if you do, it becomes plotted" ||
       sLow == "if you do, it becomes plotted until end of turn" || sLow == "it becomes plotted until end of turn" ||
@@ -781,8 +808,9 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj (.battlefield u) rsn (patchTreasure mods)) noI mt) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"If it doesn't have suspend, it gains suspend."` (`Doom's Time Platform`, `Kang Prime`)
-  if sLow == "if it doesn't have suspend, it gains suspend" || sLow == "if that card doesn't have suspend, it gains suspend" then
+  -- `"If it doesn't have suspend, it gains suspend."` / `"It gains suspend."` (`Doom's Time Platform`, `Kang Prime`, `Rory Williams`, `The Tenth Doctor`)
+  if sLow == "if it doesn't have suspend, it gains suspend" || sLow == "if that card doesn't have suspend, it gains suspend" ||
+      sLow == "it gains suspend" then
     match prev with
     | .moveZone obj .exile .exile mods =>
       return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantSuspend := true }) (by omega), idx := idx + 1 }
@@ -793,9 +821,9 @@ open Mtg.Engine.OracleNorm
       | _ => pure ()
     | _ => pure ()
 
-  -- `"Put <N> time counters on that card."` after `inspectLibrary (.revealUntil ... exileWhile:=true)` (`Kang Prime`)
+  -- `"Put <N> time counters on that card / it."` after `inspectLibrary (.revealUntil ... exileWhile:=true)` (`Kang Prime`, `The Tenth Doctor`)
   if let some putRest := sl.dropPrefixLow? "put " then
-    if let some ctrStr := dropSuffixCI? putRest " on that card" then
+    if let some ctrStr := (dropSuffixCI? putRest " on that card").orElse (fun _ => dropSuffixCI? putRest " on it") then
       if let some (k, amt) := parseCounterSpec? ctrStr then
         match prev with
         | .player (.inspectLibrary spec) =>
@@ -982,6 +1010,21 @@ open Mtg.Engine.OracleNorm
         | .optional w c (.moveZone obj (.battlefield u) rsn mods) noI mt =>
           return some { st with steps := steps.set j (vj?, .optional w c (.moveZone obj (.battlefield u) rsn { mods with exileIfWouldLeaveBattlefield := true }) noI mt) hj, idx := idx + 1 }
         | _ => pure ()
+
+  -- `"It's a 2/2 Cyberman artifact creature."` / `"They're 2/2 Cyberman artifact creatures."` (CR 708.2 Layer 1b: `Cyber Conversion`, `Missy`, `Death in Heaven`, `Cybership`, `The Cyber-Controller`, `The Moonbase`, `Mondassian Colony Ship`)
+  if sLow == "it's a 2/2 cyberman artifact creature" || sLow == "it is a 2/2 cyberman artifact creature" ||
+      sLow == "it becomes a 2/2 cyberman artifact creature" ||
+      sLow == "they're 2/2 cyberman artifact creatures" || sLow == "they are 2/2 cyberman artifact creatures" then
+    match prev with
+    | .moveZone obj (.battlefield u) rsn mods =>
+      if mods.enterFaceDown then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj (.battlefield u) rsn { mods with enterFaceDown := false, enterFaceDownAsCyberman := true }) (by omega), idx := idx + 1 }
+    | .optional w c (.moveZone obj (.battlefield u) rsn mods) noI mt =>
+      if mods.enterFaceDown then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.moveZone obj (.battlefield u) rsn { mods with enterFaceDown := false, enterFaceDownAsCyberman := true }) noI mt) (by omega), idx := idx + 1 }
+    | .permanent (.turnFaceDown obj false) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .permanent (.turnFaceDown obj true)) (by omega), idx := idx + 1 }
+    | _ => pure ()
 
   -- `"It's a Forest land."` (`Yedora, Grave Gardener`)
   if sLow == "it's a forest land" || sLow == "it is a forest land" then
@@ -1397,6 +1440,16 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some condStr := dropSuffixCI? ifRest ", repeat this process" then
         let cLow := lower (cleanClause condStr)
+        let prevEndsWithFlip : Bool :=
+          match prev with
+          | .player (.flipCoin ..) => true
+          | .seq xs => xs.back?.any (fun | .player (.flipCoin ..) => true | _ => false)
+          | _ => false
+        if (cLow == "you lose the flip" || cLow == "not (you do)") && prevEndsWithFlip then
+          let (vLoop, ctx2) := ctx.allocLoopVar
+          let prefixSteps := (steps.extract 0 (steps.size - 1)).map Prod.snd
+          let stepBody := flattenInstrSeq (prefixSteps.push prev)
+          return some { ctx := ctx2, steps := #[(none, .repeatWhile (.not (.stepSucceeded vLoop)) vLoop stepBody false)], idx := idx + 1 }
         if (cLow == "you win" || cLow == "you win the clash") &&
             (match prev with | .player (.clash ..) => true | _ => false) then
           let (vLoop, ctx2) := ctx.allocLoopVar

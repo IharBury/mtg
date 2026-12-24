@@ -63,6 +63,7 @@ import Mtg.Engine.Catalog.LostCavernsOfIxalan
 import Mtg.Engine.Catalog.JurassicWorldCollection
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
+import Mtg.Engine.Catalog.DoctorWho
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2045,7 +2046,40 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (treasureNabber, "Treasure Nabber"),
   (urborg, "Urborg"),
   (visionsOfGlory, "Visions of Glory"),
-  (wellOfLostDreams, "Well of Lost Dreams")
+  (wellOfLostDreams, "Well of Lost Dreams"),
+  (acesBaseballBat, "Ace's Baseball Bat"),
+  (claraOswald, "Clara Oswald"),
+  (cowardKiller, "Coward"),
+  (cybermenSquadron, "Cybermen Squadron"),
+  (davrosDalekCreator, "Davros, Dalek Creator"),
+  (displacedDinosaurs, "Displaced Dinosaurs"),
+  (dontBlink, "Don't Blink"),
+  (gallifreyFallsNoMore, "Gallifrey Falls"),
+  (humanTimeLordMetaCrisis, "Human–Time Lord Meta-Crisis"),
+  (idrisSoulOfTheTardis, "Idris, Soul of the TARDIS"),
+  (karvanistaLoyalLupari, "Karvanista, Loyal Lupari"),
+  (meTheImmortal, "Me, the Immortal"),
+  (oodSphere, "Ood Sphere"),
+  (outOfTime, "Out of Time"),
+  (psychicPaper, "Psychic Paper"),
+  (riverSong, "River Song"),
+  (singingTowersOfDarillium, "Singing Towers of Darillium"),
+  (tardis, "TARDIS"),
+  (templeOfAtropos, "Temple of Atropos"),
+  (theDoctorsTomb, "The Doctor's Tomb"),
+  (theEighthDoctor, "The Eighth Doctor"),
+  (theFourthDoctor, "The Fourth Doctor"),
+  (theMasterMultiplied, "The Master, Multiplied"),
+  (theMoment, "The Moment"),
+  (thePandorica, "The Pandorica"),
+  (theSeventhDoctor, "The Seventh Doctor"),
+  (theTenthDoctor, "The Tenth Doctor"),
+  (theToymakersTrap, "The Toymaker's Trap"),
+  (theTwelfthDoctor, "The Twelfth Doctor"),
+  (theValeyard, "The Valeyard"),
+  (theWarDoctor, "The War Doctor"),
+  (twiceUponATime, "Twice Upon a Time"),
+  (weepingAngel, "Weeping Angel")
 ].all (fun (c, n) => spotOk c n)
 
 #guard
@@ -2090,6 +2124,20 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := pillarOfTheParuns; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := stonehewerGiant; c.hasSimpleKeyword .vigilance && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := fellBeastsShriek; c.keywords.any (fun | .playtest (.spliceInstantOrSorcery _) => true | _ => false) && c.modellingError?.isNone) &&
-  (let c := theOzolith; c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
+  (let c := theOzolith; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := claraOswald; c.hasSimpleKeyword (.mechanic .doctorsCompanion) && c.rulebreaker? == some .chooseCommanderColor && c.modellingError?.isNone) &&
+  (let c := theTenthDoctor; c.hasSubtype .timeLord && c.hasSubtype .doctor && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := cowardKiller; c.name == "Coward" && c.combinedName == "Coward // Killer" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := gallifreyFallsNoMore; c.name == "Gallifrey Falls" && c.combinedName == "Gallifrey Falls // No More" && c.splitFace.isSome && c.hasSimpleKeyword (.mechanic .fuse) && c.modellingError?.isNone) &&
+  (let c := karvanistaLoyalLupari; c.adventure.any (fun a => a.name == "Lupari Shield") && c.modellingError?.isNone) &&
+  (let c := twiceUponATime; c.adventure.any (fun a => a.name == "Unlikely Meeting") && c.modellingError?.isNone) &&
+  (let c := theValeyard; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := meTheImmortal; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := riverSong; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := theMasterMultiplied; c.hasSimpleKeyword .myriad && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := weepingAngel; c.hasSimpleKeyword .flash && c.hasSimpleKeyword .vigilance && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := psychicPaper; c.isEquipment && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := humanTimeLordMetaCrisis; c.types.contains .phenomenon && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := templeOfAtropos; c.types.contains .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards
