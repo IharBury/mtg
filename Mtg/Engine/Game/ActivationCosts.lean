@@ -34,6 +34,22 @@ def payRemoveIndestructibleCounter (g : Game) (o : GameObject)
     (cause := some (.costPayment .removeCounters p forObject))
   return g.logMsg s!"{oName} loses an indestructible counter"
 
+/-- Whether an active static replacement effect replaces life payments by `p`
+with exiling that many cards from the top of `p`'s library when `p`'s library
+has at least that many cards (CR 614.1a, e.g. Ashiok, Wicked Manipulator). -/
+def hasReplacePayLifeWithExileTop (g : Game) (p : PlayerId) : Bool :=
+  g.battlefieldAndEmblems.any fun o =>
+    let ctrl := (g.controllerOf o).getD o.owner
+    if !g.stillInGame ctrl then false
+    else
+      let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        match ab with
+        | .replacement cond? (.replacePayLifeWithExileTop who) =>
+          cond?.all (EvalExpr.evalCondition g env) &&
+            EvalExpr.matchesPlayerFilter g env who p
+        | _ => false
+
 /-- Pay `n` life as a cost (CR 118.3b / 119.4 / 119.8). Payment of life is not damage. -/
 def payLifeCost (g : Game) (p : PlayerId) (n : Nat)
     (forObject : Option ObjectId := none)
@@ -50,6 +66,20 @@ def payLifeCost (g : Game) (p : PlayerId) (n : Nat)
   let effCause :=
     g.resolveOptionalCause cause (fallbackCtrl := some p)
       (defaultCause := .costPayment .life p forObject)
+  -- CR 614.1a / WOE rulings 020–021, 113 (Ashiok, Wicked Manipulator): if `p` would pay
+  -- `n` life while their library has at least `n` cards, exile the top `n` cards instead.
+  if g.hasReplacePayLifeWithExileTop p && pl.library.size ≥ n then
+    let g1 := g.withBatch (some effCause) fun g0 => Id.run do
+      let mut cur := g0
+      for _ in [0:n] do
+        match (cur.findPlayer? p).bind (·.library.back?) with
+        | some topId =>
+          let (cur', _) := cur.move topId .exile none
+            (verb := some .exile) (actor := some p) (cause := some effCause)
+          cur := cur'
+        | none => pure ()
+      return cur
+    return g1.logMsg s!"{pl.name} exiles the top {n} card(s) of their library instead of paying {n} life"
   let (lossAmt, lossCause) := g.replaceLifeLossAmount p n effCause
   return (g.record (GameEvent.life g.turnNumber p lossAmt false false false
     (cause := lossCause))).logMsg

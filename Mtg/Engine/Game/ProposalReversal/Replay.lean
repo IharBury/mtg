@@ -632,7 +632,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
     let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
     let pe' : PermanentEvent :=
       match pe with
-      | .tapped eo d => .tapped (remapProposalEventObj ro eo) d
+      | .tapped eo d a => .tapped (remapProposalEventObj ro eo) d a
       | .untapped eo => .untapped (remapProposalEventObj ro eo)
       | .phasedOut eo i => .phasedOut (remapProposalEventObj ro eo) i
       | .phasedIn eo i => .phasedIn (remapProposalEventObj ro eo) i

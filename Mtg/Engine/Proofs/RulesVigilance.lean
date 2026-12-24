@@ -49,14 +49,14 @@ namespace Game
 /-- Whether `e` is a `PermanentEvent.tapped` rules event for object `id` (CR 603.2e / 508.1f). -/
 def isTappedEventFor (id : ObjectId) (e : GameEvent) : Bool :=
   match e.change with
-  | .rules (.permanent (.tapped eo _)) => eo.id == some id
+  | .rules (.permanent (.tapped eo _ _)) => eo.id == some id
   | _ => false
 
 /-- Whether `e` is a declare-attackers turn-based `PermanentEvent.tapped` rules event for `id`
 (CR 508.1f: cause is `.turnBased .declareAttackers`, never a `.costPayment`). -/
 def isDeclareAttackersTapEventFor (id : ObjectId) (e : GameEvent) : Bool :=
   match e with
-  | .rules _ (.permanent (.tapped eo _)) (.turnBased .declareAttackers) _ => eo.id == some id
+  | .rules _ (.permanent (.tapped eo _ _)) (.turnBased .declareAttackers) _ => eo.id == some id
   | _ => false
 
 /-- Whether `e` is a declare-attackers `PermanentEvent.exerted` rules event for `id`
@@ -480,16 +480,17 @@ private def TappedStepOk (g g0 g1 : Game) (o : GameObject)
       (g1.objects[k]'(hlay1.size ▸ hk)).status.tapped = true)
 
 private theorem record_tapped_openBatch_props (g : Game) (o : GameObject) (during : Bool)
-    (bid : BatchId) (bc? : Option EventCause) (hbatch : g.currentBatch = some (bid, bc?)) :
+    (bid : BatchId) (bc? : Option EventCause) (hbatch : g.currentBatch = some (bid, bc?))
+    (actor : Option PlayerId := none) :
     let e := GameEvent.tapped g.turnNumber (g.snapshot o) true during
-      (cause := .turnBased .declareAttackers)
+      (cause := .turnBased .declareAttackers) (actor := actor)
     ∃ hlay : SameObjLayout g (g.record e),
       EventsPrefix g (g.record e) ∧
       (g.record e).currentBatch = some (bid, bc?) ∧
       (g.record e).events.size = g.events.size + 1 ∧
       (∀ (hi : g.events.size < (g.record e).events.size),
         (g.record e).events[g.events.size]'hi =
-          GameEvent.rules g.turnNumber (.permanent (.tapped (g.snapshot o) during))
+          GameEvent.rules g.turnNumber (.permanent (.tapped (g.snapshot o) during actor))
             (.turnBased .declareAttackers) (some bid)) ∧
       (∀ (idx : Nat) (hidx : g.findObjectIdx? o.id = some idx),
         ((g.record e).objects[idx]'(hlay.size ▸ g.findObjectIdx?_lt o.id idx hidx)).status.tapped =
@@ -499,7 +500,7 @@ private theorem record_tapped_openBatch_props (g : Game) (o : GameObject) (durin
       (∀ (k : Nat) (hk : k < g.objects.size), g.objects[k].status.tapped = true →
         ((g.record e).objects[k]'(hlay.size ▸ hk)).status.tapped = true) := by
   intro e
-  let e' : GameEvent := GameEvent.rules g.turnNumber (.permanent (.tapped (g.snapshot o) during))
+  let e' : GameEvent := GameEvent.rules g.turnNumber (.permanent (.tapped (g.snapshot o) during actor))
     (.turnBased .declareAttackers) (some bid)
   let g0 : Game :=
     { g.pushEvent e' with
@@ -527,7 +528,7 @@ private theorem record_tapped_openBatch_props (g : Game) (o : GameObject) (durin
   have hevs0 : g0.events = g.events.push e' := rfl
   have hcb0 : g0.currentBatch = some (bid, bc?) := rfl
   let g1 : Game :=
-    g0.applyRulesEvent (.permanent (.tapped (g.snapshot o) during)) (some g.events.size)
+    g0.applyRulesEvent (.permanent (.tapped (g.snapshot o) during actor)) (some g.events.size)
   have hsnapId : (g.snapshot o).id = some o.id := rfl
   have hfind0 : findEventObjectIdx? g0 (g.snapshot o).id = g.findObjectIdx? o.id := by
     unfold findEventObjectIdx?
@@ -644,14 +645,14 @@ private theorem becomeTapped_openBatch_props (g : Game) (o : GameObject)
   have hbt : g' =
       (g.record (GameEvent.tapped g.turnNumber (g.snapshot o) true
           ((g.controllerOf o).any g.isOnActiveTeam)
-          (cause := .turnBased .declareAttackers))).logMsg s!"{g.name o} becomes tapped" := by
+          (cause := .turnBased .declareAttackers) (actor := g.controllerOf o))).logMsg s!"{g.name o} becomes tapped" := by
     dsimp only [g']
     unfold becomeTapped
     simp only [huntapped, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [hbt]
   obtain ⟨hlay1, hpre1, hcb1, hsz1, hget1, htapTarget1, htapOther1, htapMono1⟩ :=
-    record_tapped_openBatch_props g o ((g.controllerOf o).any g.isOnActiveTeam) bid bc? hbatch
+    record_tapped_openBatch_props g o ((g.controllerOf o).any g.isOnActiveTeam) bid bc? hbatch (actor := g.controllerOf o)
   obtain ⟨hlay2, hpre2, hcb2, htap2, hnoTap2⟩ :=
     logMsg_props _ s!"{g.name o} becomes tapped"
   refine ⟨hlay1.trans hlay2, hpre1.trans hpre2, hcb2.trans hcb1, ?_, ?_, ?_, ?_, ?_⟩
@@ -665,7 +666,7 @@ private theorem becomeTapped_openBatch_props (g : Game) (o : GameObject)
   · have hlt1 : g.events.size <
         (g.record (GameEvent.tapped g.turnNumber (g.snapshot o) true
           ((g.controllerOf o).any g.isOnActiveTeam)
-          (cause := .turnBased .declareAttackers))).events.size := by omega
+          (cause := .turnBased .declareAttackers) (actor := g.controllerOf o))).events.size := by omega
     have hlt2 : g.events.size < _ := Nat.lt_of_lt_of_le hlt1 hpre2.le
     refine ⟨g.events.size, hlt2, Nat.le_refl _, ?_⟩
     rw [hpre2.getEq g.events.size hlt1, hget1 hlt1]
@@ -675,7 +676,7 @@ private theorem becomeTapped_openBatch_props (g : Game) (o : GameObject)
     by_cases hlt1 : i <
         (g.record (GameEvent.tapped g.turnNumber (g.snapshot o) true
           ((g.controllerOf o).any g.isOnActiveTeam)
-          (cause := .turnBased .declareAttackers))).events.size
+          (cause := .turnBased .declareAttackers) (actor := g.controllerOf o))).events.size
     · have hieq : i = g.events.size := by omega
       subst hieq
       rw [hpre2.getEq g.events.size hlt1, hget1 hlt1]

@@ -79,7 +79,7 @@ private def maskAddZoneSpec (m : BatchEventMask) : ZoneEvent → BatchEventMask
     else m
 
 private def maskAddPermanentSpec (m : BatchEventMask) : PermanentEvent → BatchEventMask
-  | .tapped _ _ => { m with hasTap := true }
+  | .tapped _ _ _ => { m with hasTap := true }
   | .untapped _ => { m with hasUntap := true }
   | .transformed _ _ => { m with hasTransform := true }
   | .exerted _ _ => { m with hasExert := true }
@@ -190,7 +190,7 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
           else m
       | .permanent p =>
         match p with
-        | .tapped _ _ => { m with hasTap := true }
+        | .tapped _ _ _ => { m with hasTap := true }
         | .untapped _ => { m with hasUntap := true }
         | .transformed _ _ => { m with hasTransform := true }
         | .exerted _ _ => { m with hasExert := true }
@@ -331,7 +331,7 @@ private theorem maskAddPermanentSpec_preserves_flag (flag : BatchEventMask → B
     (m : BatchEventMask) (p : PermanentEvent) :
     flag (maskAddPermanentSpec m p) = flag m := by
   cases p with
-  | tapped _ _ => exact h1 m
+  | tapped _ _ _ => exact h1 m
   | untapped _ => exact h2 m
   | transformed _ _ => exact h3 m
   | exerted _ _ => exact h4 m

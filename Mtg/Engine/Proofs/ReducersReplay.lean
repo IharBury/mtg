@@ -637,7 +637,7 @@ private theorem applyPermanentEvent_preserves (g : Game) (e : PermanentEvent)
     (evIdx? : Option Nat := none) :
     PreservesStateInv g (g.applyPermanentEvent e evIdx?) := by
   cases e with
-  | tapped _ _ | untapped _ | phasedOut _ _ | phasedIn _ _ =>
+  | tapped _ _ _ | untapped _ | phasedOut _ _ | phasedIn _ _ =>
     exact applyPermanentTapPhaseEvent_preserves g _
   | transformed _ _ | turnedFaceUp _ | turnedFaceDown _ | notedManaType _ _
   | exerted _ _ | exertCleared _ _ | chosenCopyName _ _

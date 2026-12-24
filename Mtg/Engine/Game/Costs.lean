@@ -268,7 +268,7 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
     freeSelf
     omnipresent }
 
-/-- Generic cost reduction from temporary this-turn type/supertype and next-spell discounts. -/
+/-- Generic cost reduction from temporary this-turn type/supertype/predicate and next-spell discounts. -/
 def thisTurnSpellCostReduction (g : Game) (caster : PlayerId)
     (faceTypes : Array CardType) (faceSups : Array Supertype)
     (card? : Option GameObject := none) : Nat :=
@@ -276,6 +276,12 @@ def thisTurnSpellCostReduction (g : Game) (caster : PlayerId)
     if faceTypes.contains ty then acc + n else acc) 0) +
   ((g.supertypeSpellCostLessThisTurn caster).foldl (fun acc (s, n) =>
     if faceSups.contains s then acc + n else acc) 0) +
+  ((g.spellsCostLessThisTurn caster).foldl (fun acc (pred, n) =>
+    let ok :=
+      match pred with
+      | .anyObject => true
+      | _ => card?.any (fun c => EvalExpr.evalObjectPred g { controller := caster } (.live c) pred)
+    if ok then acc + n else acc) 0) +
   ((g.nextSpellCostLessThisTurn caster).foldl (fun acc (pred, n) =>
     let ok :=
       match pred with
@@ -290,6 +296,7 @@ def applyCastCostReductions (g : Game) (card : GameObject) (face : CardDef)
   let caster := caster?.getD (card.controller.getD card.owner)
   let cardForCaster :=
     if card.controller.isSome then card else { card with controller := some caster }
+  let spellForPred := { cardForCaster with printed := face }
   let start :=
     match card.chosenX with
     | none => start
@@ -298,7 +305,7 @@ def applyCastCostReductions (g : Game) (card : GameObject) (face : CardDef)
   let (faceTypes, faceSups, _) := g.faceCdaCharacteristics cardForCaster face
   let afterColOnly := mods.coloredOnlyManaReds.foldl (fun acc r => acc.reduceColoredOnly r) start
   let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) afterColOnly
-  afterManaReds.reduceGeneric (mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some cardForCaster))
+  afterManaReds.reduceGeneric (mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some spellForPred))
 
 /-- True when `caster` may spend mana of any type to cast `card` as `face` via
 `origPerm`, a linked-exile static permission, or a static any-type mana ability

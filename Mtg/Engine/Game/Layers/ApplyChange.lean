@@ -444,7 +444,7 @@ def applyRulesEvent (g : Game) (r : RulesEvent) (evIdx? : Option Nat := none) : 
     | .layered _ (.control _) _ | .layered _ (.copy _) _ => true
     | _ => false
   | .rules (.zone _) => hasLayer2Ctrl
-  | .rules (.permanent (.tapped _ _))
+  | .rules (.permanent (.tapped _ _ _))
   | .rules (.permanent (.untapped _))
   | .rules (.permanent (.phasedOut _ _))
   | .rules (.permanent (.phasedIn _ _))

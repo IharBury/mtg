@@ -696,10 +696,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p (.cantPlayFromZone z cardPred) dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't play cards from {zName}") g
-    | .spendManaAsAnyColor who fromCol? forThis spellPred? anyType =>
+    | .spendManaAsAnyColor who fromCol? forThis spellPred? anyType abSrcPred? =>
       let forSrc? := if forThis then env.sourceId else none
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        g.createEffect (.playerRule p (.spendManaAsAnyColor fromCol? forSrc? spellPred? anyType) dur) (cause := some cause)) g
+        g.createEffect (.playerRule p (.spendManaAsAnyColor fromCol? forSrc? spellPred? anyType abSrcPred?) dur) (cause := some cause)) g
     | .lifeTotalCantChange who =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         let r : PlayerRule := match dur with | .untilEndOfTurn => .lifeLocked | _ => .lifeCantChange
@@ -1147,7 +1147,11 @@ termination_by p => sizeOf p
         match pred with
         | .hasType ty => pids.foldl (fun g p => g.grantTypeCostLessThisTurn p ty n) g
         | .hasSupertype sup => pids.foldl (fun g p => g.grantSupertypeCostLessThisTurn p sup n) g
-        | _ => g
+        | _ =>
+          if n == 0 then g
+          else
+            pids.foldl (fun g p =>
+              g.createEffect (.playerRule p (.spellsCostLess pred n) dur) (cause := some cause)) g
     | .spells who pred _ _ _, .alternativeFree =>
       let chosenTy? :=
         (ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCardType))

@@ -599,6 +599,19 @@ def modesChosenCount (events : Array GameEvent) (spell : ObjectId) : Nat :=
 def wasKicked (events : Array GameEvent) (spell : ObjectId) : Bool :=
   timesKicked events spell > 0
 
+/-- `spell` (or the spell it resolved from / was copied from on the stack) was bargained
+(CR 702.166b / 707.10 / 400.7d). Copies of permanents created on the battlefield
+were not bargained (WOE ruling 102). -/
+def wasBargained (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == spell || obj == sid || obj == root) &&
+        costs.any (fun | .bargain _ => true | _ => false)
+    | _ => false
+
 /-- `spell` was cast with its Entwine cost paid (or copied from an entwined spell,
 CR 702.42a–b / 707.10 / 400.7d). -/
 def wasEntwined (events : Array GameEvent) (spell : ObjectId) : Bool :=

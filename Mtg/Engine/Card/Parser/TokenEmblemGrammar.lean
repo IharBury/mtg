@@ -467,8 +467,12 @@ def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   | "heartwood" => some .heartwood
   | "powerstone" => some .powerstone
   | "shard" => some .shard
+  | "cursed role" => some .cursedRole
   | "monster role" => some .monsterRole
   | "royal role" => some .royalRole
+  | "sorcerer role" => some .sorcererRole
+  | "wicked role" => some .wickedRole
+  | "young hero role" => some .youngHeroRole
   | "questing role" => some .questingRole
   | _ => none
 

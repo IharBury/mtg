@@ -669,19 +669,35 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | .all ps => if ps.contains .isCard then cp else .all (ps.push .isCard)
         | p => if p == .isCard then p else .all #[p, .isCard]
       s!"{w} {pluralVerb who "discards" "discard"} {subjPhrase ctx cpWithCard}{ftS}"
-  | .becomesTapped subj yt ft ck? =>
+  | .becomesTapped subj yt ft ck? byP? =>
     let batch := grouping == .oncePerBatch
-    let s :=
-      if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
-      else subjPhrase ctx subj
-    let base := if batch then s!"{s} become tapped" else s!"{s} becomes tapped"
-    let base :=
-      match ck? with
-      | some .teamwork => s!"{base} to pay a teamwork cost"
-      | _ => base
-    let base := if yt then s!"{base} during your turn" else base
-    if ft then s!"{base}, if it's the first time that creature has become tapped this turn"
-    else base
+    match byP? with
+    | some pf =>
+      let whoS := if pf == .you then "you tap" else s!"{playerClause ctx pf} taps"
+      let subjS :=
+        if batch then s!"one or more untapped {subjPhrase ctx subj (plural := true)}"
+        else
+          let sp := subjPhrase ctx subj
+          let stripped :=
+            if sp.startsWith "an " then sp.drop 3 |>.copy
+            else if sp.startsWith "a " then sp.drop 2 |>.copy
+            else sp
+          s!"an untapped {stripped}"
+      let base := s!"{whoS} {subjS}"
+      let base := if yt then s!"{base} during your turn" else base
+      if ft then s!"{base} for the first time each turn" else base
+    | none =>
+      let s :=
+        if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
+        else subjPhrase ctx subj
+      let base := if batch then s!"{s} become tapped" else s!"{s} becomes tapped"
+      let base :=
+        match ck? with
+        | some .teamwork => s!"{base} to pay a teamwork cost"
+        | _ => base
+      let base := if yt then s!"{base} during your turn" else base
+      if ft then s!"{base}, if it's the first time that creature has become tapped this turn"
+      else base
   | .becomesUntapped subj duringYourUntapStep =>
     if duringYourUntapStep && grouping == .oncePerBatch then
       match subj with
@@ -951,14 +967,18 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} become {tagS}{ftS}"
     else
       s!"{subjPhrase ctx s} becomes {tagS}{ftS}"
-  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? minAmt? eqTough =>
+  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? minAmt? eqTough singleTgt? =>
     let dmg :=
       if combatOnly then "combat damage"
       else if noncombatOnly then "noncombat damage"
       else "damage"
     let turnS := if duringYourTurn then " during your turn" else ""
     let eqToughS := if eqTough then " equal to that creature's toughness" else ""
-    if let (some n, .perSourceInBatch) := (exactAmt?, grouping) then
+    if let some tgtP := singleTgt? then
+      let s := subjPhrase ctx src
+      let tgtS := toOracleStr tgtP { ctx with plural := false, capitalize := false }
+      s!"{s} that targets only a single {tgtS} deals {dmg} to that {tgtS}{turnS}"
+    else if let (some n, .perSourceInBatch) := (exactAmt?, grouping) then
       let srcS :=
         if src == .controlledBy .you then "a source you control"
         else subjPhrase ctx src
@@ -1568,7 +1588,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       .turnedFaceUp (.sameAs .this) none =>
       s!"{ctx.selfRef} enters or is turned face up"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none none,
-      .becomesTapped (.sameAs .this) false false none =>
+      .becomesTapped (.sameAs .this) false false none none =>
       s!"{ctx.selfRef} enters or becomes tapped"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none none,
       .becomesDesignation (.sameAs .this) .monstrous =>

@@ -210,6 +210,9 @@ namespace ProposedSpell
   | .casualtyAnnounced v => { p with casualtyAnnounced := v }
   | .casualtyPendingIdx n => { p with casualtyPendingIdx := n }
   | .casualtySacrificeIds ids => { p with casualtySacrificeIds := ids }
+  | .bargained v => { p with bargained := v }
+  | .bargainAnnounced v => { p with bargainAnnounced := v }
+  | .bargainSacrificeId v => { p with bargainSacrificeId := v }
   | .timesConspire n => { p with timesConspire := n }
   | .conspireAnnounced v => { p with conspireAnnounced := v }
   | .conspirePendingIdx n => { p with conspirePendingIdx := n }
@@ -237,7 +240,7 @@ namespace ProposedSpell
 @[noinline] private def applyChangeExtraCosts (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .timesReplicate _ | .replicateAnnounced _ | .timesCasualty _ | .casualtyAnnounced _
-  | .casualtyPendingIdx _ | .casualtySacrificeIds _ | .timesConspire _
+  | .casualtyPendingIdx _ | .casualtySacrificeIds _ | .bargained _ | .bargainAnnounced _ | .bargainSacrificeId _ | .timesConspire _
   | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _ =>
     applyChangeExtraCostsA p c
   | _ => applyChangeExtraCostsB p c
@@ -441,6 +444,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .kicked _ | .kickerAnnounced _ | .kickerNextIdx _ | .kickedCosts _ | .timesKicked _ | .asPrototyped _ | .timesSquad _
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
   | .timesCasualty _ | .casualtyAnnounced _ | .casualtyPendingIdx _ | .casualtySacrificeIds _
+  | .bargained _ | .bargainAnnounced _ | .bargainSacrificeId _
   | .timesConspire _ | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _
   | .needsBlight _ | .optionalBlightAnnounced _
   | .needsBeholdCount _ | .needsBeholdExile _ | .needsBeholdChosen _

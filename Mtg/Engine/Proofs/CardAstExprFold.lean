@@ -100,7 +100,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   apply step_if h.trans (foldObjectRef_rel h acc cp.objRef)
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
-  | wasKicked _ | wasKickedWith _ _ | offspringPaid _ | giftPromised _ | impendingPaid _ | teamworkPaid _
+  | wasKicked _ | wasKickedWith _ _ | wasBargained _ | offspringPaid _ | giftPromised _ | impendingPaid _ | teamworkPaid _
   | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | selfAltCostPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _ | flashbackPaid _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _
@@ -323,7 +323,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
     | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
     | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasNonbasicLandType
-    | .couldBeTargetedByTriggerSpell _ | .hasActivatedAbility => exact h.refl _
+    | .couldBeTargetedByTriggerSpell _ | .hasActivatedAbility | .hasAdventure => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
     | .hasCardTypeFromStep v => exact h.onVar v _
     | .hasColor cr => exact foldColorRef_rel h _ cr

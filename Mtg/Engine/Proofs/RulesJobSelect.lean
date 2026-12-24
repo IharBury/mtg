@@ -241,7 +241,7 @@ private def maskAddZoneSpecJs (m : BatchEventMask) : ZoneEvent → BatchEventMas
     else m
 
 private def maskAddPermanentSpecJs (m : BatchEventMask) : PermanentEvent → BatchEventMask
-  | .tapped _ _ => { m with hasTap := true }
+  | .tapped _ _ _ => { m with hasTap := true }
   | .untapped _ => { m with hasUntap := true }
   | .transformed _ _ => { m with hasTransform := true }
   | .exerted _ _ => { m with hasExert := true }

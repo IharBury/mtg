@@ -64,6 +64,7 @@ import Mtg.Engine.Catalog.JurassicWorldCollection
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
 import Mtg.Engine.Catalog.DoctorWho
+import Mtg.Engine.Catalog.WildsOfEldraine
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2079,7 +2080,39 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (theValeyard, "The Valeyard"),
   (theWarDoctor, "The War Doctor"),
   (twiceUponATime, "Twice Upon a Time"),
-  (weepingAngel, "Weeping Angel")
+  (weepingAngel, "Weeping Angel"),
+  (agathaOfTheVileCauldron, "Agatha of the Vile Cauldron"),
+  (agathasSoulCauldron, "Agatha's Soul Cauldron"),
+  (ashiokWickedManipulator, "Ashiok, Wicked Manipulator"),
+  (backForSeconds, "Back for Seconds"),
+  (belunaGrandsquall, "Beluna Grandsquall"),
+  (beseechTheMirror, "Beseech the Mirror"),
+  (braveTheWilds, "Brave the Wilds"),
+  (breakTheSpell, "Break the Spell"),
+  (candyGrapple, "Candy Grapple"),
+  (curseOfTheWerefox, "Curse of the Werefox"),
+  (faerieSlumberParty, "Faerie Slumber Party"),
+  (farsightRitual, "Farsight Ritual"),
+  (feralEncounter, "Feral Encounter"),
+  (hyldaOfTheIcyCrown, "Hylda of the Icy Crown"),
+  (iceOut, "Ice Out"),
+  (imodaneThePyrohammer, "Imodane, the Pyrohammer"),
+  (johannApprenticeSorcerer, "Johann, Apprentice Sorcerer"),
+  (lichKnightsConquest, "Lich-Knights' Conquest"),
+  (notDeadAfterAll, "Not Dead After All"),
+  (rowanScionOfWar, "Rowan, Scion of War"),
+  (sharaeOfNumbingDepths, "Sharae of Numbing Depths"),
+  (solitarySanctuary, "Solitary Sanctuary"),
+  (specterOfMortality, "Specter of Mortality"),
+  (talionTheKindlyLord, "Talion, the Kindly Lord"),
+  (tangledColony, "Tangled Colony"),
+  (theEnd, "The End"),
+  (thunderousDebut, "Thunderous Debut"),
+  (torchTheTower, "Torch the Tower"),
+  (virtueOfKnowledge, "Virtue of Knowledge"),
+  (virtueOfStrength, "Virtue of Strength"),
+  (willScionOfPeace, "Will, Scion of Peace"),
+  (yennaRedtoothRegent, "Yenna, Redtooth Regent")
 ].all (fun (c, n) => spotOk c n)
 
 #guard
@@ -2138,6 +2171,24 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := weepingAngel; c.hasSimpleKeyword .flash && c.hasSimpleKeyword .vigilance && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := psychicPaper; c.isEquipment && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
   (let c := humanTimeLordMetaCrisis; c.types.contains .phenomenon && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
-  (let c := templeOfAtropos; c.types.contains .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
+  (let c := templeOfAtropos; c.types.contains .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := agathasSoulCauldron; c.staticAbilities.size == 2 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ashiokWickedManipulator; c.isPlaneswalker && c.staticAbilities.size == 1 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := beseechTheMirror; c.hasBargain && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := braveTheWilds; c.hasBargain && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := iceOut; c.hasBargain && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := torchTheTower; c.hasBargain && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := beanstalkWurm; c.adventure.any (fun a => a.name == "Plant Beans") && c.modellingError?.isNone) &&
+  (let c := belunaGrandsquall; c.adventure.any (fun a => a.name == "Seek Thrills") && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := virtueOfStrength; c.adventure.any (fun a => a.name == "Garenbrig Growth") && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := virtueOfKnowledge; c.adventure.any (fun a => a.name == "Vantress Visions") && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := rowanScionOfWar; c.hasSimpleKeyword .menace && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := willScionOfPeace; c.hasSimpleKeyword .vigilance && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := imodaneThePyrohammer; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := hyldaOfTheIcyCrown; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := sharaeOfNumbingDepths; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := solitarySanctuary; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := talionTheKindlyLord; c.hasSimpleKeyword .flying && !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := yennaRedtoothRegent; c.activatedAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

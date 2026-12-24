@@ -298,7 +298,10 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .loseLife who _ fromCtrl? _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     f.foldOption f.expr.foldPlayerFilter acc fromCtrl?
-  | .becomesTapped subj _ _ _ | .becomesUntapped subj _ | .phasesOut subj | .phasesIn subj
+  | .becomesTapped subj _ _ _ byP? =>
+    let acc := f.expr.foldObjectPred acc subj
+    f.foldOption f.expr.foldPlayerFilter acc byP?
+  | .becomesUntapped subj _ | .phasesOut subj | .phasesIn subj
   | .blocks subj | .becomesBlocked subj _ | .exerts subj
   | .connives subj | .evolves subj | .trains subj | .mutates subj | .attacksWithGreaterPower subj
   | .becomesDesignation subj _ _ | .becomesPlotted subj
@@ -337,7 +340,11 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .attacks att tgt _ _ _ _ _ _ | .attackersUnblocked att tgt =>
     let acc := f.expr.foldObjectPred acc att
     if f.sc acc then acc else f.foldAttackTargetFilter acc tgt
-  | .damageDealt src rec _ _ _ _ _ _ | .excessDamageDealt src rec _ =>
+  | .damageDealt src rec _ _ _ _ _ _ singleTgt? =>
+    let acc := f.expr.foldObjectPred acc src
+    let acc := if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
+    f.foldOption f.expr.foldObjectPred acc singleTgt?
+  | .excessDamageDealt src rec _ =>
     let acc := f.expr.foldObjectPred acc src
     if f.sc acc then acc else f.expr.foldRecipientFilter acc rec
   | .castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ _ _ _ =>
@@ -416,9 +423,10 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .cantPlayFromZone w _ p =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
-  | .spendManaAsAnyColor w _ _ sp? _ =>
+  | .spendManaAsAnyColor w _ _ sp? _ abSrc? =>
     let acc := f.expr.foldPlayerFilter acc w
-    f.foldOption f.expr.foldObjectPred acc sp?
+    let acc := f.foldOption f.expr.foldObjectPred acc sp?
+    f.foldOption f.expr.foldObjectPred acc abSrc?
   | .hexproof w q? =>
     let acc := f.expr.foldPlayerFilter acc w
     f.foldOption f.foldQualityFilter acc q?
@@ -1162,9 +1170,13 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .discardToLibraryTop w _ _
   | .winOnEmptyLibraryDraw w | .skipEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
-  | .modifyProliferate w _ | .replaceLearnReturnSelf w _ | .multiplyTappedMana w _
+  | .modifyProliferate w _ | .replaceLearnReturnSelf w _
+  | .replacePayLifeWithExileTop w
   | .replaceLifeLossWithLinkedShield w | .replaceCoinFlipWithD20 w | .replaceD20WithCoinFlip w =>
     f.expr.foldPlayerFilter acc w
+  | .multiplyTappedMana w _ sp? =>
+    let acc := f.expr.foldPlayerFilter acc w
+    f.foldOption f.expr.foldObjectPred acc sp?
   | .exileInsteadOfGraveyard w _ _ pred _ =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc pred

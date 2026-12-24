@@ -932,7 +932,7 @@ private def mkThreePlayer18 (_seed : UInt64 := 0) : Game := miniThreePlayer
       g.becomeTapped (g.object! hId) (cause := some fallbackCause)
   let tappedCauses := (gIso.events.extract preIdx gIso.events.size).filterMap fun e =>
     match e.change with
-    | .rules (.permanent (.tapped eo _)) => eo.id.map (·, e.cause?)
+    | .rules (.permanent (.tapped eo _ _)) => eo.id.map (·, e.cause?)
     | _ => none
   let nestedCauseIsoOk : Bool :=
     tappedCauses == #[(bId, some innerCause), (hId, some fallbackCause)] &&
@@ -1219,7 +1219,7 @@ private def gZmPaid : Game := mustApply (mustApply gZm0 me (.activate zmId 0)) m
     gCrPaid.stack.size == 1 &&
     gCrPaid.events.any (fun e =>
       match e.change, e.cause? with
-      | .rules (.permanent (.tapped eo _)), some (.costPayment .crew p _) => eo.id == some pilotId && p == me
+      | .rules (.permanent (.tapped eo _ _)), some (.costPayment .crew p _) => eo.id == some pilotId && p == me
       | _, _ => false)
   let crewDeclineBlocked : Bool := !(gCrAsk.apply me .decline).isOk
   let crewDecOk : Bool :=

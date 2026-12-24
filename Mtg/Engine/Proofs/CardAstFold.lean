@@ -361,7 +361,10 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | loseLife who _ fromCtrl? _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc who)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ fromCtrl?)
-  | becomesTapped subj _ _ _ | becomesUntapped subj _ | phasesOut subj | phasesIn subj | becomesDesignation subj _ _ | becomesPlotted subj
+  | becomesTapped subj _ _ _ byP? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byP?)
+  | becomesUntapped subj _ | phasesOut subj | phasesIn subj | becomesDesignation subj _ _ | becomesPlotted subj
   | blocks subj | becomesBlocked subj _ | connives subj | evolves subj | trains subj | mutates subj
   | attacksWithGreaterPower subj | exerts subj
   | spellCountered subj | stackObjectResolves subj | abilityTriggers subj _
@@ -394,7 +397,10 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
     exact step_if h.expr.trans h1 (ExprFold.foldObjectPred_rel h.expr _ subj)
   | attacks att tgt _ _ _ _ _ | attackersUnblocked att tgt =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (foldAttackTargetFilter_rel h _ tgt)
-  | damageDealt src rec _ _ _ _ | excessDamageDealt src rec _ =>
+  | damageDealt src rec _ _ _ _ _ _ singleTgt? =>
+    have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc src) (ExprFold.foldRecipientFilter_rel h.expr _ rec)
+    exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ singleTgt?)
+  | excessDamageDealt src rec _ =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc src) (ExprFold.foldRecipientFilter_rel h.expr _ rec)
   | castSpell caster sp _ manaSpent? _ _ tgt? _ duringTurnOf? _ _ _ _ _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc caster) (ExprFold.foldObjectPred_rel h.expr _ sp)
@@ -476,9 +482,10 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldObjectPred_rel h.expr _ p)
   | maxHandSizeExpr w lim =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ lim)
-  | spendManaAsAnyColor w _ _ sp? _ =>
-    exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
+  | spendManaAsAnyColor w _ _ sp? _ abSrc? =>
+    have h1 := h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ sp?)
+    exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ abSrc?)
   | hexproof w q? =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (foldQualityFilter_rel h) _ q?)
@@ -1294,7 +1301,11 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | entersExilingCardsForCounters zs pred maxCnt _ _ _ =>
     have h1 := step_sc h (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ pred)
     exact step_if h.expr.trans h1 (ExprFold.foldValueExpr_rel h.expr _ maxCnt)
-  | multiplyTappedMana w _ | modifyPlayerCounters w _ _ _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | multiplyTappedMana w _ sp? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ sp?)
+  | modifyPlayerCounters w _ _ _ | replacePayLifeWithExileTop w =>
+    exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | exileIfNotCast sc | asEntersExileTwoCopyAndCounters sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | replaceTappedMana p _ | preventDamageFrom p _ | asEntersExileAsBackFace _ p _ _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc p

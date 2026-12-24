@@ -695,7 +695,17 @@ def castFaceHasLegalTarget (g : Game) (p : PlayerId) (c : CardDef)
         !e'.requiresTarget || e'.allowsZeroTargets || g.effectHasEnoughTargets p e' sourceId
       | none => false
   unkickedOk || g.kickedFaceHasLegalTarget p c tcs sourceId ||
-    g.giftFaceHasLegalTarget p c tcs sourceId || overloadOk || cleaveOk
+    g.giftFaceHasLegalTarget p c tcs sourceId ||
+    g.bargainFaceHasLegalTarget p c tcs sourceId || overloadOk || cleaveOk
+
+/-- Permanents `p` controls eligible to be sacrificed for Bargain (CR 702.166a:
+artifact, enchantment, or token, not excluded or prevented from being sacrificed). -/
+def bargainSacrificeCandidates (g : Game) (p : PlayerId)
+    (excludeIds : Array ObjectId := #[]) : Array ObjectId :=
+  ((g.permanentsOf p).filter fun perm =>
+    !excludeIds.contains perm.id &&
+      !g.cantSacrificeObject p perm &&
+      (g.isArtifact perm || g.isEnchantment perm || perm.printed.isToken)).map (·.id)
 
 /-- Characteristics of a face-down Morph spell on the stack (CR 702.37a / 708.2a). -/
 def morphSpellFace : CardDef :=

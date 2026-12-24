@@ -120,7 +120,7 @@ private def andurilCreatedTargets := gAnduril2.events.filterMap (fun e =>
   let atkCombatAndTap := gAtk.events.filter (fun e =>
     match e.change with
     | .rules (.combat (.attackersDeclared _ _)) => true
-    | .rules (.permanent (.tapped o _)) => o.id == some bMe.id
+    | .rules (.permanent (.tapped o _ _)) => o.id == some bMe.id
     | _ => false)
   hAfterBecame.status.attacking &&
   allRulesEventsClassified gBecame &&

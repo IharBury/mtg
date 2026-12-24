@@ -102,6 +102,37 @@ def canPaySpellCostWithConvokeImprovise (g : Game) (p : PlayerId)
       (fromHand := fromHand) (excludeIds := excludeIds) (castFromZone := castFromZone) then
     true
   else
+    -- CR 702.166 / 601.2f: if the spell has Bargain and a bargain-gated self cost reduction
+    -- (e.g. *Ice Out*, *Johann's Stopgap*, *Hamlet Glutton*), check whether sacrificing an
+    -- eligible artifact, enchantment, or token makes the bargained cost payable.
+    let bargainPayable : Bool :=
+      if !kws.contains (.simple (.mechanic .bargain)) then false
+      else
+        let selfEnv : EvalEnv := { controller := p, sourceId := some spellObj.id, chosenX := spellObj.chosenX.getD 0 }
+        let (bargainGenRed, bargainManaReds) :=
+          (g.staticAbilities stackDummy).foldl (fun (gRed, mReds) ab =>
+            match ab with
+            | .costModifier (some (.castPred (.wasBargained .this))) .thisSpell (.reduceGeneric amt) =>
+              if !amt.mentionsTarget then (gRed + (EvalExpr.evalValue g selfEnv amt).toNat, mReds)
+              else (gRed, mReds)
+            | .costModifier (some (.castPred (.wasBargained .this))) .thisSpell (.reduceMana mc false) =>
+              (gRed, mReds.push mc)
+            | _ => (gRed, mReds)) (0, (#[] : Array ManaCost))
+        if bargainGenRed == 0 && bargainManaReds.isEmpty then false
+        else
+          let reducedCost :=
+            (bargainManaReds.foldl (fun acc r => acc.reduceByCost r) cost).reduceGeneric bargainGenRed
+          if reducedCost == cost then false
+          else
+            (g.bargainSacrificeCandidates p (excludeIds.push spellObj.id)).any fun candId =>
+              let sacExcl :=
+                match g.findObject? candId with
+                | some perm => if g.hasSubtype perm .treasure then excludeIds.push candId else excludeIds
+                | none => excludeIds
+              g.canPaySpellCostFromSources p spellObj reducedCost
+                (fromHand := fromHand) (excludeIds := sacExcl) (castFromZone := castFromZone)
+    if bargainPayable then true
+    else
     let hasConvoke := KeywordAbility.hasConvoke kws
     let hasImprovise := g.spellHasImprovise face p (spellObj? := some stackDummy)
     let wbCap : Nat :=

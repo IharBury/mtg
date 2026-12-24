@@ -200,6 +200,20 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
       let spellPart := (dropSuffixCI? spellPart0 " this turn").getD spellPart0
       let pred := if lower spellPart == "spells" then .all #[] else parseSpellRulePred spellPart
       return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.castAsThoughFlash .you pred false none false))), false, ctx)
+  -- *Rowan, Scion of War* / *Will, Scion of Peace*: `"spells you cast this turn that are <c1> and/or <c2> cost <amt> less to cast"`
+  if let some afterThat := sl.dropPrefixLow? "spells you cast this turn that are " then
+    if let some (colPart, costPart) := splitFirstUnquotedCI? afterThat " cost " then
+      if let some amtStr := dropSuffixCI? costPart " less to cast" then
+        let colTokens := (colPart.splitOn " and/or ").flatMap (·.splitOn " or ") |>.map cleanClause |>.filter (!·.isEmpty)
+        let cols := colTokens.filterMap parseColorWord?
+        if cols.length == colTokens.length && !cols.isEmpty then
+          let pred : ObjectPred := ObjectPred.orAny (cols.toArray.map fun c => .hasColor (.literal c))
+          let amt : ValueExpr :=
+            if lower (cleanClause amtStr) == "{x}" then .chosenX
+            else match parseManaCost? amtStr with
+              | some mc => ValueExpr.const (Int.ofNat mc.genericCount)
+              | none => (parseValueWithCtx ctx amtStr).getD (.const 1)
+          return some (.installEffect (.applyRule .untilEndOfTurn (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric amt) false)), false, ctx)
   if let some (spellPart, costPart) := sl.splitFirstLow? " spells you cast this turn cost " then
     if let some amtStr := dropSuffixCI? costPart " less to cast" then
       let pred := parseSpellRulePred spellPart

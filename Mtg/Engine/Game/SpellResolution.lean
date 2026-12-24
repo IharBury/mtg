@@ -846,6 +846,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
   -- targets are all illegal doesn't resolve, so none of its effects happen
   -- (rulings 734 / 749). Each target is checked against its own non-skipped slot.
   let kicked := g.wasKicked obj.id
+  let bargained := g.wasBargained obj.id
   let fromGy := g.castFromGraveyard obj.id
   let giftTo := g.giftPromisedTo? obj.id
   let chosenX := g.chosenXOf? obj.id
@@ -863,7 +864,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
     auraTargetsAllIllegal ||
       (g.isInstantOrSorcery obj && !entry.targets.isEmpty &&
         let baseEff? := g.spellEffectOf obj entry.chosenMode entry.extraModes
-          (kicked := kicked) (giftPromised := giftTo.isSome)
+          (kicked := kicked) (giftPromised := giftTo.isSome) (bargained := bargained)
         let effSpecs : Array TargetSpec :=
           (baseEff?.map (·.effectiveTargetSpec)).toArray ++
             obj.splicedEffects.map (·.effectiveTargetSpec)
@@ -890,7 +891,7 @@ partial def runSpellModesAndEmpower (g : Game) (controller : PlayerId)
     let rawModeEffects : Array Effect :=
       if entry.extraModes.isEmpty then
         (g.spellEffectOf obj entry.chosenMode entry.extraModes
-          (kicked := kicked) (giftPromised := giftTo.isSome)).toArray
+          (kicked := kicked) (giftPromised := giftTo.isSome) (bargained := bargained)).toArray
       else
         let evalModes := g.evalSpellModes entry.controller obj
         ((entry.chosenMode.toArray ++ entry.extraModes).qsort (· < ·)).filterMap (evalModes[·]?)

@@ -352,10 +352,18 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
       let eligible := ids.filter fun id =>
         (g.findObject? id).any fun o =>
           let evalO := Game.unmaskExiledForPlay o
+          let bc := g.playBaseCard o
+          let altFaces : Array CardDef :=
+            (bc.adventure.map (·.toCardDef)).toArray ++
+            (bc.omenFace.map (·.toCardDef)).toArray ++
+            (g.modalBackFaceCardDef? o).toArray
+          let anyCastFaceWithinMv (m : Nat) : Bool :=
+            (!g.isLand evalO && g.faceManaValue o none ≤ m) ||
+              altFaces.any (fun f => !f.isLand && g.faceManaValue o (some f) ≤ m)
           isCastableObject o &&
-            (!g.isLand evalO || permSpec.landsAllowed || canMorphObj o) &&
+            (!g.isLand evalO || permSpec.landsAllowed || canMorphObj o || altFaces.any (!·.isLand)) &&
             permSpec.filter?.all (evalCastFilter g env evalO) &&
-            maxMv?.all (fun m => g.faceManaValue o none ≤ m)
+            maxMv?.all anyCastFaceWithinMv
       if permSpec.asFlashback then
         eligible.foldl (fun g id =>
           match g.findObject? id with

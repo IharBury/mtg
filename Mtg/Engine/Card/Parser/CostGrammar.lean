@@ -446,6 +446,17 @@ private def parseExileCostItem? (rest : String) : Option CostItem := Id.run do
     if let some np := parseNounPhrase ("two " ++ xRest) then
       if !np.isTarget then
         return some (.exile (.count .chosenX) np.filter.zones (.filter np.filter.pred) false)
+  if let some oneRest0 := rSl.dropPrefixLow? "one or more " then
+    let (oneRest, explicitZone?) : String × Option ZoneSetSpec :=
+      match dropSuffixCI? oneRest0 " from your graveyard" with
+      | some pre => (pre, some .yourGraveyard)
+      | none =>
+        match dropSuffixCI? oneRest0 " from your hand" with
+        | some pre => (pre, some .yourHand)
+        | none => (oneRest0, none)
+    if let some np := parseNounPhrase ("two " ++ oneRest) then
+      if !np.isTarget then
+        return some (.exile .oneOrMore (explicitZone?.getD np.filter.zones) (.filter np.filter.pred) false)
   let restClean := (rSl.dropSuffixLow? " face up").getD rest
   if let some np := parseNounPhrase restClean then
     if !np.isTarget then

@@ -1132,21 +1132,21 @@ private def canPrintManaSpent : ManaSpentPred → Bool
     let p1 :=
       if firstTimeTap then
         match p with
-        | .becomesTapped subj d _ ck => .becomesTapped subj d true ck
+        | .becomesTapped subj d _ ck byP? => .becomesTapped subj d true ck byP?
         | other => other
       else p
     let p2 :=
       match exactDmgAny? with
       | some n =>
         match p1 with
-        | .damageDealt src rec c nc d none ma eqT => .damageDealt src rec c nc d (some n) ma eqT
+        | .damageDealt src rec c nc d none ma eqT st? => .damageDealt src rec c nc d (some n) ma eqT st?
         | other => other
       | none => p1
     let p2 :=
       match dmgByPred? with
       | some sp =>
         match p2 with
-        | .damageDealt .anyObject rec c nc d ea ma eqT => .damageDealt sp rec c nc d ea ma eqT
+        | .damageDealt .anyObject rec c nc d ea ma eqT st? => .damageDealt sp rec c nc d ea ma eqT st?
         | other => other
       | none => p2
     let p3 :=

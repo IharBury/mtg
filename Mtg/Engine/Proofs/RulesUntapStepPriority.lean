@@ -770,7 +770,10 @@ theorem applyActionFor_untapBlocked_isOk_false {g : Game} (p : PlayerId) (a : Ac
     | _ => rw [hp] at hpend; exact False.elim hpend
   | castAdventure id =>
     simp only [applyActionFor]
-    rw [castSpell_of_untap p id (asAdventure := true) (hstep := hstep)]; rfl
+    cases hp : g.pending with
+    | none | chooseReplacement _ _ | chooseLegend _ _ _ =>
+      dsimp only; rw [castSpell_of_untap p id (asAdventure := true) (hstep := hstep)]; rfl
+    | _ => rw [hp] at hpend; exact False.elim hpend
   | castOmen id =>
     simp only [applyActionFor]
     cases hp : g.pending with

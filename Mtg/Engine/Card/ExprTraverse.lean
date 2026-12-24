@@ -121,7 +121,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .wasKicked _ | .wasKickedWith _ _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
-    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _ | .selfAltCostPaid _ | .flashbackPaid _
+    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _ | .selfAltCostPaid _ | .flashbackPaid _ | .wasBargained _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -158,7 +158,7 @@ def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .basicLandTypeCount o | .cardTypeCount o | .permanentTypeCount o | .subtypeCount _ o | .noncreatureSubtypeCount o | .colorCountAmong o
   | .manaSymbols _ o _ | .castCount _ o | .spellChosenX o
   | .maxSameNameCount o | .maxSharingCreatureType o | .counterKindCount o
-  | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o
+  | .targetCountOf o | .distinctManaValueCount o | .excessDamageDealtThisTurn o | .damageDealtToThisTurn o
   | .distinctExactTwoColorPairs o | .chosenColorsMatchingCount o => some o
   | _ => none
 
@@ -542,6 +542,7 @@ def rebuildValueExprSingleObj (ve : ValueExpr) (o' : ObjectExpr) : ValueExpr :=
   | .targetCountOf _ => .targetCountOf o'
   | .distinctManaValueCount _ => .distinctManaValueCount o'
   | .excessDamageDealtThisTurn _ => .excessDamageDealtThisTurn o'
+  | .damageDealtToThisTurn _ => .damageDealtToThisTurn o'
   | .distinctExactTwoColorPairs _ => .distinctExactTwoColorPairs o'
   | .chosenColorsMatchingCount _ => .chosenColorsMatchingCount o'
   | other => other

@@ -59,7 +59,7 @@ def sourceTappedForCost (g : Game) (sid : ObjectId) (forObject : Option ObjectId
   | some fid =>
     let slice := g.events.extract (min sinceIdx g.events.size) g.events.size
     slice.any fun
-      | .rules _ (.permanent (.tapped snap _)) cause _ =>
+      | .rules _ (.permanent (.tapped snap _ _)) cause _ =>
         snap.id == some sid &&
           match cause.unreplaced with
           | .costPayment .tap _ (some f) => f == fid

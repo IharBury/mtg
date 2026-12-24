@@ -108,7 +108,9 @@ open Mtg.Engine.OracleNorm
       low == "are attacking defending player" then
     some (.combatRole (.attackingPlayer (.triggerPlayer .defendingPlayer)))
   else if low == "'s enchanted by an aura you control" || low == "is enchanted by an aura you control" ||
-      low == "are enchanted by an aura you control" then
+      low == "are enchanted by an aura you control" ||
+      low == "are enchanted by auras you control" || low == "is enchanted by auras you control" ||
+      low == "'s enchanted by auras you control" then
     some (.hasAttachment { zones := .battlefield, pred := .all #[.hasSubtype (.literal .aura), .controlledBy .you] })
   else if low == "aren't enchanted" || low == "isn't enchanted" ||
       low == "are not enchanted" || low == "is not enchanted" then
@@ -143,6 +145,12 @@ open Mtg.Engine.OracleNorm
   else if low == "has a nonbasic land type" || low == "have a nonbasic land type" ||
       low == "had a nonbasic land type" then
     some .hasNonbasicLandType
+  else if low == "has an adventure" || low == "have an adventure" || low == "had an adventure" then
+    some .hasAdventure
+  else if low == "are instant cards, sorcery cards, and/or have an adventure" ||
+      low == "is an instant card, a sorcery card, or has an adventure" ||
+      low == "are instants, sorceries, or have an adventure" then
+    some (.any #[.hasType .instant, .hasType .sorcery, .hasAdventure])
   else if low == "that spell could target" then
     some (.couldBeTargetedByTriggerSpell false)
   else if low == "was dealt damage by this creature this turn" ||

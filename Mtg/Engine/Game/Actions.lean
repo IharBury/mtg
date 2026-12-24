@@ -37,7 +37,10 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
       if spec.acceptCastAlias then g.answerResolutionChoice p (.objects #[id])
       else g.castSpell p id
     | _ => g.castSpell p id
-  | .castAdventure id => g.castSpell p id true
+  | .castAdventure id =>
+    match g.pending with
+    | .resolutionChoice _ (.castDuringResolution ..) => g.castAdventureDuringResolution p id
+    | _ => g.castSpell p id true
   | .castOmen id =>
     match g.pending with
     | .resolutionChoice _ (.castDuringResolution ..) => g.castOmenDuringResolution p id

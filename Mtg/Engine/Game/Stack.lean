@@ -262,6 +262,12 @@ structure ProposedSpell where
   casualtyPendingIdx : Nat := 0
   /-- Creatures chosen at CR 601.2b to sacrifice for casualty at CR 601.2h. -/
   casualtySacrificeIds : Array ObjectId := #[]
+  /-- True when Bargain was announced on this spell (CR 702.166a). -/
+  bargained : Bool := false
+  /-- Bargain choice has been announced (paid or declined, CR 702.166a). -/
+  bargainAnnounced : Bool := false
+  /-- Artifact, enchantment, or token chosen at CR 601.2b to sacrifice for bargain at CR 601.2h. -/
+  bargainSacrificeId : Option ObjectId := none
   /-- Number of conspire instances announced & paid on this spell (CR 702.78a). -/
   timesConspire : Nat := 0
   /-- All conspire instances on this spell have been announced (CR 702.78a). -/

@@ -3782,10 +3782,11 @@ private theorem record_clean_rules_preserves (g : Game) (r : RulesEvent) (cause 
     · exact ⟨h2.trans (flushPendingPfeCheck_preserves_hadAttackersThisCombat g3 g3.hasPendingPfeWork).1,
              (flushPendingPfeCheck_batchMeta g3 g3.hasPendingPfeWork).trans h2bm⟩
 
-private theorem record_tapped_preserves_all (g : Game) (eo : EventObject) (during : Bool) (cause : EventCause) :
-    CombatSlicePreserved g (g.record (.rules g.turnNumber (.permanent (.tapped eo during)) cause none)) ∧
-    batchMeta (g.record (.rules g.turnNumber (.permanent (.tapped eo during)) cause none)) = batchMeta g := by
-  apply record_clean_rules_preserves g (.permanent (.tapped eo during)) cause rfl
+private theorem record_tapped_preserves_all (g : Game) (eo : EventObject) (during : Bool)
+    (cause : EventCause) (actor : Option PlayerId := none) :
+    CombatSlicePreserved g (g.record (.rules g.turnNumber (.permanent (.tapped eo during actor)) cause none)) ∧
+    batchMeta (g.record (.rules g.turnNumber (.permanent (.tapped eo during actor)) cause none)) = batchMeta g := by
+  apply record_clean_rules_preserves g (.permanent (.tapped eo during actor)) cause rfl
   · intro st _
     dsimp only [applyRulesEvent, applyPermanentEvent, applyPermanentTapPhaseEvent]
     split
@@ -3856,9 +3857,18 @@ private theorem becomeTapped_preserves_all (g : Game) (o : GameObject) (cause : 
   · split
     · exact logMsg_preserves_all g _
     · dsimp only [GameEvent.tapped, ↓reduceIte]
-      have ht := record_tapped_preserves_all g (g.snapshot o) ((g.controllerOf o).any g.isOnActiveTeam)
-        (g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o))
-      exact ⟨ht.1.trans (logMsg_preserves_all _ _).1, (logMsg_preserves_all _ _).2.trans ht.2⟩
+      have hcomb : ∀ (act : Option PlayerId),
+          CombatSlicePreserved g ((g.record (GameEvent.tapped g.turnNumber (g.snapshot o) true
+            ((g.controllerOf o).any g.isOnActiveTeam)
+            (g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o)) act)).logMsg s!"{g.name o} becomes tapped") ∧
+          batchMeta ((g.record (GameEvent.tapped g.turnNumber (g.snapshot o) true
+            ((g.controllerOf o).any g.isOnActiveTeam)
+            (g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o)) act)).logMsg s!"{g.name o} becomes tapped") = batchMeta g := by
+        intro act
+        have ht := record_tapped_preserves_all g (g.snapshot o) ((g.controllerOf o).any g.isOnActiveTeam)
+          (g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o)) act
+        exact ⟨ht.1.trans (logMsg_preserves_all _ _).1, (logMsg_preserves_all _ _).2.trans ht.2⟩
+      exact hcomb _
 
 private theorem applyDeclaredAttackerStep_preserves_all (gPreTap g : Game) (p : PlayerId)
     (id : ObjectId) (dest : PlayerId) (pw? : Option GameObject)
@@ -16246,23 +16256,24 @@ private theorem record_rules_noMatch_wt (g : Game) (t : Nat) (r : RulesEvent)
   · simp only [hsup, Bool.false_eq_true, ↓reduceIte]
     exact (congrArg PriorityCheckCore.waitingTriggers (flushPendingPfeCheck_priorityCheckCore g3 g3.hasPendingPfeWork).1).trans hg3Wt
 
-private theorem record_tapped_declMetaEq (g : Game) (eo : EventObject) (onAct : Bool) (c : EventCause) :
-    DeclMetaEq g (g.record (GameEvent.tapped g.turnNumber eo true onAct c)) ∧
+private theorem record_tapped_declMetaEq (g : Game) (eo : EventObject) (onAct : Bool)
+    (c : EventCause) (actor : Option PlayerId := none) :
+    DeclMetaEq g (g.record (GameEvent.tapped g.turnNumber eo true onAct c actor)) ∧
     (g.currentBatch.isSome = true →
-      (g.record (GameEvent.tapped g.turnNumber eo true onAct c)).currentBatch.isSome = true ∧
-      (g.record (GameEvent.tapped g.turnNumber eo true onAct c)).waitingTriggers = g.waitingTriggers) := by
+      (g.record (GameEvent.tapped g.turnNumber eo true onAct c actor)).currentBatch.isSome = true ∧
+      (g.record (GameEvent.tapped g.turnNumber eo true onAct c actor)).waitingTriggers = g.waitingTriggers) := by
   have happly : ∀ (st : Game) (evIdx? : Option Nat),
-      DeclMetaEq st (st.applyRulesEvent (.permanent (.tapped eo onAct)) evIdx?) ∧
-      (st.applyRulesEvent (.permanent (.tapped eo onAct)) evIdx?).currentBatch = st.currentBatch ∧
-      (st.applyRulesEvent (.permanent (.tapped eo onAct)) evIdx?).waitingTriggers = st.waitingTriggers := by
+      DeclMetaEq st (st.applyRulesEvent (.permanent (.tapped eo onAct actor)) evIdx?) ∧
+      (st.applyRulesEvent (.permanent (.tapped eo onAct actor)) evIdx?).currentBatch = st.currentBatch ∧
+      (st.applyRulesEvent (.permanent (.tapped eo onAct actor)) evIdx?).waitingTriggers = st.waitingTriggers := by
     intro st evIdx?
     unfold applyRulesEvent applyPermanentEvent applyPermanentTapPhaseEvent; dsimp only
     split
     · exact ⟨⟨rfl, rfl, setObjectAt_objIdZoneMeta .., rfl, rfl⟩, rfl, rfl⟩
     · exact ⟨DeclMetaEq.refl st, rfl, rfl⟩
-  have hr := record_rules_declMetaEq g g.turnNumber (.permanent (.tapped eo onAct)) c none rfl
+  have hr := record_rules_declMetaEq g g.turnNumber (.permanent (.tapped eo onAct actor)) c none rfl
     (fun st ev => ⟨(happly st ev).1, (happly st ev).2.1⟩)
-  exact ⟨hr.1, fun hs => ⟨hr.2.2 hs, record_rules_inBatch_wt g g.turnNumber (.permanent (.tapped eo onAct)) c none hs rfl (fun st ev => (happly st ev).2.2)⟩⟩
+  exact ⟨hr.1, fun hs => ⟨hr.2.2 hs, record_rules_inBatch_wt g g.turnNumber (.permanent (.tapped eo onAct actor)) c none hs rfl (fun st ev => (happly st ev).2.2)⟩⟩
 
 private theorem record_attackersDeclared_declMetaEq (g : Game) (p : PlayerId)
     (decls : Array (EventObject × AttackTarget)) (c : Option EventCause) :
@@ -16594,12 +16605,25 @@ private theorem applyDeclaredAttackerSteps_declMetaEq (gPreTap g : Game) (p : Pl
     · exact hlogStep s _
     · split
       · exact hlogStep s _
-      · have ht := record_tapped_declMetaEq s (s.snapshot o) ((s.controllerOf o).any s.isOnActiveTeam)
-          (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))
-        have hl := hlogStep (s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
-          ((s.controllerOf o).any s.isOnActiveTeam) (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))))
-          s!"{s.name o} becomes tapped"
-        exact ⟨ht.1.trans hl.1, fun hs => ⟨(hl.2 (ht.2 hs).1).1, (hl.2 (ht.2 hs).1).2.trans (ht.2 hs).2⟩⟩
+      · have hcomb : ∀ (act : Option PlayerId),
+            DeclMetaEq s ((s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
+              ((s.controllerOf o).any s.isOnActiveTeam)
+              (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o)) act)).logMsg s!"{s.name o} becomes tapped") ∧
+            (s.currentBatch.isSome = true →
+              ((s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
+                ((s.controllerOf o).any s.isOnActiveTeam)
+                (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o)) act)).logMsg s!"{s.name o} becomes tapped").currentBatch.isSome = true ∧
+              ((s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
+                ((s.controllerOf o).any s.isOnActiveTeam)
+                (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o)) act)).logMsg s!"{s.name o} becomes tapped").waitingTriggers = s.waitingTriggers) := by
+          intro act
+          have ht := record_tapped_declMetaEq s (s.snapshot o) ((s.controllerOf o).any s.isOnActiveTeam)
+            (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o)) act
+          have hl := hlogStep (s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
+            ((s.controllerOf o).any s.isOnActiveTeam) (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o)) act))
+            s!"{s.name o} becomes tapped"
+          exact ⟨ht.1.trans hl.1, fun hs => ⟨(hl.2 (ht.2 hs).1).1, (hl.2 (ht.2 hs).1).2.trans (ht.2 hs).2⟩⟩
+        exact hcomb _
   have hone : ∀ (s s' : Game) (id : ObjectId) (dest : PlayerId) (pw? : Option GameObject),
       applyDeclaredAttackerStep gPreTap s p id dest pw? exertAttackers = Except.ok s' →
       DeclMetaEq s s' ∧

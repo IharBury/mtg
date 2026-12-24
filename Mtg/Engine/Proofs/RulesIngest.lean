@@ -421,7 +421,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
               | .ownerOfSource, .player d =>
                 (post.stillInGame d && d == pkt.source.owner, none, some d)
               | _, _ => (false, none, none)
-            if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
+            if (recVal.1 && true && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
             else pure (ForInStep.yield matched)
           else pure (ForInStep.yield matched)
         else pure (ForInStep.yield matched)) =
@@ -479,7 +479,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
                       | .ownerOfSource, .player d =>
                         (post.stillInGame d && d == pkt.source.owner, none, some d)
                       | _, _ => (false, none, none)
-                    if (recVal.1 && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
+                    if (recVal.1 && true && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
                     else pure (ForInStep.yield matched)
                   else pure (ForInStep.yield matched)
                 else pure (ForInStep.yield matched)

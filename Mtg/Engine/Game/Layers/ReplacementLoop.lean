@@ -179,6 +179,13 @@ def supertypeSpellCostLessThisTurn (g : Game) (p : PlayerId) : Array (Supertype 
       if q == p && g.durationActive d then some (st, n) else none
     | _ => none
 
+def spellsCostLessThisTurn (g : Game) (p : PlayerId) : Array (ObjectPred × Nat) :=
+  g.activeEffects.filterMap fun (_, s) =>
+    match s with
+    | .playerRule q (.spellsCostLess pred n) d =>
+      if q == p && g.durationActive d then some (pred, n) else none
+    | _ => none
+
 def nextSpellCostLessThisTurn (g : Game) (p : PlayerId) : Array (ObjectPred × Nat) :=
   g.activeEffects.filterMap fun (_, s) =>
     match s with
@@ -293,6 +300,9 @@ def isPreparedSpell (g : Game) (id : ObjectId) : Bool :=
 /-- Whether `id` was kicked (or copied from a kicked spell, CR 707.10 / 400.7d). -/
 def wasKicked (g : Game) (id : ObjectId) : Bool :=
   GameEvent.wasKicked g.events id
+
+def wasBargained (g : Game) (id : ObjectId) : Bool :=
+  GameEvent.wasBargained g.events id
 
 /-- Whether `id` was cast with Buyback paid (or copied from a bought-back spell, CR 702.27a / 707.10 / 400.7d). -/
 def wasBuybackPaid (g : Game) (id : ObjectId) : Bool :=

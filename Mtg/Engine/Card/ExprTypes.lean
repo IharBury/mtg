@@ -412,6 +412,8 @@ inductive MechanicKeyword where
   | phasing
   /-- CR 702.124m: Doctor's companion — you can have two commanders if the other is the Doctor. -/
   | doctorsCompanion
+  /-- CR 702.166a: Bargain — you may sacrifice an artifact, enchantment, or token as you cast this spell. -/
+  | bargain
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -466,13 +468,14 @@ def oracleName : MechanicKeyword → String
   | .haunt => "haunt"
   | .phasing => "phasing"
   | .doctorsCompanion => "Doctor's companion"
+  | .bargain => "bargain"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt, .phasing, .doctorsCompanion
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt, .phasing, .doctorsCompanion, .bargain
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -525,6 +528,7 @@ def ofName? : String → Option MechanicKeyword
   | "haunt" => some .haunt
   | "phasing" => some .phasing
   | "doctor's companion" | "Doctor's companion" => some .doctorsCompanion
+  | "bargain" => some .bargain
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -581,6 +585,7 @@ def displayOffset : MechanicKeyword → Nat
   | .haunt => 46
   | .phasing => 47
   | .doctorsCompanion => 48
+  | .bargain => 49
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -1455,6 +1460,8 @@ inductive CastContextPred where
   | selfAltCostPaid (obj : ObjectRef := .this)
   /-- CR 702.34a: True when `obj` is being cast / was cast using flashback (e.g. Visions of Glory). -/
   | flashbackPaid (obj : ObjectRef := .this)
+  /-- CR 702.166b: True when `obj` was bargained (sacrificed an artifact, enchantment, or token as an additional cost). -/
+  | wasBargained (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1494,6 +1501,7 @@ def objRef : CastContextPred → ObjectRef
   | .cleaveBracketRemoved _ obj => obj
   | .selfAltCostPaid obj => obj
   | .flashbackPaid obj => obj
+  | .wasBargained obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1530,6 +1538,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
   | .selfAltCostPaid obj => .selfAltCostPaid (f obj)
   | .flashbackPaid obj => .flashbackPaid (f obj)
+  | .wasBargained obj => .wasBargained (f obj)
 
 end CastContextPred
 

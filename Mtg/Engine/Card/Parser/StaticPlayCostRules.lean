@@ -687,7 +687,7 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if sl.startsWithLow "once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard." then
     if selfLow.contains "exile it and you gain 2 life" then
       let pred : ObjectPred := .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]]
-      return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard pred true (onceEachTurn := true) (grantDieExileGainLife? := some 2)))]
+      return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard pred true (onceEachTurn := true) (grantDieExileGainLife? := some 2) (duringYourTurnOnly := true)))]
   if let some onceRest := (sl.dropPrefixLow? "once during each of your turns, you may ").orElse
       (fun _ => sl.dropPrefixLow? "once each turn, you may ") then
     let isYourTurnOnly := sl.startsWithLow "once during each of your turns, you may "
@@ -776,7 +776,7 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
               let combined := ObjectPred.andAll (rankObjectPreds #[objPred, gyPred])
               return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard combined landsAllowed
                 (freeCast := isFree) (onceEachTurn := true) (enterCounter? := enterCtr?)
-                (extraCost? := extraCost?) (entersTapped := entersTapped)))]
+                (extraCost? := extraCost?) (duringYourTurnOnly := isYourTurnOnly) (entersTapped := entersTapped)))]
         if zpLow.startsWith "among cards exiled with " || zpLow.startsWith "among cards you own exiled with " then
           let thisTurnOnly := zpLow.endsWith " this turn"
           let objPred? : Option ObjectPred :=
@@ -790,7 +790,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           if let some spPred := objPred? then
             return some #[.ruleModifying none (.play (.mayPlayFrom .you .exile spPred landsAllowed
               (linkedExile := true) (freeCast := isFree) (onceEachTurn := true)
-              (enterCounter? := enterCtr?) (extraCost? := extraCost?) (exiledThisTurnOnly := thisTurnOnly)))]
+              (enterCounter? := enterCtr?) (extraCost? := extraCost?) (exiledThisTurnOnly := thisTurnOnly)
+              (duringYourTurnOnly := isYourTurnOnly)))]
         let (zonesPartNoMv, trailingMvPred?) : String × Option ObjectPred :=
           match splitFirstCI? zonesPart " with mana value " with
           | some (zp, mvStr) =>
@@ -837,7 +838,7 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           let z2? := z2Str?.bind parsePlayZone
           return some #[.ruleModifying none (.play (.mayPlayFrom .you z1 spPred landsAllowed
             (freeCast := isFree) (onceEachTurn := true) (secondZone? := z2?) (enterCounter? := enterCtr?)
-            (extraCost? := extraCost?) (entersTapped := entersTapped)))]
+            (extraCost? := extraCost?) (duringYourTurnOnly := isYourTurnOnly) (entersTapped := entersTapped)))]
         | _, _ => pure ()
   return none
 
@@ -983,6 +984,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
           | other => other
         return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false (some sp) true))]
+  if let some abTail := sl.dropPrefixLow? "you may spend mana as though it were mana of any color to activate abilities of " then
+    if let some np := parseNounPhrase abTail then
+      return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false none false (some np.filter.pred)))]
   if let some spTail := sl.dropPrefixLow? "you may spend mana as though it were mana of any color to cast " then
     if let some stem := dropSuffixCI? spTail " spells" then
       if let some np := parseNounPhrase (stem ++ " spells") then

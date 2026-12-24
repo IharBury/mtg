@@ -287,7 +287,7 @@ structure BatchEventMask where
 
 @[noinline] def BatchEventMask.addPermanentChange (m : BatchEventMask) :
     PermanentEvent → BatchEventMask
-  | .tapped _ _ => { m with hasTap := true }
+  | .tapped _ _ _ => { m with hasTap := true }
   | .untapped _ => { m with hasUntap := true }
   | .transformed _ _ => { m with hasTransform := true }
   | .exerted _ _ => { m with hasExert := true }
@@ -1038,7 +1038,7 @@ control-lost, and counter placement including Saga chapters and plan thresholds
             groupPlayer? := some targetPl, groupSourceId? := none }
     | _ =>
       match pat, e.change with
-      | .becomesTapped subj onlyYourTurn firstTime costKind?, .rules (.permanent (.tapped obj _)) =>
+      | .becomesTapped subj onlyYourTurn firstTime costKind? byPlayer?, .rules (.permanent (.tapped obj _ actor?)) =>
         if !obj.phasedOut then
           let tObj := findTriggerEventObj post obj
           let priorTapped := pre.becameTappedThisTurn tObj.id || tappedBeforeThisIdx.contains tObj.id
@@ -1050,12 +1050,17 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               match e.cause? with
               | some (.costPayment k _ _) => k == ck
               | _ => false
-          if turnOk && firstOk && costOk && board.evalTriggerPred src srcCtrl tObj subj (matchCtx? := matchCtx?) then
+          let actorOk :=
+            byPlayer?.all fun pf =>
+              match actor? with
+              | some act => board.matchTriggerPlayerFilter src srcCtrl pf act (matchCtx? := matchCtx?)
+              | none => false
+          if turnOk && firstOk && costOk && actorOk && board.evalTriggerPred src srcCtrl tObj subj (matchCtx? := matchCtx?) then
             hits := hits.push {
               eventIdx := eIdx, cause := some tObj,
               causeController := (board.controllerOf tObj).orElse (fun _ => obj.controller),
               groupSourceId? := some tObj.id }
-      | .saddlesOrCrews crewPred targetPred duringYourMainPhase, .rules (.permanent (.tapped crewSnap _)) =>
+      | .saddlesOrCrews crewPred targetPred duringYourMainPhase, .rules (.permanent (.tapped crewSnap _ _)) =>
         if !crewSnap.phasedOut then
           let mainOk :=
             !duringYourMainPhase ||
@@ -1572,7 +1577,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
     (limit : TriggerLimit := .unlimited)
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
   match pat with
-  | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? minAmount? equalToToughness =>
+  | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? minAmount? equalToToughness sourceOnlySingleTarget? =>
     if duringYourTurn && !post.isOnActiveTeam srcCtrl then return #[]
     let mut matched : Array (Nat × GameObject × Option GameObject × Option PlayerId × DamagePacket) := #[]
     for eIdx in [0:batch.size] do
@@ -1612,7 +1617,32 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                     let roPre := (pre.findObject? ro.id).getD ro
                     Int.ofNat pkt.amount == pre.toughness roPre
                   | none => false
-              if recOk && eqToughOk then
+              let singleTargetOk : Bool :=
+                match sourceOnlySingleTarget? with
+                | none => true
+                | some tgtPred =>
+                  match pkt.source.id with
+                  | none => false
+                  | some srcId =>
+                    let tgts? : Option (Array Target) :=
+                      (post.stack.find? (·.objectId == srcId)).map (·.targets)
+                        |>.orElse fun _ => GameEvent.lastKnownTargetsOf? post.events srcId
+                    match tgts? with
+                    | some tgts =>
+                      if tgts.size != 1 then false
+                      else
+                        match (tgts[0]? : Option Target) with
+                        | some (.permanent tid) =>
+                          recObj?.any (·.id == tid) &&
+                            let tObj? :=
+                              (post.findObject? tid).orElse fun _ =>
+                                (pre.findObject? tid).orElse fun _ =>
+                                  recObj?.filter (·.id == tid)
+                            tObj?.any fun tObj =>
+                              post.evalTriggerPred src srcCtrl tObj tgtPred (matchCtx? := matchCtx?)
+                        | _ => false
+                    | none => false
+              if recOk && eqToughOk && singleTargetOk then
                 matched := matched.push (eIdx, dmgSrc, recObj?, recPl?, pkt)
       | _ => pure ()
     if matched.isEmpty then return #[]
@@ -1964,7 +1994,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             | .tappedForMana mType?, .mana _ _ _ tappedForCost =>
               let wasTapped := tappedForCost || batch.any fun ev =>
                 match ev.change with
-                | .rules (.permanent (.tapped toObj _)) => toObj.id == sourceSnap.id
+                | .rules (.permanent (.tapped toObj _ _)) => toObj.id == sourceSnap.id
                 | _ => false
               let producedOk :=
                 match mType? with

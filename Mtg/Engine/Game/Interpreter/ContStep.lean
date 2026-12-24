@@ -375,7 +375,7 @@ namespace Game
       let pairs := validIds.map fun id => (chooser, id)
       g := g.withBatch (some cause) fun g =>
         g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause)
-  | .setTappedObjects tapped cause =>
+  | .setTappedObjects tapped cause actor? =>
     let validIds := ids.filter fun id =>
       (g.findObject? id).any (·.isOnBattlefield)
     if !validIds.isEmpty then
@@ -383,7 +383,7 @@ namespace Game
         if tapped then
           validIds.foldl (fun g id =>
             match g.findObject? id with
-            | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) else g
+            | some cur => if cur.isOnBattlefield && !cur.status.tapped then g.becomeTapped cur (cause := some cause) (actor := actor?) else g
             | none => g) g
         else
           g.untapPermanentsLoop validIds (cause := some cause) (logged := true)
@@ -434,7 +434,7 @@ namespace Game
           match g.findObject? oid with
           | some cur =>
             if cur.isOnBattlefield && !cur.status.tapped then
-              g.becomeTapped cur (cause := some effCause)
+              g.becomeTapped cur (cause := some effCause) (actor := some chooser)
             else g
           | none => g) g
       ctx := { ctx with costPaidObjects := validIds, lastKnownPower := some (Int.ofNat validIds.size) }

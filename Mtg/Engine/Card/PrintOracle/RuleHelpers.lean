@@ -151,8 +151,8 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
     if isEntersBattlefieldZoneChange fromZ toZ verb? actor? then
       some "When this creature enters and whenever it attacks while saddled"
     else none
-  | .becomesTapped p false false none,
-    .damageDealt .anyObject (.object { pred := p', .. }) false false =>
+  | .becomesTapped p false false none none,
+    .damageDealt .anyObject (.object { pred := p', .. }) false false false none none false none =>
     if p == p' then
       some s!"{w} {renderPredSubj p} becomes tapped or is dealt damage"
     else none
@@ -878,7 +878,7 @@ def activationTagWord : ActivationMechanicTag → String
       | .library => if w == PlayerFilter.you then "your library" else "their library"
       | other => toString other
     fin s!"{wS} can't play {cardS} from {zS}"
-  | .spendManaAsAnyColor w fromColor? forAbilitiesOfThisOnly spellPred? anyType =>
+  | .spendManaAsAnyColor w fromColor? forAbilitiesOfThisOnly spellPred? anyType abSrcPred? =>
     let whoS := if w == .you then "you" else pRef w
     let manaS := match fromColor? with
       | some c => s!"{c.englishName} mana"
@@ -886,10 +886,12 @@ def activationTagWord : ActivationMechanicTag → String
     let kindS := if anyType then "mana of any type" else "mana of any color"
     let forS :=
       if forAbilitiesOfThisOnly then s!" to pay the activation costs of {ctx.selfRef}'s abilities"
-      else match spellPred? with
-        | some sp => s!" to cast {toOracleStr sp { ctx with plural := true, capitalize := false }} spells"
-        | none => ""
-    if anyType && fromColor?.isNone && !forAbilitiesOfThisOnly && spellPred?.isSome then
+      else match abSrcPred? with
+        | some ap => s!" to activate abilities of {toOracleStr ap { ctx with plural := true, capitalize := false }}"
+        | none => match spellPred? with
+          | some sp => s!" to cast {toOracleStr sp { ctx with plural := true, capitalize := false }} spells"
+          | none => ""
+    if anyType && fromColor?.isNone && !forAbilitiesOfThisOnly && abSrcPred?.isNone && spellPred?.isSome then
       fin s!"{whoS} can spend mana of any type{forS}"
     else
       fin s!"{whoS} may spend {manaS} as though it were {kindS}{forS}"
@@ -1115,7 +1117,7 @@ def activationTagWord : ActivationMechanicTag → String
         | none => zonePhrase z
       let verb := if lands then "play" else "cast"
       let oncePfx :=
-        if once then (if exiledThisTurnOnly || (!duringYourTurnOnly && reflexiveCreateFood) then "Once each turn, you" else "Once during each of your turns, you")
+        if once then (if duringYourTurnOnly then "Once during each of your turns, you" else "Once each turn, you")
         else "You"
       let dieGainS := match grantDieExileGainLife? with
         | some n => s!" If you do, it gains \"When this permanent is put into a graveyard from the battlefield, exile it and you gain {n} life.\""
@@ -2161,6 +2163,10 @@ def activationTagWord : ActivationMechanicTag → String
     match appliesTo with
     | .thisSpell => "this spell"
     | .spells who p nth notFrom _ fromZ? yourTurn once secondFromZ? =>
+      let colorOrPair? : Option (Color × Color) :=
+        match p with
+        | .any #[.hasColor (.literal c1), .hasColor (.literal c2)] => some (c1, c2)
+        | _ => none
       let pS :=
         match p with
         | .anyObject => ""
@@ -2171,6 +2177,7 @@ def activationTagWord : ActivationMechanicTag → String
         | .hasSubtype (.literal s) => s.englishName
         | .not (.hasType t) => s!"non{t.oracleWord}"
         | .any #[.hasType .instant, .hasType .sorcery] => "instant or sorcery"
+        | .any #[.hasColor (.literal _), .hasColor (.literal _)] => ""
         | _ => toOracleStr p { ctx with capitalize := false }
       let whoS :=
         match who with
@@ -2196,8 +2203,11 @@ def activationTagWord : ActivationMechanicTag → String
         else if yourTurn then " during each of your turns"
         else ""
       let chosenTypeSfx := if p == ObjectPred.isKind .ofChosenCardType then " of the chosen type" else ""
+      let colorThatSfx := match colorOrPair? with
+        | some (c1, c2) => s!" that are {c1.englishName} and/or {c2.englishName}"
+        | none => ""
       let onceS := if once then " (once)" else ""
-      s!"{pref}{pSp}{nounW} {whoS} cast{fzS}{turnS}{chosenTypeSfx}{nthS}{nfS}{onceS}"
+      s!"{pref}{pSp}{nounW} {whoS} cast{fzS}{turnS}{colorThatSfx}{chosenTypeSfx}{nthS}{nfS}{onceS}"
     | .abilities _ tag? sc _ nth dyt =>
       let tS := match tag? with | some t => activationTagWord t | none => "activated"
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
@@ -2216,7 +2226,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .reduceGeneric (.const n) => fin s!"{subjS} {costV} \{{n.toNat}} less{castSfx}"
   | .reduceGeneric v =>
     if nextOnly then fin s!"{subjS} costs \{X} less{castSfx}, where X is {printVal ctx v}"
-    else fin s!"{subjS} cost \{{printVal ctx v}} less{castSfx}"
+    else fin s!"{subjS} cost \{X} less{castSfx}, where X is {printVal ctx v}"
   | .reduceGenericMin (.const n) minMana =>
     let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
     fin s!"{subjS} cost \{{n.toNat}} less{castSfx}. This effect can't reduce the mana in that cost to less than {minWord}"
@@ -2707,6 +2717,9 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       (s!"Each creature spell {whoS}{fromZS} with toughness greater than its power", true)
     | none, none, .all #[.hasType t, .stat sk .ge (.const n) false] =>
       (s!"{capitalizeAscii t.oracleWord} spells {whoS}{fromZS} with {sk.oracleWord} {n} or greater", false)
+    | none, none, .all #[.isKind .permanentCard, .hasAdventure]
+    | none, none, .all #[.hasAdventure, .isKind .permanentCard] =>
+      (s!"Permanent spells {whoS}{fromZS} that have an Adventure", false)
     | _, _, _ =>
       let fromS := match notFrom? with
         | some z => s!" from anywhere other than your {z.englishName}"

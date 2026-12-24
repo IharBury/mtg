@@ -8930,12 +8930,338 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
 
   return none
 
+/-- Multi-sentence idioms for *Wilds of Eldraine* (`WOE`): *Break the Spell*,
+*Discerning Financier*, *Become Brutes*, *Lich-Knights' Conquest*, *The End*,
+*Back for Seconds*, *Beseech the Mirror*, *Feral Encounter*, and *Thunderous Debut*. -/
+@[noinline] private def tryParseWoeMultiSentenceIdiom? (sents : Array String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let sLow := sl.low
+
+  -- 1. `Break the Spell`: destroy target enchantment; if a permanent you controlled or a token was destroyed this way, draw a card
+  if sLow == "destroy target enchantment" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if a permanent you controlled or a token was destroyed this way, draw a card" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.hasType .enchantment) }
+        let (vDest, ctx2) := ctx1.allocVar
+        let body : Instruction :=
+          .bind vDest (.moveZone (.target tIdx) .graveyard .destroy {})
+            (.ifCond (.exists (.filter (.stepObjects vDest) (.any #[.controlledBy .you, .isToken true])))
+              (.player (.drawCards .you (.const 1))) .noop)
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 2. `Discerning Financier`: choose another player; that player gains control of target Treasure you control; you draw a card
+  if sLow == "choose another player" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "that player gains control of target treasure you control" &&
+          (s2 == "you draw a card" || s2 == "draw a card") then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasSubtype (.literal .treasure), .controlledBy .you])
+        }
+        let (vP, ctx2) := ctx1.allocVar
+        let body : Instruction :=
+          .bind vP (.player (.choose .you .opponent))
+            (.seq #[
+              .installEffect (.applyContinuous .indefinite (.target tIdx) (.gainControl (.stepPlayers vP))),
+              .player (.drawCards .you (.const 1))
+            ])
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 3. `Become Brutes`: one or two target creatures each gain haste until end of turn; for each of those creatures, create a Monster Role token attached to it
+  if sLow == "one or two target creatures each gain haste until end of turn" ||
+      sLow == "one or two target creatures gain haste until end of turn" ||
+      sLow == "one or two target creatures gains haste until end of turn" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "for each of those creatures, create a monster role token attached to it" ||
+          s1 == "for each of them, create a monster role token attached to it" then
+        let (_, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.hasType .creature)
+          count := .between 1 2
+        }
+        let (vLoop, ctx2) := ctx1.allocLoopVar
+        let body : Instruction := .seq #[
+          .installEffect (.applyContinuous .untilEndOfTurn .allTargets (.grantKeywords #[.simple .haste])),
+          .forEach (.eachObject .allTargets) vLoop
+            (.create (.tokens .you (.const 1) (.predefined .monsterRole) { attachTo? := some (.stepObjects vLoop) }))
+        ]
+        return some { ctx := { ctx2 with lastSubject? := some .allTargets }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 4. `Lich-Knights' Conquest`: sacrifice any number of artifacts, enchantments, and/or tokens; return that many creature cards from your graveyard to the battlefield
+  if sLow == "sacrifice any number of artifacts, enchantments, and/or tokens" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "return that many creature cards from your graveyard to the battlefield" then
+        let (vSac, ctx1) := ctx.allocVar
+        let sacPool : ObjectExpr := .inZones .battlefield (.all #[
+          .any #[.hasType .artifact, .hasType .enchantment, .isToken true],
+          .controlledBy .you
+        ])
+        let sacI : Instruction := .moveZone sacPool .graveyard .sacrifice
+          { choice? := some { chooser := .controller, count := .anyNumber } }
+        let retPool : ObjectExpr := .inZones .yourGraveyard (.all #[.hasType .creature, .isKind .card])
+        let retI : Instruction := .moveZone retPool (.battlefield .controller) .put
+          { choice? := some { chooser := .controller, count := .exact (.stepMetric .movedCount vSac) } }
+        return some { ctx := ctx1, steps := steps.push (none, .bind vSac sacI retI), idx := idx + 2 }
+
+  -- 5. `The End`: exile target creature or planeswalker; search its controller's GY/hand/library for any number of cards with the same name and exile them; shuffle then draw per card exiled from hand
+  if sLow == "exile target creature or planeswalker" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "search its controller's graveyard, hand, and library for any number of cards with the same name as that permanent and exile them" &&
+          s2 == "that player shuffles, then draws a card for each card exiled from their hand this way" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.any #[.hasType .creature, .hasType .planeswalker])
+        }
+        let (vEx, ctx2) := ctx1.allocVar
+        let (vSrch, ctx3) := ctx2.allocVar
+        let exI : Instruction := .moveZone (.target tIdx) .exile .exile {}
+        let ctrlExpr : PlayerExpr := .controllerOf (.stepObjects vEx)
+        let srchI : Instruction := .player (.searchLibrary {
+          searcher := .you
+          zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer ctrlExpr }
+          filter := .shares .name (.stepObjects vEx)
+          count := .anyNumber
+          reveal := false
+          dest := .exile
+          mods := {}
+          shuffle := true
+        })
+        let drawI : Instruction := .player (.drawCards ctrlExpr (.stepMetric .movedFromHandCount vSrch))
+        let body : Instruction := .bind vEx exI (.bind vSrch srchI drawI)
+        return some { ctx := { ctx3 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 6. `Back for Seconds`: return up to two target creature cards from your graveyard to your hand; if bargained, may put one with MV <= 4 onto battlefield instead
+  if sLow == "return up to two target creature cards from your graveyard to your hand" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if this spell was bargained, you may put one of those cards with mana value 4 or less onto the battlefield instead of putting it into your hand" then
+        let (_, ctx1) := ctx.pushTargetSlot {
+          domain := .object .yourGraveyard (.all #[.hasType .creature, .isKind .card])
+          count := .upTo 2
+        }
+        let (vCh, ctx2) := ctx1.allocVar
+        let toHandAll : Instruction := .moveZone .allTargets (.hand .controller) .returnToHand {}
+        let bargainedBranch : Instruction :=
+          .bind vCh (.player (.chooseObjects .you (.filter .allTargets (.stat .manaValue .le (.const 4) false)) (.upTo (.const 1))))
+            (.seq #[
+              .moveZone (.diff .allTargets (.stepObjects vCh)) (.hand .controller) .returnToHand {},
+              .moveZone (.stepObjects vCh) (.battlefield .controller) .put {}
+            ])
+        let body : Instruction := .ifCond (.castPred (.wasBargained .this)) bargainedBranch toHandAll
+        return some { ctx := { ctx2 with lastSubject? := some .allTargets }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 7. `Beseech the Mirror`: search library for a card, exile face down, shuffle; if bargained, may cast free now if MV <= 4; put into hand if not cast
+  if sLow == "search your library for a card, exile it face down, then shuffle" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "if this spell was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is 4 or less" &&
+          s2 == "put the exiled card into your hand if it wasn't cast this way" then
+        let (vSrch, ctx1) := ctx.allocVar
+        let srchI : Instruction := .player (.searchLibrary {
+          searcher := .you
+          zones := .yourLibrary
+          filter := .anyObject
+          count := .upTo (.const 1)
+          reveal := false
+          dest := .exile
+          mods := { enterFaceDown := true, controllerMayLookAt := true }
+          shuffle := true
+        })
+        let castI : Instruction := .ifCond (.castPred (.wasBargained .this))
+          (.stack (.mayCastOrPlay (.stepObjects vSrch) {
+            duration := .untilEndOfTurn
+            landsAllowed := false
+            freeCast := true
+            castNow := true
+            maxTotalManaValue? := some (.const 4)
+          }))
+          .noop
+        let handI : Instruction := .moveZone (.filter (.stepObjects vSrch) (.inZone .exile)) (.hand .controller) .put {}
+        let body : Instruction := .bind vSrch srchI (.seq #[castI, handI])
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 8. `Feral Encounter`: look top 5, may exile 1 creature card (castable this turn), rest bottom random + delayed combat-begin bite trigger
+  if sLow == "look at the top five cards of your library" then
+    if h4 : idx + 4 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      let s4 := lower (cleanClause sents[idx + 4])
+      if s1 == "you may exile a creature card from among them" &&
+          s2 == "put the rest on the bottom of your library in a random order" &&
+          s3 == "you may cast the exiled card this turn" &&
+          s4 == "at the beginning of the next combat phase this turn, target creature you control deals damage equal to its power to up to one target creature you don't control" then
+        let inspI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 5) false
+          action := .takeMatching (.all #[.hasType .creature, .isKind .card]) (.upTo (.const 1)) .exile
+            { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false } }
+          rest := .bottomRandom
+          chooser := .you
+        })
+        let dtI : Instruction := .installEffect (.createDelayedTrigger {
+          pattern := .stepEachBeginCombat
+          effect := {
+            targets := { slots := #[
+              { domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you]), count := .exact 1 },
+              { domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)]), count := .upTo 1 }
+            ] }
+            body := .damage (.fight (.target 0) (.target 1) true)
+          }
+          duration := .untilEndOfTurn
+          oneShot := true
+        })
+        return some { ctx, steps := steps.push (none, .seq #[inspI, dtI]), idx := idx + 5 }
+
+  -- 9. `Thunderous Debut`: look top 20, may reveal up to 2 creature cards; if bargained put onto BF, else into hand; shuffle
+  if sLow == "look at the top twenty cards of your library" then
+    if h4 : idx + 4 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      let s4 := lower (cleanClause sents[idx + 4])
+      if s1 == "you may reveal up to two creature cards from among them" &&
+          s2 == "if this spell was bargained, put the revealed cards onto the battlefield" &&
+          s3 == "otherwise, put the revealed cards into your hand" &&
+          s4 == "then shuffle" then
+        let mkInsp (dest : DestZoneSpec) : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 20) false
+          action := .takeMatching (.all #[.hasType .creature, .isKind .card]) (.upTo (.const 2)) dest {} true
+          rest := .shuffleIntoLibrary
+          chooser := .you
+        })
+        let body : Instruction := .ifCond (.castPred (.wasBargained .this))
+          (mkInsp (.battlefield .controller))
+          (mkInsp (.hand .controller))
+        return some { ctx, steps := steps.push (none, body), idx := idx + 5 }
+
+  -- 10. `Agatha's Soul Cauldron`: exile target card from a graveyard (linked); when a creature card is exiled this way, put a +1/+1 counter on target creature you control
+  if sLow == "exile target card from a graveyard" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "when a creature card is exiled this way, put a +1/+1 counter on target creature you control" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .anyGraveyard (.isKind .card) }
+        let (vEx, ctx2) := ctx1.allocVar
+        let exI : Instruction := .moveZone (.target tIdx) .exile .exile { linkToSource := true }
+        let reflEff : Effect := {
+          targets := { slots := #[{ domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you]) }] }
+          body := .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.target 0))
+        }
+        let body : Instruction := .bind vEx exI
+          (.ifCond (.exists (.filter (.stepObjects vEx) (.hasType .creature))) (mkReflexiveWhenYouDo reflEff) .noop)
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 11. `Beluna Grandsquall // Seek Thrills`: mill 7; put ALL cards that have an Adventure from among the milled cards into your hand
+  if sLow == "mill seven cards" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "then put all cards that have an adventure from among the milled cards into your hand" ||
+          s1 == "put all cards that have an adventure from among the milled cards into your hand" then
+        let (vMill, ctx1) := ctx.allocVar
+        let body : Instruction := .bind vMill (.moveZone (.topOfLibrary .you (.const 7)) .graveyard .mill {})
+          (.moveZone (.filter (.stepObjects vMill) .hasAdventure) (.hand .controller) .put {})
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 12. `Curse of the Werefox`: create Monster Role attached to target creature you control; when you do, that creature (outerTarget 0) fights up to 1 target creature you don't control
+  if sLow == "create a monster role token attached to target creature you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "when you do, that creature fights up to one target creature you don't control" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you]) }
+        let (vTok, ctx2) := ctx1.allocVar
+        let tokI : Instruction := .create (.tokens .you (.const 1) (.predefined .monsterRole) { attachTo? := some (.target tIdx) })
+        let reflEff : Effect := {
+          targets := { slots := #[{ domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)]), count := .upTo 1 }] }
+          body := .damage (.fight (.outerTarget tIdx) (.target 0) false)
+        }
+        let body : Instruction := .bind vTok tokI (.ifCond (.stepSucceeded vTok) (mkReflexiveWhenYouDo reflEff) .noop)
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 13. `Farsight Ritual`: look top 4 (8 if bargained); put 2 into hand, rest bottom random
+  if sLow == "look at the top four cards of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "if this spell was bargained, look at the top eight cards of your library instead" &&
+          s2 == "put two of them into your hand and the rest on the bottom of your library in a random order" then
+        let mkInsp (n : Int) : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const n) false
+          action := .takeMatching .anyObject (.exact (.const 2)) (.hand .controller) {} false
+          rest := .bottomRandom
+          chooser := .you
+        })
+        let body : Instruction := .ifCond (.castPred (.wasBargained .this)) (mkInsp 8) (mkInsp 4)
+        return some { ctx, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 14. `Rowan's Grim Search`: if bargained, look top 4, put up to 2 on top in any order and rest into graveyard
+  if sLow == "if this spell was bargained, look at the top four cards of your library, then put up to two of them back on top of your library in any order and the rest into your graveyard" then
+    let inspI : Instruction := .player (.inspectLibrary {
+      source := .topCards .you (.const 4) false
+      action := .takeMatching .anyObject (.upTo (.const 2)) (.library .controller .top false) {} false
+      rest := .graveyard
+      chooser := .you
+    })
+    return some { ctx, steps := steps.push (none, .ifCond (.castPred (.wasBargained .this)) inspI .noop), idx := idx + 1 }
+
+  -- 15. `Yenna, Redtooth Regent`: choose target enchantment you control not sharing a name with another permanent you control; copy nonlegendary; if the created token is an Aura, untap self and scry 2
+  if sLow == "choose target enchantment you control that doesn't have the same name as another permanent you control" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (replaceCardNameOutsideQuotes sents[idx + 2] ctx.cardName "this permanent"))
+      if s1 == "create a token that's a copy of it, except it isn't legendary" &&
+          (s2 == "if the token is an aura, untap this permanent, then scry 2" ||
+           s2 == "if the token is an aura, untap this creature, then scry 2") then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[
+            .hasType .enchantment,
+            .controlledBy .you,
+            .not (.shares .name (.inZones .battlefield (.all #[.otherThan .candidate, .controlledBy .you])))
+          ])
+        }
+        let (vTok, ctx2) := ctx1.allocVar
+        let tokI : Instruction := .create (.tokens .you (.const 1) (.copyOf (.target tIdx) #[.removeSupertype .legendary]) {})
+        let auraBranch : Instruction := .ifCond (.exists (.filter (.stepObjects vTok) (.hasSubtype (.literal .aura))))
+          (.seq #[.permanent (.setTapped .this false), .player (.scry .you (.const 2))]) .noop
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, .bind vTok tokI auraBranch), idx := idx + 3 }
+
+  -- 16. `Faerie Slumber Party`: return all creatures to owners' hands; for each opponent who controlled a creature returned this way, create two 1/1 blue Faerie tokens with flying and "can block only creatures with flying"
+  if sLow == "return all creatures to their owners' hands" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1.startsWith "for each opponent who controlled a creature returned this way, you create two 1/1 blue faerie creature tokens with flying and " then
+        let (vRet, ctx1) := ctx.allocVar
+        let (vOpp, ctx2) := ctx1.allocLoopVar
+        let retI : Instruction := .moveZone (.inZones .battlefield (.hasType .creature)) (.hand .owner) .returnToHand {}
+        let faerieSpec : TokenSpec := .custom {
+          types := #[.creature]
+          subtypes := #[.faerie]
+          colors := ColorSet.singleton .blue
+          power? := some (.const 1)
+          toughness? := some (.const 1)
+          keywords := #[.simple .flying]
+          abilities := #[.static (.ruleModifying none (.combat (.cantBlockMatching (.sameAs .this) (.not (.hasKeyword (.simple .flying))))))]
+        }
+        let tokLoop : Instruction := .forEach (.eachPlayer .opponent) vOpp
+          (.ifCond (.exists (.filter (.stepObjects vRet) (.controlledBy (.ofExpr (.stepPlayers vOpp)))))
+            (.create (.tokens .you (.const 2) faerieSpec {})) .noop)
+        return some { ctx := ctx2, steps := steps.push (none, .bind vRet retI tokLoop), idx := idx + 2 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseWoeMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseWhoMultiSentenceIdiom? opts.cardName recParse opts sents sl st then return some r
   if let some r := tryParseLtcMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseLtrMultiSentenceIdiom? opts.cardName sents sl st then return some r

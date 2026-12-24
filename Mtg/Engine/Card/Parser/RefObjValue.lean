@@ -461,6 +461,10 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
         | some (obj, _), some (who, _) =>
           return some (.damageDealtToByPlayerThisTurn obj who)
         | _, _ => pure ()
+    -- `Tangled Colony`: `"the amount of damage dealt to <obj> this turn"`
+    if let some objStr := dropSuffixCI? dmgRest " this turn" then
+      if let some (obj, _) := parseObjWithCtx ctx objStr then
+        return some (.damageDealtToThisTurn obj)
   if l == "the number of cards moved this way" || l == "the number of creatures exiled this way" ||
       l == "the number of creatures destroyed this way" || l == "the number of permanents destroyed this way" then
     return some (match ctx.lastActionVar? with | some v => .stepMetric .movedCount v | none => .eventAmount)

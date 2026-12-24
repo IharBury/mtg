@@ -812,7 +812,7 @@ def lastDiedAttacker (events : Array GameEvent) : Option ObjectId :=
 def lastBecameTapped (events : Array GameEvent) : Option ObjectId :=
   events.findSomeRev? fun e =>
     match e.change with
-    | .rules (.permanent (.tapped object _)) =>
+    | .rules (.permanent (.tapped object _ _)) =>
       if !object.phasedOut then object.id else none
     | _ => none
 

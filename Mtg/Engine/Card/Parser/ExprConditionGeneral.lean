@@ -559,6 +559,16 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature was kicked", .castPred (.wasKicked .this)),
     ("this permanent was kicked", .castPred (.wasKicked .this)),
     ("it was kicked", .castPred (.wasKicked .this)),
+    ("this spell was bargained", .castPred (.wasBargained .this)),
+    ("this creature was bargained", .castPred (.wasBargained .this)),
+    ("this permanent was bargained", .castPred (.wasBargained .this)),
+    ("it was bargained", .castPred (.wasBargained .this)),
+    ("it's bargained", .castPred (.wasBargained .this)),
+    ("it is bargained", .castPred (.wasBargained .this)),
+    ("this spell is bargained", .castPred (.wasBargained .this)),
+    ("this spell wasn't bargained", .not (.castPred (.wasBargained .this))),
+    ("it wasn't bargained", .not (.castPred (.wasBargained .this))),
+    ("it isn't bargained", .not (.castPred (.wasBargained .this))),
     ("this spell was foretold", .castPred (.wasForetold .this)),
     ("it was foretold", .castPred (.wasForetold .this)),
     ("its power is greater than each other creature's power",
@@ -713,7 +723,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("that player attacked you during their last turn", .turnHistory .playerAttackedYouLastTurn),
     ("it has any abilities other than keywords", .exists (.filter (.target 0) (.isKind .hasNonKeywordAbility))),
     ("it has an ability that isn't a keyword ability", .exists (.filter (.target 0) (.isKind .hasNonKeywordAbility))),
-    ("it shares a mana value with one or more uncrossed digits in the chosen number", .matchesUncrossedDigit .triggerSubject)
+    ("it shares a mana value with one or more uncrossed digits in the chosen number", .matchesUncrossedDigit .triggerSubject),
+    ("you own a card in exile that has an adventure", .exists (.inZones .exile (.all #[.isKind .card, .ownedBy .you, .hasAdventure])))
   ]
 
 @[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do

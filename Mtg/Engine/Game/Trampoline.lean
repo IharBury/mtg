@@ -521,13 +521,13 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
     (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
-    (asBackFace : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
+    (asBackFace : Bool := false) (asAdventure : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
     (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
     (bottomOfLibraryOnGraveyard : Bool := false) : Game :=
   g.castAsPartOfResolutionWith trampolineDrain p id ignoreTiming withoutManaCost
     exileInstantSorceryInstead callerCheckpoint maxManaValue? onlyExplicitPerm
     grantHasteWhileControlled payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
-    grantCreatureHasteAndEndStepSacrifice (asBackFace := asBackFace) (asOmen := asOmen)
+    grantCreatureHasteAndEndStepSacrifice (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen)
     (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped)
     (bottomOfLibraryOnGraveyard := bottomOfLibraryOnGraveyard)
 

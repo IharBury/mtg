@@ -407,7 +407,7 @@ inductive InterpObjectsAction where
   /-- Sacrifice the chosen permanents in one simultaneous batch. -/
   | sacrificeObjects (chooser : PlayerId) (cause : EventCause)
   /-- Tap (`tapped := true`) or untap (`tapped := false`) the chosen battlefield permanents. -/
-  | setTappedObjects (tapped : Bool) (cause : EventCause)
+  | setTappedObjects (tapped : Bool) (cause : EventCause) (actor? : Option PlayerId := none)
   /-- Assimilate the chosen objects (CR 701.72a–b), optionally linking them to the source. -/
   | assimilateObjects (linkToSource : Bool) (cause : EventCause)
   /-- Interactively behold a chosen `quality` permanent or card in hand (CR 701.62a),

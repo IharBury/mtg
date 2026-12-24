@@ -966,10 +966,40 @@ private inductive ForEachPlayerBatchKind where
   | .queueReflexiveTrigger whenDone =>
     let hasEvtAmt :=
       ctx.lastKnownPower.isSome || (g.resolvingAbility.bind g.lastKnownPowerOf?).isSome
-    let eff := freezeReflexiveTargetEffect g (interpEnv g ctx) whenDone.effect
+    let eff0 := freezeReflexiveTargetEffect g (interpEnv g ctx) whenDone.effect
       (freezeEventAmount := hasEvtAmt)
+    -- Capture outer-scope target references (`ObjectExpr.outerTarget s`) into fresh `stepEnv`
+    -- variables so reflexive triggers with their own inner targets (e.g. *Curse of the Werefox*:
+    -- outer targeted creature fights inner up-to-1 target opponent creature) resolve both targets
+    -- accurately (CR 603.12 / 608.2h).
+    let (eff, stepEnv) : Effect × Array (VarId × StepOutcome) := Id.run do
+      let mut curEff := eff0
+      let mut curEnv := g.currentStepEnv
+      let mut nextIdx : Nat := curEnv.foldl (fun acc (v, _) => max acc (v.idx + 1)) 100
+      let maxSlots := max ctx.targetSlots.size (if ctx.targets.isEmpty then 0 else 1)
+      for s in [0:maxSlots] do
+        let slotTgts : Array Target :=
+          if h : s < ctx.targetSlots.size then ctx.targetSlots[s]
+          else if s == 0 then ctx.targets else #[]
+        let objIds : Array ObjectId := slotTgts.filterMap fun
+          | .permanent oid | .card oid => some oid
+          | .player _ => none
+        let freshVar : VarId := ⟨nextIdx⟩
+        let tr : AstTransform := {
+          expr := {
+            onObjectExpr := fun
+              | .outerTarget slot => if slot == s then .stepObjects freshVar else .outerTarget slot
+              | o => o
+          }
+        }
+        let mapped := tr.mapEffect curEff
+        if mapped != curEff then
+          curEff := mapped
+          curEnv := curEnv.push (freshVar, { objects := objIds, succeeded := !objIds.isEmpty })
+          nextIdx := nextIdx + 1
+      return (curEff, curEnv)
     let boundObjs :=
-      (g.currentStepEnv.find? (·.1 == ⟨0⟩)).map (·.2.objects) |>.getD #[]
+      (stepEnv.find? (·.1 == ⟨0⟩)).map (·.2.objects) |>.getD #[]
     let causeId? := boundObjs[0]?.orElse (fun _ => ctx.triggerSubjectId)
     let causeIds := if boundObjs.isEmpty then ctx.triggerSubjectIds else boundObjs
     let trigCtrl? := ctx.triggerPlayers.findSome? fun (role, q) => if role == .actor then some q else none
@@ -978,7 +1008,7 @@ private inductive ForEachPlayerBatchKind where
       (causeIds := causeIds) (causeId := causeId?)
       (lastKnownPower := ctx.lastKnownPower) (lastKnownToughness := ctx.lastKnownToughness)
       (pattern := whenDone.pattern) (word := whenDone.word)
-      (delayedStepEnv := g.currentStepEnv)
+      (delayedStepEnv := stepEnv)
       (causeController := trigCtrl?) (causePlayers := trigDamaged)
     (g, { ctx, queue, pc, stack }, false)
   | .moveZone objs dest verb mods =>

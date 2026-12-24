@@ -1803,7 +1803,7 @@ private def gStoryProp := mustApply gCntActWith p0 (.activate storyObj.id 0)
   let abTappedForTrigId :=
     (gFraAbPaid.events.extract preAbTapEvIdx gFraAbPaid.events.size).any fun ev =>
       match ev with
-      | .rules _ (.permanent (.tapped snap true)) (.costPayment .tap q (some fid)) _ =>
+      | .rules _ (.permanent (.tapped snap true _)) (.costPayment .tap q (some fid)) _ =>
         snap.id == some dorkObj.id && q == p0 && fid == trigAb.id && fid != dorkObj.id
       | _ => false
   let gSpellBase := setTapped gSameCkptTap dorkObj.id false
@@ -1818,7 +1818,7 @@ private def gStoryProp := mustApply gCntActWith p0 (.activate storyObj.id 0)
   let spTappedForSpellId :=
     (gFraSpPaid.events.extract preSpTapEvIdx gFraSpPaid.events.size).any fun ev =>
       match ev with
-      | .rules _ (.permanent (.tapped snap true)) (.costPayment .tap q (some fid)) _ =>
+      | .rules _ (.permanent (.tapped snap true _)) (.costPayment .tap q (some fid)) _ =>
         snap.id == some dorkObj.id && q == p0 && fid == spellObj.id && fid != dorkObj.id
       | _ => false
   let item4aOk :=

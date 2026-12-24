@@ -204,9 +204,9 @@ def attacked (turn : Nat) (player : PlayerId) (attacker : EventObject) (whom : P
 /-- `object` became tapped or untapped by a tap action (CR 701.26a). `nowTapped` is the result. -/
 def tapped (turn : Nat) (object : EventObject) (nowTapped : Bool := true)
     (duringControllersTurn : Bool := false)
-    (cause : EventCause) : GameEvent :=
+    (cause : EventCause) (actor : Option PlayerId := none) : GameEvent :=
   if nowTapped then
-    rules turn (.permanent (.tapped object duringControllersTurn)) cause
+    rules turn (.permanent (.tapped object duringControllersTurn actor)) cause
   else
     rules turn (.permanent (.untapped object)) cause
 

@@ -424,7 +424,7 @@ theorem applyPermanentTapPhaseEvent_preserves_harnessed (g : Game) (e : Permanen
     PreservesHarnessed g (g.applyPermanentTapPhaseEvent e) := by
   unfold applyPermanentTapPhaseEvent
   cases e with
-  | tapped _ _ | untapped _ | phasedOut _ _ | phasedIn _ _ =>
+  | tapped _ _ _ | untapped _ | phasedOut _ _ | phasedIn _ _ =>
     dsimp only
     split
     · exact preservesHarnessed_setObjectAt rfl
@@ -568,7 +568,7 @@ theorem applyPermanentEvent_preserves_harnessed (g : Game) (e : PermanentEvent)
     PreservesHarnessed g (g.applyPermanentEvent e evIdx?) := by
   unfold applyPermanentEvent
   cases e with
-  | tapped _ _ | untapped _ | phasedOut _ _ | phasedIn _ _ =>
+  | tapped _ _ _ | untapped _ | phasedOut _ _ | phasedIn _ _ =>
     exact applyPermanentTapPhaseEvent_preserves_harnessed g _
   | transformed _ _ | turnedFaceUp _ | turnedFaceDown _ | notedManaType _ _
   | exerted _ _ | exertCleared _ _ | chosenCopyName _ _

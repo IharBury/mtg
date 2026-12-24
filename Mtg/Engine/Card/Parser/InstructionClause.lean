@@ -701,7 +701,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           if let some (tInstr, tb, ctx1) := parseSub condCtx thenStr then
             let ctx2 :=
               match cond with
-              | .castPred (.wasKicked _) | .castPred (.giftPromised _)
+              | .castPred (.wasKicked _) | .castPred (.wasBargained _) | .castPred (.giftPromised _)
               | .castPred (.teamworkPaid _) | .castPred (.sneakPaid _)
               | .castPred (.beamMeUpPaid _) | .castPred (.impendingPaid _)
               | .castPred (.additionalCostPaid _) | .castPred (.beheld _ _) =>

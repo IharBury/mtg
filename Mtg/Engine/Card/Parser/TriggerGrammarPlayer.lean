@@ -290,6 +290,15 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   if lower spellCore0 == "a spell" then
     return some (wrapCombat (.castSpell who (addYourGy .anyObject) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)),
       .perOccurrence, .unlimited, #[.battlefield])
+  -- Talion, the Kindly Lord: `"a spell with mana value, power, or toughness equal to the chosen number"`
+  if lower spellCore0 == "a spell with mana value, power, or toughness equal to the chosen number" then
+    let talionPred : ObjectPred := .any #[
+      .stat .manaValue .eq .chosenNumberOnSource false,
+      .stat .power .eq .chosenNumberOnSource false,
+      .stat .toughness .eq .chosenNumberOnSource false
+    ]
+    return some (wrapCombat (.castSpell who (addYourGy talionPred) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)),
+      .perOccurrence, .unlimited, #[.battlefield])
   let spellCore := (dropSuffixCI? spellCore0 " spell").getD spellCore0
   if lower spellCore == "a noncreature" then
     return some (wrapCombat (.castSpell who (addYourGy (.not (.hasType .creature))) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)),
@@ -729,6 +738,18 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
 
 @[noinline] private def parsePlayerLedAttackCounterTrigger? (who : PlayerFilter)
     (rSl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if let some tapRest := (rSl.dropPrefixLow? "tap ").orElse (fun _ => rSl.dropPrefixLow? "taps ") then
+    let (tapCore, isBatch) : String × Bool :=
+      match dropPrefixCI? tapRest "one or more untapped " with
+      | some rest => (rest, true)
+      | none =>
+        match (dropPrefixCI? tapRest "an untapped ").orElse (fun _ => dropPrefixCI? tapRest "a tapped ") with
+        | some rest => (rest, false)
+        | none => ("", false)
+    if !tapCore.isEmpty then
+      if let some np := parseNounPhrase tapCore then
+        let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+        return some (.becomesTapped np.filter.pred false false none (some who), grp, .unlimited, #[.battlefield])
   if let some atkRest0 := (rSl.dropPrefixLow? "attack with ").orElse (fun _ => rSl.dropPrefixLow? "attacks with ") then
     let (atkRest, firstTimeLimit) : String × TriggerLimit :=
       match dropSuffixCI? atkRest0 " for the first time each turn" with
@@ -1089,6 +1110,22 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
             let grp := if isBatch || pred == .sameAs .this then BatchGrouping.oncePerBatch else .perOccurrence
             return some (.damageDealt .anyObject (.object { zones := .battlefield, pred }) combatOnly noncombatOnly duringYourTurn none (some n),
               grp, dmgLim, #[.battlefield])
+
+  -- Imodane, the Pyrohammer: `"<src> that targets only a single <tgt> deals [combat|noncombat] damage to that <tgt>"`
+  if let some (srcHead, afterTgt) := sNoTurnSl.splitFirstLow? " that targets only a single " false then
+    for (mid, combatOnly, noncombatOnly) in [
+        (" deals combat damage to that ", true, false),
+        (" deals noncombat damage to that ", false, true),
+        (" deals damage to that ", false, false)
+      ] do
+      if let some (tgtStr1, tgtStr2) := splitFirstCI? afterTgt mid then
+        if lower (cleanClause tgtStr1) == lower (cleanClause tgtStr2) then
+          match parseTriggerSubjectPred? srcHead cardName, parseNounPhrase tgtStr1 with
+          | some (srcPred, _), some tgtNp =>
+            return some (.damageDealt srcPred (.object { zones := .battlefield, pred := tgtNp.filter.pred })
+              combatOnly noncombatOnly duringYourTurn none none false (some tgtNp.filter.pred),
+              .perOccurrence, dmgLim, #[.battlefield])
+          | _, _ => pure ()
 
   -- Taii Wakeen: `"<subj> deals noncombat damage to a creature equal to that creature's toughness"`
   for (sfx, combatOnly, noncombatOnly) in [

@@ -670,7 +670,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       let reflLow := lower reflFull
       let costNeedsBindVar := costProducesObj &&
         (reflLow.contains "sacrificed this way" || reflLow.contains "exiled this way" ||
-         reflLow.contains "discarded this way" || reflLow.contains "those cards" ||
+         reflLow.contains "discarded this way" || reflLow.contains "changed zones this way" ||
+         reflLow.contains "those cards" ||
          reflLow.contains "those objects" || reflLow.contains "those creatures" ||
          reflLow.contains "the total power" || reflLow.contains "their total power")
       let (vCost?, ctxForRefl) :=

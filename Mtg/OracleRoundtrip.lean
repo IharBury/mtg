@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, LCI, REX, LTR, LTC, and WHO against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, LCI, REX, LTR, LTC, WHO, and WOE against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 15547),
+    ("supportedCatalogCards", supportedCatalogCards.size, 15828),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -190,7 +190,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("jurassicWorldCollectionCards", jurassicWorldCollectionCards.size, 26),
     ("lordOfTheRingsTalesOfMiddleEarthCards", lordOfTheRingsTalesOfMiddleEarthCards.size, 289),
     ("lordOfTheRingsTalesOfMiddleEarthCommanderCards", lordOfTheRingsTalesOfMiddleEarthCommanderCards.size, 341),
-    ("doctorWhoCards", doctorWhoCards.size, 357)
+    ("doctorWhoCards", doctorWhoCards.size, 357),
+    ("wildsOfEldraineCards", wildsOfEldraineCards.size, 281)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -879,6 +880,17 @@ def checkSpotChecksAndDeckList : IO Nat := do
       (supportedCard? "Coward // Killer").isSome &&
       (supportedCard? "Gallifrey Falls // No More").isSome &&
       (supportedCard? "TARDIS").isSome &&
+      (supportedCard? "Agatha's Soul Cauldron").isSome &&
+      (supportedCard? "Ashiok, Wicked Manipulator").isSome &&
+      (supportedCard? "Beseech the Mirror").isSome &&
+      (supportedCard? "Brave the Wilds").isSome &&
+      (supportedCard? "Hylda of the Icy Crown").isSome &&
+      (supportedCard? "Imodane, the Pyrohammer").isSome &&
+      (supportedCard? "Rowan, Scion of War").isSome &&
+      (supportedCard? "Talion, the Kindly Lord").isSome &&
+      (supportedCard? "Virtue of Strength").isSome &&
+      (supportedCard? "Will, Scion of Peace").isSome &&
+      (supportedCard? "Yenna, Redtooth Regent").isSome &&
       (supportedCard? "Black Lotus").isNone &&
       (supportedCard? "Treasure").isNone))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
@@ -955,7 +967,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("REX", jurassicWorldCollectionCards),
     ("LTR", lordOfTheRingsTalesOfMiddleEarthCards),
     ("LTC", lordOfTheRingsTalesOfMiddleEarthCommanderCards),
-    ("WHO", doctorWhoCards)
+    ("WHO", doctorWhoCards),
+    ("WOE", wildsOfEldraineCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -1059,7 +1072,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "rex", setLabel := "REX", catalogLabel := "jurassicWorldCollectionCards", rulings := uniqueRexOracleRulings, cards := jurassicWorldCollectionCards, expCards := 19, expAssocs := 94, splitSlash := true },
     { setCode := "ltr", setLabel := "LTR", catalogLabel := "lordOfTheRingsTalesOfMiddleEarthCards", rulings := uniqueLtrOracleRulings, cards := lordOfTheRingsTalesOfMiddleEarthCards, expCards := 207, expAssocs := 933 },
     { setCode := "ltc", setLabel := "LTC", catalogLabel := "lordOfTheRingsTalesOfMiddleEarthCommanderCards", rulings := uniqueLtcOracleRulings, cards := lordOfTheRingsTalesOfMiddleEarthCommanderCards, expCards := 259, expAssocs := 1074, splitSlash := true },
-    { setCode := "who", setLabel := "WHO", catalogLabel := "doctorWhoCards", rulings := uniqueWhoOracleRulings, cards := doctorWhoCards, expCards := 240, expAssocs := 1272, splitSlash := true }
+    { setCode := "who", setLabel := "WHO", catalogLabel := "doctorWhoCards", rulings := uniqueWhoOracleRulings, cards := doctorWhoCards, expCards := 240, expAssocs := 1272, splitSlash := true },
+    { setCode := "woe", setLabel := "WOE", catalogLabel := "wildsOfEldraineCards", rulings := uniqueWoeOracleRulings, cards := wildsOfEldraineCards, expCards := 213, expAssocs := 1380, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

@@ -36,7 +36,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
 
 @[noinline] def applyPermanentTapPhaseEvent (g : Game) (e : PermanentEvent) : Game :=
   match e with
-  | .tapped object _ =>
+  | .tapped object _ _ =>
     match h : findEventObjectIdx? g object.id with
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h

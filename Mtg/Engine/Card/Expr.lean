@@ -303,6 +303,9 @@ inductive ObjectPred where
   /-- This object has one or more activated abilities (including mana abilities and keyword
   activated abilities in its current zone; CR 602.1 / The Enigma Jewel). -/
   | hasActivatedAbility
+  /-- CR 715.4: This card, permanent, or permanent spell has an Adventure alternative
+  characteristics set (false for an instant/sorcery spell currently cast as an Adventure). -/
+  | hasAdventure
 
 /-- Zone-scoped object predicate (used by continuous effects, filters, and noun phrases). -/
 structure ObjectFilter where
@@ -399,6 +402,8 @@ inductive ValueExpr where
   | distinctUnlockedDoorNames (who : PlayerFilter)
   /-- Total damage dealt to `recipient` this turn by sources `byController` controlled (CR 120, e.g. Grothama). -/
   | damageDealtToByPlayerThisTurn (recipient : ObjectExpr) (byController : PlayerExpr)
+  /-- Total damage dealt to `recipient` this turn from any source (CR 120, e.g. Tangled Colony). -/
+  | damageDealtToThisTurn (recipient : ObjectExpr)
   /-- Number of players in the game who have lost the game (e.g. Rampant Frogantua). -/
   | playersWhoLostCount
   /-- Total excess damage dealt to `obj` this turn (CR 120.10, e.g. Overclocked Electromancer). -/

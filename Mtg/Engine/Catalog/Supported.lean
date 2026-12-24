@@ -66,6 +66,7 @@ import Mtg.Engine.Catalog.JurassicWorldCollection
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
 import Mtg.Engine.Catalog.DoctorWho
+import Mtg.Engine.Catalog.WildsOfEldraine
 
 /-!
 # Supported catalog
@@ -150,5 +151,6 @@ open Catalog
     ++ Catalog.lordOfTheRingsTalesOfMiddleEarthCards
     ++ Catalog.lordOfTheRingsTalesOfMiddleEarthCommanderCards
     ++ Catalog.doctorWhoCards
+    ++ Catalog.wildsOfEldraineCards
 
 end Mtg.Engine

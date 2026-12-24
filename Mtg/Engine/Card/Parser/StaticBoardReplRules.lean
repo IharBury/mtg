@@ -1096,20 +1096,32 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     if let some nStr := dropSuffixCI? rest " instead" then
       if let some n := parseNatWord? nStr then
         return some #[.replacement none (.extraDraw .you 1 false false n)]
-  if let some tapRest := (sl.dropPrefixLow? "if ").bind (fun r => splitFirstCI? r " a permanent for mana, it produces ") then
-    let (whoTapStr, prodTail) := tapRest
+  if let some tapRest := (sl.dropPrefixLow? "if ").bind (fun r => splitFirstCI? r " for mana, it produces ") then
+    let (whoPermStr, prodTail) := tapRest
     if let some multPart := dropSuffixCI? prodTail " as much of that mana instead" then
-      let who? : Option PlayerFilter :=
-        match lower (cleanClause whoTapStr) with
-        | "you tap" => some .you
-        | "a player taps" => some .any
-        | s => (dropSuffixCI? s " taps").bind parsePlayerFilter?
+      let whoPerm? : Option (PlayerFilter × Option ObjectPred) :=
+        let parsePerm (pStr : String) : Option (Option ObjectPred) :=
+          let pl := lower (cleanClause pStr)
+          if pl == "a permanent" then some none
+          else (parseNounPhrase pStr).map fun np => some np.filter.pred
+        if let some pStr := dropPrefixCI? (cleanClause whoPermStr) "you tap " then
+          (parsePerm pStr).map (PlayerFilter.you, ·)
+        else if let some pStr := dropPrefixCI? (cleanClause whoPermStr) "a player taps " then
+          (parsePerm pStr).map (PlayerFilter.any, ·)
+        else if let some (wStr, pStr) := splitFirstCI? (cleanClause whoPermStr) " taps " then
+          match parsePlayerFilter? wStr, parsePerm pStr with
+          | some w, some sp? => some (w, sp?)
+          | _, _ => none
+        else none
       let factor? : Option Nat :=
         match lower (cleanClause multPart) with
         | "twice" => some 2
         | s => (dropSuffixCI? s " times").bind parseNatWord?
-      if let (some who, some factor) := (who?, factor?) then
-        return some #[.replacement none (.multiplyTappedMana who factor)]
+      if let (some (who, sp?), some factor) := (whoPerm?, factor?) then
+        return some #[.replacement none (.multiplyTappedMana who factor sp?)]
+  -- Ashiok, Wicked Manipulator: `"If you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead"`
+  if selfLow == "if you would pay life while your library has at least that many cards in it, exile that many cards from the top of your library instead" then
+    return some #[.replacement none (.replacePayLifeWithExileTop .you)]
   -- Phial of Galadriel: `"If you would draw a card [while <cond>], [you ]draw N cards instead"`
   if let some rest := sl.dropPrefixLow? "if you would draw a card while " then
     if let some (condStr, drawTail0) := splitFirstCI? rest ", " then

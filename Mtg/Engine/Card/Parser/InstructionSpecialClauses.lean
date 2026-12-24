@@ -236,7 +236,8 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
   if let some ifRest := sl0.dropPrefixLow? "if " then
     if let some (subjStr, _) := (splitFirstUnquotedCI? ifRest " would die this turn, exile it instead").orElse
         (fun _ => splitFirstUnquotedCI? ifRest " would die, exile it instead") then
-      let subjLow := lower subjStr
+      let subjNorm := cleanClause (replaceCardNameOutsideQuotes subjStr ctx.cardName "this permanent")
+      let subjLow := lower subjNorm
       let scope : ObjectFilter :=
         if subjLow == "that creature" then
           let creaSlot? : Option Nat := Id.run do
@@ -256,7 +257,11 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
           { zones := .battlefield, pred := .sameAs (.target (creaSlot?.getD (ctx.lastTargetSlot?.getD 0))) }
         else if subjLow == "it" then
           { zones := .battlefield, pred := .sameAs (.target (ctx.lastTargetSlot?.getD 0)) }
-        else match parseNounPhrase subjStr with
+        else if subjLow == "a permanent dealt damage by this permanent" ||
+            subjLow == "permanent dealt damage by this permanent this turn" ||
+            subjLow == "a permanent dealt damage by this permanent this turn" then
+          { zones := .battlefield, pred := .history .wasDealtDamageByThisThisTurn }
+        else match parseNounPhrase subjNorm with
           | some np => np.filter
           | none => { zones := .battlefield, pred := .hasType .creature }
       return some (.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying scope none)), false, ctx)
