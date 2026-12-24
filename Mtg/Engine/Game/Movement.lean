@@ -3650,8 +3650,9 @@ private def planeswalkLookTopTwoSources (g : Game) (p : PlayerId)
   before planeswalking (CR 614.1a / 614.5).
 - Otherwise turns any currently face-up Plane/Phenomenon in `.command` face down (moving it
   to the bottom of the planar deck ordering), turns the next face-down Plane/Phenomenon face up,
-  and emits `PlayerEvent.planeswalked` (for Planes) or `PlayerEvent.encounteredPhenomenon`
-  (for Phenomena) so planeswalk-to / planeswalk / encounter triggers fire. -/
+  and emits `PlayerEvent.planeswalked` (with `toPlane? := some id` for Planes, or `toPlane? := none`
+  followed by `PlayerEvent.encounteredPhenomenon` for Phenomena per CR 901.11 / 312.5) so
+  planeswalk-to / planeswalk / encounter triggers fire. -/
 def planeswalk (g : Game) (p : PlayerId) (cause : Option EventCause := none)
     (fromPlanarDie : Bool := false) (appliedLookTopTwo : Array ObjectId := #[]) :
     Game × Option ObjectId :=
@@ -3729,7 +3730,7 @@ def rollPlanarDie (g : Game) (p : PlayerId) (outcome : Nat)
     (g1.planeswalk p (cause := some effCause) (fromPlanarDie := true)).1
   else if outcome == 2 then
     let g2 := g1.record (GameEvent.chaosEnsued g1.turnNumber p (cause := effCause))
-    g2.logMsg s!"Chaos ensues! (CR 901.9)"
+    g2.logMsg s!"Chaos ensues! (CR 901.9b / 311.7)"
   else
     g1.logMsg s!"{g1.playerName p} rolls a blank on the planar die"
 

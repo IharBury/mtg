@@ -1895,7 +1895,7 @@ inductive PlayerOp where
   /-- Secret council binary vote (CR 701.38 / Truth or Consequences): each player secretly votes
   for `optA` or `optB`, then votes are revealed; binds `stepMetric .optACount` and `.optBCount`. -/
   | secretVoteCount (optA optB : String)
-  /-- CR 901.9 / Missy: chaos ensues. -/
+  /-- CR 311.7 / Missy: chaos ensues. -/
   | chaosEnsues
   /-- Two Streams Facility: each player in `who` chooses one of `options` (or swaps between them
   when `swapExisting := true`). -/

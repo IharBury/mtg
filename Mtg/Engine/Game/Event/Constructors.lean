@@ -796,7 +796,7 @@ def planeswalked (turn : Nat) (player : PlayerId) (toPlane? : Option ObjectId :=
     (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
   rules turn (.player (.planeswalked player toPlane?)) cause
 
-/-- Chaos ensued under `player`'s control (CR 901.9). -/
+/-- Chaos ensued under `player`'s control (CR 311.7 / 901.9b). -/
 def chaosEnsued (turn : Nat) (player : PlayerId)
     (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
   rules turn (.player (.chaosEnsued player)) cause

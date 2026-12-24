@@ -256,7 +256,7 @@ inductive PlayerEvent where
   | tokenReplacementUsed (player : PlayerId) (source : ObjectId)
   /-- CR 701.31 / 901.11: `player` planeswalked (optionally to plane `toPlane?`). -/
   | planeswalked (player : PlayerId) (toPlane? : Option ObjectId := none)
-  /-- CR 901.9: Chaos ensued under `player`'s control. -/
+  /-- CR 311.7 / 901.9b: Chaos ensued under `player`'s control. -/
   | chaosEnsued (player : PlayerId)
   /-- CR 901.9: `player` rolled the planar die (`0` = blank, `1` = planeswalk, `2` = chaos). -/
   | rolledPlanarDie (player : PlayerId) (outcome : Nat)

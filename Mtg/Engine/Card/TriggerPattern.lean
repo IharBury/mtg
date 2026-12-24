@@ -464,7 +464,7 @@ inductive TriggerPattern where
   | planeswalkToThis
   /-- CR 701.31 / 901.11: When a player planeswalks. -/
   | planeswalk
-  /-- CR 901.9 / 311.5: Whenever chaos ensues. -/
+  /-- CR 311.7 / 901.9b: Whenever chaos ensues. -/
   | chaosEnsues
   /-- CR 312.5 / 901.11: When a player encounters this phenomenon. -/
   | encounterThis

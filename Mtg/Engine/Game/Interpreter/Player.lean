@@ -5058,7 +5058,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g, none, #[.councilsDilemmaVote ⟨0⟩ optA optB .noop .noop none voters #[] #[] none false true false true false true])
   | .chaosEnsues =>
     let g1 := (g.record (GameEvent.chaosEnsued g.turnNumber ctx.controller (cause := cause)))
-      |>.logMsg s!"Chaos ensues! (CR 901.9)"
+      |>.logMsg s!"Chaos ensues! (CR 311.7)"
     (g1, some { players := #[ctx.controller], succeeded := true }, #[])
   | .chooseNamedAnchor whoExpr options swapExisting =>
     let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
