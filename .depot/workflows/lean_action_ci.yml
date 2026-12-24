@@ -72,11 +72,11 @@ jobs:
             echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
           fi
 
-  ubuntu-proofs:
-    name: build-proofs (depot-ubuntu-latest)
+  ubuntu-proofs-base:
+    name: build-proofs-base (depot-ubuntu-latest)
     needs: ubuntu-core
     runs-on: depot-ubuntu-latest # was: ubuntu-latest. Mapped standard GitHub runner to Depot equivalent.
-    timeout-minutes: 25
+    timeout-minutes: 15
     outputs:
       cache-key: ${{ steps.cache-out.outputs.key }}
     defaults:
@@ -97,39 +97,43 @@ jobs:
           path: .lake
           key: ${{ needs.ubuntu-core.outputs.cache-key }}
           fail-on-cache-miss: true
-      - name: Restore proofs Lake shard cache
+      - name: Restore proofs-base Lake shard cache
         id: lake-cache
         uses: actions/cache/restore@v5
         with:
-          path: .lake-shard/proofs
-          key: lake-proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
+          path: .lake-shard/proofs-base
+          key: lake-proofs-base-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
           restore-keys: |
-            lake-proofs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+            lake-proofs-base-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
       - uses: leanprover/lean-action@v1
         with:
           build: "false"
           use-github-cache: "false"
-      - name: Build formal proof suites
+      - name: Build shared proof base modules
         id: export
         run: |
           set -euo pipefail
+          targets_file="${{ runner.temp }}/proofs-base-targets.txt"
+          python3 scripts/ci-lake-shard.py proof-targets --shard base --newline > "$targets_file"
+          readarray -t proof_targets < "$targets_file"
           python3 scripts/ci-lake-shard.py snapshot "${{ runner.temp }}/core.json"
-          python3 scripts/ci-lake-shard.py overlay --skip-existing --manifest "${{ runner.temp }}/prev-proofs.json" .lake-shard/proofs
-          bash scripts/ci-lake-build.sh --wfail Mtg.Engine.Proofs
+          python3 scripts/ci-lake-shard.py overlay --skip-existing --allow-modules-file "$targets_file" --manifest "${{ runner.temp }}/prev-proofs-base.json" .lake-shard/proofs-base
+          bash scripts/ci-lake-build.sh --wfail "${proof_targets[@]}"
           python3 scripts/prune-lake-cache.py
           python3 scripts/ci-lake-shard.py export \
             --base-manifest "${{ runner.temp }}/core.json" \
-            --prev-manifest "${{ runner.temp }}/prev-proofs.json" \
-            --shard-dir .lake-shard/proofs \
+            --prev-manifest "${{ runner.temp }}/prev-proofs-base.json" \
+            --allow-modules-file "$targets_file" \
+            --shard-dir .lake-shard/proofs-base \
             --strict-core \
             --github-output "$GITHUB_OUTPUT"
-      - name: Save proofs Lake shard cache
+      - name: Save proofs-base Lake shard cache
         if: success() && steps.lake-cache.outputs.cache-hit != 'true' && (steps.lake-cache.outputs.cache-matched-key == '' || steps.export.outputs.changed == 'true')
         uses: actions/cache/save@v5
         with:
-          path: .lake-shard/proofs
+          path: .lake-shard/proofs-base
           key: ${{ steps.lake-cache.outputs.cache-primary-key }}
-      - name: Record proofs Lake cache key
+      - name: Record proofs-base Lake cache key
         id: cache-out
         run: |
           set -euo pipefail
@@ -138,49 +142,162 @@ jobs:
           else
             echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
           fi
-      - name: Check Oracle parsing and example games
+
+  ubuntu-proofs-a:
+    name: build-proofs-a (depot-ubuntu-latest)
+    needs: [ubuntu-core, ubuntu-proofs-base]
+    runs-on: depot-ubuntu-latest # was: ubuntu-latest. Mapped standard GitHub runner to Depot equivalent.
+    timeout-minutes: 15
+    outputs:
+      cache-key: ${{ steps.cache-out.outputs.key }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      LEAN_ABORT_ON_PANIC: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore elan toolchain
+        uses: actions/cache@v5
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+      - name: Restore core Lake build cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake
+          key: ${{ needs.ubuntu-core.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Restore proofs-base Lake shard cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs-base
+          key: ${{ needs.ubuntu-proofs-base.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Restore proofs-a Lake shard cache
+        id: lake-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs-a
+          key: lake-proofs-a-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-proofs-a-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+      - uses: leanprover/lean-action@v1
+        with:
+          build: "false"
+          use-github-cache: "false"
+      - name: Build formal proof suites (shard A)
+        id: export
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(examples/*.txt)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No example game files found in examples/"
-            exit 1
+          targets_file="${{ runner.temp }}/proofs-a-targets.txt"
+          python3 scripts/ci-lake-shard.py proof-targets --shard a --newline > "$targets_file"
+          readarray -t proof_targets < "$targets_file"
+          python3 scripts/ci-lake-shard.py overlay --forbid-collisions .lake-shard/proofs-base
+          python3 scripts/ci-lake-shard.py snapshot "${{ runner.temp }}/base.json"
+          python3 scripts/ci-lake-shard.py overlay --skip-existing --allow-modules-file "$targets_file" --manifest "${{ runner.temp }}/prev-proofs-a.json" .lake-shard/proofs-a
+          bash scripts/ci-lake-build.sh --wfail "${proof_targets[@]}"
+          python3 scripts/prune-lake-cache.py
+          python3 scripts/ci-lake-shard.py export \
+            --base-manifest "${{ runner.temp }}/base.json" \
+            --prev-manifest "${{ runner.temp }}/prev-proofs-a.json" \
+            --allow-modules-file "$targets_file" \
+            --shard-dir .lake-shard/proofs-a \
+            --strict-core \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Save proofs-a Lake shard cache
+        if: success() && steps.lake-cache.outputs.cache-hit != 'true' && (steps.lake-cache.outputs.cache-matched-key == '' || steps.export.outputs.changed == 'true')
+        uses: actions/cache/save@v5
+        with:
+          path: .lake-shard/proofs-a
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+      - name: Record proofs-a Lake cache key
+        id: cache-out
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.lake-cache.outputs.cache-hit }}" = "true" ] || { [ -n "${{ steps.lake-cache.outputs.cache-matched-key }}" ] && [ "${{ steps.export.outputs.changed }}" != "true" ]; }; then
+            echo "key=${{ steps.lake-cache.outputs.cache-matched-key }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
           fi
-          oracle=.lake/build/bin/oracle-roundtrip
-          demo=.lake/build/bin/mtg-demo
-          if [[ ! -x "$oracle" ]]; then
-            echo "Built oracle-roundtrip not found at $oracle"
-            exit 1
+
+  ubuntu-proofs-b:
+    name: build-proofs-b (depot-ubuntu-latest)
+    needs: [ubuntu-core, ubuntu-proofs-base]
+    runs-on: depot-ubuntu-latest # was: ubuntu-latest. Mapped standard GitHub runner to Depot equivalent.
+    timeout-minutes: 15
+    outputs:
+      cache-key: ${{ steps.cache-out.outputs.key }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      LEAN_ABORT_ON_PANIC: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore elan toolchain
+        uses: actions/cache@v5
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+      - name: Restore core Lake build cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake
+          key: ${{ needs.ubuntu-core.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Restore proofs-base Lake shard cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs-base
+          key: ${{ needs.ubuntu-proofs-base.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Restore proofs-b Lake shard cache
+        id: lake-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs-b
+          key: lake-proofs-b-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-${{ github.sha }}
+          restore-keys: |
+            lake-proofs-b-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('lean-toolchain') }}-${{ hashFiles('lake-manifest.json') }}-
+      - uses: leanprover/lean-action@v1
+        with:
+          build: "false"
+          use-github-cache: "false"
+      - name: Build formal proof suites (shard B)
+        id: export
+        run: |
+          set -euo pipefail
+          targets_file="${{ runner.temp }}/proofs-b-targets.txt"
+          python3 scripts/ci-lake-shard.py proof-targets --shard b --newline > "$targets_file"
+          readarray -t proof_targets < "$targets_file"
+          python3 scripts/ci-lake-shard.py overlay --forbid-collisions .lake-shard/proofs-base
+          python3 scripts/ci-lake-shard.py snapshot "${{ runner.temp }}/base.json"
+          python3 scripts/ci-lake-shard.py overlay --skip-existing --allow-modules-file "$targets_file" --manifest "${{ runner.temp }}/prev-proofs-b.json" .lake-shard/proofs-b
+          bash scripts/ci-lake-build.sh --wfail "${proof_targets[@]}"
+          python3 scripts/prune-lake-cache.py
+          python3 scripts/ci-lake-shard.py export \
+            --base-manifest "${{ runner.temp }}/base.json" \
+            --prev-manifest "${{ runner.temp }}/prev-proofs-b.json" \
+            --allow-modules-file "$targets_file" \
+            --shard-dir .lake-shard/proofs-b \
+            --strict-core \
+            --github-output "$GITHUB_OUTPUT"
+      - name: Save proofs-b Lake shard cache
+        if: success() && steps.lake-cache.outputs.cache-hit != 'true' && (steps.lake-cache.outputs.cache-matched-key == '' || steps.export.outputs.changed == 'true')
+        uses: actions/cache/save@v5
+        with:
+          path: .lake-shard/proofs-b
+          key: ${{ steps.lake-cache.outputs.cache-primary-key }}
+      - name: Record proofs-b Lake cache key
+        id: cache-out
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.lake-cache.outputs.cache-hit }}" = "true" ] || { [ -n "${{ steps.lake-cache.outputs.cache-matched-key }}" ] && [ "${{ steps.export.outputs.changed }}" != "true" ]; }; then
+            echo "key=${{ steps.lake-cache.outputs.cache-matched-key }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
           fi
-          if [[ ! -x "$demo" ]]; then
-            echo "Built demo not found at $demo"
-            exit 1
-          fi
-          args=(--check)
-          for f in "${files[@]}"; do
-            args+=(--input "$f")
-          done
-          oracle_log=$(mktemp)
-          demo_log=$(mktemp)
-          trap 'rm -f "$oracle_log" "$demo_log"' EXIT
-          lake env "$BASH" -euo pipefail -c '
-            oracle="$1"; oracle_log="$2"; demo="$3"; demo_log="$4"; shift 4
-            "$oracle" >"$oracle_log" 2>&1 &
-            oracle_pid=$!
-            "$demo" "$@" >"$demo_log" 2>&1 &
-            demo_pid=$!
-            oracle_rc=0
-            demo_rc=0
-            wait "$oracle_pid" || oracle_rc=$?
-            wait "$demo_pid" || demo_rc=$?
-            echo "=== Oracle parsing ==="
-            cat "$oracle_log"
-            echo "=== Example games ==="
-            cat "$demo_log"
-            if [ "$oracle_rc" -ne 0 ]; then exit "$oracle_rc"; fi
-            if [ "$demo_rc" -ne 0 ]; then exit "$demo_rc"; fi
-          ' _ "$oracle" "$oracle_log" "$demo" "$demo_log" "${args[@]}"
 
   ubuntu-tests:
     name: build-tests (depot-ubuntu-latest)
@@ -248,9 +365,52 @@ jobs:
           else
             echo "key=${{ steps.lake-cache.outputs.cache-primary-key }}" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check Oracle parsing and example games
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(examples/*.txt)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No example game files found in examples/"
+            exit 1
+          fi
+          oracle=.lake/build/bin/oracle-roundtrip
+          demo=.lake/build/bin/mtg-demo
+          if [[ ! -x "$oracle" ]]; then
+            echo "Built oracle-roundtrip not found at $oracle"
+            exit 1
+          fi
+          if [[ ! -x "$demo" ]]; then
+            echo "Built demo not found at $demo"
+            exit 1
+          fi
+          args=(--check)
+          for f in "${files[@]}"; do
+            args+=(--input "$f")
+          done
+          oracle_log=$(mktemp)
+          demo_log=$(mktemp)
+          trap 'rm -f "$oracle_log" "$demo_log"' EXIT
+          lake env "$BASH" -euo pipefail -c '
+            oracle="$1"; oracle_log="$2"; demo="$3"; demo_log="$4"; shift 4
+            "$oracle" >"$oracle_log" 2>&1 &
+            oracle_pid=$!
+            "$demo" "$@" >"$demo_log" 2>&1 &
+            demo_pid=$!
+            oracle_rc=0
+            demo_rc=0
+            wait "$oracle_pid" || oracle_rc=$?
+            wait "$demo_pid" || demo_rc=$?
+            echo "=== Oracle parsing ==="
+            cat "$oracle_log"
+            echo "=== Example games ==="
+            cat "$demo_log"
+            if [ "$oracle_rc" -ne 0 ]; then exit "$oracle_rc"; fi
+            if [ "$demo_rc" -ne 0 ]; then exit "$demo_rc"; fi
+          ' _ "$oracle" "$oracle_log" "$demo" "$demo_log" "${args[@]}"
 
   build:
-    needs: [ubuntu-core, ubuntu-proofs, ubuntu-tests]
+    needs: [ubuntu-core, ubuntu-proofs-base, ubuntu-proofs-a, ubuntu-proofs-b, ubuntu-tests]
     if: ${{ always() && !cancelled() }}
     runs-on: depot-ubuntu-latest # was: ubuntu-latest. Mapped standard GitHub runner to Depot equivalent.
     timeout-minutes: 15
@@ -263,11 +423,15 @@ jobs:
       - name: Verify upstream Ubuntu shards succeeded
         run: |
           set -euo pipefail
-          echo "ubuntu-core:   ${{ needs.ubuntu-core.result }}"
-          echo "ubuntu-proofs: ${{ needs.ubuntu-proofs.result }}"
-          echo "ubuntu-tests:  ${{ needs.ubuntu-tests.result }}"
+          echo "ubuntu-core:        ${{ needs.ubuntu-core.result }}"
+          echo "ubuntu-proofs-base: ${{ needs.ubuntu-proofs-base.result }}"
+          echo "ubuntu-proofs-a:    ${{ needs.ubuntu-proofs-a.result }}"
+          echo "ubuntu-proofs-b:    ${{ needs.ubuntu-proofs-b.result }}"
+          echo "ubuntu-tests:       ${{ needs.ubuntu-tests.result }}"
           if [ "${{ needs.ubuntu-core.result }}" != "success" ] || \
-             [ "${{ needs.ubuntu-proofs.result }}" != "success" ] || \
+             [ "${{ needs.ubuntu-proofs-base.result }}" != "success" ] || \
+             [ "${{ needs.ubuntu-proofs-a.result }}" != "success" ] || \
+             [ "${{ needs.ubuntu-proofs-b.result }}" != "success" ] || \
              [ "${{ needs.ubuntu-tests.result }}" != "success" ]; then
             echo "::error::One or more upstream Ubuntu CI shards did not succeed."
             exit 1
@@ -284,11 +448,23 @@ jobs:
           path: .lake
           key: ${{ needs.ubuntu-core.outputs.cache-key }}
           fail-on-cache-miss: true
-      - name: Restore proofs Lake shard cache
+      - name: Restore proofs-base Lake shard cache
         uses: actions/cache/restore@v5
         with:
-          path: .lake-shard/proofs
-          key: ${{ needs.ubuntu-proofs.outputs.cache-key }}
+          path: .lake-shard/proofs-base
+          key: ${{ needs.ubuntu-proofs-base.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Restore proofs-a Lake shard cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs-a
+          key: ${{ needs.ubuntu-proofs-a.outputs.cache-key }}
+          fail-on-cache-miss: true
+      - name: Restore proofs-b Lake shard cache
+        uses: actions/cache/restore@v5
+        with:
+          path: .lake-shard/proofs-b
+          key: ${{ needs.ubuntu-proofs-b.outputs.cache-key }}
           fail-on-cache-miss: true
       - name: Restore tests Lake shard cache
         uses: actions/cache/restore@v5
@@ -303,5 +479,6 @@ jobs:
       - name: Assemble shards and verify full default build
         run: |
           set -euo pipefail
-          python3 scripts/ci-lake-shard.py overlay --forbid-collisions .lake-shard/proofs .lake-shard/tests
+          python3 scripts/ci-lake-shard.py overlay --forbid-collisions \
+            .lake-shard/proofs-base .lake-shard/proofs-a .lake-shard/proofs-b .lake-shard/tests
           bash scripts/ci-lake-build.sh --wfail

@@ -87,18 +87,14 @@ private theorem isBloodthirst_eq_or (k : KeywordAbility) :
     KeywordAbility.isBloodthirst k =
       ((match k with | .counted c _ => c == .bloodthirst | _ => false) ||
         (k == Keyword.bloodthirstX)) := by
-  apply Bool.eq_iff_iff.mpr
-  rw [Bool.or_eq_true, keyword_beq_bloodthirstX_iff]
   cases k with
-  | counted c n =>
-    simp only [KeywordAbility.isBloodthirst, countedKeyword_beq_iff]
-    cases c <;> simp [Keyword.bloodthirstX]
+  | counted c n => cases c <;> rfl
   | simple sk =>
     cases sk with
-    | mechanic mk =>
-      cases mk <;> simp [KeywordAbility.isBloodthirst, Keyword.bloodthirstX]
-    | _ => simp [KeywordAbility.isBloodthirst, Keyword.bloodthirstX]
-  | _ => simp [KeywordAbility.isBloodthirst, Keyword.bloodthirstX]
+    | mechanic mk => cases mk <;> rfl
+    | playtest _ => rfl
+    | _ => rfl
+  | _ => rfl
 
 private theorem list_any_isBloodthirst_eq_or (ks : List KeywordAbility) :
     ks.any KeywordAbility.isBloodthirst =
@@ -284,15 +280,15 @@ theorem isBloodthirst_bloodthirstX :
 theorem isBloodthirst_iff (k : KeywordAbility) :
     KeywordAbility.isBloodthirst k = true ↔
       (∃ n, k = Keyword.bloodthirst n) ∨ k = Keyword.bloodthirstX := by
+  rw [isBloodthirst_eq_or, Bool.or_eq_true, keyword_beq_bloodthirstX_iff]
+  apply or_congr_left
   cases k with
   | counted ck n =>
-    cases ck <;> simp [KeywordAbility.isBloodthirst, Keyword.bloodthirst, Keyword.bloodthirstX]
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk <;> simp [KeywordAbility.isBloodthirst, Keyword.bloodthirst, Keyword.bloodthirstX]
-    | _ => simp [KeywordAbility.isBloodthirst, Keyword.bloodthirst, Keyword.bloodthirstX]
-  | _ => simp [KeywordAbility.isBloodthirst, Keyword.bloodthirst, Keyword.bloodthirstX]
+    dsimp only
+    rw [countedKeyword_beq_iff]
+    exact ⟨fun h => ⟨n, by rw [h]; rfl⟩, fun ⟨_, h⟩ => by injection h⟩
+  | _ =>
+    exact ⟨fun h => Bool.noConfusion h, fun ⟨_, h⟩ => nomatch h⟩
 
 /-- CR 400.7a–b / 702.54a: `Bloodthirst N` stack-spell grants transfer across stack-to-battlefield. -/
 theorem isStackTransferableEtbKeyword_bloodthirst (n : Nat) :
@@ -372,20 +368,16 @@ theorem matchesTag_bloodthirstX_param_iff (pt : ParamKeywordTag) :
 either `Bloodthirst N` or `Bloodthirst X` (`isBloodthirst = true`). -/
 theorem matchesTag_eq_param_bloodthirst_iff (kw : KeywordAbility) :
     kw.matchesTag (.param (.counted .bloodthirst)) = true ↔ kw.isBloodthirst = true := by
-  cases kw with
-  | counted ck n =>
-    change (ck == CountedKeyword.bloodthirst) = true ↔ _
-    cases ck <;> simp [KeywordAbility.isBloodthirst, countedKeyword_beq_iff]
-  | simple sk =>
-    cases sk with
-    | mechanic mk =>
-      cases mk <;> decide
-    | playtest pk =>
-      change false = true ↔ false = true
-      rfl
-    | _ => decide
-  | _ =>
-    simp [KeywordAbility.matchesTag, KeywordAbility.isBloodthirst]
+  have h : kw.matchesTag (.param (.counted .bloodthirst)) = kw.isBloodthirst := by
+    cases kw with
+    | counted ck n => cases ck <;> rfl
+    | simple sk =>
+      cases sk with
+      | mechanic mk => cases mk <;> rfl
+      | playtest _ => rfl
+      | _ => rfl
+    | _ => rfl
+  rw [h]
 
 /-- CR 702.54a–b: Generic tag lookup `hasTag ks (.param (.counted .bloodthirst))` coincides
 identically with `hasBloodthirst ks` across both `Bloodthirst N` and `Bloodthirst X`. -/
@@ -582,8 +574,21 @@ theorem hasBloodthirst_add_iff (ks : Array KeywordAbility) (k : KeywordAbility) 
       KeywordAbility.countedCount_add .bloodthirst rfl ks k]
     cases k with
     | counted ck n =>
-      cases ck <;> simp [Keyword.bloodthirst, KeywordAbility.countedVal?, countedKeyword_beq_iff]
-    | _ => simp [Keyword.bloodthirst, KeywordAbility.countedVal?]
+      have hval : KeywordAbility.countedVal? .bloodthirst (.counted ck n) =
+          if ck == .bloodthirst then some n else none := by cases ck <;> rfl
+      rw [hval]
+      cases hck : (ck == .bloodthirst)
+      · have hne : ck ≠ .bloodthirst := fun h => by rw [h] at hck; cases hck
+        simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+        exact ⟨Or.inl, fun | Or.inl h => h | Or.inr ⟨_, h⟩ => absurd (by injection h) hne⟩
+      · have heq : ck = .bloodthirst := (countedKeyword_beq_iff ck .bloodthirst).mp hck
+        subst heq
+        simp only [↓reduceIte, Nat.succ_pos, true_iff]
+        exact Or.inr ⟨n, rfl⟩
+    | _ =>
+      change (0 < KeywordAbility.countedCount .bloodthirst ks + 0) ↔ _
+      rw [Nat.add_zero]
+      exact ⟨Or.inl, fun | Or.inl h => h | Or.inr ⟨_, h⟩ => nomatch h⟩
   rw [hN, hX, isBloodthirst_iff]
   constructor
   · rintro ((h1 | h2) | (h3 | h4))
