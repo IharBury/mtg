@@ -118,7 +118,7 @@ and `Game.snapshot` live-vs-LKI consistency (OTJ Gatherer Ruling 10726):
     `Game.evalLayer4NonBattlefield_faceDownMasked_not_outlaw`,
     `Game.evalLayer4Full_battlefield_faceDown_clean_not_outlaw`,
     `Game.evalObjectPredWith_lki_snapshot_outlaw`,
-    `Game.evalObjectPredWith_lki_snapshot_eq_live_lkiSnapshot`.
+    `Game.evalObjectPredWith_lki_snapshot_eq_live_lkiSnapshot_outlaw`.
 -/
 
 namespace Mtg.Engine
@@ -2592,7 +2592,7 @@ theorem evalObjectPredWith_lki_snapshot_outlaw (ops : EvalExpr.CharacteristicOps
 /-- CR 700.12 / CR 608.2h: For any frozen LKI `GameObject` (`o.isLkiSnapshot = true`), evaluating
 `ObjectPred.outlaw` on `ObjectView.lki (g.snapshot o)` agrees identically with evaluating it on
 `ObjectView.live o`. -/
-theorem evalObjectPredWith_lki_snapshot_eq_live_lkiSnapshot (ops : EvalExpr.CharacteristicOps)
+theorem evalObjectPredWith_lki_snapshot_eq_live_lkiSnapshot_outlaw (ops : EvalExpr.CharacteristicOps)
     (g : Game) (env : EvalEnv) (o : GameObject) (hlki : o.isLkiSnapshot = true)
     (hoist : EvalExpr.HoistedPredCtx) :
     EvalExpr.evalObjectPredWith ops g env (.lki (g.snapshot o)) ObjectPred.outlaw hoist =
