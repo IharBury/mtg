@@ -791,7 +791,7 @@ def schemeAbandoned (turn : Nat) (player : PlayerId) (schemeId : ObjectId)
   rules turn (.player (.schemeAbandoned player schemeId))
     (cause.getD (.oneShotEffect none (some schemeId) (some player)))
 
-/-- `player` planeswalked (CR 901.9). -/
+/-- `player` planeswalked (CR 701.31 / 901.11). -/
 def planeswalked (turn : Nat) (player : PlayerId) (toPlane? : Option ObjectId := none)
     (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
   rules turn (.player (.planeswalked player toPlane?)) cause
@@ -806,7 +806,7 @@ def rolledPlanarDie (turn : Nat) (player : PlayerId) (outcome : Nat)
     (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
   rules turn (.player (.rolledPlanarDie player outcome)) cause
 
-/-- `player` encountered phenomenon `phenomenon` (CR 901.9). -/
+/-- `player` encountered phenomenon `phenomenon` (CR 312 / 901.11). -/
 def encounteredPhenomenon (turn : Nat) (player : PlayerId) (phenomenon : ObjectId)
     (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
   rules turn (.player (.encounteredPhenomenon player phenomenon)) cause

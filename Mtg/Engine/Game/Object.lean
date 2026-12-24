@@ -472,7 +472,7 @@ inductive StateBasedAction where
   | siegeCompleted      -- 704.5v / 310.7
   | roleLimit           -- 704.5z
   | startYourEngines    -- 702.179a / 704.5aa
-  | phenomenonDeparture -- 704.6f / 901.15
+  | phenomenonDeparture -- 704.6f / 312.7
 deriving DecidableEq, Inhabited, BEq
 
 /-- A special action (CR 116.2). -/

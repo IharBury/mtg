@@ -361,7 +361,7 @@ private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) 
   let p0CopiedBear := (gCPDone.permanentsOf ⟨0⟩).any fun o =>
     o.printed.isToken && gCPDone.name o == "Grizzly Bears" && gCPDone.hasSimpleKeyword o .menace
   let p0DidNotCopyGolem := !(gCPDone.permanentsOf ⟨0⟩).any fun o => gCPDone.name o == "Golem WHOR"
-  -- CR 704.6f / 901.15: Caught in a Parallel Universe is turned face down and Ood Sphere turns face up!
+  -- CR 704.6f / 312.7: Caught in a Parallel Universe is turned face down and Ood Sphere turns face up!
   let cpDepartedOk :=
     (commandCardNamedWhoR? gCPDone "Caught in a Parallel Universe").any (fun o =>
       o.status.faceDown && !Game.isCommandActiveCard o (gCPDone.baseCard o)) &&

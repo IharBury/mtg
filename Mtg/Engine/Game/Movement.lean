@@ -3591,7 +3591,7 @@ def abandonScheme (g : Game) (p : PlayerId) (schemeId : ObjectId)
 /-- Order face-down Plane and Phenomenon cards in `.command` as a deterministic planar deck:
 cards not yet moved to the bottom via `.faceDown true` / planeswalk / phenomenon events come
 first (in zone order), followed by cards ordered from earliest to most recent bottom/visit
-event (CR 701.31a / 901.14). -/
+event (CR 701.31a / 901.4). -/
 private def orderedFaceDownPlanarCards (g : Game) : Array GameObject :=
   let raw := (g.zoneObjects .command).filter fun o =>
     o.status.faceDown &&
@@ -3639,7 +3639,7 @@ private def planeswalkLookTopTwoSources (g : Game) (p : PlayerId)
         | _ => false
       if matchesAny then some src.id else none
 
-/-- CR 701.31 / 901.14–15: Planeswalk under `p`'s control.
+/-- CR 701.31 / 901.11: Planeswalk under `p`'s control.
 - When `fromPlanarDie := true` and a `.planeswalkBecomesChaos` game rule (*Fixed Point in Time*)
   is active, chaos ensues instead of planeswalking.
 - When no Plane or Phenomenon cards exist in `.command` (non-Planechase game, CR 701.31c),

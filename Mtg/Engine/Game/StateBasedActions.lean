@@ -396,9 +396,9 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
         g := g.logMsg s!"{g.name o} becomes unattached ({crLabel})"
         changed := true
     | none => pure ()
-  -- CR 704.6f / 901.15: If a phenomenon card is face up in the command zone and its
+  -- CR 704.6f / 312.7: If a phenomenon card is face up in the command zone and its
   -- encounter triggered ability has already triggered and isn't on the stack (and isn't
-  -- waiting to be put on the stack), the planar controller planeswalks away from it.
+  -- waiting to be put on the stack), the planar controller planeswalks away from it (CR 901.11a).
   if !phenomenonMoves.isEmpty && g.pending == .none then
     let stillFaceUpPhen? := phenomenonMoves.findSome? fun pid =>
       match g.findObject? pid with

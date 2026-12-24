@@ -1444,7 +1444,7 @@ def siegeTriggeredAbilityPending (g : Game) (id : ObjectId) : Bool :=
   waiting || stacked
 
 /-- True when phenomenon `id` has a triggered ability waiting to be put on the stack
-or currently on the stack (CR 704.6f / 901.15). -/
+or currently on the stack (CR 704.6f / 312.7). -/
 def phenomenonTriggerPending (g : Game) (id : ObjectId) : Bool :=
   let waiting :=
     g.waitingTriggers.any fun wt =>
