@@ -336,7 +336,7 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
 
 /-- Collect CR 616.1e / 614.12 interactive enters-tapped-unless-pay and
 "As ~ enters, choose ..." printed self-replacement candidates. -/
-@[noinline] private def collectEtbSelfInteractive (g board : Game) (cur curBf : GameObject)
+@[noinline] def collectEtbSelfInteractive (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (flatSelfReps : Array StaticReplacementSpec)
     (curApplied curOrder : Array ReplacementId) (preBfOk : GameObject → Bool)
     (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
@@ -1796,7 +1796,7 @@ selection (CR 303.4f–g). -/
             }
   return (st, specs)
 
-@[noinline] private def applyEtbCandidateChoice (st : EtbLoopState) (kind : ReplacementKind) :
+@[noinline] def applyEtbCandidateChoice (st : EtbLoopState) (kind : ReplacementKind) :
     EtbLoopState × Array ReplacementId × Bool :=
   let cur := st.cur
   match kind with
