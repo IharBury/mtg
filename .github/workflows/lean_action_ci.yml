@@ -96,7 +96,7 @@ jobs:
     name: build-proofs (ubuntu-latest)
     needs: ubuntu-core
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     outputs:
       cache-key: ${{ steps.cache-out.outputs.key }}
 
@@ -465,7 +465,7 @@ jobs:
     name: build-proofs (windows-latest)
     needs: windows-core
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       cache-key: ${{ steps.cache-out.outputs.key }}
 

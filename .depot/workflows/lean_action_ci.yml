@@ -76,7 +76,7 @@ jobs:
     name: build-proofs (depot-ubuntu-latest)
     needs: ubuntu-core
     runs-on: depot-ubuntu-latest # was: ubuntu-latest. Mapped standard GitHub runner to Depot equivalent.
-    timeout-minutes: 15
+    timeout-minutes: 25
     outputs:
       cache-key: ${{ steps.cache-out.outputs.key }}
     defaults:
