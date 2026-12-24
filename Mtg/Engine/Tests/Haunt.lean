@@ -34,11 +34,15 @@ covering every subrule of **CR 702.55** (`702.55a`, `702.55b`, and `702.55c`):
      CR 603.3d removal when no legal creature targets exist, CR 608.2b fizzle when
      target becomes illegal before Haunt resolves, and CR 400.7e / 603.6 no-op
      when the spell card leaves the graveyard before Haunt resolves
-3. **CR 702.55a Non-Trigger Guards for Instant & Sorcery Spells**:
+3. **CR 702.55a Non-Trigger Guards & Spell-Copy Lifecycle for Instant & Sorcery Spells**:
    - Countered spell (`verb = .counter`), fizzled spell (all targets illegal,
      CR 608.2b), *Rest in Peace* exile replacement, Flashback (CR 702.34a),
-     Buyback (CR 702.27a), discarded/milled spell card, copy of a Haunt spell
-     (CR 704.5e / 707.10a), and countered creature spell with Haunt
+     Buyback (CR 702.27a), discarded/milled spell card, and countered creature
+     spell with Haunt (do not trigger)
+   - Copy of a Haunt spell (CR 112.1a / 608.2n / 704.5e / 707.10a): resolves
+     into owner's graveyard (`verb = .resolve`), triggering Haunt and prompting
+     for a target creature, then ceases to exist via CR 704.5e SBA so the Haunt
+     trigger resolves doing nothing without haunting (matching token Haunt in 4b)
 4. **CR 702.55a Permanent Haunt Edge Cases**:
    - Noncreature permanent with Haunt (artifact/enchantment, or creature made
      noncreature in Layer 4), creature token with Haunt (CR 704.5d), exile/bounce/
@@ -709,11 +713,14 @@ private def loseHauntCard : CardDef :=
     htInGraveyard gDone ⟨0⟩ "Blind Hunter" &&
     !htExiledHaunting gDone "Blind Hunter" bearsId
 
--- 3i. Copy of a Haunt sorcery on the stack ceases to exist on resolution and never haunts (CR 704.5e)
+-- 3i. CR 112.1a / 608.2n / 702.55a / 704.5e / 707.10a: Copy of a Haunt sorcery resolves into
+-- owner's graveyard (verb = .resolve), triggers Haunt and prompts for a target creature, then
+-- ceases to exist via CR 704.5e SBA so the Haunt trigger resolves doing nothing without haunting
+-- (matching permanent token Haunt in test 4b).
 #guard
-  let g0 := htEveryColor htMain ⟨0⟩ 6
+  let g0 := htEveryColor htMain ⟨0⟩ 8
   let (g0, bearsId) := htAddPerm g0 grizzlyBears ⟨1⟩ ⟨1⟩
-  let g0 := addToHand g0 benedictionOfMoonsCard ⟨0⟩
+  let g0 := addToHand (addToHand g0 benedictionOfMoonsCard ⟨0⟩) murderTestCard ⟨0⟩
   let ben := handCardNamed g0 ⟨0⟩ "Benediction of Moons"
   let gOnStack := mustApply (mustApply g0 ⟨0⟩ (.cast ben.id)) ⟨0⟩ .pay
   let benStackId := (gOnStack.stack.back?.map (·.objectId)).getD ⟨0⟩
@@ -723,11 +730,43 @@ private def loseHauntCard : CardDef :=
     let (gCopied, copyId?) := gOnStack.copyStackSpellWithId benObj ⟨0⟩
     -- Counter the original spell so ONLY the spell copy resolves!
     let gOnlyCopy := gCopied.counterStackSpell benStackId
-    let gDone := Idle.settle (passBoth gOnlyCopy) 40
+    let preEvCount := gOnlyCopy.events.size
+    let gCopyRes := passBoth gOnlyCopy
+    let resEvs := (gCopyRes.events.extract preEvCount gCopyRes.events.size).toList.zipIdx
+    -- Verify the copy moved `.stack → .graveyard ⟨0⟩` with `verb = .resolve`, then ceased via CR 704.5e SBA
+    let copyMovedGy? := resEvs.findSome? fun (e, idx) =>
+      match e with
+      | .rules _ (.zone (.moved before after .stack (.graveyard owner) .resolve _ _ _ _)) _ _ =>
+        if before.isCopy && after.isCopy && owner == ⟨0⟩ then
+          after.id.map (fun gyId => (gyId, idx))
+        else none
+      | _ => none
+    let copyMoveThenCeaseOk :=
+      match copyMovedGy? with
+      | none => false
+      | some (gyCopyId, moveIdx) =>
+        resEvs.any fun (e, ceaseIdx) =>
+          ceaseIdx > moveIdx &&
+            match e with
+            | .rules _ (.zone (.ceasedToExist eo)) (.stateBased .copyOutsideStackOrBf) _ =>
+              eo.id == some gyCopyId && eo.isCopy && eo.zone == .graveyard ⟨0⟩
+            | _ => false
+    -- Haunt triggered from the stack→graveyard `.resolve` move and prompted ⟨0⟩ for target creature!
+    let hauntPrompted := gCopyRes.pending == .chooseTargets ⟨0⟩
+    -- Choose Grizzly Bears as the target -> Haunt trigger resolves doing nothing since copy ceased
+    let gAfterHaunt := Idle.settle (mustApply gCopyRes ⟨0⟩ (.target (.permanent bearsId))) 40
+    let notHaunted :=
+      !htExiledHaunting gAfterHaunt "Benediction of Moons" bearsId &&
+      !htInExile gAfterHaunt "Benediction of Moons"
+    -- Killing Grizzly Bears does NOT trigger any exile-zone Benediction ability
+    let murder := handCardNamed gAfterHaunt ⟨0⟩ "Murder Test"
+    let gDone := Idle.settle (htCastTargetResolve gAfterHaunt ⟨0⟩ murder.id (.permanent bearsId)) 40
     copyId?.isSome &&
-      (gDone.player ⟨0⟩).life == 22 &&
-      !htExiledHaunting gDone "Benediction of Moons" bearsId &&
-      !htInExile gDone "Benediction of Moons"
+      copyMoveThenCeaseOk &&
+      hauntPrompted &&
+      notHaunted &&
+      (gCopyRes.player ⟨0⟩).life == 22 &&
+      (gDone.player ⟨0⟩).life == 22
 
 /-! ### 4. CR 702.55a Permanent Haunt Edge Cases -/
 

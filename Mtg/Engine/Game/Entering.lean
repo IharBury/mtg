@@ -478,11 +478,13 @@ def resolveMutateSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game
 
 /-- Resolve an Adventure: apply its effect, then exile the card and grant
 permission to cast the permanent (CR 716.3d). A copy of an Adventure spell was
-not cast as an Adventure and ceases to exist instead (CR 704.5e / 707.10). -/
+not cast as an Adventure (CR 707.10), so under CR 608.2n it is put into its
+owner's graveyard on resolution and then ceases to exist via CR 704.5e SBA. -/
 def resolveAdventureSpell (g : Game) (entry : StackEntry) (obj : GameObject) : Game :=
   if obj.isCopy then
-    (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
-      s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
+    g.moveToOwnerGraveyard obj s!"The copy of {g.name obj} goes to the graveyard"
+      (verb := some .resolve) (actor := some entry.controller)
+      (cause := some (.gameRule .instantOrSorceryFinishedResolving))
   else
     let finishCause := some (EventCause.gameRule .adventureSpellResolved)
     let (g, _) := g.move obj.id .exile none
@@ -676,9 +678,6 @@ def finishOneResolution (g : Game) (fin : ResolutionFinish) : Game :=
                   g.afterPermanentEnters o
                 else g
               | none => g
-          else if obj.isCopy && !hasActiveBuyback then
-            (g.ceaseToExist obj.id (cause := some (.stateBased .copyOutsideStackOrBf))).logMsg
-              s!"The copy of {g.name obj} ceases to exist (CR 704.5e)"
           else if !obj.isCopy && !obj.printed.isToken && obj.zone == .stack &&
               (g.currentKeywords obj).contains (.simple (.mechanic .cipher)) &&
               !(g.creaturesControlledBy entry.controller).isEmpty then

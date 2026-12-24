@@ -29,8 +29,8 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
     (CR 400.3), and any permanent (creature, noncreature permanent, or token); returns `#[]` on
     phased-out leaves (CR 702.26b), secondary meld splits (CR 713.8), non-graveyard destinations,
     non-battlefield origins, other permanents, `.created`, `.ceasedToExist`, and non-zone events.
-- **CR 702.55a / CR 113.6 / CR 603.3a / CR 608.2b,n / CR 701.5a / CR 704.5e (Instant/sorcery spell
-  Haunt trigger pattern matching & `BatchEventMask`)**:
+- **CR 702.55a / CR 112.1a / CR 113.6 / CR 603.3a / CR 608.2b,n / CR 701.5a / CR 704.5e /
+  CR 707.10a (Instant/sorcery spell Haunt trigger pattern matching & `BatchEventMask`)**:
   - `hauntSpellTrigger.pattern.flattenDisjuncts` yields the single unconditional look-back atomic
     pattern `TriggerPattern.thisSpellResolvedToGraveyard`, tested by `BatchEventMask.hasZoneMove`.
   - Exact `zoneEndpointMatches` characterization for `ZoneEndpointSpec.stack` (`z = .stack`) and
@@ -39,12 +39,15 @@ semantics (`Game/TriggerMatch/Patterns.lean`, `Game/TriggerMatch/Match.lean`,
   - Exact `matchAtomicPattern` / `matchZoneAndResourcePattern` foldl characterization across any
     arbitrary event batch (`hauntSpellHitAt`): fires once per `.moved before after .stack
     (.graveyard gOwner) .resolve ... false` event whenever `src.id = bObj.id` AND
-    `pre.isInstantOrSorcery bObj = true`, recording look-back `cause` and `causeController` from
-    `pre`; returns `#[]` on countered spells (`evVerb = .counter`), fizzled spells (`evVerb = .put`,
-    CR 608.2b), exile/hand/library/battlefield destinations (Flashback / Paradigm / Cipher /
-    Rebound / *Rest in Peace* / Adventure / Buyback / Omen), non-stack origins (discard / mill),
-    non-instant/non-sorcery spells (`isInstantOrSorcery = false`), other spells, `.created`,
-    `.ceasedToExist` (CR 704.5e spell copies), and non-zone events.
+    `pre.isInstantOrSorcery bObj = true` (including resolving spell copies per CR 112.1a / 608.2n /
+    707.10, which fire once on the `.resolve` move while the subsequent CR 704.5e `ceasedToExist`
+    produces no second hit, leaving the Haunt trigger to resolve doing nothing without haunting),
+    recording look-back `cause` and `causeController` from `pre`; returns `#[]` on countered spells
+    (`evVerb = .counter`), fizzled spells (`evVerb = .put`, CR 608.2b), exile/hand/library/battlefield
+    destinations (Flashback / Paradigm / Cipher / Rebound / *Rest in Peace* / Adventure / Buyback /
+    Omen), non-stack origins (discard / mill), non-instant/non-sorcery spells
+    (`isInstantOrSorcery = false`), other spells, `.created`, bare `.ceasedToExist`, and non-zone
+    events.
 - **CR 702.55b–c / CR 603.10a / CR 702.26b / CR 713.8 / CR 800.4a (Exile-zone
   `hauntedCreatureDies` trigger pattern matching)**:
   - `TriggerPattern.hauntedCreatureDies.flattenDisjuncts` yields the single unconditional
@@ -760,14 +763,63 @@ theorem matchZoneAndResourcePattern_hauntSpell_moved_empty_of_excluded
   have hget : (#[ev])[0]? = some ev := rfl
   rw [hget, Option.bind_some, hhit]
 
-/-- CR 702.55a / CR 704.5e: A spell copy ceasing to exist (`ZoneEvent.ceasedToExist`) never
-triggers `hauntSpellTrigger`. -/
+/-- CR 702.55a: A bare `ZoneEvent.ceasedToExist` event does not itself match `hauntSpellTrigger`
+(for a resolving instant/sorcery spell copy, `hauntSpellTrigger` fires on the preceding CR 608.2n
+`.stack → .graveyard` `.resolve` move, not on the subsequent CR 704.5e SBA cessation). -/
 theorem matchZoneAndResourcePattern_hauntSpell_ceasedToExist_empty
     (pre : GameSnapshot) (post : Game) (src : GameObject) (srcCtrl : PlayerId)
     (turn : Nat) (snap : EventObject) (cause : EventCause) (matchCtx? : Option TriggerMatchCtx) :
     matchZoneAndResourcePattern pre post #[GameEvent.ceasedToExist turn snap cause] pre src srcCtrl
         .perOccurrence KeywordAbility.hauntSpellTrigger.pattern .unlimited matchCtx? = #[] := by
   rw [matchZoneAndResourcePattern_hauntSpell_eq_foldl]
+  rfl
+
+/-- CR 702.55a / CR 112.1a / CR 608.2n / CR 704.5e / CR 707.10a: When a resolving instant/sorcery
+spell copy (`before.isCopy = true`) moves from `.stack` to `.graveyard gOwner` with
+`verb = .resolve` and then ceases to exist via CR 704.5e (`ceasedToExist`), `hauntSpellTrigger`
+triggers **once** on the `.resolve` move (and not again on `ceasedToExist`), after which the
+trigger resolves without haunting because the copy has already ceased to exist (see
+`finishExileMove_haunt_empty_noop` and `finishExileMove_haunt_token_or_copy_no_haunt`). -/
+theorem matchZoneAndResourcePattern_hauntSpell_copy_resolve_then_ceased
+    (pre : GameSnapshot) (post : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (turn : Nat) (before after ceaseSnap : EventObject) (gOwner : PlayerId)
+    (evActor : Option PlayerId) (ew : CounterBag) (lp : Option LibraryPosition)
+    (resCause ceaseCause : EventCause) (matchCtx? : Option TriggerMatchCtx)
+    (_hcopy : before.isCopy = true)
+    (hid : src.id = (findTriggerEventObj pre before).id)
+    (hios : pre.isInstantOrSorcery (findTriggerEventObj pre before) = true) :
+    let moveEv := GameEvent.rules turn
+      (.zone (.moved before after .stack (.graveyard gOwner) .resolve evActor ew lp false)) resCause
+    let ceaseEv := GameEvent.ceasedToExist turn ceaseSnap ceaseCause
+    let bObj := findTriggerEventObj pre before
+    let bCtrl := (before.controller.orElse (fun _ => pre.controllerOf bObj)).getD before.owner
+    matchZoneAndResourcePattern pre post #[moveEv, ceaseEv] pre src srcCtrl .perOccurrence
+        KeywordAbility.hauntSpellTrigger.pattern .unlimited matchCtx? =
+      #[{
+        eventIdx := 0, cause := some bObj, causeIds := #[],
+        causeController := some bCtrl,
+        lastKnownPower := none,
+        groupPlayer? := some bCtrl, groupSourceId? := some bObj.id }] := by
+  intro moveEv ceaseEv bObj bCtrl
+  rw [matchZoneAndResourcePattern_hauntSpell_eq_foldl]
+  have hhit0 : hauntSpellHitAt pre pre src 0 moveEv =
+      some {
+        eventIdx := 0, cause := some bObj, causeIds := #[],
+        causeController := some bCtrl,
+        lastKnownPower := none,
+        groupPlayer? := some bCtrl, groupSourceId? := some bObj.id } := by
+    unfold hauntSpellHitAt
+    simp only [moveEv, GameEvent.change, hid, hios, beq_self_eq_true, Bool.true_and, ↓reduceIte]
+    rfl
+  have hhit1 : hauntSpellHitAt pre pre src 1 ceaseEv = none := rfl
+  change (List.range' 0 2 1).foldl (fun hits i =>
+    match (#[moveEv, ceaseEv])[i]?.bind (hauntSpellHitAt pre pre src i) with
+    | some h => hits.push h
+    | none => hits) #[] = _
+  simp only [List.range'_succ, List.range'_zero, List.foldl_cons, List.foldl_nil]
+  have hget0 : (#[moveEv, ceaseEv])[0]? = some moveEv := rfl
+  have hget1 : (#[moveEv, ceaseEv])[1]? = some ceaseEv := rfl
+  rw [hget0, hget1, Option.bind_some, Option.bind_some, hhit0, hhit1]
   rfl
 
 /-! ### 8. CR 702.55b–c — Exile-Zone `hauntedCreatureDies` Trigger Matching -/

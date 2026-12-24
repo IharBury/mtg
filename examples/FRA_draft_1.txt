@@ -100,7 +100,7 @@ play 90
 cast 104
 tap #94 W
 tap #101 B
-tap #110 W
+tap #111 W
 pay
 pass
 pass
@@ -132,7 +132,7 @@ cast 105
 tap #96 G
 tap #106 R
 tap #108 R
-tap #114 R
+tap #116 R
 pay
 pass
 pass
@@ -159,8 +159,8 @@ play 91
 cast 92
 tap #94 W
 tap #101 B
-tap #110 W
-tap #120 W
+tap #111 W
+tap #122 W
 pay
 pass
 pass
@@ -168,7 +168,7 @@ pass
 pass
 pass
 pass
-attack 103 122
+attack 103 124
 pass
 pass
 noblock
@@ -186,15 +186,15 @@ pass
 pass
 pass
 pass
-play 113
+play 115
 pass
 pass
 pass
 pass
-attack 116 118
+attack 118 120
 pass
 pass
-block 112 116
+block 113 118
 pass
 pass
 pass
@@ -220,20 +220,20 @@ tap 94 101
 pay
 pass
 pass
-cast 109
-tap #110 W
-tap #120 W
-tap #130 B
+cast 110
+tap #111 W
+tap #122 W
+tap #132 B
 pay
 pass
 pass
-target 128
+target 130
 pass
 cast 84
 mode 1
-target 128
-target 122
-tap 124
+target 130
+target 124
+tap 126
 tap 108 G
 pay
 pass
@@ -264,13 +264,13 @@ pass
 pass
 pass
 pass
-cast 123
-target 132
-tap 96 106 124 108
+cast 125
+target 134
+tap 96 106 126 108
 pay
 pass
 pass
-activate 143 2
+activate 145 2
 pass
 pass
 play 95
@@ -296,14 +296,14 @@ pass
 pass
 pass
 pass
-cast 119
+cast 121
 tap 94 101
 pay
 pass
 pass
 pass
 pass
-discard 148
+discard 150
 pass
 pass
 pass
@@ -322,33 +322,33 @@ pass
 pass
 pass
 cast 85
-tap #114 G
-tap #149 G
+tap #116 G
+tap #151 G
 pay
 pass
 pass
-choose 159
+choose 161
 pass
 pass
 pass
 pass
 pass
 pass
-cast 160
+cast 162
 tap #96 G
 tap #106 R
 tap #108 G
-tap #114 R
-tap #124 R
-tap #149 G
+tap #116 R
+tap #126 R
+tap #151 G
 pay
 pass
 pass
 target 98
 pass
-cast 129
+cast 131
 target 98
-tap 110 130
+tap 111 132
 pay
 pass
 pass
@@ -376,8 +376,8 @@ pass
 pass
 pass
 pass
-cast 150
-tap 94 101 110
+cast 152
+tap 94 101 111
 pay
 pass
 pass
@@ -398,8 +398,8 @@ pass
 pass
 pass
 pass
-cast 141
-tap 108 96 106 124 149
+cast 143
+tap 108 96 106 126 151
 pay
 pass
 pass
@@ -407,15 +407,15 @@ pass
 pass
 pass
 pass
-attack 118
+attack 120
 pass
 pass
-choose 162
+choose 164
 pass
-activate 169
-target #118
-tap #120 W
-tap #130 B
+activate 171
+target #120
+tap #122 W
+tap #132 B
 pay
 pass
 pass
@@ -435,16 +435,16 @@ pass
 pass
 pass
 pass
-cast 171
-target 176
-tap 94 101 130
+cast 173
+target 178
+tap 94 101 132
 pay
 pass
 pass
-cast 172
-target 164
-tap #110 W
-tap #120 W
+cast 174
+target 166
+tap #111 W
+tap #122 W
 pay
 pass
 pass
@@ -470,14 +470,14 @@ pass
 pass
 pass
 pass
-cast 189
-tap 96 149 106 124
+cast 191
+tap 96 151 106 126
 pay
 pass
 pass
 pass
 pass
-play 174
+play 176
 pass
 pass
 pass
@@ -497,7 +497,7 @@ pass
 pass
 pass
 pass
-play 183
+play 185
 pass
 pass
 pass
@@ -526,24 +526,24 @@ pass
 pass
 attack
 pass
-cast 198
-tap 94 110 101 130
+cast 200
+tap 94 111 101 132
 pay
 pass
 pass
-target 152
+target 154
 pass
 pass
 pass
 pass
-block 152 193 202 195
+block 154 195 204 197
 pass
 pass
 pass
 pass
 pass
 pass
-play 191
+play 193
 pass
 pass
 pass
@@ -608,8 +608,8 @@ pass
 pass
 pass
 pass
-cast 210
-tap 96 149 106 124 196
+cast 212
+tap 96 151 106 126 198
 pay
 pass
 pass
@@ -619,8 +619,8 @@ pass
 pass
 pass
 pass
-cast 214
-tap 96 149 106 124 196
+cast 216
+tap 96 151 106 126 198
 pay
 pass
 pass
@@ -631,7 +631,7 @@ pass
 attack
 pass
 pass
-choose 200
+choose 202
 pass
 pass
 noblock
@@ -649,25 +649,25 @@ pass
 pass
 pass
 pass
-play 209
-cast 211
-tap 94 110 101
+play 211
+cast 213
+tap 94 111 101
 pay
 pass
 pass
 pass
 pass
-choose 223
+choose 225
 pass
 pass
-sacrifice 213
-pass
-pass
-pass
+sacrifice 215
 pass
 pass
 pass
-attack 229
+pass
+pass
+pass
+attack 231
 pass
 pass
 noblock
@@ -692,7 +692,7 @@ pass
 attack
 pass
 pass
-choose 219
+choose 221
 pass
 pass
 noblock
@@ -702,9 +702,9 @@ pass
 pass
 pass
 pass
-cast 179
+cast 181
 target Tomb1
-tap 106 124
+tap 106 126
 pay
 pass
 pass
