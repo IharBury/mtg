@@ -60,6 +60,7 @@ inductive ObjectChange where
   | mergedUnder (v : Array MergedComponent)
   | enlistedThisCombat (v : Bool)
   | addNotedCreatureType (sub : CardSubtype)
+  | worldSupertypeSince (v : Option (Nat × Nat))
   | faceDownCyberman (v : Bool)
   | phasedOutUntilSourceLeaves (src? : Option ObjectId)
   | addChosenName (name : String)

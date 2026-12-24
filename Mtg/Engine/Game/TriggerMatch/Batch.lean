@@ -74,6 +74,50 @@ def closeBatchNonCreatureCombat (pre : GameSnapshot) (batchId : BatchId)
       (cause := .gameRule .staticAbility))
   else acc
 
+/-- Update `Status.worldSupertypeSince` for a phased-in battlefield permanent `o`
+at the end of simultaneous batch `batchId` (CR 205.4f / 704.5k / 702.26d). -/
+def closeBatchWorldSupertype (pre : GameSnapshot) (batchId : BatchId)
+    (acc : Game) (o : GameObject) : Game :=
+  match o.status.worldSupertypeSince, acc.hasSupertype o .world with
+  | none, false => acc
+  | some _, true => acc
+  | some _, false =>
+    pushInBatch batchId acc (GameEvent.engine acc.turnNumber (.object o.id (.worldSupertypeSince none)))
+  | none, true =>
+    let ts : Nat × Nat :=
+      match pre.findObject? o.id with
+      | some prev =>
+        if prev.isOnBattlefield && pre.hasSupertype prev .world then
+          pre.worldSupertypeFallbackTs prev
+        else (1, batchId.raw)
+      | none => (1, batchId.raw)
+    pushInBatch batchId acc (GameEvent.engine acc.turnNumber (.object o.id (.worldSupertypeSince (some ts))))
+
+/-- Preserve the fallback timestamp of a direct-fixture World permanent that phased out
+during `batchId` before any earlier batch stamped `Status.worldSupertypeSince`
+(CR 702.26d / 704.5k). -/
+def closeBatchWorldSupertypePhasedOut (pre : GameSnapshot) (batchId : BatchId)
+    (acc : Game) (prev : GameObject) : Game :=
+  if prev.status.worldSupertypeSince.isSome then acc
+  else
+    match acc.findObject? prev.id with
+    | some cur =>
+      if cur.isBattlefieldObject && !cur.isOnBattlefield && cur.status.worldSupertypeSince.isNone &&
+          pre.hasSupertype prev .world then
+        pushInBatch batchId acc (GameEvent.engine acc.turnNumber
+          (.object prev.id (.worldSupertypeSince (some (pre.worldSupertypeFallbackTs prev)))))
+      else acc
+    | none => acc
+
+/-- Synchronize `Status.worldSupertypeSince` across phased-in permanents (and any
+just-phased-out direct-fixture World permanents) at batch close (CR 205.4f / 704.5k). -/
+def closeBatchWorldSupertypes (pre : GameSnapshot) (batchId : BatchId)
+    (batchEvents : Array GameEvent) (g : Game) : Game :=
+  let g := g.battlefield.foldl (closeBatchWorldSupertype pre batchId) g
+  if batchEvents.any (fun ev => match ev.change with | .rules (.permanent (.phasedOut ..)) => true | _ => false) then
+    pre.battlefield.foldl (closeBatchWorldSupertypePhasedOut pre batchId) g
+  else g
+
 def closeBatchConsumeDelayed (batchId : BatchId) (acc : Game)
     (item : PlayerId × DelayedTriggerKind × EventCause) : Game :=
   let (ctrl, k, c) := item
@@ -135,17 +179,20 @@ def closeBatch (g : Game) (pre : GameSnapshot) (batchId : BatchId)
     let wts :=
       (matchTriggers pre g batchEvents).filter (fun wt =>
         g.stillInGame wt.controller)
-    if wts.isEmpty then g
-    else
-      let firedDelayed := wts.filterMap (fun wt =>
-        match wt.delayedTrigger with
-        | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none
-        | none => none)
-      let g := firedDelayed.foldl (closeBatchConsumeDelayed batchId) g
-      let preWaiting := g.waitingTriggers
-      let res := wts.foldl (closeBatchEnqueueStep batchId preWaiting)
-        (g, #[], (#[] : Array (ObjectId × TriggeredAbility)))
-      if res.2.1.isEmpty then res.1 else res.1.enqueueWaitingTriggers res.2.1
+    let g :=
+      if wts.isEmpty then g
+      else
+        let firedDelayed := wts.filterMap (fun wt =>
+          match wt.delayedTrigger with
+          | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none
+          | none => none)
+        let g := firedDelayed.foldl (closeBatchConsumeDelayed batchId) g
+        let preWaiting := g.waitingTriggers
+        let res := wts.foldl (closeBatchEnqueueStep batchId preWaiting)
+          (g, #[], (#[] : Array (ObjectId × TriggeredAbility)))
+        if res.2.1.isEmpty then res.1 else res.1.enqueueWaitingTriggers res.2.1
+    -- CR 205.4f / 704.5k: Track when each battlefield permanent continuously gained the world supertype.
+    closeBatchWorldSupertypes pre batchId batchEvents g
 
 /-- Record a reflexive triggered ability when its embedded action occurs during
 resolution (CR 603.12 / 603.3c–d): allocates a fresh `origin : BatchId`, records
@@ -892,6 +939,50 @@ private theorem closeBatchNonCreatureCombat_hasObject_iff (pre : GameSnapshot) (
   · exact pushInBatch_removedFromCombat_hasObject_iff ..
   · exact Iff.rfl
 
+private theorem pushInBatch_object_hasObject_iff (batchId : BatchId) (st : Game)
+    (oid : ObjectId) (oc : ObjectChange) (id : ObjectId) :
+    (pushInBatch batchId st (GameEvent.engine st.turnNumber (.object oid oc))).HasObject id ↔ st.HasObject id := by
+  dsimp only [pushInBatch, GameEvent.change]
+  rw [applyChange_object_hasObject_iff]
+  exact (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans (st.pushEvent_hasObject_iff _ id)
+
+private theorem closeBatchWorldSupertype_hasObject_iff (pre : GameSnapshot) (batchId : BatchId)
+    (acc : Game) (o : GameObject) (id : ObjectId) :
+    (closeBatchWorldSupertype pre batchId acc o).HasObject id ↔ acc.HasObject id := by
+  unfold closeBatchWorldSupertype
+  split
+  · exact Iff.rfl
+  · exact Iff.rfl
+  · exact pushInBatch_object_hasObject_iff ..
+  · exact pushInBatch_object_hasObject_iff ..
+
+private theorem closeBatchWorldSupertypePhasedOut_hasObject_iff (pre : GameSnapshot) (batchId : BatchId)
+    (acc : Game) (prev : GameObject) (id : ObjectId) :
+    (closeBatchWorldSupertypePhasedOut pre batchId acc prev).HasObject id ↔ acc.HasObject id := by
+  unfold closeBatchWorldSupertypePhasedOut
+  split
+  · exact Iff.rfl
+  · split
+    · split
+      · exact pushInBatch_object_hasObject_iff ..
+      · exact Iff.rfl
+    · exact Iff.rfl
+
+private theorem closeBatchWorldSupertypes_hasObject_iff (pre : GameSnapshot) (batchId : BatchId)
+    (batchEvents : Array GameEvent) (g : Game) (id : ObjectId) :
+    (closeBatchWorldSupertypes pre batchId batchEvents g).HasObject id ↔ g.HasObject id := by
+  unfold closeBatchWorldSupertypes
+  dsimp only
+  have hpo : ∀ st : Game,
+      (if batchEvents.any (fun ev => match ev.change with | .rules (.permanent (.phasedOut ..)) => true | _ => false) then
+        pre.battlefield.foldl (closeBatchWorldSupertypePhasedOut pre batchId) st
+      else st).HasObject id ↔ st.HasObject id := fun st => by
+    split
+    · exact array_foldl_hasObject_iff _ _ (fun acc o => closeBatchWorldSupertypePhasedOut_hasObject_iff pre batchId acc o id) st
+    · exact Iff.rfl
+  rw [hpo]
+  exact array_foldl_hasObject_iff _ _ (fun acc o => closeBatchWorldSupertype_hasObject_iff pre batchId acc o id) g
+
 private theorem closeBatchConsumeDelayed_hasObject_iff (batchId : BatchId) (acc : Game)
     (item : PlayerId × DelayedTriggerKind × EventCause) (id : ObjectId) :
     (closeBatchConsumeDelayed batchId acc item).HasObject id ↔ acc.HasObject id := by
@@ -943,6 +1034,7 @@ theorem closeBatch_hasObject_iff (g : Game) (pre : GameSnapshot) (batchId : Batc
         rw [henq]
         rw [array_foldl_fst_hasObject_iff _ _ (fun s wt => closeBatchEnqueueStep_hasObject_iff batchId _ s wt id)]
         exact array_foldl_hasObject_iff _ _ (fun acc item => closeBatchConsumeDelayed_hasObject_iff batchId acc item id) st
+    rw [closeBatchWorldSupertypes_hasObject_iff]
     rw [htail]
     rw [array_foldl_hasObject_iff _ _ (fun acc o => closeBatchNonCreatureCombat_hasObject_iff pre batchId acc o id)]
     rw [array_foldl_hasObject_iff _ _ (fun acc pl => closeBatchRingBearer_hasObject_iff batchId acc pl id)]

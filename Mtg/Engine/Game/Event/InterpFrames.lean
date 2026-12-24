@@ -214,6 +214,7 @@ inductive SbaSweepStage where
   | counterLimit (startIdx : Nat)
   | dyingCreatures
   | planeswalkersAndLegend
+  | worldRule
   | tokensOutside
   | copiesOutside
   | finalChapterSagas

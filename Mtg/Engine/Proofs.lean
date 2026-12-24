@@ -94,6 +94,7 @@ import Mtg.Engine.Proofs.RulesFear
 import Mtg.Engine.Proofs.RulesFateseal
 import Mtg.Engine.Proofs.RulesFirebendingLayer6
 import Mtg.Engine.Proofs.RulesFirebending
+import Mtg.Engine.Proofs.RulesFiveColors
 import Mtg.Engine.Proofs.RulesFlankingLayer6
 import Mtg.Engine.Proofs.RulesFlanking
 import Mtg.Engine.Proofs.RulesFlashLayer6
@@ -185,6 +186,7 @@ import Mtg.Engine.Proofs.RulesVigilanceLayer6
 import Mtg.Engine.Proofs.RulesVigilance
 import Mtg.Engine.Proofs.RulesWitherLayer6
 import Mtg.Engine.Proofs.RulesWither
+import Mtg.Engine.Proofs.RulesWorldRule
 import Mtg.Engine.Proofs.RulesTargetingInterp
 import Mtg.Engine.Proofs.RulesCoreBatchSba
 import Mtg.Engine.Proofs.RulesCoreTrampoline

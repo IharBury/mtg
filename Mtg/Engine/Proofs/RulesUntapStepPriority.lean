@@ -1575,6 +1575,59 @@ private theorem closeBatch_nonempty_body_preserves (batchId : BatchId)
       rw [enqueueWaitingTriggers_appends_waitingTriggers, Array.size_append, hres.2.2.2.2.2]
       exact Nat.le_add_right _ _
 
+private theorem closeBatchWorldSupertypes_untapCoreFields (pre : GameSnapshot)
+    (batchId : BatchId) (batchEvents : Array GameEvent) (g : Game) :
+    untapCoreFields (closeBatchWorldSupertypes pre batchId batchEvents g) = untapCoreFields g := by
+  have hobj : ∀ (acc : Game) (oid : ObjectId) (v : Option (Nat × Nat)),
+      untapCoreFields (pushInBatch batchId acc (GameEvent.engine acc.turnNumber
+        (.object oid (.worldSupertypeSince v)))) = untapCoreFields acc := by
+    intro acc oid v
+    unfold pushInBatch
+    dsimp only [GameEvent.change]
+    rw [applyChange_engine_untapCoreFields]
+    dsimp only [applyEngineChange, applyObjectOrStackChange]
+    split <;> rfl
+  have hstep1 : ∀ (acc : Game) (o : GameObject),
+      untapCoreFields (closeBatchWorldSupertype pre batchId acc o) = untapCoreFields acc := by
+    intro acc o
+    unfold closeBatchWorldSupertype
+    dsimp only
+    split
+    · rfl
+    · rfl
+    · exact hobj ..
+    · exact hobj ..
+  have hstep2 : ∀ (acc : Game) (prev : GameObject),
+      untapCoreFields (closeBatchWorldSupertypePhasedOut pre batchId acc prev) = untapCoreFields acc := by
+    intro acc prev
+    unfold closeBatchWorldSupertypePhasedOut
+    split
+    · rfl
+    · cases acc.findObject? prev.id with
+      | none => rfl
+      | some cur =>
+        dsimp only
+        split
+        · exact hobj ..
+        · rfl
+  have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
+      (∀ acc x, untapCoreFields (f acc x) = untapCoreFields acc) →
+      untapCoreFields (xs.foldl f init) = untapCoreFields init := by
+    intro α xs init f hf
+    rw [← Array.foldl_toList]
+    induction xs.toList generalizing init with
+    | nil => rfl
+    | cons x rest ih =>
+      simp only [List.foldl_cons]
+      exact (ih (f init x)).trans (hf init x)
+  unfold closeBatchWorldSupertypes
+  dsimp only
+  have hg1 := hfold g.battlefield g (closeBatchWorldSupertype pre batchId) hstep1
+  generalize hg1eq : g.battlefield.foldl (closeBatchWorldSupertype pre batchId) g = g1 at hg1 ⊢
+  split
+  · exact (hfold pre.battlefield g1 (closeBatchWorldSupertypePhasedOut pre batchId) hstep2).trans hg1
+  · exact hg1
+
 /-- CR 502.4 / 603.2 / 603.3: Closing an event batch (`Game.closeBatch`) NEVER
 puts triggers directly onto `g.stack`, NEVER schedules `.receivePriority` or any
 other task on `g.tasks`, and preserves `step`, `pending`, and `priority`. -/
@@ -1598,11 +1651,17 @@ theorem closeBatch_preserves_stack_tasks_step_pending_priority (g : Game)
             (closeBatchRingBearer batchId) (g.players.foldl (closeBatchPlayerDesignations batchId) g))) = g3 at hg3 ⊢
     have hb := closeBatch_nonempty_body_preserves batchId g3
       ((matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller))
-    exact ⟨hb.1.trans (untapCoreFields_stack hg3),
-           hb.2.1.trans (untapCoreFields_tasks hg3),
-           hb.2.2.1.trans (untapCoreFields_step hg3),
-           hb.2.2.2.1.trans (untapCoreFields_pending hg3),
-           hb.2.2.2.2.1.trans (untapCoreFields_priority hg3)⟩
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩
+    · rw [untapCoreFields_stack (closeBatchWorldSupertypes_untapCoreFields pre batchId batchEvents _)]
+      exact hb.1.trans (untapCoreFields_stack hg3)
+    · rw [untapCoreFields_tasks (closeBatchWorldSupertypes_untapCoreFields pre batchId batchEvents _)]
+      exact hb.2.1.trans (untapCoreFields_tasks hg3)
+    · rw [untapCoreFields_step (closeBatchWorldSupertypes_untapCoreFields pre batchId batchEvents _)]
+      exact hb.2.2.1.trans (untapCoreFields_step hg3)
+    · rw [untapCoreFields_pending (closeBatchWorldSupertypes_untapCoreFields pre batchId batchEvents _)]
+      exact hb.2.2.2.1.trans (untapCoreFields_pending hg3)
+    · rw [untapCoreFields_priority (closeBatchWorldSupertypes_untapCoreFields pre batchId batchEvents _)]
+      exact hb.2.2.2.2.1.trans (untapCoreFields_priority hg3)
 
 /-- CR 502.4 / 603.2: Closing an event batch never drops previously held waiting triggers
 (`g.waitingTriggers.size ≤ (g.closeBatch ...).waitingTriggers.size`). -/
@@ -1622,6 +1681,7 @@ theorem closeBatch_waitingTriggers_size_le (g : Game)
             (closeBatchRingBearer batchId) (g.players.foldl (closeBatchPlayerDesignations batchId) g))) = g3 at hg3 ⊢
     have hb := closeBatch_nonempty_body_preserves batchId g3
       ((matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller))
+    rw [untapCoreFields_waitingTriggers (closeBatchWorldSupertypes_untapCoreFields pre batchId batchEvents _)]
     rw [← untapCoreFields_waitingTriggers hg3]
     exact hb.2.2.2.2.2
 
@@ -1643,6 +1703,7 @@ theorem closeBatch_holds_matched_nonDamage_trigger (g : Game)
   unfold closeBatch
   simp only [hne, Bool.false_eq_true, ↓reduceIte]
   dsimp only at hmatch ⊢
+  rw [untapCoreFields_waitingTriggers (closeBatchWorldSupertypes_untapCoreFields pre batchId batchEvents _)]
   let g1 := g.players.foldl (closeBatchPlayerDesignations batchId) g
   let g2 := g1.players.foldl (closeBatchRingBearer batchId) g1
   let g3 := g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2
