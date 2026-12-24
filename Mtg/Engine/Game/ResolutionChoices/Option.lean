@@ -167,7 +167,7 @@ namespace Game
       else throw "Choose land (mode 0) or nonland (mode 1)"
     | _ => throw "Choose land (mode 0), nonland (mode 1), or decline"
 
-@[noinline] private def answerChooseOptionBasic (g : Game) (p : PlayerId)
+@[noinline] def answerChooseOptionBasic (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
   | .subtype types mustBeInList _ writeToBuddyList secretOnSource? noteOnSource? setChosenOnSource? =>
