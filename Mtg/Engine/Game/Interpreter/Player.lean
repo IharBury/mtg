@@ -4686,9 +4686,18 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   | .eachPlayerReturnsFromGraveyard maxCount =>
     let order := g.apnapOrder.filter g.stillInGame
     (g.stepEachPlayerReturnsFromGraveyard maxCount order #[] cause, none, #[])
-  | .eachOpponentChoosesPermanent pred =>
-    let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
-    let (g1, out?) := g.stepEachOpponentChoosesPermanent ctx.controller pred opps #[] cause
+  | .eachOpponentChoosesPermanent pred who =>
+    let ordered : Array PlayerId :=
+      if who == .matching .opponent .any then
+        g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+      else
+        let voters := EvalExpr.evalPlayer g env who
+        g.apnapOrder.foldl (fun acc p =>
+          if !g.stillInGame p then acc
+          else
+            let cnt := voters.foldl (fun c q => if q == p then c + 1 else c) 0
+            acc ++ Array.replicate cnt p) #[]
+    let (g1, out?) := g.stepEachOpponentChoosesPermanent ctx.controller pred ordered #[] cause
     (g1, out?, #[])
   | .secretBinaryChoiceDamage optA optB dmgAllA dmgAllB dmgMixedA =>
     let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)

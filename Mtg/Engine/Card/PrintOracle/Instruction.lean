@@ -2426,9 +2426,10 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
   | .eachPlayerReturnsFromGraveyard maxN =>
     let cntS := if maxN == 1 then "up to one card" else s!"up to {englishNumber maxN} cards"
     applyCap ctx s!"each player returns {cntS} from their graveyard to their hand"
-  | .eachOpponentChoosesPermanent pred =>
+  | .eachOpponentChoosesPermanent pred who =>
     let predS := toOracleStr pred { ctx with plural := false, capitalize := false }
-    applyCap ctx s!"each opponent chooses {indefinite predS} {predS} they control"
+    let whoS := if who == .matching .opponent .any then "each opponent" else "each of those players"
+    applyCap ctx s!"{whoS} chooses {indefinite predS} {predS} they control"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=

@@ -485,12 +485,15 @@ def hasAttachedGainControlAura (g : Game) (ls : LayerSummary) (hostId : ObjectId
 
 /-- Fuel-bounded Layer 2 controller evaluation used when resolving `.gainControl .you`
 on an attached Aura (CR 613.1b / 613.7e / 613.8). -/
-private def effectiveControllerWithAppliedFuel (g : Game) (o : GameObject) :
+private def effectiveControllerWithAppliedFuel (g : Game) (o : GameObject)
+    (visiting : Array ObjectId := #[]) :
     Nat → Option PlayerId × Array EffectId
   | 0 => (g.initialControllerOf o, #[])
   | fuel + 1 =>
     if o.isLkiSnapshot then (o.controller, #[])
+    else if visiting.contains o.id then (none, #[])
     else
+    let visiting' := visiting.push o.id
     let initCtrl := g.initialControllerOf o
     let ls := g.layerSummary
     let hasAttAura := o.isOnBattlefield && g.hasAttachedGainControlAura ls o.id
@@ -545,7 +548,7 @@ private def effectiveControllerWithAppliedFuel (g : Game) (o : GameObject) :
                           | .monarch =>
                             (g.players.find? (fun pl => g.stillInGame pl.id && pl.isMonarch)).map (·.id)
                           | .you =>
-                            (effectiveControllerWithAppliedFuel g att fuel).1
+                            (effectiveControllerWithAppliedFuel g att visiting' fuel).1
                           | _ => none
                         if let some c := newCtrl? then
                           raw := raw.push {
@@ -644,7 +647,7 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
                         | .monarch =>
                           (g.players.find? (fun pl => g.stillInGame pl.id && pl.isMonarch)).map (·.id)
                         | .you =>
-                          (effectiveControllerWithAppliedFuel g att 1).1
+                          (effectiveControllerWithAppliedFuel g att #[o.id] (g.battlefield.size + 4)).1
                         | _ => none
                       if let some c := newCtrl? then
                         raw := raw.push {

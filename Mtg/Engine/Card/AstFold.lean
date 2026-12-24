@@ -1044,8 +1044,10 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .noteUnusedCreatureType src => f.expr.foldObjectExpr acc src
   | .opponentGuessesTopCardKind who => f.expr.foldPlayerExpr acc who
   | .secretCouncilVotePlayer | .eachPlayerReturnsFromGraveyard _ => acc
-  | .secretCouncilVotePermanentCounters pred _ _ | .eachOpponentChoosesPermanent pred =>
+  | .secretCouncilVotePermanentCounters pred _ _ =>
     f.expr.foldObjectPred acc pred
+  | .eachOpponentChoosesPermanent pred who =>
+    f.expr.foldPlayerExpr (f.expr.foldObjectPred acc pred) who
   | .eachOpponentExilesGreatestPower cond? =>
     f.foldOption f.expr.foldCondition acc cond?
 

@@ -7328,15 +7328,15 @@ round-trip renderings (`Call for Aid`, `Champions of Minas Tirith`, `Círdan the
     let mkElrond (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
       let (vVoter, ctx1) := ctx.allocLoopVar
       let (vCh, ctx2) := ctx1.allocVar
-      let pool : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.stepPlayers vVoter))])
       let onFellowship : Instruction :=
-        .bind vCh (.player (.chooseObjects (.stepPlayers vVoter) pool (.exact (.const 1))))
+        .bind vCh (.player (.eachOpponentChoosesPermanent (.hasType .creature) (.stepPlayers vVoter)))
           (.installEffect (.applyContinuous .indefinite (.stepObjects vCh)
             (.all #[.gainControl .you,
               .grantStatic #[.ruleModifying none (.combat (.cantAttackPlayer (.sameAs .this) (.ofExpr (.ownerOf .this)) none true))]])))
       let onAid : Instruction :=
-        .permanent (.modifyCounters (.put .plusOnePlusOne (.const 1)) (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))
-      (ctx2, .councilsDilemma "fellowship" "aid" vVoter onFellowship onAid false .any true true)
+        .permanent (.modifyCounters (.put .plusOnePlusOne (.stepMetric .chosenNumber vVoter))
+          (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))
+      (ctx2, .councilsDilemma "fellowship" "aid" vVoter onFellowship onAid true .any true true)
     if h3 : idx + 3 < sents.size then
       let s1 := normSent (sents[idx + 1]'(by omega))
       let s2 := normSent (sents[idx + 2]'(by omega))
@@ -7344,7 +7344,8 @@ round-trip renderings (`Call for Aid`, `Champions of Minas Tirith`, `Círdan the
       if s1.startsWith "for each fellowship vote, " &&
           s2.contains "gain control" && s2.contains "can't attack" &&
           (s3 == "then for each aid vote, put a +1/+1 counter on each creature you control" ||
-           s3 == "for each aid vote, put a +1/+1 counter on each creature you control") then
+           s3 == "for each aid vote, put a +1/+1 counter on each creature you control" ||
+           s3 == "for each aid vote, put the chosen number +1/+1 counters on each creature you control") then
         let (ctx1, body) := mkElrond ctx
         return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 4 }
     if h2 : idx + 2 < sents.size then

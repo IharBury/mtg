@@ -1162,8 +1162,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .eachOpponentExilesGreatestPower cond? =>
     .eachOpponentExilesGreatestPower (cond?.map tr.expr.mapCondition)
   | .eachPlayerReturnsFromGraveyard n => .eachPlayerReturnsFromGraveyard n
-  | .eachOpponentChoosesPermanent pred =>
-    .eachOpponentChoosesPermanent (tr.expr.mapObjectPred pred)
+  | .eachOpponentChoosesPermanent pred who =>
+    .eachOpponentChoosesPermanent (tr.expr.mapObjectPred pred) (tr.expr.mapPlayerExpr who)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae cnt =>

@@ -1141,8 +1141,10 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | noteUnusedCreatureType src => exact ExprFold.foldObjectExpr_rel h.expr acc src
   | opponentGuessesTopCardKind who => exact ExprFold.foldPlayerExpr_rel h.expr acc who
   | secretCouncilVotePlayer | eachPlayerReturnsFromGraveyard _ => exact h.expr.refl acc
-  | secretCouncilVotePermanentCounters pred _ _ | eachOpponentChoosesPermanent pred =>
+  | secretCouncilVotePermanentCounters pred _ _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc pred
+  | eachOpponentChoosesPermanent pred who =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc pred) (ExprFold.foldPlayerExpr_rel h.expr _ who)
   | eachOpponentExilesGreatestPower cond? =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) acc cond?
 

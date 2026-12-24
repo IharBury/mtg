@@ -1414,23 +1414,62 @@ deriving Inhabited
       else break
     return cur
 
-private def durationActiveFuel : Nat → Game → EffectDuration → Array ObjectId → Bool
-  | 0, g, d, _ => g.durationActiveCore d
-  | fuel + 1, g, .whileControlledBy src ctrl, visiting =>
-    if visiting.contains src then false
-    else if (g.players[ctrl.idx]?).any (·.leftTheGame) then false
+mutual
+
+private def evalLiveCopyCardFuel : Nat → Game → ObjectId → CardDef → Bool → Option PlayerId →
+    Array ObjectId → CardDef
+  | 0, _, _, printed, faceDown, _, _ =>
+    if faceDown then { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+    else printed
+  | fuel + 1, g, oid, printed, faceDown, initCtrl, visiting =>
+    let copyRaw : Array LiveL1Entry :=
+      if faceDown then #[]
+      else Id.run do
+        let mut raw : Array LiveL1Entry := #[]
+        for pos in [0:g.activeEffects.size] do
+          if hpos : pos < g.activeEffects.size then
+            let (eid, eff) := g.activeEffects[pos]
+            match eff with
+            | .layered sc (.copy card) d' =>
+              let scopeMayMatch := match sc with | .objects ids => ids.contains oid | _ => true
+              if scopeMayMatch && durationActiveFuel fuel g d' visiting then
+                let created? := g.effectCreatedInfo? eid
+                if g.effectPhasingLockAllowsWith oid sc d' created? then
+                  let ts := match created? with
+                    | some (ci, _) => (1, ci)
+                    | none => (0, 1000000 + pos)
+                  raw := raw.push { idx := raw.size, ts := ts, scope := sc, card := card }
+            | _ => pure ()
+        return raw
+    evalLiveBaseCard oid initCtrl printed faceDown copyRaw
+
+private def evalLiveControllerFuel : Nat → Game → ObjectId → Array ObjectId → Option PlayerId
+  | 0, g, oid, _ =>
+    match g.findObject? oid with
+    | none => none
+    | some o =>
+      if o.zone == .stack then
+        o.controller.filter (fun p => !(g.players[p.idx]?).any (·.leftTheGame))
+      else if !o.isOnBattlefield then none
+      else
+        let defP := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
+        if (g.players[defP.idx]?).any (·.leftTheGame) then none else some defP
+  | fuel + 1, g, oid, visiting =>
+    if visiting.contains oid then none
     else
-      match g.findObject? src with
-      | none => false
+      match g.findObject? oid with
+      | none => none
       | some o =>
         if o.zone == .stack then
-          o.controller == some ctrl
-        else if !o.isOnBattlefield then false
+          o.controller.filter (fun p => !(g.players[p.idx]?).any (·.leftTheGame))
+        else if !o.isOnBattlefield then none
         else
-          let visiting' := visiting.push src
+          let visiting' := visiting.push oid
           let defP := (o.defaultController.orElse (fun _ => o.controller)).getD o.owner
           let initCtrl : Option PlayerId :=
             if (g.players[defP.idx]?).any (·.leftTheGame) then none else some defP
+          let hasCopy : Bool :=
+            g.activeEffects.any (fun (_, eff) => match eff with | .layered _ (.copy _) _ => true | _ => false)
           let (ctrlRaw, needBc) : Array LiveL2Entry × Bool := Id.run do
             let mut raw : Array LiveL2Entry := #[]
             let mut need := false
@@ -1439,10 +1478,10 @@ private def durationActiveFuel : Nat → Game → EffectDuration → Array Objec
                 let (eid, eff) := g.activeEffects[pos]
                 match eff with
                 | .layered sc (.control q) d' =>
-                  let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
+                  let scopeMayMatch := match sc with | .objects ids => ids.contains oid | _ => true
                   if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
                     let created? := g.effectCreatedInfo? eid
-                    if g.effectPhasingLockAllowsWith src sc d' created? then
+                    if g.effectPhasingLockAllowsWith oid sc d' created? then
                       let ts := match created? with
                         | some (ci, _) => (1, ci)
                         | none => (0, 1000000 + pos)
@@ -1451,41 +1490,68 @@ private def durationActiveFuel : Nat → Game → EffectDuration → Array Objec
                       | .objects _ => pure ()
                       | _ => need := true
                 | _ => pure ()
+            for att in g.objects do
+              if att.isOnBattlefield && att.id != oid && att.attachedTo == some oid && !att.status.faceDown then
+                let attBc : CardDef :=
+                  if !hasCopy then att.printed
+                  else
+                    let attDefP := (att.defaultController.orElse (fun _ => att.controller)).getD att.owner
+                    let attInitCtrl : Option PlayerId :=
+                      if (g.players[attDefP.idx]?).any (·.leftTheGame) then none else some attDefP
+                    evalLiveCopyCardFuel fuel g att.id att.printed false attInitCtrl visiting'
+                for ab in attBc.staticAbilities do
+                  match ab with
+                  | .continuous none sc mod =>
+                    if StaticAbility.isAttachedHostScope sc then
+                      for m in mod.flatten do
+                        match m with
+                        | .gainControl ctrlExpr =>
+                          let newCtrl? : Option PlayerId :=
+                            match ctrlExpr with
+                            | .monarch =>
+                              (g.players.find? (fun pl => !pl.leftTheGame && pl.isMonarch)).map (·.id)
+                            | .you =>
+                              evalLiveControllerFuel fuel g att.id visiting'
+                            | _ => none
+                          if let some c := newCtrl? then
+                            let attTs : Nat × Nat :=
+                              match att.attachedEventIdx with
+                              | some (hid, idx) =>
+                                if hid == oid && idx < g.events.size then (1, idx)
+                                else (0, 2 + att.timestamp)
+                              | none => (0, 2 + att.timestamp)
+                            raw := raw.push {
+                              idx := raw.size
+                              ts := attTs
+                              scope := .objects #[oid]
+                              ctrl := c
+                            }
+                        | _ => pure ()
+                  | _ => pure ()
             return (raw, need)
-          if ctrlRaw.isEmpty then initCtrl == some ctrl
+          if ctrlRaw.isEmpty then initCtrl
           else
             let bc : CardDef :=
               if !needBc then { name := "" }
-              else
-                let copyRaw : Array LiveL1Entry :=
-                  if o.status.faceDown then #[]
-                  else Id.run do
-                    let mut raw : Array LiveL1Entry := #[]
-                    for pos in [0:g.activeEffects.size] do
-                      if hpos : pos < g.activeEffects.size then
-                        let (eid, eff) := g.activeEffects[pos]
-                        match eff with
-                        | .layered sc (.copy card) d' =>
-                          let scopeMayMatch := match sc with | .objects ids => ids.contains src | _ => true
-                          if scopeMayMatch && durationActiveFuel fuel g d' visiting' then
-                            let created? := g.effectCreatedInfo? eid
-                            if g.effectPhasingLockAllowsWith src sc d' created? then
-                              let ts := match created? with
-                                | some (ci, _) => (1, ci)
-                                | none => (0, 1000000 + pos)
-                              raw := raw.push { idx := raw.size, ts := ts, scope := sc, card := card }
-                        | _ => pure ()
-                    return raw
-                evalLiveBaseCard src initCtrl o.printed o.status.faceDown copyRaw
-            evalLiveLayer2Ctrl src initCtrl bc ctrlRaw == some ctrl
+              else evalLiveCopyCardFuel fuel g oid o.printed o.status.faceDown initCtrl visiting'
+            evalLiveLayer2Ctrl oid initCtrl bc ctrlRaw
+
+private def durationActiveFuel : Nat → Game → EffectDuration → Array ObjectId → Bool
+  | 0, g, d, _ => g.durationActiveCore d
+  | fuel + 1, g, .whileControlledBy src ctrl, visiting =>
+    if visiting.contains src then false
+    else if (g.players[ctrl.idx]?).any (·.leftTheGame) then false
+    else evalLiveControllerFuel fuel g src visiting == some ctrl
   | _, g, d, _ => g.durationActiveCore d
+
+end
 
 /-- Whether `d` is currently active in `g` (e.g. `.whileSourceOnBattlefield src`
 requires `src` to be phased in on the battlefield per CR 611.2b / 702.26f,
 whereas `.untilSourceLeaves src` stays active through phasing as long as `src`
 has not left the battlefield per CR 611.2a / 702.26d). -/
 def durationActive (g : Game) (d : EffectDuration) : Bool :=
-  durationActiveFuel (g.activeEffects.size + 4) g d #[]
+  durationActiveFuel ((g.activeEffects.size + 6) * 2) g d #[]
 
 /-- Whether an active continuous effect has exactly the payload `eff` (CR 611.2b / 702.26f). -/
 def hasActiveEffect (g : Game) (eff : ContinuousEffectSpec) : Bool :=

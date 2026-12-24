@@ -856,7 +856,10 @@ any event that can change Layer 1/Layer 2 characteristics or control effects. -/
         if q == ctrl then return false
         else if ctrlAt (i + 1) != some ctrl then return false
       | .rules (.player (.lost ..))
+      | .rules (.player (.becameMonarch ..))
       | .rules (.permanent (.phasedIn ..))
+      | .rules (.permanent (.attached ..))
+      | .rules (.permanent (.unattached ..))
       | .rules (.permanent (.tapped ..))
       | .rules (.permanent (.untapped ..))
       | .rules (.permanent (.transformed ..))
@@ -874,8 +877,116 @@ any event that can change Layer 1/Layer 2 characteristics or control effects. -/
           if !((obj.zone == .battlefield && !obj.status.phasedOut) || obj.zone == .stack) then
             return false
           if ctrlAt (i + 1) != some ctrl then return false
+        else if obj.attachedTo == some src then
+          if ctrlAt (i + 1) != some ctrl then return false
       | _ => pure ()
     return true
+
+/-- All phased-in battlefield objects attached to `hostId` immediately before
+event `evIdx` in `g.events`, together with their CR 613.7e attachment timestamp
+`(tier, sub)` matching `Game.attachmentTimestamp`. -/
+@[noinline] private def attachedObjectsAt (g : Game) (hostId : ObjectId)
+    (evIdx : Nat) : Array (ObjectId × (Nat × Nat)) :=
+  let bound := min evIdx g.events.size
+  let upsert (arr : Array (ObjectId × Option ObjectId × (Nat × Nat)))
+      (aid : ObjectId) (h? : Option ObjectId) (ts : Nat × Nat) :
+      Array (ObjectId × Option ObjectId × (Nat × Nat)) :=
+    match arr.findIdx? (·.1 == aid) with
+    | some idx => arr.setIfInBounds idx (aid, h?, ts)
+    | none => arr.push (aid, h?, ts)
+  Id.run do
+    let mut state : Array (ObjectId × Option ObjectId × (Nat × Nat)) := #[]
+    for h : i in [0:bound] do
+      let ch := (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change
+      match ch with
+      | .rules (.permanent (.attached eo hId _)) =>
+        if let some aid := eo.id then
+          state := upsert state aid (some hId) (1, i)
+      | .rules (.permanent (.unattached eo _)) =>
+        if let some aid := eo.id then
+          state := upsert state aid none (0, 0)
+      | .rules (.zone (.moved before after _ toZ ..)) =>
+        if let some bid := before.id then
+          if after.id != some bid then
+            state := upsert state bid none (0, 0)
+        if let some aid := after.id then
+          if toZ == .battlefield then
+            match after.attachedTo with
+            | some hId => state := upsert state aid (some hId) (1, i)
+            | none => state := upsert state aid none (0, 0)
+          else
+            state := upsert state aid none (0, 0)
+      | .rules (.zone (.created eo _)) =>
+        if let some aid := eo.id then
+          if eo.zone == .battlefield then
+            match eo.attachedTo with
+            | some hId => state := upsert state aid (some hId) (1, i)
+            | none => state := upsert state aid none (0, 0)
+          else
+            state := upsert state aid none (0, 0)
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if let some aid := eo.id then
+          state := upsert state aid none (0, 0)
+      | .engine (.materializeObject obj _ _) =>
+        if obj.zone == .battlefield then
+          match obj.attachedTo with
+          | some hId =>
+            let ts := match obj.attachedEventIdx with
+              | some (hid, idx) => if hid == hId && idx < bound then (1, idx) else (0, 2 + obj.timestamp)
+              | none => (0, 2 + obj.timestamp)
+            state := upsert state obj.id (some hId) ts
+          | none => state := upsert state obj.id none (0, 0)
+        else
+          state := upsert state obj.id none (0, 0)
+      | _ => pure ()
+    -- Reconstruct pre-`bound` attachment state for objects whose first event is at `≥ bound`.
+    for h : i in [bound : g.events.size] do
+      let ch := (g.events[i]'h.upper).change
+      match ch with
+      | .rules (.zone (.moved before after fromZ _ ..)) =>
+        if let some bid := before.id then
+          if !state.any (·.1 == bid) then
+            let preH? := if fromZ == .battlefield then before.attachedTo else none
+            let ts := (0, 2 + ((g.findObject? bid).map (·.timestamp) |>.getD 0))
+            state := state.push (bid, preH?, ts)
+        if let some aid := after.id then
+          if !state.any (·.1 == aid) then
+            state := state.push (aid, none, (0, 0))
+      | .rules (.zone (.created eo _)) =>
+        if let some aid := eo.id then
+          if !state.any (·.1 == aid) then
+            state := state.push (aid, none, (0, 0))
+      | .rules (.zone (.ceasedToExist eo)) =>
+        if let some aid := eo.id then
+          if !state.any (·.1 == aid) then
+            let preH? := if eo.zone == .battlefield then eo.attachedTo else none
+            let ts := (0, 2 + ((g.findObject? aid).map (·.timestamp) |>.getD 0))
+            state := state.push (aid, preH?, ts)
+      | .rules (.permanent (.attached eo _ _))
+      | .rules (.permanent (.unattached eo _)) =>
+        if let some aid := eo.id then
+          if !state.any (·.1 == aid) then
+            let preH? := if eo.zone == .battlefield then eo.attachedTo else none
+            let ts := (0, 2 + ((g.findObject? aid).map (·.timestamp) |>.getD 0))
+            state := state.push (aid, preH?, ts)
+      | .engine (.materializeObject obj _ isInitial) =>
+        if isInitial && !state.any (·.1 == obj.id) then
+          state := state.push (obj.id, none, (0, 0))
+      | _ => pure ()
+    -- Include fixture-created battlefield objects attached to `hostId` with no event record.
+    for o in g.objects do
+      if o.id != hostId && o.isOnBattlefield && o.attachedTo == some hostId &&
+          !state.any (·.1 == o.id) then
+        let ts := match o.attachedEventIdx with
+          | some (hid, idx) => if hid == hostId && idx < bound then (1, idx) else (0, 2 + o.timestamp)
+          | none => (0, 2 + o.timestamp)
+        state := state.push (o.id, some hostId, ts)
+    let mut out : Array (ObjectId × (Nat × Nat)) := #[]
+    for (aid, h?, ts) in state do
+      if aid != hostId && h? == some hostId &&
+          (g.objectZoneAndPhasedOutAt? aid evIdx).any (fun (z, ph) => z == .battlefield && !ph) then
+        out := out.push (aid, ts)
+    return out
 
 mutual
 
@@ -942,6 +1053,31 @@ private def objectControllerAtFuel : Nat → Game → ObjectId → Nat →
           let contActive (d : EffectDuration) (pIdx : Nat) : Bool :=
             durationContinuousBetweenFuel fuel g d pIdx evIdx visiting'
           let effsSome := some effs
+          let hasCopyEff : Bool :=
+            effs.any (fun (_, sp, _) => match sp with | .layered _ (.copy _) _ => true | _ => false)
+          let evalHistCopyCard (targetId : ObjectId) (targetInitCtrl : Option PlayerId)
+              (printed : CardDef) (faceDown : Bool) : CardDef :=
+            if !hasCopyEff || faceDown then
+              if faceDown then { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) }
+              else printed
+            else
+              let copyRaw : Array HistLayer1Entry := Id.run do
+                let mut raw : Array HistLayer1Entry := #[]
+                for h : pos in [0:effs.size] do
+                  let (_, sp, created?) := effs[pos]'h.upper
+                  match sp with
+                  | .layered sc (.copy card) d' =>
+                    let scopeMayMatch := match sc with | .objects ids => ids.contains targetId | _ => true
+                    if scopeMayMatch &&
+                        durationActiveAtFuel fuel g d' evIdx effsSome visiting' &&
+                        effectPhasingAllowsAt g targetId sc d' created? phaseOutIdx? contActive then
+                      let ts := match created? with
+                        | some (ci, _) => (1, ci)
+                        | none => (0, 1000000 + pos)
+                      raw := raw.push { idx := raw.size, ts := ts, scope := sc, card := card }
+                  | _ => pure ()
+                return raw
+              histBaseCardAt targetId targetInitCtrl printed faceDown copyRaw
           let (ctrlRaw, needBaseCard) : Array HistLayer2Entry × Bool := Id.run do
             let mut raw : Array HistLayer2Entry := #[]
             let mut needBc := false
@@ -961,6 +1097,43 @@ private def objectControllerAtFuel : Nat → Game → ObjectId → Nat →
                   | .objects _ => pure ()
                   | _ => needBc := true
               | _ => pure ()
+            if !phasedOut then
+              for (attId, attTs) in attachedObjectsAt g oid evIdx do
+                let (attPrinted, attFaceDown) :=
+                  (objectPrintedAndFaceDownAt? g attId evIdx).getD ({ name := "" }, false)
+                if !attFaceDown then
+                  let attBc : CardDef :=
+                    if !hasCopyEff then attPrinted
+                    else
+                      let attInitCtrl : Option PlayerId :=
+                        match objectBaseControllerAt? g attId evIdx with
+                        | some p => if playerNotLeftAt g p evIdx then some p else none
+                        | none => none
+                      evalHistCopyCard attId attInitCtrl attPrinted false
+                  for ab in attBc.staticAbilities do
+                    match ab with
+                    | .continuous none sc mod =>
+                      if StaticAbility.isAttachedHostScope sc then
+                        for m in mod.flatten do
+                          match m with
+                          | .gainControl ctrlExpr =>
+                            let newCtrl? : Option PlayerId :=
+                              match ctrlExpr with
+                              | .monarch =>
+                                (g.players.find? (fun pl => g.playerIsMonarchAt pl.id evIdx)).map (·.id)
+                              | .you =>
+                                if visiting'.contains attId then none
+                                else objectControllerAtFuel fuel g attId evIdx effsSome visiting'
+                              | _ => none
+                            if let some c := newCtrl? then
+                              raw := raw.push {
+                                idx := raw.size
+                                ts := attTs
+                                scope := .objects #[oid]
+                                ctrl := c
+                              }
+                          | _ => pure ()
+                    | _ => pure ()
             return (raw, needBc)
           if ctrlRaw.isEmpty then initCtrl
           else
@@ -968,25 +1141,7 @@ private def objectControllerAtFuel : Nat → Game → ObjectId → Nat →
               if !needBaseCard then { name := "" }
               else
                 let (printed, faceDown) := (objectPrintedAndFaceDownAt? g oid evIdx).getD ({ name := "" }, false)
-                let copyRaw : Array HistLayer1Entry :=
-                  if faceDown then #[]
-                  else Id.run do
-                    let mut raw : Array HistLayer1Entry := #[]
-                    for h : pos in [0:effs.size] do
-                      let (_, sp, created?) := effs[pos]'h.upper
-                      match sp with
-                      | .layered sc (.copy card) d' =>
-                        let scopeMayMatch := match sc with | .objects ids => ids.contains oid | _ => true
-                        if scopeMayMatch &&
-                            durationActiveAtFuel fuel g d' evIdx effsSome visiting' &&
-                            effectPhasingAllowsAt g oid sc d' created? phaseOutIdx? contActive then
-                          let ts := match created? with
-                            | some (ci, _) => (1, ci)
-                            | none => (0, 1000000 + pos)
-                          raw := raw.push { idx := raw.size, ts := ts, scope := sc, card := card }
-                      | _ => pure ()
-                    return raw
-                histBaseCardAt oid initCtrl printed faceDown copyRaw
+                evalHistCopyCard oid initCtrl printed faceDown
             histEvalLayer2 oid initCtrl bc ctrlRaw
 
 end
@@ -995,7 +1150,7 @@ end
 before event `evIdx` in `g.events` (CR 611.2b / 613.1a–b / 613.7–8). -/
 def objectControllerAt? (g : Game) (oid : ObjectId) (evIdx : Nat) : Option PlayerId :=
   let effs := activeEffectsWithCreatedAt g evIdx
-  objectControllerAtFuel (effs.size + 4) g oid evIdx (some effs) #[]
+  objectControllerAtFuel ((effs.size + g.objects.size + 6) * 2) g oid evIdx (some effs) #[]
 
 def durationActiveAt (g : Game) (d : EffectDuration) (evIdx : Nat) : Bool :=
   match d with

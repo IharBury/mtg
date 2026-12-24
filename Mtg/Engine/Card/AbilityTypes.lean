@@ -1820,9 +1820,11 @@ inductive PlayerOp where
   /-- In APNAP order, each player chooses up to `maxPerPlayer` cards in their graveyard, then all
   chosen cards are returned to their owners' hands simultaneously (Sail into the West ruling 13126). -/
   | eachPlayerReturnsFromGraveyard (maxPerPlayer : Nat := 2)
-  /-- In APNAP order, each opponent chooses a permanent they control matching `filter` (if able),
-  binding all chosen permanents into `stepObjects` (e.g. Fell Beast's Shriek). -/
-  | eachOpponentChoosesPermanent (filter : ObjectPred)
+  /-- In active-player turn order (APNAP, CR 101.4), each living player matching `who` chooses a
+  permanent they control matching `filter` (if able), binding all chosen permanents into
+  `stepObjects` without changing control until all choices finish (e.g. Fell Beast's Shriek with
+  `.matching .opponent .any`; Elrond of the White Council ruling 13037 with `.stepPlayers vVoter`). -/
+  | eachOpponentChoosesPermanent (filter : ObjectPred) (who : PlayerExpr := .matching .opponent .any)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

@@ -653,6 +653,56 @@ private def testPingerLtc : CardDef :=
   let canAtkOwnerAfterStrip := (gStripped.apply ⟨0⟩ (.declareAttackers #[bearAfter.id] (defender := some ⟨1⟩))).isOk
   stolenAndBuffed && cantAtkOwner && canAtkOther && canAtkOwnerAfterStrip
 
+#guard
+  -- Ruling 13037: when Elrond's controller (P0) is NOT the active player (P1's turn),
+  -- after votes are revealed, fellowship choices proceed in active-player turn order (P1 before P0),
+  -- control does NOT change until ALL fellowship choices are complete (so P0 cannot pick P1's chosen creature),
+  -- then P0 gains control of all chosen creatures simultaneously, and finally aid counters are placed.
+  let g0 := { ltcThreePlayerMain with activePlayer := ⟨1⟩, priority := ⟨1⟩ }
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent g0
+    testThreeThreeLtc ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) testFourFourLtc ⟨1⟩ ⟨1⟩)
+    elrondOfTheWhiteCouncil ⟨0⟩ ⟨0⟩
+  let g0 := addToHand g0 (fromOracle ["Flash Elrond LTC", "{1}{G}{U}", "Instant",
+    "Exile target creature you control, then return it to the battlefield under your control."]) ⟨0⟩
+  let g0 := withBlueMana (withGreenMana g0 ⟨0⟩ 2) ⟨0⟩ 1
+  let elr0 := namedPermanent g0 "Elrond of the White Council"
+  let troll0 := namedPermanent g0 "Hill Troll LTC"
+  let bear1 := namedPermanent g0 "Grizzly Bears"
+  let flicker := handCardNamed g0 ⟨0⟩ "Flash Elrond LTC"
+  -- P1 and P2 pass priority on P1's turn -> P0 casts instant flicker on Elrond so Elrond's ETB triggers on P1's turn!
+  let g1 := mustApply (mustApply g0 ⟨1⟩ .pass) ⟨2⟩ .pass
+  let g2 := mustApply (mustApply (mustApply g1 ⟨0⟩ (.cast flicker.id)) ⟨0⟩ (.target (.permanent elr0.id))) ⟨0⟩ .pay
+  -- Resolve flicker (Elrond re-enters -> ETB trigger goes on stack), then resolve Elrond's ETB to voting
+  let g3 := passAllThreeLtc (passAllThreeLtc g2)
+  let elrNew := namedPermanent g3 "Elrond of the White Council"
+  -- Secret vote (starting with Elrond's controller P0): P0=fellowship, P1=fellowship, P2=aid
+  let v0 := mustApply g3 ⟨0⟩ (.chooseMode 0)
+  let v1 := mustApply v0 ⟨1⟩ (.chooseMode 0)
+  let v2 := mustApply v1 ⟨2⟩ (.chooseMode 1)
+  -- Active player P1 MUST be prompted first (not Elrond's controller P0!)
+  let p1PromptedFirst := match v2.pending with
+    | .resolutionChoice ⟨1⟩ (.chooseObjects spec) =>
+      spec.candidates.contains bear1.id && spec.candidates.size == 2
+    | _ => false
+  let gAfterP1 := mustApply v2 ⟨1⟩ (.choosePermanents #[bear1.id])
+  -- Control must NOT have changed yet after P1 chooses; P0 is prompted next with ONLY P0's own creatures!
+  let bearStillP1 := gAfterP1.controlledBy bear1 ⟨1⟩
+  let p0PromptedWithoutBear := match gAfterP1.pending with
+    | .resolutionChoice ⟨0⟩ (.chooseObjects spec) =>
+      !spec.candidates.contains bear1.id &&
+      spec.candidates.contains elrNew.id &&
+      spec.candidates.contains troll0.id
+    | _ => false
+  let gDone := Idle.settle (mustApply gAfterP1 ⟨0⟩ (.choosePermanents #[troll0.id])) 20
+  let bearDone := namedPermanent gDone "Grizzly Bears"
+  let elrDone := namedPermanent gDone "Elrond of the White Council"
+  let trollDone := namedPermanent gDone "Hill Troll LTC"
+  p1PromptedFirst && bearStillP1 && p0PromptedWithoutBear &&
+    gDone.controlledBy bearDone ⟨0⟩ &&
+    bearDone.status.counterCount .plusOnePlusOne == 1 &&
+    elrDone.status.counterCount .plusOnePlusOne == 1 &&
+    trollDone.status.counterCount .plusOnePlusOne == 1
+
 /-! ### 3. Erestor of the Council (13112, 13238) & Model of Unity (13122) -/
 
 #guard
@@ -709,26 +759,58 @@ private def testPingerLtc : CardDef :=
   let g0 := addPermanent ltcThreePlayerMain grizzlyBears ⟨1⟩ ⟨1⟩
   let bear := namedPermanent g0 "Grizzly Bears"
   let g1 := addAttachedAura g0 fealtyToTheRealm bear ⟨0⟩ ⟨0⟩
-  let noMonarchStillP1 := g1.controlledBy bear ⟨1⟩
+  let noMonarchStillP1 := g1.controlledBy bear ⟨1⟩ &&
+    g1.objectControllerAt? bear.id g1.events.size == some ⟨1⟩ &&
+    g1.durationActive (.whileControlledBy bear.id ⟨1⟩)
   let g2 := g1.record (GameEvent.becameMonarch g1.turnNumber ⟨0⟩)
-  let p0MonarchCtrl := g2.controlledBy bear ⟨0⟩
+  let evAtP0Monarch := g2.events.size
+  let p0MonarchCtrl := g2.controlledBy bear ⟨0⟩ &&
+    g2.objectControllerAt? bear.id g2.events.size == some ⟨0⟩ &&
+    g2.durationActive (.whileControlledBy bear.id ⟨0⟩) &&
+    !g2.durationActive (.whileControlledBy bear.id ⟨1⟩)
+  -- A +3/+3 effect with .whileControlledBy bear P0 applies while P0 is monarch and stops when P2 takes the crown
+  let g2Pump := g2.createEffect (.layered (.objects #[bear.id]) (.ptModify 3 3) (.whileControlledBy bear.id ⟨0⟩))
+  let pumpActiveWhileP0 := g2Pump.power bear == 5
   let g3 := g2.record (GameEvent.becameMonarch g2.turnNumber ⟨2⟩)
-  let p2MonarchCtrl := g3.controlledBy bear ⟨2⟩
+  let g3Pump := g2Pump.record (GameEvent.becameMonarch g2Pump.turnNumber ⟨2⟩)
+  let p2MonarchCtrl := g3.controlledBy bear ⟨2⟩ &&
+    g3.objectControllerAt? bear.id g3.events.size == some ⟨2⟩ &&
+    g3.objectControllerAt? bear.id evAtP0Monarch == some ⟨0⟩ &&
+    g3.durationActive (.whileControlledBy bear.id ⟨2⟩) &&
+    !g3.durationActive (.whileControlledBy bear.id ⟨0⟩) &&
+    g3Pump.power bear == 2
   -- Later control effect gives P1 control until end of turn
   let g4 := g3.createEffect (.layered (.objects #[bear.id]) (.control ⟨1⟩) .untilEndOfTurn)
   let g5 := g4.record (GameEvent.becameMonarch g4.turnNumber ⟨0⟩)
-  let laterWins := g5.controlledBy bear ⟨1⟩
+  let laterWins := g5.controlledBy bear ⟨1⟩ &&
+    g5.objectControllerAt? bear.id g5.events.size == some ⟨1⟩ &&
+    g5.durationActive (.whileControlledBy bear.id ⟨1⟩) &&
+    !g5.durationActive (.whileControlledBy bear.id ⟨0⟩)
   -- Expire the until-end-of-turn effect -> reverts to CURRENT monarch (P0)
   let g6 := g5.expireMatching (fun | .layered _ (.control _) .untilEndOfTurn => true | _ => false)
-  let revertsToCurrentMonarch := g6.controlledBy bear ⟨0⟩
+  let revertsToCurrentMonarch := g6.controlledBy bear ⟨0⟩ &&
+    g6.objectControllerAt? bear.id g6.events.size == some ⟨0⟩ &&
+    g6.durationActive (.whileControlledBy bear.id ⟨0⟩)
+  -- Same Layer 2 parity for a "You control enchanted creature" (Confiscate-style) Aura
+  let testConfiscate := fromOracle [
+    "Confiscate LTC", "{2}{U}{U}", "Enchantment — Aura",
+    "Enchant creature", "You control enchanted creature."
+  ]
+  let gConf := addAttachedAura g0 testConfiscate bear ⟨0⟩ ⟨0⟩
+  let gConfPump := gConf.createEffect (.layered (.objects #[bear.id]) (.ptModify 3 3) (.whileControlledBy bear.id ⟨0⟩))
+  let confiscateParity := gConf.controlledBy bear ⟨0⟩ &&
+    gConf.objectControllerAt? bear.id gConf.events.size == some ⟨0⟩ &&
+    gConf.durationActive (.whileControlledBy bear.id ⟨0⟩) &&
+    !gConf.durationActive (.whileControlledBy bear.id ⟨1⟩) &&
+    gConfPump.power bear == 5
   -- Enchanted creature controlled by P1 cannot attack P0 (Fealty's controller) and must attack if able
   let g7 := g1.record (GameEvent.becameMonarch g1.turnNumber ⟨1⟩)
   let g7 := readyBfLtc { g7 with activePlayer := ⟨1⟩, priority := ⟨1⟩, step := .declareAttackers, pending := .declareAttackers }
   let cantAttackFealtyCtrl := isErrLtc (g7.apply ⟨1⟩ (.declareAttackers #[bear.id] (defender := some ⟨0⟩)))
   let mustAttackIfAble := isErrLtc (g7.apply ⟨1⟩ (.declareAttackers #[]))
   let canAttackP2 := (g7.apply ⟨1⟩ (.declareAttackers #[bear.id] (defender := some ⟨2⟩))).isOk
-  noMonarchStillP1 && p0MonarchCtrl && p2MonarchCtrl && laterWins &&
-    revertsToCurrentMonarch && cantAttackFealtyCtrl && mustAttackIfAble && canAttackP2
+  noMonarchStillP1 && p0MonarchCtrl && pumpActiveWhileP0 && p2MonarchCtrl && laterWins &&
+    revertsToCurrentMonarch && confiscateParity && cantAttackFealtyCtrl && mustAttackIfAble && canAttackP2
 
 /-! ### 6. Gandalf of the Secret Fire (13244): exile with 3 time counters + suspend -/
 
