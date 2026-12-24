@@ -890,9 +890,9 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     if g.topFrame.isolatedStepEnv then g.change .popContinuationFrame else g
   | .connive controller sourceId count =>
     g.applyConnive controller sourceId count
-  | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups =>
+  | .finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves =>
     (g.finishSbaSweep moves preBattlefield stage pwMoves sagaMoves tokensOutsideBf
-      copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups).1
+      copiesOutside illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves).1
   | .untapPermanent targetId duringUntapStep logUntap cause =>
     match g.findObject? targetId with
     | some tgt =>

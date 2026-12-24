@@ -212,7 +212,7 @@ private theorem finishSbaSweep_empty_noop (g : Game) (preBf : Array GameObject)
             (g.counterLimitRemovalsOf cur).isEmpty)
       | none => true) = true)
     (hnotFin : (g.change .sbaChecked).decideGameIfFinished = none) :
-    g.finishSbaSweep #[] preBf (.counterAnnihilation 0) #[] #[] #[] #[] #[] #[] #[] #[] #[] (changedIn := false) =
+    g.finishSbaSweep #[] preBf (.counterAnnihilation 0) #[] #[] #[] #[] #[] #[] #[] #[] #[] #[] (changedIn := false) =
       (g.change .sbaChecked, (false, false)) := by
   have hall : ∀ (i : Nat), (hi : i < preBf.size) →
       match g.findObject? (preBf[i]'hi).id with
@@ -253,6 +253,8 @@ private theorem finishSbaSweep_empty_noop (g : Game) (preBf : Array GameObject)
         · cases cur.isOnBattlefield <;> simp [hrem]
     · dsimp only
       refine bind_id_step (range_forIn_id_zero (none, g, false) _) ?_
+      dsimp only
+      refine bind_id_step (range_forIn_id_zero (none, g.change .sbaChecked, false) _) ?_
       dsimp only
       refine bind_id_step (range_forIn_id_zero (none, g.change .sbaChecked, false) _) ?_
       dsimp only
@@ -603,6 +605,7 @@ theorem runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (g : Game)
     (heff : g.activeEffects = #[])
     (hnoObjSba : CleanZeroSbaObjects (sbaPassBatchState g))
     (hnoLeg : ((sbaPassBatchState g).legendRuleGroups (some ((sbaPassBatchState g).battlefield.map (·.id)))).isEmpty = true)
+    (hnoWorld : ((sbaPassBatchState g).worldRuleMoves (sbaPassBatchState g).battlefield).isEmpty = true)
     (hnoCtrs : (sbaPassBatchState g).battlefield.all (fun o =>
       match (sbaPassBatchState g).findObject? o.id with
       | some cur => !cur.isOnBattlefield ||
@@ -646,6 +649,7 @@ theorem runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (g : Game)
     have hg0Eff : g0.activeEffects = #[] := by rw [hg0]; exact heff
     have hg0Obj : CleanZeroSbaObjects g0 := by rw [hg0]; exact hnoObjSba
     have hg0Leg : (g0.legendRuleGroups (some (g0.battlefield.map (·.id)))).isEmpty = true := by rw [hg0]; exact hnoLeg
+    have hg0World : (g0.worldRuleMoves g0.battlefield).isEmpty = true := by rw [hg0]; exact hnoWorld
     have hg0Ctrs : g0.battlefield.all (fun o =>
         match g0.findObject? o.id with
         | some cur => !cur.isOnBattlefield ||
@@ -669,6 +673,8 @@ theorem runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (g : Game)
       decideGameIfFinished_change_sbaChecked_none g0 hg0Fin
     have hleg0 : g0.legendRuleGroups (some (g0.battlefield.map (·.id))) = #[] :=
       Array.eq_empty_of_size_eq_zero (Array.isEmpty_iff_size_eq_zero.mp hg0Leg)
+    have hworld0 : g0.worldRuleMoves g0.battlefield = #[] :=
+      Array.eq_empty_of_size_eq_zero (Array.isEmpty_iff_size_eq_zero.mp hg0World)
     have htokCopy : g0.objects.foldl (fun (toks, copies) o =>
         let toks' := if o.printed.isToken && o.zone != .battlefield then toks.push o.id else toks
         let copies' := if o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield &&
@@ -695,7 +701,7 @@ theorem runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (g : Game)
         cases g0.isCreature o <;> simp [hnotle, hnotdmg, hdt]
     rw [hg0Pend]
     dsimp only
-    rw [hsoul, hsiege, hsye, hloss, hg0Fin, hvictims, hleg0, htokCopy]
+    rw [hsoul, hsiege, hsye, hloss, hg0Fin, hvictims, hleg0, hworld0, htokCopy]
     have hbfSt : ∀ f : StaticAbility → Bool, g0.battlefield.any (fun src => !src.status.faceDown && !src.printed.staticAbilities.isEmpty &&
         src.printed.staticAbilities.any f) = false := by
       intro f; rw [Array.any_eq_false]; intro i hi
@@ -1422,6 +1428,7 @@ private def checkSbaFixpointStep (s : Game) : Bool :=
   sc.activeEffects.isEmpty &&
   cleanZeroSbaObjectsBool sb &&
   (sb.legendRuleGroups (some (sb.battlefield.map (·.id)))).isEmpty &&
+  (sb.worldRuleMoves sb.battlefield).isEmpty &&
   sb.battlefield.all (fun o =>
     match sb.findObject? o.id with
     | some cur => !cur.isOnBattlefield ||
@@ -1456,6 +1463,7 @@ private theorem sbaFixpointStep_bundle (s : Game) (h : checkSbaFixpointStep s = 
   rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h18⟩
   rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h17⟩
   rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h16⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h15w⟩
   rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h15⟩
   rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h14⟩
   rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h13⟩
@@ -1474,7 +1482,7 @@ private theorem sbaFixpointStep_bundle (s : Game) (h : checkSbaFixpointStep s = 
   have hsba := runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (scopedTaskState s)
     (bool_not_eq_true h8) (eq_pending_none _ h9) (eq_option_none _ h10)
     (eq_array_empty _ h11) (eq_array_empty _ h12) (eq_array_empty _ h13)
-    h14 h15 h16 h17 h18
+    h14 h15 h15w h16 h17 h18
   have hstep := stepTrampolineOnceWith_sbaFixpoint_eq s
     (bool_not_eq_true h1) (eq_pending_none _ h2) (eq_afterRandom_none _ h3)
     (eq_array_empty _ h4) (eq_option_none _ h5) (of_decide_eq_true h6) hback

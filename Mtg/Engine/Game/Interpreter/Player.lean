@@ -1840,8 +1840,9 @@ def stepEachOpponentChooseDistinctToBattlefield (g : Game) (controller : PlayerI
             s!"{g.playerName p} chooses a card to return to the battlefield"
   let uniq : Array ObjectId := chosen.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
   if uniq.isEmpty || !g.stillInGame controller then return g
-  return g.enterBattlefieldBatch controller uniq
-    (entryLog := .enters) (cause := some cause)
+  return g.withBatch (some cause) fun g =>
+    g.enterBattlefieldBatch controller uniq
+      (entryLog := .enters) (cause := some cause)
 
 /-- Snort / Ruin Grinder / Step Between Worlds (`shuffleHandGraveyard := true`, ruling 10498):
 in APNAP order, each eligible player decides whether to discard their hand (or shuffle their

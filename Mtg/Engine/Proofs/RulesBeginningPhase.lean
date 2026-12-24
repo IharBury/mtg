@@ -1086,7 +1086,42 @@ private theorem closeBatch_beginningFields (g : Game) (pre : GameSnapshot)
     let g2 := g1.players.foldl (closeBatchRingBearer batchId) g1
     let g3 := g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2
     let wts := (matchTriggers pre g3 batch).filter (fun wt => g3.stillInGame wt.controller)
-    change beginningFields (if wts.isEmpty then g3 else _) = beginningFields g
+    have hworld : ∀ (st : Game),
+        beginningFields (closeBatchWorldSupertypes pre batchId batch st) = beginningFields st := by
+      intro st
+      have hobj : ∀ (x : Game) (oid : ObjectId) (oc : ObjectChange),
+          beginningFields (pushInBatch batchId x (GameEvent.engine x.turnNumber (.object oid oc))) = beginningFields x := by
+        intro x oid oc
+        unfold pushInBatch
+        dsimp only [GameEvent.engine, GameEvent.change]
+        rw [applyChange_engine_beginningFields]
+        unfold applyEngineChange applyObjectOrStackChange
+        dsimp only
+        split <;> rfl
+      unfold closeBatchWorldSupertypes
+      dsimp only
+      have hw1 : beginningFields (st.battlefield.foldl (closeBatchWorldSupertype pre batchId) st) = beginningFields st := by
+        apply array_foldl_beginningFields
+        intro acc o
+        unfold closeBatchWorldSupertype
+        split
+        · rfl
+        · rfl
+        · exact hobj ..
+        · exact hobj ..
+      split
+      · refine (array_foldl_beginningFields _ _ _ (fun acc prev => by
+          unfold closeBatchWorldSupertypePhasedOut
+          split
+          · rfl
+          · split
+            · split
+              · exact hobj ..
+              · rfl
+            · rfl)).trans hw1
+      · exact hw1
+    change beginningFields (closeBatchWorldSupertypes pre batchId batch (if wts.isEmpty then g3 else _)) = beginningFields g
+    rw [hworld]
     by_cases hw : wts.isEmpty
     · simp only [hw, ↓reduceIte]
       exact (h2 g2).trans ((h1 g1).trans (h0 g))
