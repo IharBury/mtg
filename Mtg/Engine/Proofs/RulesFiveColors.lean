@@ -75,7 +75,7 @@ The suite is organized into five sections:
      `Parser.parseColorName_multicolored_none`,
      `TextChange.applyColor_replaceColorWord_same`,
      `TextChange.applyColor_replaceColorWord_other`,
-     `TextChange.applyColor_replaceCreatureType`,
+     `TextChange.applyColor_replaceCreatureType_eq`,
      `ColorSet.applyTextChanges_isColorless_preserves`.
 
 5. **Runtime Five-Color Choice Enforcement, As-Enters Color Choices & Concrete
@@ -883,7 +883,7 @@ theorem TextChange.applyColor_replaceColorWord_other {fromC toC c : Color} (hne 
   cases fromC <;> cases toC <;> cases c <;> first | exact absurd rfl hne | decide
 
 /-- CR 105.1 / 612.2: Creature-type text changes leave color words unchanged. -/
-theorem TextChange.applyColor_replaceCreatureType (fromSub toSub : CardSubtype) (c : Color) :
+theorem TextChange.applyColor_replaceCreatureType_eq (fromSub toSub : CardSubtype) (c : Color) :
     TextChange.applyColor #[.replaceCreatureType fromSub toSub] c = c := by
   cases c <;> rfl
 
