@@ -218,6 +218,64 @@ private def testAuraOtjT : CardDef :=
     gDualDone.objects.any (fun o => o.zone == .exile && gDualDone.name o == "Printed FB OTJ Test")
   unsadUnpayable && sadNoCostOk && dualPromptOk && dualCastOk
 
+/-! ### Layer-4 `.isKind .outlaw` static scope & CR 700.12a battlefield-only outlaws you control -/
+
+#guard
+  -- Layer-4 static ability scoped to `ObjectPred.outlaw` (CR 700.12 / 613.1d) makes
+  -- Assassins, Mercenaries, Pirates, Rogues, Warlocks, and Changelings Artifacts,
+  -- while leaving non-outlaw creatures and face-down 2/2 creatures unaffected.
+  let outlawArtifactLord : CardDef := {
+    name := "Outlaw Artifact Lord Test"
+    types := #[.enchantment]
+    staticAbilities := #[
+      .continuous none
+        { zones := .battlefield, pred := .all #[ObjectPred.outlaw, .controlledBy .you] }
+        (.modifyTypes { mode := .add, types := #[.artifact] })
+    ]
+  }
+  let mkSubCreature (nm : String) (sub : CardSubtype) : CardDef := {
+    name := nm
+    types := #[.creature]
+    subtypes := #[sub]
+    power := some (.fixed 2)
+    toughness := some (.fixed 2)
+  }
+  let changelingTest : CardDef := {
+    name := "Changeling Outlaw Test"
+    types := #[.creature]
+    subtypes := #[.shapeshifter]
+    keywords := #[.simple .changeling]
+    power := some (.fixed 2)
+    toughness := some (.fixed 2)
+  }
+  let kindredRogue : CardDef := {
+    name := "Kindred Rogue Relic Test"
+    types := #[.kindred, .enchantment]
+    subtypes := #[.rogue]
+  }
+  let g0 := addPermanent otjTestMain outlawArtifactLord ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 (mkSubCreature "Test Assassin" .assassin) ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 (mkSubCreature "Test Mercenary" .mercenary) ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 (mkSubCreature "Test Pirate" .pirate) ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 (mkSubCreature "Test Rogue" .rogue) ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 (mkSubCreature "Test Warlock" .warlock) ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 changelingTest ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 kindredRogue ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 grizzlyBears ⟨0⟩ ⟨0⟩
+  -- Also put an outlaw card in hand and graveyard (must NOT count under CR 700.12a "outlaws you control")
+  let g0 := addToHand g0 (mkSubCreature "Hand Rogue" .rogue) ⟨0⟩
+  let g0 := addToGraveyard g0 (mkSubCreature "GY Pirate" .pirate) ⟨0⟩
+  let allOutlawsArtifact :=
+    ["Test Assassin", "Test Mercenary", "Test Pirate", "Test Rogue", "Test Warlock",
+      "Changeling Outlaw Test", "Kindred Rogue Relic Test"].all fun nm =>
+      g0.isArtifact (namedPermanent g0 nm)
+  let bearNotArtifact := !g0.isArtifact (namedPermanent g0 "Grizzly Bears")
+  let controlledOutlaws := EvalExpr.evalObjects g0 { controller := ⟨0⟩ }
+    (.inZones .battlefield (.all #[ObjectPred.outlaw, .controlledBy .you]))
+  -- Exactly the 7 battlefield outlaw permanents (including the noncreature Kindred Enchantment — Rogue),
+  -- excluding Grizzly Bears, the enchantment lord, Hand Rogue, and GY Pirate (CR 700.12a).
+  allOutlawsArtifact && bearNotArtifact && controlledOutlaws.size == 7
+
 /-! ### Agent.choose cleanly casts OTJ spells -/
 
 #guard

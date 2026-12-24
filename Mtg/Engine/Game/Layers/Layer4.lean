@@ -589,6 +589,9 @@ def evalObjPredL4With (g : Game) (partyOf : PlayerId → Nat) (src : GameObject)
   | .isKind .permanentCard => isDiscardableCard cand && candL4.1.any CardType.isPermanentType
   | .isKind .spell => cand.zone == .stack && !(g.baseCard cand).types.isEmpty
   | .isKind .modalSpell => false
+  | .isKind .outlaw =>
+    effSubs.any fun s =>
+      s == .assassin || s == .mercenary || s == .pirate || s == .rogue || s == .warlock
   | .hasDesignation .prepared => cand.status.prepared
   | .hasDesignation .harnessed => cand.status.harnessed
   | .hasDesignation .goaded => cand.status.goaded || cand.lkiLayer6.any (·.goaded)
@@ -775,6 +778,9 @@ def evalCondL4AtomWith (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
         | .isCommander => eo.isCommander
         | .tapped v => eo.tapped == v
         | .phasedOut v => eo.phasedOut == v
+        | .isKind .outlaw =>
+          eo.subtypes.any fun s =>
+            s == .assassin || s == .mercenary || s == .pirate || s == .rogue || s == .warlock
         | .sameAs .this => eo.id == some src.id
         | .otherThan .this => eo.id != some src.id
         | .controlledBy pf => eo.controller.any (matchPlayerFilterL4With g partyAt srcCtrl pf)
