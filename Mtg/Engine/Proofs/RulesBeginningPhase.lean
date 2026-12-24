@@ -36,7 +36,7 @@ The suite is organized into seven sections:
 
 2. **Beginning-Phase Event Reducers, Priority, Sorcery-Speed & Extra-Combat
    Gates (`Layers/ApplyChange.lean`, `Timing.lean`, `Layers/CombatQueries.lean`,
-   CR 501.1 / 103.8 / 500.8 / 500.10a / 500.11 / 502.4 / 503.2 / 504.2)**:
+   CR 501.1 / 103.8 / 500.8 / 500.10 / 500.11 / 502.4 / 503.1 / 504.2)**:
    - `Game.applyPhaseBeganEvent_beginning_normal`,
      `Game.applyPhaseBeganEvent_beginning_extra`,
      `Game.applyPhaseBeganEvent_beginning_upkeepOnly`,
@@ -93,7 +93,7 @@ The suite is organized into seven sections:
      `Game.stepTurnMachineWith_beginStepBody_upkeep_grants_priority`.
 
 5. **Progression Within `Phase.beginning`: `Step.upkeep` → `Step.draw`
-   (`Turns.lean`, `PriorityActions.lean`, CR 501.1 / 500.9 / 503.2 / 504.1–504.2 /
+   (`Turns.lean`, `PriorityActions.lean`, CR 501.1 / 500.9 / 503.1 / 504.1–504.2 /
    103.8 / 500.11)**:
    - `Game.pass_upkeep_all_passed_calls_advanceStep`,
      `Game.stepTurnMachineWith_advanceStep_upkeep_chains_draw` (direct
@@ -107,17 +107,24 @@ The suite is organized into seven sections:
      `Game.stepTurnMachineWith_beginStepAfterPhaseBegan_draw_skipped`,
      `Game.stepTurnMachineWith_beginStepBody_draw_normal`.
 
-6. **Exiting `Phase.beginning` → `Phase.precombatMain` (Normal, Skipped Draw &
-   CR 500.8 / 500.10a Upkeep-Only Beginning Phase) (`Turns.lean`,
-   `PriorityActions.lean`, CR 501.1 / 500.1 / 500.8 / 500.10a / 103.8)**:
+6. **Exiting `Phase.beginning` (Normal → `Phase.precombatMain`, Additional
+   Beginning → Next Additional Beginning or `Phase.ending`, & CR 500.8 / 500.10
+   Upkeep-Only Beginning → Queued After-Phase, `Phase.postcombatMain`, or
+   `Phase.ending`) (`Turns.lean`, `PriorityActions.lean`, CR 501.1 / 500.1 /
+   500.8 / 500.10 / 103.8)**:
    - `Game.pass_draw_all_passed_calls_advanceStep`,
      `Game.pass_draw_skipped_rejected`,
      `Game.stepTurnMachineWith_advanceStep_draw_to_advanceAfterStepEnded`,
      `Game.stepTurnMachineWith_advanceAfterStepEnded_draw_normal_enters_precombatMain`,
      `Game.stepTurnMachineWith_beginStepBody_draw_skipped_normal_exits_to_precombatMain`,
+     `Game.stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_last_enters_end`,
+     `Game.stepTurnMachineWith_beginStepBody_skippedExtraBeginningDraw_last_enters_end`,
      `Game.stepTurnMachineWith_beginStep_upkeepOnly_records_phaseBegan_beginning`,
      `Game.stepTurnMachineWith_advanceStep_upkeepOnly_to_advanceAfterStepEnded`,
-     `Game.stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_postcombatMain`.
+     `Game.stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_chains_nextUpkeepOnly`,
+     `Game.stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_chains_extraCombat`,
+     `Game.stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_postcombatMain`,
+     `Game.stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_end`.
 
 7. **Trampoline Progression & Concrete Two-Player Non-Vacuity Witnesses
    (`Trampoline.lean`, CR 501.1 / 502.4 / 503 / 504 / 103.8)**:
@@ -356,7 +363,7 @@ theorem applyPhaseBeganEvent_beginning_extra (g : Game)
   simp only [hupk, hpos, hg, beq_self_eq_true, Bool.true_and, Bool.false_eq_true,
     decide_true, Bool.and_self, ↓reduceIte]
 
-/-- CR 501.1 / 500.8 / 500.10a: Beginning an upkeep-only additional beginning
+/-- CR 501.1 / 500.8 / 500.10: Beginning an upkeep-only additional beginning
 phase pops `.upkeepOnlyBeginning` from `pendingAfterPhaseStack` and sets
 `inUpkeepOnlyBeginningPhase := true`. -/
 theorem applyPhaseBeganEvent_beginning_upkeepOnly (g : Game)
@@ -392,7 +399,7 @@ theorem applyTurnEvent_phaseBegan_beginning_extra (g : Game)
   unfold applyTurnEvent
   exact applyPhaseBeganEvent_beginning_extra g hnoUpk hpos hguard
 
-/-- CR 501.1 / 500.8 / 500.10a: `applyTurnEvent` on `.phaseBegan .beginning`
+/-- CR 501.1 / 500.8 / 500.10: `applyTurnEvent` on `.phaseBegan .beginning`
 for an upkeep-only additional beginning phase pops `.upkeepOnlyBeginning` and
 sets `inUpkeepOnlyBeginningPhase := true`. -/
 theorem applyTurnEvent_phaseBegan_beginning_upkeepOnly (g : Game)
@@ -488,7 +495,7 @@ theorem applyTurnEvent_phaseEnded_beginning_extra_more (g : Game)
     Bool.false_and, Bool.true_and, hnoUpk, hinExtra, hne, Bool.and_false,
     Bool.false_eq_true, ↓reduceIte]
 
-/-- CR 501.1 / 500.8 / 500.10a: Ending an upkeep-only additional beginning phase
+/-- CR 501.1 / 500.8 / 500.10: Ending an upkeep-only additional beginning phase
 clears `inUpkeepOnlyBeginningPhase := false`. -/
 theorem applyTurnEvent_phaseEnded_beginning_upkeepOnly (g : Game)
     (hinUpk : g.inUpkeepOnlyBeginningPhase = true) :
@@ -498,7 +505,7 @@ theorem applyTurnEvent_phaseEnded_beginning_upkeepOnly (g : Game)
   simp only [phase_beq_eq_decide_bp, reduceCtorEq, decide_false, decide_true,
     Bool.false_and, Bool.true_and, hinUpk, ↓reduceIte]
 
-/-- CR 501.1 / 503.2: During `Step.upkeep`, players always receive priority. -/
+/-- CR 501.1 / 503.1: During `Step.upkeep`, players always receive priority. -/
 theorem playersReceivePriority_of_upkeep (g : Game) (h : g.step = .upkeep) :
     g.playersReceivePriority = true := by
   unfold playersReceivePriority
@@ -2069,7 +2076,7 @@ theorem stepTurnMachineWith_beginStepAfterPhaseBegan_upkeep_records_stepBegan
   simp only [hover, Bool.false_eq_true, ↓reduceIte, step_beq_eq_decide_bp, reduceCtorEq,
     decide_false, Bool.false_and]
 
-/-- CR 501.1 / 503.2: `beginStepBody .upkeep` logs the upkeep-step header and
+/-- CR 501.1 / 503.1: `beginStepBody .upkeep` logs the upkeep-step header and
 chains `.receivePriority activePlayer`. -/
 theorem stepTurnMachineWith_beginStepBody_upkeep_grants_priority
     (g : Game) (drain : TrampolineDrain)
@@ -2135,7 +2142,7 @@ private theorem change_consecutivePasses_passFields_bp (g : Game) (n : Nat) :
            congrArg PassFieldsBP.players h],
          congrArg PassFieldsBP.stack h⟩
 
-/-- CR 501.1 / 503.2 / 117.4: When the stack is empty during `Step.upkeep` and
+/-- CR 501.1 / 503.1 / 117.4: When the stack is empty during `Step.upkeep` and
 the final living player passes priority, `Game.pass` resets `consecutivePasses`
 and calls `advanceStep`. -/
 theorem pass_upkeep_all_passed_calls_advanceStep
@@ -2337,7 +2344,7 @@ theorem stepTurnMachineWith_beginStepBody_draw_normal
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hnoSkip]
 
-/-! ## Section 6: Exiting `Phase.beginning` → `Phase.precombatMain` & Upkeep-Only Variant -/
+/-! ## Section 6: Exiting `Phase.beginning` (Normal, Extra Beginning & Upkeep-Only Phases) -/
 
 /-- CR 501.1 / 504.2 / 117.4: When the draw step is not skipped, the stack is
 empty during `Step.draw`, and the final living player passes priority,
@@ -2475,7 +2482,82 @@ theorem stepTurnMachineWith_beginStepBody_draw_skipped_normal_exits_to_precombat
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hskip, hno1]
 
-/-- CR 501.1 / 500.8 / 500.10a: Entering an upkeep-only additional beginning
+/-- CR 501.1 / 500.8: Completing `Step.draw` (`advanceAfterStepEnded`) in the
+last additional beginning phase (`inExtraBeginningPhase = true`, no pending
+extra steps, and `(g.recordPhaseEnded .beginning).pendingExtraBeginningPhases = 0`)
+records `phaseEnded .beginning` and chains `.beginStepCont .end` (complementing
+`stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_enters_end` in
+`RulesEndingPhase.lean`). -/
+theorem stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_last_enters_end
+    (g : Game) (drain : TrampolineDrain)
+    (hover : g.over = false)
+    (hstep : g.step = .draw)
+    (hinExtraBeg : g.inExtraBeginningPhase = true)
+    (hextra : g.pendingExtraSteps = #[])
+    (hnoMore : (g.recordPhaseEnded .beginning).pendingExtraBeginningPhases = 0) :
+    let g1 := g.recordPhaseEnded .beginning
+    g.stepTurnMachineWith drain .advanceAfterStepEnded =
+      if g1.over then g1
+      else g1.chainTask (.driver (.turnStep (.beginStepCont .end))) := by
+  have hnc : g.nextStepIsExtraCombat = false :=
+    nextStepIsExtraCombat_of_beginning g (by rw [hstep]; rfl)
+  unfold stepTurnMachineWith
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
+    hstep, hinExtraBeg, step_beq_eq_decide_bp, hnc, Step.phase, hnoMore,
+    reduceCtorEq, decide_false, decide_true, Bool.false_and, Bool.false_or,
+    Bool.and_self, Nat.lt_irrefl]
+
+/-- CR 501.1 / 500.8 / 500.11 / 614.10: Skipping `Step.draw` during the last
+additional beginning phase (`inExtraBeginningPhase = true` and
+`pendingExtraBeginningPhases = 0` after `recordPhaseEnded .beginning`) executes
+neither a draw nor priority, records `phaseEnded .beginning`, and chains
+`.beginStepCont .end` (complementing
+`stepTurnMachineWith_beginStepBody_skippedExtraBeginningDraw_enters_end` in
+`RulesEndingPhase.lean`). -/
+theorem stepTurnMachineWith_beginStepBody_skippedExtraBeginningDraw_last_enters_end
+    (g : Game) (drain : TrampolineDrain)
+    (hover : g.over = false)
+    (hskip :
+      let g0 := g.logMsg s!"— Turn {g.turnNumber}, {g.playerName g.activePlayer}: {Step.draw} —"
+      (g0.skipsFirstDraw || g0.skipsStepByRule .draw) = true)
+    (hinExtraBeg : g.inExtraBeginningPhase = true)
+    (hnoMore :
+      let g0 := g.logMsg s!"— Turn {g.turnNumber}, {g.playerName g.activePlayer}: {Step.draw} —"
+      let msg :=
+        if g0.skipsFirstDraw then
+          let crRef := if (g0.teamMembers g0.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
+          s!"{g0.playerName g0.activePlayer} skips their first draw step ({crRef})"
+        else
+          s!"{g0.playerName g0.activePlayer} skips their draw step (CR 614.10)"
+      ((g0.logMsg msg).recordPhaseEnded .beginning).pendingExtraBeginningPhases = 0) :
+    let g0 := g.logMsg s!"— Turn {g.turnNumber}, {g.playerName g.activePlayer}: {Step.draw} —"
+    let msg :=
+      if g0.skipsFirstDraw then
+        let crRef := if (g0.teamMembers g0.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
+        s!"{g0.playerName g0.activePlayer} skips their first draw step ({crRef})"
+      else
+        s!"{g0.playerName g0.activePlayer} skips their draw step (CR 614.10)"
+    let g1 := (g0.logMsg msg).recordPhaseEnded .beginning
+    g.stepTurnMachineWith drain (.beginStepBody .draw) =
+      if g1.over then g1
+      else g1.chainTask (.driver (.turnStep (.beginStepCont .end))) := by
+  let hdr := s!"— Turn {g.turnNumber}, {g.playerName g.activePlayer}: {Step.draw} —"
+  let g0 := g.logMsg hdr
+  let msg :=
+    if g0.skipsFirstDraw then
+      let crRef := if (g0.teamMembers g0.activePlayer).size > 1 then "CR 103.8b / 810.6" else "CR 103.8a"
+      s!"{g0.playerName g0.activePlayer} skips their first draw step ({crRef})"
+    else
+      s!"{g0.playerName g0.activePlayer} skips their draw step (CR 614.10)"
+  have hin0 : g0.inExtraBeginningPhase = true :=
+    (bf_inExtraBeginningPhase (logMsg_beginningFields g hdr)).trans hinExtraBeg
+  have hin1 : (g0.logMsg msg).inExtraBeginningPhase = true :=
+    (bf_inExtraBeginningPhase (logMsg_beginningFields g0 msg)).trans hin0
+  dsimp only [g0, msg, hdr] at hin1
+  unfold stepTurnMachineWith
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hskip, hin1, hnoMore, Nat.lt_irrefl]
+
+/-- CR 501.1 / 500.8 / 500.10: Entering an upkeep-only additional beginning
 phase (`pendingAfterPhaseStack.back? = some .upkeepOnlyBeginning`) records
 `phaseBegan .beginning` directly at `beginStep .upkeep` and chains
 `.beginStepAfterPhaseBegan .upkeep`. -/
@@ -2502,7 +2584,7 @@ theorem stepTurnMachineWith_beginStep_upkeepOnly_records_phaseBegan_beginning
   simp only [hover, Bool.false_eq_true, ↓reduceIte, step_beq_eq_decide_bp, reduceCtorEq,
     decide_false, decide_true, Bool.false_and, Bool.true_and, isPhaseStartStep_upkeep, hupk0]
 
-/-- CR 501.1 / 500.8 / 500.10a: Advancing from `Step.upkeep` in an upkeep-only
+/-- CR 501.1 / 500.8 / 500.10: Advancing from `Step.upkeep` in an upkeep-only
 additional beginning phase (`inUpkeepOnlyBeginningPhase = true`,
 `queuedLinkedExile = #[]`) empties mana pools, records `stepEnded .upkeep`, and
 chains `.advanceAfterStepEnded` directly (skipping `Step.draw`). -/
@@ -2527,9 +2609,53 @@ theorem stepTurnMachineWith_advanceStep_upkeepOnly_to_advanceAfterStepEnded
   simp only [step_beq_eq_decide_bp, hupk1, reduceCtorEq, decide_false, decide_true,
     Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
 
-/-- CR 501.1 / 500.8 / 500.10a: Completing an upkeep-only additional beginning
-phase before postcombat main ends (or when an extra postcombat main remains)
-records `phaseEnded .beginning` and chains `.beginStepCont .postcombatMain`. -/
+/-- CR 501.1 / 500.8 / 500.10: Completing an upkeep-only additional beginning
+phase when another `.upkeepOnlyBeginning` phase sits atop
+`pendingAfterPhaseStack` records `phaseEnded .beginning`, logs the next
+upkeep-only beginning phase, and chains `.beginStepCont .upkeep`. -/
+theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_chains_nextUpkeepOnly
+    (g : Game) (drain : TrampolineDrain)
+    (hover : g.over = false)
+    (hstep : g.step = .upkeep)
+    (hinUpk : g.inUpkeepOnlyBeginningPhase = true)
+    (hextra : g.pendingExtraSteps = #[])
+    (hstk : g.pendingAfterPhaseStack.back? = some .upkeepOnlyBeginning) :
+    let g1 := g.recordPhaseEnded .beginning
+    g.stepTurnMachineWith drain .advanceAfterStepEnded =
+      if g1.over then g1
+      else (g1.logMsg "An additional beginning phase (upkeep step only) begins (CR 500.8)").chainTask
+        (.driver (.turnStep (.beginStepCont .upkeep))) := by
+  have hnc : (g.pendingAfterPhaseStack.back? == some .combat) = false := by rw [hstk]; rfl
+  have hnu : (g.pendingAfterPhaseStack.back? == some .upkeepOnlyBeginning) = true := by rw [hstk]; rfl
+  unfold stepTurnMachineWith
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
+    hstep, hinUpk, step_beq_eq_decide_bp, hnc, hnu, Step.phase,
+    reduceCtorEq, decide_false, decide_true, Bool.false_or, Bool.and_false, Bool.and_self]
+
+/-- CR 501.1 / 500.8 / 500.10: Completing an upkeep-only additional beginning
+phase when a LIFO `.combat` phase sits atop `pendingAfterPhaseStack` records
+`phaseEnded .beginning` and chains `.beginStepCont .beginningOfCombat`. -/
+theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_chains_extraCombat
+    (g : Game) (drain : TrampolineDrain)
+    (hover : g.over = false)
+    (hstep : g.step = .upkeep)
+    (hinUpk : g.inUpkeepOnlyBeginningPhase = true)
+    (hextra : g.pendingExtraSteps = #[])
+    (hstk : g.pendingAfterPhaseStack.back? = some .combat) :
+    let g1 := g.recordPhaseEnded .beginning
+    g.stepTurnMachineWith drain .advanceAfterStepEnded =
+      if g1.over then g1
+      else g1.chainTask (.driver (.turnStep (.beginStepCont .beginningOfCombat))) := by
+  have hnc : (g.pendingAfterPhaseStack.back? == some .combat) = true := by rw [hstk]; rfl
+  unfold stepTurnMachineWith
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
+    hstep, hinUpk, step_beq_eq_decide_bp, hnc, Step.phase,
+    reduceCtorEq, decide_false, decide_true, Bool.false_or, Bool.and_self]
+
+/-- CR 501.1 / 500.8 / 500.10: Completing an upkeep-only additional beginning
+phase before postcombat main ends (or when an extra postcombat main remains,
+with empty `pendingAfterPhaseStack`) records `phaseEnded .beginning` and chains
+`.beginStepCont .postcombatMain`. -/
 theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_postcombatMain
     (g : Game) (drain : TrampolineDrain)
     (hover : g.over = false)
@@ -2557,6 +2683,33 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_postcombatMa
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
     hstep, hinUpk, hstk, step_beq_eq_decide_bp, hns1, hns2, hcond,
     reduceCtorEq, decide_false, decide_true, Bool.false_or, Bool.and_false, Bool.and_self]
+
+/-- CR 501.1 / 500.8 / 500.10: Completing an upkeep-only additional beginning
+phase after postcombat main has already ended (with no pending extra postcombat
+main and empty `pendingAfterPhaseStack`) records `phaseEnded .beginning` and
+chains `.beginStepCont .end` (complementing
+`stepTurnMachineWith_advanceAfterStepEnded_upkeepOnlyBeginning_enters_end` in
+`RulesEndingPhase.lean`). -/
+theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_end
+    (g : Game) (drain : TrampolineDrain)
+    (hover : g.over = false)
+    (hstep : g.step = .upkeep)
+    (hinUpk : g.inUpkeepOnlyBeginningPhase = true)
+    (hextra : g.pendingExtraSteps = #[])
+    (hstk : g.pendingAfterPhaseStack = #[])
+    (hnoMain : (g.recordPhaseEnded .beginning).pendingExtraMainAfterCombat = 0)
+    (hpostEnded : (g.recordPhaseEnded .beginning).firstPostcombatMainEnded = true) :
+    let g1 := g.recordPhaseEnded .beginning
+    g.stepTurnMachineWith drain .advanceAfterStepEnded =
+      if g1.over then g1
+      else g1.chainTask (.driver (.turnStep (.beginStepCont .end))) := by
+  have hns1 : ((none : Option ExtraAfterPhaseKind) == some .combat) = false := rfl
+  have hns2 : ((none : Option ExtraAfterPhaseKind) == some .upkeepOnlyBeginning) = false := rfl
+  unfold stepTurnMachineWith
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
+    hstep, hinUpk, hstk, step_beq_eq_decide_bp, hns1, hns2, hnoMain, hpostEnded,
+    beq_self_eq_true, reduceCtorEq, decide_false, Bool.false_or,
+    Bool.and_false, Bool.and_self]
 
 /-! ## Section 7: Single-Step Trampoline Progression & Concrete Two-Player Witnesses -/
 
