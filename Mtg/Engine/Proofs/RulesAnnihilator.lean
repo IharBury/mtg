@@ -1945,9 +1945,12 @@ theorem stepInterpCont_annihilator_sacrificeObjects_valid (g : Game) (ctx : Inte
 is `false` for every player, permanent, and cause controller. -/
 theorem cantSacrificeObject_false_of_no_statics (g : Game) (p : PlayerId) (o : GameObject)
     (causeCtrl? : Option PlayerId)
+    (hnoEff : g.activeEffects = #[])
     (hnoStat : ∀ src ∈ g.battlefield, g.staticAbilities src = #[]) :
     g.cantSacrificeObject p o (causeCtrl? := causeCtrl?) = false := by
   unfold cantSacrificeObject
+  rw [hnoEff]
+  simp only [Array.any_empty, Bool.false_or]
   rw [← Array.any_toList]
   apply Bool.eq_false_iff.mpr
   intro h
@@ -1969,6 +1972,8 @@ theorem cantSacrificeObject_true_of_opponent_rule (g : Game) (d opp : PlayerId)
     (hpred : g.evalStaticPredFull src ((g.controllerOf src).getD src.owner) o pred = true) :
     g.cantSacrificeObject d o (causeCtrl? := some opp) = true := by
   unfold cantSacrificeObject
+  rw [Bool.or_eq_true]
+  right
   rw [← Array.any_toList, List.any_eq_true]
   refine ⟨src, Array.mem_toList_iff.mpr hsrcBf, ?_⟩
   rw [← Array.any_toList, List.any_eq_true]
@@ -1985,11 +1990,12 @@ theorem cantSacrificeObject_true_of_opponent_rule (g : Game) (d opp : PlayerId)
 player from sacrificing their own permanent when `causeCtrl? = some d` (self-caused sacrifice). -/
 theorem cantSacrificeObject_false_of_opponent_rule_self (g : Game) (d : PlayerId)
     (o src : GameObject) (pf : PlayerFilter) (pred : ObjectPred)
+    (hnoEff : g.activeEffects = #[])
     (hbf : g.battlefield = #[src])
     (hstat : g.staticAbilities src = #[.ruleModifying none (.player (.cantSacrifice pf pred true))]) :
     g.cantSacrificeObject d o (causeCtrl? := some d) = false := by
   unfold cantSacrificeObject
-  rw [hbf]
+  rw [hnoEff, hbf]
   simp [hstat, StaticAbility.anyRule, StaticAbility.anyRuleWithScope, RuleModification.flatten]
 
 /-- CR 701.21a / CR 702.86a: `sacrificePermanentsLoop` on an empty pair array `#[]` (with

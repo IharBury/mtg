@@ -308,7 +308,7 @@ private def counterKindOfIdx : Nat → CounterKind
   | 99 => .bounty | 100 => .fate | 101 => .everything | 102 => .oil | 103 => .collection
   | 104 => .loot | 105 => .hit | 106 => .rad | 107 => .brain | 108 => .muster
   | 109 => .impostor | 110 => .bloodstain | 111 => .unlock | 112 => .duty
-  | 113 => .net | 114 => .bore | 115 => .dread | 116 => .chorus | 117 => .landmark | _ => .verse
+  | 113 => .net | 114 => .bore | 115 => .dread | 116 => .chorus | 117 => .landmark | 118 => .verse | 119 => .unity | _ => .ribbon
 
 private theorem counterKindOfIdx_ctorIdx (k : CounterKind) :
     counterKindOfIdx k.ctorIdx = k := by
@@ -368,8 +368,11 @@ private theorem all_isConsecutiveIdx : isConsecutiveIdx 0 CounterKind.all = true
 
 theorem all_complete (k : CounterKind) : k ∈ CounterKind.all :=
   mem_of_isConsecutiveIdx CounterKind.all 0 all_isConsecutiveIdx k (Nat.zero_le _)
-    (by have hlt : k.ctorIdx < CounterKind.all.length := by cases k <;> decide
-        simpa using hlt)
+    (by
+      have hlen : CounterKind.all.length = 121 := by decide
+      rw [hlen]
+      have hlt : k.ctorIdx < 121 := by cases k <;> decide
+      omega)
 
 theorem all_nodup : CounterKind.all.Nodup :=
   nodup_of_isConsecutiveIdx CounterKind.all 0 all_isConsecutiveIdx

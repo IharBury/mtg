@@ -551,6 +551,7 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
           triggerCauseAttachmentId? := orig.triggerCauseAttachmentId?
           triggerCauseController := orig.triggerCauseController
           triggerCausePlayers := orig.triggerCausePlayers
+          triggerCauseVotes := orig.triggerCauseVotes
           triggerCausePower := orig.triggerCausePower
           triggerCauseStatus := orig.triggerCauseStatus
           triggerCauseCounters := orig.triggerCauseCounters }

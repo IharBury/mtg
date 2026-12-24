@@ -174,6 +174,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
         match removed, k with
         | .hexproof none, .hexproof _ => true
         | .protection .any, .protection _ => true
+        | .landwalk p1, .landwalk p2 => p1 == .all #[] || p1 == p2
         | .ward c1, .ward c2 => c1.items.isEmpty || c1 == c2
         | .disguise c1, .disguise c2 => c1.items.isEmpty || c1 == c2
         | .outlast c1, .outlast c2 => c1.items.isEmpty || c1 == c2

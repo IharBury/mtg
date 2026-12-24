@@ -618,6 +618,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         some #[a, "a " ++ b]
       else if let some (a, b) := splitFirstUnquotedCI? rest " and an " then
         some #[a, "an " ++ b]
+      else if let some (a, b) := splitFirstUnquotedCI? rest " and " then
+        if (lower a).contains "token" && (lower b).contains "token" then some #[a, b] else none
       else none
     if let some tokItems := tokItems? then
       if tokItems.size ≥ 2 then

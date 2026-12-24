@@ -1342,6 +1342,8 @@ def stepSecretCouncilVoteOtherPlayer (g : Game) (controller : PlayerId)
   let mut g := g.logMsg "Secret council votes are revealed"
   for (voter, nominee) in votesAcc do
     g := g.logMsg s!"{g.playerName voter} voted for {g.playerName nominee}"
+  g := g.record (GameEvent.finishedVoting g.turnNumber
+    (votesAcc.map fun (voter, nominee) => (voter, .player nominee)) (cause := some cause))
   let srcObj? := sourceId?.bind g.findObject?
   let srcSnap? := srcObj?.map g.snapshotDamageSource |>.orElse (fun _ => sourceId?.bind g.lastKnownBefore?)
   let srcName := srcObj?.map g.name |>.orElse (fun _ => srcSnap?.map (·.name)) |>.getD "Spell"
@@ -1364,6 +1366,256 @@ def stepSecretCouncilVoteOtherPlayer (g : Game) (controller : PlayerId)
   if yourVotes > 0 && drawPerYourVote > 0 && g.stillInGame controller then
     g := g.draw controller (yourVotes * drawPerYourVote) (cause := some cause)
   return g
+
+/-- Círdan the Shipwright (ruling 13036): in APNAP order, each player in `remaining` may put a
+permanent card from their hand onto the battlefield under their control. -/
+def stepEachMayPutPermanentFromHand (g : Game) (remaining : Array PlayerId)
+    (cause : EventCause) : Game := Id.run do
+  for i in [0:remaining.size] do
+    if let some p := remaining[i]? then
+      if g.stillInGame p then
+        let cands : Array ObjectId :=
+          (g.discardableHandIds p).filter fun cid =>
+            (g.findObject? cid).any fun c => (g.playBaseCard c).types.any CardType.isPermanentType
+        if !cands.isEmpty then
+          let tail := remaining.extract (i + 1) remaining.size
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := cands
+              prompt := "may put a permanent card from your hand onto the battlefield, or decline"
+              policy := .range 0 1 true
+              defaultPick := .first 1
+              action := .eachMayPutPermanentFromHand tail cause
+            })
+            s!"{g.playerName p} may put a permanent card from their hand onto the battlefield"
+  return g
+
+/-- Secret council vote for any living player (`Círdan the Shipwright`, ruling 13036):
+each player secretly votes for any living player (including themselves), then votes are revealed;
+in APNAP order each player draws a card for each vote received, then in APNAP order each player
+who received no votes may put a permanent card from their hand onto the battlefield. -/
+def stepSecretCouncilVotePlayer (g : Game) (controller : PlayerId)
+    (remaining : Array PlayerId) (votes : Array (PlayerId × PlayerId))
+    (cause : EventCause) : Game := Id.run do
+  let living := g.apnapOrder.filter g.stillInGame
+  if living.isEmpty then return g
+  let mut votesAcc := votes
+  for i in [0:remaining.size] do
+    if let some p := remaining[i]? then
+      if g.stillInGame p then
+        if h1 : living.size = 1 then
+          votesAcc := votesAcc.push (p, living[0]'(by omega))
+        else
+          let tail := remaining.extract (i + 1) remaining.size
+          return g.beginResolutionChoice p
+            (.chooseOption (.secretCouncilVotePlayer controller tail votesAcc cause))
+            s!"{g.playerName p} secretly votes for a player (secret council)"
+  if votesAcc.isEmpty then return g
+  let mut g := g.logMsg "Secret council votes are revealed"
+  for (voter, nominee) in votesAcc do
+    g := g.logMsg s!"{g.playerName voter} voted for {g.playerName nominee}"
+  g := g.record (GameEvent.finishedVoting g.turnNumber
+    (votesAcc.map fun (voter, nominee) => (voter, .player nominee)) (cause := some cause))
+  -- First, in APNAP order, each player draws a card for each vote they received.
+  let mut zeroVotePlayers : Array PlayerId := #[]
+  for q in living do
+    let cnt := (votesAcc.filter (·.2 == q)).size
+    if cnt > 0 then
+      if g.stillInGame q && !g.over then
+        if g.pending != .none then
+          g := g.chainWork (.draw q cnt (some cause))
+        else
+          g := g.draw q cnt (cause := some cause)
+    else
+      zeroVotePlayers := zeroVotePlayers.push q
+  -- Then, in APNAP order, each player who received no votes may put a permanent card from hand onto the battlefield.
+  if !zeroVotePlayers.isEmpty && !g.over then
+    if g.pending != .none then
+      g := g.chainWork (.continueEachMayPutPermanentFromHand zeroVotePlayers cause)
+    else
+      g := g.stepEachMayPutPermanentFromHand zeroVotePlayers cause
+  return g
+
+/-- Secret council vote for a battlefield permanent (`Trap the Trespassers`, rulings 13184, 13186):
+each player secretly votes for a candidate permanent; after reveal, for each permanent with one or
+more votes, put that many `counterKind` counters on it and (when `tapAfter`) tap it. -/
+def stepSecretCouncilVotePermanent (g : Game) (controller : PlayerId)
+    (candidates : Array ObjectId) (counterKind : CounterKind) (tapAfter : Bool)
+    (remaining : Array PlayerId) (votes : Array (PlayerId × ObjectId))
+    (cause : EventCause) : Game := Id.run do
+  let liveCands := candidates.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
+  if liveCands.isEmpty && votes.isEmpty then
+    return g.logMsg "No legal permanents to vote for"
+  let mut votesAcc := votes
+  for i in [0:remaining.size] do
+    if let some p := remaining[i]? then
+      if g.stillInGame p && !liveCands.isEmpty then
+        if h1 : liveCands.size = 1 then
+          votesAcc := votesAcc.push (p, liveCands[0]'(by omega))
+        else
+          let tail := remaining.extract (i + 1) remaining.size
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := liveCands
+              prompt := "secretly vote for a creature"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .secretCouncilVotePermanent controller liveCands counterKind tapAfter tail votesAcc cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName p} secretly votes for a creature (secret council)"
+  if votesAcc.isEmpty then return g
+  let mut g := g.logMsg "Secret council votes are revealed"
+  for (voter, oid) in votesAcc do
+    let nm := ((g.findObject? oid).map g.name).getD "a creature"
+    g := g.logMsg s!"{g.playerName voter} voted for {nm}"
+  g := g.record (GameEvent.finishedVoting g.turnNumber
+    (votesAcc.map fun (voter, oid) => (voter, .object oid)) (cause := some cause))
+  let counts : Array (ObjectId × Nat) :=
+    votesAcc.foldl (fun acc (_, oid) =>
+      match acc.findIdx? (·.1 == oid) with
+      | some idx => acc.modify idx fun (x, c) => (x, c + 1)
+      | none => acc.push (oid, 1)) #[]
+  return g.withBatch (some cause) fun gB =>
+    counts.foldl (fun acc (oid, cnt) =>
+      match acc.findObject? oid with
+      | some cur =>
+        if cur.isOnBattlefield then
+          let acc1 := if cnt > 0 then acc.addCounters cur counterKind cnt (byPlayer := some controller) (cause := some cause) else acc
+          if tapAfter then
+            match acc1.findObject? oid with
+            | some cur2 => if cur2.isOnBattlefield then acc1.becomeTapped cur2 (cause := some cause) else acc1
+            | none => acc1
+          else acc1
+        else acc
+      | none => acc) gB
+
+/-- `Olórin's Searing Light` (rulings 13073, 13100, 13235): in APNAP order each opponent chooses a
+creature with the greatest power among creatures they control; then all chosen creatures are exiled
+simultaneously, and when `dealPowerDamage` is true, `sourceId?` deals damage to each opponent equal
+to the last-known power of the creature they exiled. -/
+def stepEachOpponentExilesGreatestPower (g : Game) (controller : PlayerId)
+    (sourceId? : Option ObjectId) (dealPowerDamage : Bool)
+    (remaining : Array PlayerId) (chosen : Array (PlayerId × ObjectId))
+    (cause : EventCause) : Game := Id.run do
+  let mut chosenAcc := chosen
+  for i in [0:remaining.size] do
+    if let some opp := remaining[i]? then
+      if g.stillInGame opp then
+        let oppCreatures := (g.permanentsOf opp).filter g.isCreature
+        if h0 : 0 < oppCreatures.size then
+          let maxP : Int := oppCreatures.foldl (fun m o => max m (g.power o)) (g.power (oppCreatures[0]'h0))
+          let ties : Array ObjectId := (oppCreatures.filter fun o => g.power o == maxP).map (·.id)
+          if h1 : ties.size = 1 then
+            chosenAcc := chosenAcc.push (opp, ties[0]'(by omega))
+          else if ties.size > 1 then
+            let tail := remaining.extract (i + 1) remaining.size
+            return g.beginResolutionChoice opp
+              (.chooseObjects {
+                candidates := ties
+                prompt := "choose a creature you control with the greatest power to exile"
+                policy := .range 1 1 false
+                defaultPick := .first 1
+                action := .eachOpponentExilesGreatestPower controller sourceId? dealPowerDamage tail chosenAcc cause
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName opp} chooses a greatest-power creature to exile"
+  if chosenAcc.isEmpty then return g
+  let toExile : Array (PlayerId × ObjectId × Nat) := chosenAcc.filterMap fun (opp, cid) =>
+    match g.findObject? cid with
+    | some cr =>
+      if cr.isOnBattlefield then
+        let pwr := g.power cr
+        some (opp, cid, if pwr > 0 then pwr.toNat else 0)
+      else none
+    | none => none
+  if toExile.isEmpty then return g
+  let (g1, dmgList) := g.withBatchReturn (some cause) fun gB => Id.run do
+    let mut gCur := gB
+    let mut dmgs : Array (PlayerId × Nat) := #[]
+    for (opp, cid, pwrNat) in toExile do
+      if let some cur := gCur.findObject? cid then
+        if cur.isOnBattlefield then
+          let nm := gCur.name cur
+          let (g', _) := gCur.move cid .exile none (verb := some .exile) (actor := some opp) (cause := some cause)
+          gCur := g'.logMsg s!"{nm} is exiled"
+          if (gCur.followMovedToZone? cid (· == .exile)).isSome && pwrNat > 0 then
+            dmgs := dmgs.push (opp, pwrNat)
+    return (gCur, dmgs)
+  if !dealPowerDamage || dmgList.isEmpty then return g1
+  let srcObj? := sourceId?.bind g1.findObject?
+  let srcSnap? := srcObj?.map g1.snapshotDamageSource |>.orElse (fun _ => sourceId?.bind g1.lastKnownBefore?)
+  return g1.withBatch (some cause) fun gB =>
+    dmgList.foldl (fun acc (opp, amt) =>
+      if amt > 0 && acc.stillInGame opp then
+        acc.dealDamageToPlayer opp (Int.ofNat amt) (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+      else acc) gB
+
+/-- `Sail into the West` (ruling 13126): in APNAP order each player chooses up to `maxCount` cards
+from their graveyard, then all chosen cards are returned to their owners' hands simultaneously. -/
+def stepEachPlayerReturnsFromGraveyard (g : Game) (maxCount : Nat)
+    (remaining : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
+    (cause : EventCause) : Game := Id.run do
+  for i in [0:remaining.size] do
+    if let some p := remaining[i]? then
+      if g.stillInGame p then
+        let cands : Array ObjectId :=
+          (((g.findPlayer? p).map (·.graveyard)).getD #[]).filter fun id =>
+            (g.findObject? id).any isDiscardableCard
+        if !cands.isEmpty && maxCount > 0 then
+          let tail := remaining.extract (i + 1) remaining.size
+          return g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := cands
+              prompt := s!"choose up to {maxCount} card(s) from your graveyard to return to your hand"
+              policy := .range 0 maxCount true
+              defaultPick := .first (min maxCount cands.size)
+              action := .eachPlayerReturnsFromGraveyard maxCount tail chosen cause
+            })
+            s!"{g.playerName p} chooses up to {maxCount} card(s) from their graveyard to return to their hand"
+  let flatIds : Array (PlayerId × ObjectId) :=
+    chosen.foldl (fun acc (p, ids) => acc ++ ids.map (p, ·)) #[]
+  if flatIds.isEmpty then return g
+  return g.withBatch (some cause) fun gB =>
+    flatIds.foldl (fun acc (p, cid) =>
+      match acc.findObject? cid with
+      | some cur =>
+        if cur.zone == .graveyard cur.owner && isDiscardableCard cur then
+          let nm := acc.name cur
+          let (acc', _) := acc.move cid (.hand cur.owner) none (verb := some .returnToHand)
+            (actor := some p) (cause := some cause)
+          acc'.logMsg s!"{acc'.playerName cur.owner} returns {nm} to their hand"
+        else acc
+      | none => acc) gB
+
+/-- `Fell Beast's Shriek`: in APNAP order each opponent chooses a matching permanent they control,
+returning all chosen `ObjectId`s as a `StepOutcome` for downstream tap/goad instructions. -/
+def stepEachOpponentChoosesPermanent (g : Game) (controller : PlayerId) (pred : ObjectPred)
+    (remaining : Array PlayerId) (chosen : Array ObjectId)
+    (cause : EventCause) : Game × Option StepOutcome := Id.run do
+  let mut chosenAcc := chosen
+  let env : EvalEnv := { controller }
+  for i in [0:remaining.size] do
+    if let some opp := remaining[i]? then
+      if g.stillInGame opp then
+        let cands : Array ObjectId :=
+          ((g.permanentsOf opp).filter fun o => EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+        if h1 : cands.size = 1 then
+          chosenAcc := chosenAcc.push (cands[0]'(by omega))
+        else if cands.size > 1 then
+          let tail := remaining.extract (i + 1) remaining.size
+          let g1 := g.beginResolutionChoice opp
+            (.chooseObjects {
+              candidates := cands
+              prompt := "choose a creature you control"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .eachOpponentChoosesPermanent controller pred tail chosenAcc cause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName opp} chooses a creature they control"
+          return (g1, none)
+  return (g, some { objects := chosenAcc, succeeded := !chosenAcc.isEmpty })
 
 /-- Secret binary choice by each opponent (`Prisoner's Dilemma`, ruling 22): each opponent in
 `remaining` secretly chooses `optA` (`true`) or `optB` (`false`); once all choices are collected,
@@ -2865,7 +3117,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                 (resolveLiveObjects g env objExpr).filterMap fun o =>
                   if !o.printed.isToken then some o.id else none
               | none => #[]
-            .battlefield spec.mods.tapped extraCounters alsoIds
+            .battlefield spec.mods.tapped extraCounters alsoIds spec.attachToMatching?
           | .hand _, _, some (.graveyard, _) => .handOrGraveyard
           | .hand _, _, some (.battlefield _, altMods) =>
             if spec.altDestIf?.all (EvalExpr.evalCondition g env) then
@@ -4419,6 +4671,25 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let order := g.apnapOrder.filter g.stillInGame
     (g.stepSecretCouncilVoteOtherPlayer ctx.controller ctx.sourceId
       damagePerOppVote drawPerYourVote order #[] cause, none, #[])
+  | .secretCouncilVotePlayer =>
+    let order := g.apnapOrder.filter g.stillInGame
+    (g.stepSecretCouncilVotePlayer ctx.controller order #[] cause, none, #[])
+  | .secretCouncilVotePermanentCounters pred counterKind tapAfter =>
+    let order := g.apnapOrder.filter g.stillInGame
+    let cands : Array ObjectId :=
+      (g.battlefield.filter fun o => EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+    (g.stepSecretCouncilVotePermanent ctx.controller cands counterKind tapAfter order #[] cause, none, #[])
+  | .eachOpponentExilesGreatestPower spellMasteryCond? =>
+    let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+    let dealDmg := spellMasteryCond?.any (EvalExpr.evalCondition g env)
+    (g.stepEachOpponentExilesGreatestPower ctx.controller ctx.sourceId dealDmg opps #[] cause, none, #[])
+  | .eachPlayerReturnsFromGraveyard maxCount =>
+    let order := g.apnapOrder.filter g.stillInGame
+    (g.stepEachPlayerReturnsFromGraveyard maxCount order #[] cause, none, #[])
+  | .eachOpponentChoosesPermanent pred =>
+    let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
+    let (g1, out?) := g.stepEachOpponentChoosesPermanent ctx.controller pred opps #[] cause
+    (g1, out?, #[])
   | .secretBinaryChoiceDamage optA optB dmgAllA dmgAllB dmgMixedA =>
     let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
     (g.stepSecretBinaryChoiceDamage ctx.controller ctx.sourceId

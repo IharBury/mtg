@@ -338,7 +338,8 @@ structure BatchEventMask where
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
   | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
-  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) =>
+  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..)
+  | .player (.finishedVoting ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }
@@ -437,6 +438,7 @@ structure TriggerMatchPayload where
   causeAttachmentId? : Option ObjectId := none
   causeController : Option PlayerId := none
   causePlayers : Array PlayerId := #[]
+  causeVotes : Array (PlayerId × VoteChoice) := #[]
   lastKnownPower : Option Int := none
   lastKnownToughness : Option Int := none
   eventCause : Option EventCause := none
@@ -2127,6 +2129,8 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         | .forage, .rules (.player (.foraged q)) => q == p
         | .collectEvidence, .rules (.player (.collectedEvidence q)) => q == p
         | .giveGift, .rules (.player (.gaveGift q _)) => q == p
+        | .finishVoting, .rules (.player (.finishedVoting votes)) =>
+          votes.any (fun (v, _) => v == p)
         | _, _ => false
       let firstTimeOk (p : PlayerId) : Bool :=
         if !firstTimeEachTurn then true
@@ -2214,6 +2218,15 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         | .giveGift, .rules (.player (.gaveGift p _)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+        | .finishVoting, .rules (.player (.finishedVoting votes)) =>
+          if !votes.isEmpty &&
+              votes.any (fun (v, _) => post.matchTriggerPlayerFilter src srcCtrl who v (matchCtx? := matchCtx?)) then
+            let voters : Array PlayerId := votes.foldl (fun acc (v, _) => if acc.contains v then acc else acc.push v) #[]
+            hits := hits.push {
+              eventIdx := eIdx
+              causeController := voters[0]?
+              causePlayers := voters
+              causeVotes := votes }
         | _, _ => pure ()
     | .bend who kinds, .rules (.player (.bent p k)) =>
       if kinds.contains k && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then

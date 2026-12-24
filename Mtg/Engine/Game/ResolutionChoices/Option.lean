@@ -2110,11 +2110,14 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .error s!"Choose between {minAmt} and {maxAmt} {kind.oracleName} counters to pay, or decline"
       else
         .ok ((g.deliverPayPlayerCountersAmount n).finishResolutionChoice)
-  | .payManaX mc _ anyManaColor? =>
+  | .payManaX mc _ anyManaColor? maxX? =>
     match answer with
     | .decline =>
       .ok ((g.deliverPayManaX none).finishResolutionChoice)
     | .mode x =>
+      if maxX?.any (fun cap => x > cap) then
+        .error s!"Choose a value for X between 0 and {maxX?.getD 0} to pay {mc}, or decline"
+      else
       let paidCost : ManaCost :=
         match anyManaColor? with
         | some col => { symbols := Array.replicate x (.colored col) }
@@ -3278,6 +3281,16 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         .ok (g.stepSecretCouncilVoteOtherPlayer ctrl srcId? dmgPerOpp drawPerYour rem
           (votes.push (p, nominee)) cause).finishResolutionChoice
     | _ => .error "Vote for another player (mode <n>); you cannot abstain"
+  | .secretCouncilVotePlayer ctrl rem votes cause =>
+    let living := g.apnapOrder.filter g.stillInGame
+    match answer with
+    | .mode idx =>
+      match living[idx]? with
+      | none => .error "Vote for a player (mode <n>); you cannot abstain"
+      | some nominee =>
+        .ok (g.stepSecretCouncilVotePlayer ctrl rem
+          (votes.push (p, nominee)) cause).finishResolutionChoice
+    | _ => .error "Vote for a player (mode <n>); you cannot abstain"
   | .secretBinaryChoiceDamage ctrl srcId? optA optB dmgAllA dmgAllB dmgMixedA rem choices cause =>
     let choseA? : Option Bool :=
       match answer with

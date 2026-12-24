@@ -1657,6 +1657,12 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
           else toOracleStr pred { ctx with capitalize := false }
         s!". If {cS} and the revealed card is {pS}, put that card {d2S}{sfx2} instead of putting it {destS}"
     | none => ""
+  let attachMatchS :=
+    match spec.attachToMatching? with
+    | some pred =>
+      let predS := ToOracle.toOracle { ctx with capitalize := false, plural := false } pred
+      s!", attach it to {indefinite predS} {predS}"
+    | none => ""
   if let some (oppExpr, pickN) := spec.oppChooseToHand? then
     let oppS :=
       match oppExpr with
@@ -1695,7 +1701,7 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       if spec.secondDest?.isSome && spec.firstDestCount > 1 then
         s!"{englishNumber spec.firstDestCount} of them"
       else pronWord
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {putObj} {destS}{sfx}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
+    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {putObj} {destS}{sfx}{attachMatchS}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
 
 def printDividedAmong (maxTargets : Nat) : String :=
   if maxTargets == 3 then "one, two, or three targets"

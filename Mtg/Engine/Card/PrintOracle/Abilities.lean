@@ -848,7 +848,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{haveVerb} {toOracleStr src { ctx with plural := false, capitalize := false }}'s other abilities"], [])
   | .setName name => ([s!"{isVerb} named {name}"], [])
   | .loseAllAbilities => ([s!"{loseVerb} all abilities"], [])
-  | .gainControl _ => (["is controlled by you"], [])
+  | .gainControl p => ([s!"is controlled by {ToOracle.toOracle { ctx with capitalize := false } p}"], [])
   | .exchangeControl _ => (["exchanges control"], [])
   | .becomeCopyOf _ _ => (["is a copy"], [])
   | .copyLinkedCreatureStatsAndTypes keepSubs =>

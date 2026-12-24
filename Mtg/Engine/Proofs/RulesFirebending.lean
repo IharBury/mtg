@@ -489,7 +489,7 @@ private def maskAddRuleSpecFb (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
   | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
-  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) =>
+  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) | .player (.finishedVoting ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }
@@ -2897,7 +2897,7 @@ theorem evalEventPatternOnTurnWith_bent_firebend (ops : EvalExpr.CharacteristicO
       GameEvent.bent g.turnNumber env.controller .firebend cause) :
     EvalExpr.evalEventPatternOnTurnWith ops g env g.turnNumber .you (.bent .firebend) = true := by
   cases env with
-  | mk ctrl srcId srcSnap tSlots trSubjId trSubjIds trSubjSnap trPlayers cX evAmt cpObjs sEnv lb lkiObjs cPlayers evIdx grantor trigAtt =>
+  | mk ctrl srcId srcSnap tSlots trSubjId trSubjIds trSubjSnap trPlayers trVotes cX evAmt cpObjs sEnv lb lkiObjs cPlayers evIdx grantor trigAtt =>
     dsimp only at hlb hidx hplId hliv hev ⊢
     subst hlb
     unfold EvalExpr.evalEventPatternOnTurnWith
@@ -2905,7 +2905,8 @@ theorem evalEventPatternOnTurnWith_bent_firebend (ops : EvalExpr.CharacteristicO
     let env0 : EvalEnv :=
       { controller := ctrl, sourceId := srcId, sourceSnapshot := srcSnap, targetSlots := tSlots,
         triggerSubjectId := trSubjId, triggerSubjectIds := trSubjIds,
-        triggerSubjectSnapshot := trSubjSnap, triggerPlayers := trPlayers, chosenX := cX,
+        triggerSubjectSnapshot := trSubjSnap, triggerPlayers := trPlayers, triggerVotes := trVotes,
+        chosenX := cX,
         eventAmount := evAmt, costPaidObjects := cpObjs, stepEnv := sEnv, lookBackState? := none,
         lkiObjects := lkiObjs, chosenPlayers := cPlayers, eventIdx? := evIdx, grantorId? := grantor,
         triggerAttachmentId? := trigAtt }

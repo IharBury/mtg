@@ -55,13 +55,16 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
-  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn => unfold mapPlayerPred; rfl
+  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn
+  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice => unfold mapPlayerPred; rfl
   | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .wasDealtDamageThisTurn _ sp? _ =>
     unfold mapPlayerPred
     match sp? with
     | none => rfl
     | some sp => dsimp only [id]; rw [id_mapObjectPred sp]
+  | .wasDealtCombatDamageThisGameBy sp =>
+    unfold mapPlayerPred; dsimp only [id]; rw [id_mapObjectPred sp]
   | .all ps =>
     unfold mapPlayerPred
     dsimp only [id]
@@ -99,6 +102,7 @@ theorem id_mapPlayerExpr (pe : PlayerExpr) :
   | .stepPlayers _ | .stepSecondaryPlayers _ | .enchantedPlayer => unfold mapPlayerExpr; rfl
   | .controllerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .ownerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
+  | .playerToRight who => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .matching _ pred => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerPred pred]
   | .chosenBy ch _ flt =>
     unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerExpr ch, id_mapPlayerFilter flt]

@@ -1447,6 +1447,7 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
         isCommander := o.isCommander
         manaValue := g.objectManaValue o
         spellIsColorless := (g.colors o).isColorless
+        spellIsMulticolored := (g.colors o).count ≥ 2
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
         spellNotOwnedByCaster := o.owner != p
         hasXInManaCost := hasX

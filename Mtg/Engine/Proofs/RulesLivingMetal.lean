@@ -2257,10 +2257,17 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     simp only [StaticAbility.anyRule, StaticAbility.anyRuleWithScope, ContinuousModification.flatten,
       ← Array.any_toList]
     rfl
+  have hnoAttCtrl : g.hasAttachedGainControlAura g.layerSummary o.id = false := by
+    unfold hasAttachedGainControlAura
+    rw [hnoCopy, ← Array.any_toList, List.any_eq_false]
+    intro src hsrc
+    rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
+    · simp [hfdS]
+    · simp [hstS]
   have hctrlExp : g.controllerOf oExp = g.controllerOf o := by
     unfold controllerOf effectiveController? effectiveControllerWithApplied
-    simp only [hlki, hnoControl, Bool.false_eq_true, Bool.not_false, Bool.or_true, ↓reduceIte,
-      initialControllerOf, oExp]
+    simp only [hlki, hnoControl, hnoAttCtrl, Bool.false_eq_true, Bool.not_false, Bool.and_false,
+      Bool.and_true, Bool.or_true, ↓reduceIte, initialControllerOf, oExp]
   have hrbExp : g.isLegendaryRingBearer oExp = g.isLegendaryRingBearer o := by
     unfold isLegendaryRingBearer controlledBy
     simp only [hctrlExp, oExp]
@@ -2644,10 +2651,29 @@ theorem livingMetal_survives_layer6_removal (g : Game) (o : GameObject)
     rw [hcopy']
     unfold fastBaseCard
     simp [hfd, hnotRoom]
+  have hnoAttCtrl : g.hasAttachedGainControlAura g.layerSummary o.id = false := by
+    unfold hasAttachedGainControlAura
+    rw [hnoCopy, ← Array.any_toList, List.any_eq_false]
+    intro src hsrc
+    rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
+    · simp [hfdS]
+    · simp [hstS]
+  have hnoAttCtrl' : g'.hasAttachedGainControlAura g'.layerSummary o.id = false := by
+    unfold hasAttachedGainControlAura
+    rw [hcopy', ← Array.any_toList, List.any_eq_false]
+    intro src hsrc
+    have hfbEq : g'.fastBaseCard false src = g.fastBaseCard false src := by
+      unfold fastBaseCard baseCard copiableValues unmaskedCopiableValues
+      simp [hnoCopy, hcopy']
+    rw [hfbEq]
+    rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
+    · simp [hfdS]
+    · simp [hstS]
   have hctrlEq : g'.controllerOf o = g.controllerOf o := by
     unfold controllerOf effectiveController? effectiveControllerWithApplied
-    simp only [hlki, hnoControl, hctrl', Bool.false_eq_true, Bool.not_false, Bool.or_true,
-      ↓reduceIte, initialControllerOf, playerOf, g']
+    simp only [hlki, hnoControl, hctrl', hnoAttCtrl, hnoAttCtrl', Bool.false_eq_true,
+      Bool.not_false, Bool.and_false, Bool.and_true, Bool.or_true, ↓reduceIte,
+      initialControllerOf, playerOf, g']
     rfl
   have hyour' : g'.isOnActiveTeam ((g'.controllerOf o).getD o.owner) = true := by
     rw [hctrlEq]

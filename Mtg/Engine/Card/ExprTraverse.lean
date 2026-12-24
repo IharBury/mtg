@@ -121,7 +121,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .wasKicked _ | .wasKickedWith _ _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
-    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _ | .selfAltCostPaid _
+    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _ | .selfAltCostPaid _ | .flashbackPaid _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -190,6 +190,8 @@ def foldPlayerPred {α : Type} (f : ExprFold α) (acc : α) (p : PlayerPred) : �
     match sp? with
     | none => acc
     | some sp => if f.shortCircuit acc then acc else foldObjectPred f acc sp
+  | .wasDealtCombatDamageThisGameBy sp =>
+    if f.shortCircuit acc then acc else foldObjectPred f acc sp
   | other => f.foldPlayerPredLeaf acc other
 termination_by sizeOf p
 
@@ -199,6 +201,7 @@ def foldPlayerExpr {α : Type} (f : ExprFold α) (acc : α) (pe : PlayerExpr) : 
   else
     match pe with
     | .controllerOf obj | .ownerOf obj => foldObjectExpr f acc obj
+    | .playerToRight who => foldPlayerExpr f acc who
     | .matching _ pred => foldPlayerPred f acc pred
     | .chosenBy ch _ flt =>
       let acc := foldPlayerExpr f acc ch
@@ -569,6 +572,8 @@ def mapPlayerPred (tr : ExprTransform) (p : PlayerPred) : PlayerPred :=
     | .wasDealtDamageThisTurn co sp? minD =>
       let sp'? := match sp? with | none => none | some sp => some (mapObjectPred tr sp)
       .wasDealtDamageThisTurn co sp'? minD
+    | .wasDealtCombatDamageThisGameBy sp =>
+      .wasDealtCombatDamageThisGameBy (mapObjectPred tr sp)
     | other => other
   tr.onPlayerPred p'
 termination_by sizeOf p
@@ -578,6 +583,7 @@ def mapPlayerExpr (tr : ExprTransform) (pe : PlayerExpr) : PlayerExpr :=
     match pe with
     | .controllerOf obj => .controllerOf (mapObjectExpr tr obj)
     | .ownerOf obj => .ownerOf (mapObjectExpr tr obj)
+    | .playerToRight who => .playerToRight (mapPlayerExpr tr who)
     | .matching rel pred => .matching rel (mapPlayerPred tr pred)
     | .chosenBy ch cnt flt => .chosenBy (mapPlayerExpr tr ch) cnt (mapPlayerFilter tr flt)
     | .randomPlayer flt => .randomPlayer (mapPlayerFilter tr flt)

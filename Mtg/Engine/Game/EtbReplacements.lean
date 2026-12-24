@@ -519,20 +519,26 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               kind := .entersTappedDeclineRevealHand cur.id
             }
     | _ => pure ()
-  -- 616.1e / CR 113.2c / 702.82a–c: Each Devour N / Devour land N instance is an
+  -- 616.1e / CR 113.2c / 702.82a–c: Each Devour N / Devour land N / Devour Food N instance is an
   -- independent replacement effect; a permanent sacrificed for one instance is not sacrificed for another.
   if !pushedInteractive616e && !cur.status.faceDown then
-    let devourSpecs : Array (Bool × Nat) :=
-      (board.devourValues curBf).map (false, ·) ++ (board.devourLandValues curBf).map (true, ·)
+    -- kindTag: 0 = creature, 1 = land, 2 = Food
+    let devourSpecs : Array (Nat × Nat) :=
+      (board.devourValues curBf).map (0, ·) ++
+        (board.devourLandValues curBf).map (1, ·) ++
+        (board.devourFoodValues curBf).map (2, ·)
     let mut instIdx := 0
-    for (isLandDevour, devourN) in devourSpecs do
+    for (devourKind, devourN) in devourSpecs do
       if !pushedInteractive616e then
         let idDone : ReplacementId := { kind := .devourDone instIdx, object := some cur.id, player := some ctrl }
         if !curApplied.contains idDone then
           let eligiblePerms :=
             (board.permanentsOf ctrl).filter fun o =>
               preBfOk o && o.id != cur.id &&
-                (if isLandDevour then board.isLand o else board.isCreature o) &&
+                (match devourKind with
+                 | 1 => board.isLand o
+                 | 2 => board.hasSubtype o .food
+                 | _ => board.isCreature o) &&
                 !board.cantSacrificeObject ctrl o &&
                 !curApplied.any (fun rid =>
                   rid.object == some cur.id &&

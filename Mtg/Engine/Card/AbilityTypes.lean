@@ -1503,6 +1503,10 @@ structure SearchLibrarySpec where
   `some (chosenDest, chosenMods)`, the opponent's chosen cards move to `chosenDest` and the
   remaining found cards move to `dest` with `mods` (e.g. Elemental Teachings). -/
   oppChooseDest? : Option (DestZoneSpec × MoveMods) := none
+  /-- Optional non-targeting attachment predicate applied after putting found Equipment/Aura onto
+  the battlefield (CR 701.3 / 301.5 / Stonehewer Giant rulings 13145, 13202: controller chooses
+  a legal permanent matching this predicate to attach it to, or leaves it unattached if none). -/
+  attachToMatching? : Option ObjectPred := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/
@@ -1798,6 +1802,27 @@ inductive PlayerOp where
   library is the chosen kind, then reveal that top card (Gollum, Scheming Guide; binds
   `stepSucceeded := guessedRight`; if library is empty, guess is wrong per ruling 12919). -/
   | opponentGuessesTopCardKind (owner : PlayerExpr := .you)
+  /-- Secret council (CR 701.38, e.g. Círdan the Shipwright): each player secretly votes for any
+  living player, then votes are revealed. In APNAP order, each player draws a card for each vote
+  they received; then in APNAP order, each player who received 0 votes may put a permanent card
+  from their hand onto the battlefield (ruling 13036). -/
+  | secretCouncilVotePlayer
+  /-- Secret council (CR 701.38, e.g. Trap the Trespassers): each player secretly votes for a
+  permanent matching `filter`, then votes are revealed. For each permanent with one or more votes,
+  put that many `counterKind` counters on it, then tap it when `tapAfter` (rulings 13184, 13186). -/
+  | secretCouncilVotePermanentCounters (filter : ObjectPred)
+      (counterKind : CounterKind := .stun) (tapAfter : Bool := true)
+  /-- In APNAP order, each opponent chooses a creature with the greatest power among creatures they
+  control, then all chosen creatures are exiled simultaneously; if `damageIfCond?` holds, source
+  deals damage to each opponent equal to the LKI power of the creature they exiled
+  (Olórin's Searing Light rulings 13073, 13100, 13235). -/
+  | eachOpponentExilesGreatestPower (damageIfCond? : Option Condition := none)
+  /-- In APNAP order, each player chooses up to `maxPerPlayer` cards in their graveyard, then all
+  chosen cards are returned to their owners' hands simultaneously (Sail into the West ruling 13126). -/
+  | eachPlayerReturnsFromGraveyard (maxPerPlayer : Nat := 2)
+  /-- In APNAP order, each opponent chooses a permanent they control matching `filter` (if able),
+  binding all chosen permanents into `stepObjects` (e.g. Fell Beast's Shriek). -/
+  | eachOpponentChoosesPermanent (filter : ObjectPred)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

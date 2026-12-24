@@ -89,6 +89,18 @@ inductive PlayerPred where
   /-- Player declared one or more attackers targeting you directly this turn
   (Faramir, Prince of Ithilien; excludes planeswalkers and battles per ruling 12829). -/
   | attackedYouThisTurn
+  /-- Player was dealt combat damage at any time this game by a source matching `sourcePred`
+  (regardless of who controlled that source; CR 120 / Gollum, Obsessed Stalker ruling 13077). -/
+  | wasDealtCombatDamageThisGameBy (sourcePred : ObjectPred)
+  /-- Player currently has at least one attacking creature attacking you directly
+  (excludes planeswalkers/battles; CR 508.5 / Mirkwood Trapper ruling 13101). -/
+  | attackingYouDirectly
+  /-- In the triggering vote event (`triggerVotes`), this player cast at least one vote for
+  a choice that you also voted for (CR 701.38 / Erestor of the Council, Model of Unity). -/
+  | votedForYourChoice
+  /-- In the triggering vote event (`triggerVotes`), this player cast at least one vote for
+  a choice that you did not vote for (CR 701.38 / Erestor of the Council ruling 13112). -/
+  | votedAgainstYourChoice
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -98,6 +110,9 @@ inductive PlayerExpr where
   | attackingPlayer
   | defendingPlayer
   | monarch
+  /-- The living player immediately to the right of `of` (previous in clockwise turn order;
+  CR 800.5 / Hithlain Rope rulings 13166, 13168). -/
+  | playerToRight (of : PlayerExpr)
   | target (slot : Nat := 0)
   /-- All announced player targets across slots (e.g. Officious Interrogation). -/
   | allTargets

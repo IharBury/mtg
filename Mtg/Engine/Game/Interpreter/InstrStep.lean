@@ -1170,7 +1170,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       let stack := stack.push (.bindClose v startIdx id .noop none)
       let ctx := { ctx with oneShotEffectId := id }
       (g, { ctx, queue := #[step], pc := 0, stack }, false)
-  | .councilsDilemma optA optB v onA onB batched votersFilter isVote =>
+  | .councilsDilemma optA optB v onA onB batched votersFilter isVote secret =>
     let env := interpEnv g ctx
     let n := g.players.size
     let voters : Array PlayerId :=
@@ -1181,7 +1181,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false)
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false secret)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | .willOfTheCouncilChoice optA optB onAMore onBOrTie =>
     let n := g.players.size
@@ -1193,7 +1193,7 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
     if voters.isEmpty then
       (g, { ctx, queue := #[onBOrTie], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true)
+      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true false)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 

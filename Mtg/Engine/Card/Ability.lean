@@ -198,11 +198,12 @@ inductive StaticReplacementSpec where
   | unspentManaBecomesColorless (who : PlayerFilter := .you) (color? : Option Color := none)
   /-- CR 702.34a: If this card would leave the stack, exile it instead of putting it anywhere else. -/
   | exileOnLeaveStack
-  /-- CR 614.1a: Exile `spell` (optionally with `withCounter?`, and becoming plotted when
-  `becomesPlotted := true`, e.g. Lilah, Undefeated Slickshot) instead of putting it into its
-  owner's graveyard as it resolves (does not apply if countered or self-exiled; e.g. Goliath Daydreamer). -/
+  /-- CR 614.1a: Exile `spell` (optionally with `counterCount` `withCounter?` counters, becoming
+  plotted when `becomesPlotted := true`, e.g. Lilah, Undefeated Slickshot, or gaining suspend if
+  it doesn't have suspend when `grantSuspend := true`, e.g. Gandalf of the Secret Fire) instead of
+  putting it into its owner's graveyard as it resolves (does not apply if countered or self-exiled). -/
   | exileSpellOnResolve (spell : ObjectExpr) (withCounter? : Option CounterKind := none)
-      (becomesPlotted : Bool := false)
+      (becomesPlotted : Bool := false) (counterCount : Nat := 1) (grantSuspend : Bool := false)
   /-- CR 614.1a: If `subject` would be put into a graveyard from anywhere, reveal it (when `reveal`)
   and shuffle it into its owner's library instead (e.g. Nexus of Fate). -/
   | shuffleIntoLibraryInsteadOfGraveyard (subject : StaticSubject := .self) (reveal : Bool := true)
@@ -448,13 +449,15 @@ inductive Instruction where
   (e.g. Sphinx's Tutelage; when `optional := true`, asks controller after each iteration
   whether to repeat, e.g. Ad Nauseam). -/
   | repeatWhile (cond : Condition) (var : VarId) (step : Instruction) (optional : Bool := false)
-  /-- Council's dilemma (CR 701.38) / per-player binary choice (e.g. Expropriate, Seize the Spotlight):
-  starting with controller (or first living voter in turn order), each player matching `voters`
-  chooses/votes for `optA` or `optB`; then execute `onA` once per `optA` choice and `onB` once
-  per `optB` choice with `voterVar` bound to that player. When `isVote := true`, records vote
-  events and triggers Council's dilemma / vote triggers. -/
+  /-- Council's dilemma / secret council binary vote (CR 701.38, e.g. Expropriate, Seize the
+  Spotlight, Elrond of the White Council): starting with controller (or first living voter in turn
+  order), each player matching `voters` chooses/votes (secretly when `secret := true`, then revealed)
+  for `optA` or `optB`; then execute `onA` once per `optA` choice and `onB` once per `optB` choice
+  with `voterVar` bound to that player. When `isVote := true`, records vote events and triggers
+  vote triggers. -/
   | councilsDilemma (optA optB : String) (voterVar : VarId) (onA onB : Instruction)
       (batched : Bool := false) (voters : PlayerFilter := .any) (isVote : Bool := true)
+      (secret : Bool := false)
   /-- Will of the council (CR 207.2c / 701.38, e.g. Coercive Portal): starting with controller,
   each player votes for `optA` or `optB`; if `optA` gets more votes, execute `onAMore`, otherwise
   (`optB` gets more votes or the vote is tied) execute `onBOrTie`. -/

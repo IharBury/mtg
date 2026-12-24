@@ -490,7 +490,12 @@ private theorem instructionManaColors_preserves_subset :
       | .player .secretChooseOpponent
       | .player (.eachPlayerMayPutCounters ..)
       | .player (.secretCouncilVoteOtherPlayer ..)
-      | .player (.secretBinaryChoiceDamage ..) =>
+      | .player (.secretBinaryChoiceDamage ..)
+      | .player .secretCouncilVotePlayer
+      | .player (.secretCouncilVotePermanentCounters ..)
+      | .player (.eachOpponentExilesGreatestPower ..)
+      | .player (.eachPlayerReturnsFromGraveyard ..)
+      | .player (.eachOpponentChoosesPermanent ..) =>
         exact colorSetSubset_refl a }
 
 private theorem foldl_colorSetSubset {α : Type} (xs : Array α) (init : ColorSet)

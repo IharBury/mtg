@@ -636,10 +636,12 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       ctx := ctx1
       body := beforeBlk
 
-  -- Peel trailing `"that's tapped and attacking"` / `"that are tapped and attacking"` / `"tapped and attacking"` / `"attacking"`
-  if let some b := (dropSuffixCI? body " that's tapped and attacking").orElse
-      (fun _ => (dropSuffixCI? body " that are tapped and attacking").orElse
-        (fun _ => dropSuffixCI? body " tapped and attacking")) then
+  -- Peel trailing `"and that's tapped and attacking"` / `"that's tapped and attacking"` / `"that are tapped and attacking"` / `"tapped and attacking"` / `"attacking"`
+  if let some b := (dropSuffixCI? body " and that's tapped and attacking").orElse
+      (fun _ => (dropSuffixCI? body " and that are tapped and attacking").orElse
+        (fun _ => (dropSuffixCI? body " that's tapped and attacking").orElse
+          (fun _ => (dropSuffixCI? body " that are tapped and attacking").orElse
+            (fun _ => dropSuffixCI? body " tapped and attacking")))) then
     mods := { mods with tapped := true, attacking := true }
     body := b
   else if let some b := (dropSuffixCI? body " that's tapped").orElse

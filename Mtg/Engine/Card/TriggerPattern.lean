@@ -200,6 +200,8 @@ inductive PlayerActionTrigger where
   | winClash
   /-- CR 701.57: Player finishes discovering (Curator of Sun's Creation; binds `eventAmount` to the discover value). -/
   | discover
+  /-- CR 701.38: Players finish voting (Erestor of the Council, Model of Unity; binds `triggerVotes`). -/
+  | finishVoting
 deriving DecidableEq, Inhabited, BEq
 
 /-- Activated-ability category watched by `TriggerPattern.activateAbility`. -/
@@ -699,6 +701,7 @@ def label : TriggerPattern → String
   | .playerAction _ .forage _ _ => "forage trigger"
   | .playerAction _ .giveGift _ _ => "give-gift trigger"
   | .playerAction _ .collectEvidence _ _ => "collect-evidence trigger"
+  | .playerAction _ .finishVoting _ _ => "vote trigger"
   | .bend _ _ => "bending trigger"
   | .stepBegins .upkeep _ _ => "upkeep trigger"
   | .stepBegins .draw _ _ => "draw-step trigger"

@@ -161,6 +161,8 @@ inductive PlayerMetric where
   | landsEnteredThisTurn
   /-- Number of times the Ring has tempted this player this game (CR 701.54, e.g. Frodo, Sauron's Bane). -/
   | timesRingTemptedThisGame
+  /-- Total damage dealt to this player this turn from all sources (CR 120, e.g. Knollspine Dragon). -/
+  | damageDealtThisTurn
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/
@@ -898,6 +900,8 @@ inductive CountedKeyword where
   | fading
   /-- Devour land `count` (CR 702.82c, e.g. Famished Worldsire). -/
   | devourLand
+  /-- Devour Food `count` (CR 702.82c, e.g. Feasting Hobbit). -/
+  | devourFood
   /-- Fabricate `count` (CR 702.123). -/
   | fabricate
   /-- Bloodthirst `count` (CR 702.54a). -/
@@ -935,6 +939,7 @@ def oracleName : CountedKeyword → String
   | .soulshift => "soulshift"
   | .fading => "fading"
   | .devourLand => "devour land"
+  | .devourFood => "devour Food"
   | .fabricate => "fabricate"
   | .bloodthirst => "bloodthirst"
   | .absorb => "absorb"
@@ -945,7 +950,7 @@ def oracleName : CountedKeyword → String
 def all : List CountedKeyword := [
   .hideaway, .saddle, .vanishing, .dredge, .firebending, .devour, .casualty,
   .annihilator, .backup, .graft, .modular, .afterlife, .bushido, .poisonous, .frenzy, .afflict, .rampage,
-  .soulshift, .fading, .devourLand, .fabricate, .bloodthirst, .absorb, .renown, .mobilize, .amplify
+  .soulshift, .fading, .devourLand, .fabricate, .bloodthirst, .absorb, .renown, .mobilize, .amplify, .devourFood
 ]
 
 def ofOracle? : String → Option CountedKeyword
@@ -969,6 +974,7 @@ def ofOracle? : String → Option CountedKeyword
   | "soulshift" => some .soulshift
   | "fading" => some .fading
   | "devour land" => some .devourLand
+  | "devour Food" | "devour food" => some .devourFood
   | "fabricate" => some .fabricate
   | "bloodthirst" => some .bloodthirst
   | "absorb" => some .absorb
@@ -978,7 +984,7 @@ def ofOracle? : String → Option CountedKeyword
   | _ => none
 
 def isCumulative : CountedKeyword → Bool
-  | .hideaway | .vanishing | .firebending | .devour | .devourLand | .casualty
+  | .hideaway | .vanishing | .firebending | .devour | .devourLand | .devourFood | .casualty
   | .annihilator | .backup | .graft | .modular | .afterlife | .bushido
   | .poisonous | .frenzy | .afflict | .rampage | .soulshift | .fading | .fabricate | .bloodthirst | .absorb | .renown | .mobilize | .amplify => true
   | .saddle | .dredge => false
@@ -1010,6 +1016,7 @@ def displayOffset : CountedKeyword → Nat
   | .renown => 23
   | .mobilize => 24
   | .amplify => 25
+  | .devourFood => 26
 
 instance : ToString CountedKeyword := ⟨oracleName⟩
 
@@ -1430,6 +1437,8 @@ inductive CastContextPred where
   /-- CR 118.9 / 601.2b: True when `obj` was cast using its own printed non-keyword alternative cost
   (e.g. Baleful Mastery `{1}{B}`). Inherited by copies of that spell (CR 707.2). -/
   | selfAltCostPaid (obj : ObjectRef := .this)
+  /-- CR 702.34a: True when `obj` is being cast / was cast using flashback (e.g. Visions of Glory). -/
+  | flashbackPaid (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 namespace CastContextPred
@@ -1468,6 +1477,7 @@ def objRef : CastContextPred → ObjectRef
   | .controlledSubtypeWhenCast _ obj => obj
   | .cleaveBracketRemoved _ obj => obj
   | .selfAltCostPaid obj => obj
+  | .flashbackPaid obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
 def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPred
@@ -1503,6 +1513,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .controlledSubtypeWhenCast sub obj => .controlledSubtypeWhenCast sub (f obj)
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
   | .selfAltCostPaid obj => .selfAltCostPaid (f obj)
+  | .flashbackPaid obj => .flashbackPaid (f obj)
 
 end CastContextPred
 

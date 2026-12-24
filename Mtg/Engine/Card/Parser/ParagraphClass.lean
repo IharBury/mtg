@@ -270,8 +270,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
     if let some ab := parseActivatedAbilityComp pre c.name then
       return some (.ok { c with activatedAbilities := c.activatedAbilities.push ab })
 
-  -- 5a. Disguise with trailing cost reduction (`Fugitive Codebreaker`: `"Disguise {5}{R}. This cost is reduced by ..."`)
-  if bLow.startsWith "disguise " && !hasTopLevelColon body && body.contains '.' then
+  -- 5a. Disguise / Flashback with trailing cost reduction (`Fugitive Codebreaker`, `Visions of Glory`)
+  if (bLow.startsWith "disguise " || bLow.startsWith "flashback ") && !hasTopLevelColon body && body.contains '.' then
     if let some (disgPart, redPart) := pSplitFirstCI? body ". " then
       if let some kws := parseKeywordLine disgPart then
         if !kws.isEmpty then

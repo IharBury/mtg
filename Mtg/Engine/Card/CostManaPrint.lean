@@ -160,6 +160,8 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
     | .payGenericValue (.binary .add (.const k) (.playerMetric .partySize .you)) =>
       s!"pay \{{k.toNat}} plus an additional \{1} for each creature in your party"
     | .payGenericValue e => s!"pay \{1} for each {ToOracle.toOracle { ctx with capitalize := false } e}"
+    | .manaBoundedX mc maxX =>
+      s!"pay {mc}, where X is less than or equal to {ToOracle.toOracle { ctx with capitalize := false } maxX}"
     | .payAnyLife => "pay any amount of life"
     | .payAnyMana c => s!"pay any amount of \{{c.letter}}"
     | .sacrifice _ .self => "sacrifice this"
@@ -417,6 +419,8 @@ namespace SpellRiderSpec
 /-- Trailing clause appended inside a `Spend this mana only to cast ...` sentence. -/
 def toClause : SpellRiderSpec → String
   | .cantBeCountered => ", and that spell can't be countered"
+  | .cantBeCounteredIf pred =>
+    s!", and if that mana is spent on {indefinite pred.label} {pred.label} spell, that spell can't be countered"
   | .gainsHaste => ", and that creature gains haste"
   | .gainsHasteIf pred =>
     s!", and if that mana is spent on {indefinite pred.label} {pred.label} spell, it gains haste until end of turn"
@@ -440,6 +444,8 @@ def toClause : SpellRiderSpec → String
 /-- Standalone sentence for an unrestricted mana rider (CR 106.6). -/
 def toStandaloneSentence : SpellRiderSpec → String
   | .cantBeCountered => "If that mana is spent on a spell, that spell can't be countered."
+  | .cantBeCounteredIf pred =>
+    s!"If that mana is spent on {indefinite pred.label} {pred.label} spell, that spell can't be countered."
   | .gainsHaste => "If that mana is spent on a creature spell, it gains haste."
   | .gainsHasteIf pred =>
     s!"If that mana is spent on {indefinite pred.label} {pred.label} spell, it gains haste until end of turn."
@@ -732,6 +738,7 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .subtype (.literal s) => pluralizeName s.englishName
   | .subtype .chosenOnSource => "the chosen type"
   | .subtype (.fromStep _) => "the chosen type"
+  | .quality (.hasDesignation .ringBearer) => "Ring-bearers"
   | .quality p => ToOracle.toOracle { ctx with capitalize := false } p
   | .everything => "everything"
   | .allColors => "all colors"
@@ -771,6 +778,7 @@ def isInlineKeyword : KeywordAbility → Bool
   | .landwalk (.all #[.hasType .land, .not (.hasSupertype .basic)]) => "nonbasic landwalk"
   | .landwalk (.all #[.hasType .land, .hasSupertype .legendary]) => "legendary landwalk"
   | .landwalk (.all #[.hasType .land, .hasSupertype .snow]) => "snow landwalk"
+  | .landwalk (.all #[]) => "all landwalk abilities"
   | .landwalk pred => s!"{ToOracle.toOracle { ctx with capitalize := false } pred}walk"
   | .affinity f =>
     let what :=

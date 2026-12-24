@@ -433,13 +433,14 @@ namespace PrintOracle
   | .exileOnLeaveStack =>
     if isStatic then "If this spell would leave the stack, exile it instead of putting it anywhere else."
     else "if this spell would leave the stack, exile it instead"
-  | .exileSpellOnResolve sp wc? becomesPlotted =>
+  | .exileSpellOnResolve sp wc? becomesPlotted ctrCnt grantSusp =>
     let spS := printObjRef ctx targets sp anaphor0
     let ctrS := match wc? with
-      | some k => s!" with {k.countersPhrase 1} on it"
+      | some k => s!" with {k.countersPhrase ctrCnt} on it"
       | none => ""
     let plotS := if becomesPlotted then ". If you do, it becomes plotted" else ""
-    fin s!"exile {spS}{ctrS} instead of putting it into its owner's graveyard as it resolves{plotS}"
+    let suspS := if grantSusp then ". Then if the exiled card doesn't have suspend, it gains suspend" else ""
+    fin s!"exile {spS}{ctrS} instead of putting it into its owner's graveyard as it resolves{plotS}{suspS}"
   | .shuffleIntoLibraryInsteadOfGraveyard subj rev =>
     let subjS := if subj == .self then ctx.selfRef else printReplSubject ctx targets anaphor0 subj
     let revS := if rev then s!"reveal {subjS} and " else ""
@@ -510,7 +511,10 @@ namespace PrintOracle
     fin s!"{ctx.selfRef} enters under the control of an opponent of your choice"
   | .preventDamageFrom pred combatOnly =>
     let dmgW := if combatOnly then "combat damage" else "damage"
-    let srcS := toOracleStr pred { ctx with plural := true, capitalize := false }
+    let srcS :=
+      match pred with
+      | .sameAs (.target i) => printObjRef ctx targets (.target i) anaphor0
+      | _ => toOracleStr pred { ctx with plural := true, capitalize := false }
     fin s!"prevent all {dmgW} that would be dealt by {srcS}"
   | .asEntersChooseModular kws trigs sizes =>
     let kwS := String.intercalate ", " (kws.toList.map (KeywordAbility.toOracleStr { capitalize := false }))
@@ -2405,6 +2409,26 @@ private def printPlayerOp (ctx : PrintCtx) (targets : TargetSpec)
   | .opponentGuessesTopCardKind who =>
     let poss := if who == .you then "your" else printPossessivePlayer ctx targets who anaphor0
     applyCap ctx s!"choose land or nonland. An opponent guesses whether the top card of {poss} library is the chosen kind. Reveal that card"
+  | .secretCouncilVotePlayer =>
+    applyCap ctx "each player secretly votes for a player, then those votes are revealed. Each player draws a card for each vote they received. Each player who received no votes may put a permanent card from their hand onto the battlefield"
+  | .secretCouncilVotePermanentCounters pred ck tapAfter =>
+    let predS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    let tapS := if tapAfter then ", then tap it" else ""
+    applyCap ctx s!"each player secretly votes for {indefinite predS} {predS}, then those votes are revealed. For each permanent with one or more votes, put that many {ck.oracleName} counters on it{tapS}"
+  | .eachOpponentExilesGreatestPower cond? =>
+    let dmgS :=
+      match cond? with
+      | some c =>
+        let cS := toOracleStr c { ctx with capitalize := false }
+        s!". If {cS}, this deals damage to each opponent equal to the power of the creature they exiled"
+      | none => ""
+    applyCap ctx s!"each opponent exiles a creature with the greatest power among creatures that player controls{dmgS}"
+  | .eachPlayerReturnsFromGraveyard maxN =>
+    let cntS := if maxN == 1 then "up to one card" else s!"up to {englishNumber maxN} cards"
+    applyCap ctx s!"each player returns {cntS} from their graveyard to their hand"
+  | .eachOpponentChoosesPermanent pred =>
+    let predS := toOracleStr pred { ctx with plural := false, capitalize := false }
+    applyCap ctx s!"each opponent chooses {indefinite predS} {predS} they control"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2618,6 +2642,11 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     s!"{if isPlural then "get" else "gets"} {signedStat p}/{signedStat t}"
   | .modifyPT .eventAmount .eventAmount =>
     s!"{if isPlural then "get" else "gets"} +1/+1 for each card looked at while scrying this way"
+  | .modifyPT (.counterCount (some k) obj) (.counterCount (some k') obj') =>
+    if k == k' && obj == obj' then
+      s!"{if isPlural then "get" else "gets"} +1/+1 for each {k.oracleName} counter on {printObjRef ctx targets obj anaphor0}"
+    else
+      s!"{if isPlural then "get" else "gets"} {printSignedValExpr ctx (.counterCount (some k) obj)}/{printSignedValExpr ctx (.counterCount (some k') obj')}"
   | .modifyPT p t =>
     s!"{if isPlural then "get" else "gets"} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
   | .doublePower => "double power"
@@ -4612,7 +4641,18 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
               some s!"{objS} gets +X/+X or -X/-X{durSp}, where X is {printVal ctx p0}"
             else none
           | _, _ => none
-        match putChoice?.orElse (fun _ => putOrRemove?.orElse fun _ => ptChoice?) with
+        let loseKwChoice? : Option String :=
+          match (spec.modes[0]'(by omega)), (spec.modes[1]'(by omega)) with
+          | { targets := t0, body := .installEffect (.applyContinuous d0 obj0 (.loseKeywords ks0)) },
+            { targets := t1, body := .installEffect (.applyContinuous d1 obj1 (.loseKeywords ks1)) } =>
+            if t0.isEmpty && t1.isEmpty && d0 == d1 && obj0 == obj1 then
+              let objS := printEachObj ctx targets obj0 anaphor0
+              let durS := toOracleStr d0 { ctx with capitalize := false }
+              let durSp := if durS.isEmpty then "" else s!" {durS}"
+              some s!"{objS} loses {KeywordAbility.joinedAnd ks0} or {KeywordAbility.joinedAnd ks1}{durSp}"
+            else none
+          | _, _ => none
+        match putChoice?.orElse (fun _ => putOrRemove?.orElse fun _ => ptChoice?.orElse fun _ => loseKwChoice?) with
         | some s => applyCap ctx s
         | none =>
           let m0 := recPrint { ctx with capitalize := false } (spec.modes[0]'(by omega)).targets (spec.modes[0]'(by omega)).body anaphor0
@@ -4692,12 +4732,14 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       else
         let condS := toOracleStr cond { ctx with capitalize := false }
         applyCap ctx s!"{stepS}. If {condS}, repeat this process"
-  | .councilsDilemma optA optB _ onA onB batched voters isVote =>
+  | .councilsDilemma optA optB _ onA onB batched voters isVote secret =>
     let aS := recPrint { ctx with capitalize := false } targets onA anaphor0
     let bS := recPrint { ctx with capitalize := false } targets onB anaphor0
     if !isVote then
       let whoS := if voters == .opponent then "each opponent" else "each player"
       applyCap ctx s!"{whoS} chooses {optA} or {optB}. For each player who chose {optA}, {aS}. For each player who chose {optB}, {bS}"
+    else if secret then
+      applyCap ctx s!"each player secretly votes for {optA} or {optB}, then those votes are revealed. For each {optA} vote, {aS}. For each {optB} vote, {bS}"
     else if batched then
       applyCap ctx s!"starting with you, each player votes for {optA} or {optB}. For {optA} votes, {aS}. For {optB} votes, {bS}"
     else

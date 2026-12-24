@@ -314,6 +314,7 @@ structure InterpCtx where
   triggerSubjectIds : Array ObjectId := #[]
   triggerSubjectSnapshot : Option EventObject := none
   triggerPlayers : Array (TriggerPlayerRole × PlayerId) := #[]
+  triggerVotes : Array (PlayerId × VoteChoice) := #[]
   chosenX : Nat := 0
   castFromGraveyard : Bool := false
   kicked : Bool := false
@@ -932,11 +933,12 @@ inductive InterpCont where
   (asking the controller whether to repeat when `optional` is true, e.g. Ad Nauseam). -/
   | repeatWhileCheck (v : VarId) (cond : Condition) (step : Instruction)
       (maxIter : Nat := 100) (optional : Bool := false)
-  /-- CR 701.38 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest, Seize the Spotlight). -/
+  /-- CR 701.38 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest, Seize the Spotlight, Elrond of the White Council when `secret := true`). -/
   | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
       (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
       (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)
       (batched : Bool := false) (isVote : Bool := true) (majorityChoice : Bool := false)
+      (secret : Bool := false)
   /-- CR 701.38 / Will of the council permanent voting state (`Council's Judgment`, `Vault 11: Voter's Dilemma`). -/
   | willOfTheCouncilVote (candidates : Array ObjectId) (currentVoter? : Option PlayerId)
       (remainingVoters : Array PlayerId) (votes : Array (PlayerId × ObjectId))

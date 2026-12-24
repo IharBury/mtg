@@ -17,6 +17,15 @@ delayed triggers created by game rules or player actions without a source
 object) outside the object allocation range (CR 603.7). -/
 def noSourceSentinelId : ObjectId := ⟨1000000000⟩
 
+/-- A single player's recorded choice during a voting event (CR 701.38): either a
+named choice label (e.g. `"fellowship"` / `"aid"`), a player (`Círdan`), or a
+permanent/object (`Trap the Trespassers`, `Council's Judgment`). -/
+inductive VoteChoice where
+  | label (name : String)
+  | player (id : PlayerId)
+  | object (id : ObjectId)
+deriving DecidableEq, Inhabited, BEq
+
 /-- Post-replacement outcome summary of a single bound instruction step
 (CR 608.2c / 614.6). Stored in `ContinuationFrame.stepEnv` and `DelayedTrigger.stepEnv`
 and queried by `EvalExpr` via `VarId` bindings. -/
@@ -265,6 +274,8 @@ structure GameObject where
   triggerCauseAttachmentId? : Option ObjectId := none
   /-- All causing/damaged players for a batch-level trigger (e.g. Malcolm, Breeches). -/
   triggerCausePlayers : Array PlayerId := #[]
+  /-- Votes recorded in the triggering `PlayerEvent.finishedVoting` event (Erestor, Model of Unity). -/
+  triggerCauseVotes : Array (PlayerId × VoteChoice) := #[]
   /-- The permanent that exiled this card, for permissions tied to it (Null
   Summoner). -/
   exiledBy : Option ObjectId := none
@@ -931,6 +942,8 @@ structure WaitingTrigger where
   causeController : Option PlayerId := none
   /-- All causing/damaged players for a batch-level trigger (e.g. Malcolm, Breeches). -/
   causePlayers : Array PlayerId := #[]
+  /-- Votes recorded in the triggering `PlayerEvent.finishedVoting` event (Erestor, Model of Unity). -/
+  causeVotes : Array (PlayerId × VoteChoice) := #[]
   /-- Counters put in the triggering event (Captain Marvel, Apex Avenger). -/
   causeCounters : CounterBag := #[]
   /-- Rules cause for putting this trigger onto the stack (CR 603.3). -/

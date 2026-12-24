@@ -561,6 +561,10 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
     if let some v := (parseValueExpr ("for each " ++ eachPart)).orElse (fun _ => parseValueExpr eachPart) then
       return some (.payGenericValue v)
   if let some rest := sl.dropPrefixLow? "pay " then
+    if let some (mcStr, boundStr) := splitFirstCI? rest ", where x is less than or equal to " then
+      if let some mc := parseManaCost? mcStr then
+        if let some v := parseValueExpr boundStr then
+          return some (.manaBoundedX mc v)
     if let some mc := parseManaCost? rest then
       return some (.mana mc)
     -- Written-out repeated single mana symbol (`"Pay six {C}"`, e.g. Emrakul, the World Anew).

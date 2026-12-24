@@ -111,7 +111,7 @@ private def maskAddPlayerSpec (m : BatchEventMask) : PlayerEvent → BatchEventM
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
-  | .investigated .. | .wonClash .. | .discovered .. =>
+  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -235,7 +235,8 @@ private theorem maskAddRuleSpec_eq_ofBatch_addRule (m : BatchEventMask) (r : Rul
       | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
       | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
       | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
-      | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) =>
+      | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..)
+      | .player (.finishedVoting ..) =>
         { m with hasPlayerAction := true }
       | .player (.manaSpent ..) => { m with hasManaSpent := true }
       | .player (.dieRolled ..) => { m with hasDieRoll := true }

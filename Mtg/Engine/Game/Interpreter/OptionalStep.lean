@@ -409,6 +409,23 @@ namespace Game
     | none => (g, { ctx, queue, pc, stack })
   | [.mana mc] =>
     stepInterpOptionalManaCost g ctx queue pc stack whoExpr chooser cost mc onYes onNo maxTimes
+  | [.manaBoundedX mc maxExpr] =>
+    let maxX : Nat :=
+      let v := EvalExpr.evalValue g env maxExpr
+      if v < 0 then 0 else v.toNat
+    if !g.stillInGame chooser then
+      if onNo != .noop then
+        let stack1 := if pc < queue.size then stack.push (.seqRest queue pc) else stack
+        (g, { ctx, queue := #[onNo], pc := 0, stack := stack1 })
+      else (g, { ctx, queue, pc, stack })
+    else
+      let cause := interpCause g ctx
+      let stack1 := (if pc < queue.size then stack.push (.seqRest queue pc) else stack).push
+        (.payManaXStep chooser mc onYes onNo cause)
+      let g1 := g.beginResolutionChoice chooser
+        (.chooseOption (.payManaX mc s!"may pay {mc}, where X ≤ {maxX} (chooseX/mode, or decline)" (maxX? := some maxX)))
+        s!"{g.playerName chooser} may pay {mc}, where X ≤ {maxX}"
+      (g1, { ctx, queue := #[], pc := 0, stack := stack1 })
   | [.payGenericValue amtExpr] =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let mc := ManaCost.ofGeneric n

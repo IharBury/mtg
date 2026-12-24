@@ -450,7 +450,7 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
         unfold layer6EntryApplies
         have hctrlEq : ∀ p, g.controlledBy o' p = g.controlledBy o p := fun p => by
           unfold controlledBy controllerOf effectiveController? effectiveControllerWithApplied
-          rw [hls]; simp [initialControllerOf, o']
+          rw [hls]; simp [hasAttachedGainControlAura, hbf, initialControllerOf, o']
         cases e.scope <;> (simp only [hctrlEq]; try rfl)
       have hres : resolveL6Ts g o' = resolveL6Ts g o := by
         funext objTs baseTs src
@@ -641,7 +641,7 @@ theorem evalLayer6Aux_clean_renowned_indep (g : Game) (needStaticsTs : Bool)
         unfold layer6EntryApplies
         have hctrlEq : ∀ p, g.controlledBy o' p = g.controlledBy o p := fun p => by
           unfold controlledBy controllerOf effectiveController? effectiveControllerWithApplied
-          rw [hls]; simp [initialControllerOf, o']
+          rw [hls]; simp [hasAttachedGainControlAura, hbf, initialControllerOf, o']
         cases e.scope <;> (simp only [hctrlEq]; try rfl)
       have hres : resolveL6Ts g o' = resolveL6Ts g o := by
         funext objTs baseTs src

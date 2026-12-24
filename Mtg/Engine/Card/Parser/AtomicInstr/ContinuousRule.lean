@@ -1042,6 +1042,24 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
           }
           return some (.chooseModes ms, false, ctx1)
       | _, _ => pure ()
+  -- Resolution-time keyword-loss choice (`Urborg`: `"Target creature loses first strike or swampwalk until end of turn"`)
+  if let some (objStr, kwOrTail) := (cndSl.splitFirstLow? " loses ").orElse (fun _ => cndSl.splitFirstLow? " lose ") then
+    if let some (kw1Str, kw2Str) := splitFirstUnquotedCI? kwOrTail " or " then
+      match parseKeywordAbility kw1Str, parseKeywordAbility kw2Str with
+      | some k1, some k2 =>
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          let dur := dur?.getD .untilEndOfTurn
+          let ms : ModalSpec := {
+            minModes := .const 1
+            maxModes := .const 1
+            chooseAtResolution := true
+            modes := #[
+              { body := .installEffect (.applyContinuous dur obj (.loseKeywords #[k1])) },
+              { body := .installEffect (.applyContinuous dur obj (.loseKeywords #[k2])) }
+            ]
+          }
+          return some (.chooseModes ms, false, ctx1)
+      | _, _ => pure ()
   for (vSep, verb) in subjectContModVerbSeps do
     if let some (objStr, modTail) := cndSl.splitFirstLow? vSep then
       let resolvedObj? : Option (ObjectExpr × DiscourseCtx) :=

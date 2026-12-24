@@ -977,6 +977,7 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         isCommander := spellObj.isCommander
         manaValue := g.objectManaValue spellObj
         spellIsColorless := (g.colors spellObj).isColorless
+        spellIsMulticolored := (g.colors spellObj).count ≥ 2
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords spellObj)
         spellNotOwnedByCaster := spellObj.owner != p
         hasXInManaCost := hasX

@@ -228,7 +228,7 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .gaveGift .. | .dieRolled .. | .collectedEvidence ..
   | .investigated .. | .wonClash .. | .discovered .. | .tokenReplacementUsed ..
-  | .lookedAt .. | .revealed .. | .searched .. => g
+  | .lookedAt .. | .revealed .. | .searched .. | .finishedVoting .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/
 def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option Nat := none) : Game :=
@@ -257,6 +257,7 @@ def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option N
           triggerCauseAttachmentId? := spec.triggerCauseAttachmentId?
           triggerCauseController := spec.triggerCauseController
           triggerCausePlayers := spec.triggerCausePlayers
+          triggerCauseVotes := spec.triggerCauseVotes
           triggerCausePower := spec.triggerCausePower
           triggerCauseStatus := spec.triggerCauseStatus
           triggerCauseCounters := spec.triggerCauseCounters

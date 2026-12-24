@@ -136,11 +136,41 @@ def placeSearchedBatch (g : Game) (p : PlayerId) (ids : Array ObjectId) (tapped 
 /-- Finish the post-`placeSearched` steps (moving remaining cards to hand for
 `.battlefieldTappedThenHand`, delivering post-move `.hand` `StepOutcome`s, and
 optionally shuffling) of `finishLibrarySearch`. -/
-def finishSearchAfterPlace (g : Game) (p : PlayerId) (_fromId : Option ObjectId)
+def finishSearchAfterPlace (g : Game) (p : PlayerId) (fromId : Option ObjectId)
     (dest : SearchDest) (after : Option Instruction) (shufflesLibrary : Bool)
     (handRest : Array ObjectId := #[]) (cause : Option EventCause := none)
     (libraryOwner? : Option PlayerId := none) : Game :=
   let libOwner := libraryOwner?.getD p
+  match dest with
+  | .battlefield _ _ _ (some hostPred) =>
+    let eq? : Option GameObject :=
+      fromId.bind fun fid => g.followMovedToZone? fid (· == .battlefield)
+    match eq? with
+    | some eq =>
+      if eq.isOnBattlefield && g.isEquipment eq && g.stillInGame p then
+        let env : EvalEnv := { controller := p, sourceId := some eq.id }
+        let hosts : Array ObjectId :=
+          (g.battlefield.filter fun host =>
+            host.id != eq.id &&
+              EvalExpr.evalObjectPred g env (.live host) hostPred &&
+              g.canAttachEquipmentTo eq host).map (·.id)
+        if !hosts.isEmpty then
+          let effCause := cause.getD (g.resolvingOrRuleCause p)
+          g.beginResolutionChoice p
+            (.chooseObjects {
+              candidates := hosts
+              prompt := s!"choose a creature to attach {g.name eq} to"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .attachFoundEquipmentToHost eq.id libOwner shufflesLibrary after effCause
+              liveZone? := some .battlefield
+            })
+            s!"{g.playerName p} attaches {g.name eq} to a creature"
+        else if shufflesLibrary then g.shuffleSearch libOwner after else g
+      else if shufflesLibrary then g.shuffleSearch libOwner after else g
+    | none =>
+      if shufflesLibrary then g.shuffleSearch libOwner after else g
+  | _ =>
   let g :=
     match dest with
     | .battlefieldTappedThenHand _ =>
@@ -251,7 +281,7 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
           g.logMsg s!"{g.playerName searcher} exiles {toExile.size} unchosen card(s)"
   let extraBfIds : Array ObjectId :=
     match dest with
-    | .battlefield _ _ alsoIds => alsoIds.filter fun oid => (g.findObject? oid).isSome
+    | .battlefield _ _ alsoIds _ => alsoIds.filter fun oid => (g.findObject? oid).isSome
     | _ => #[]
   if ids.isEmpty && !exileRest && extraBfIds.isEmpty then
     let msg :=
@@ -309,17 +339,18 @@ def finishLibrarySearch (g : Game) (p : PlayerId) (ids : Array ObjectId)
       else if shufflesLibrary then g.shuffleThen libOwner (searchAfter searcher after) else g
     | none =>
     match dest with
-    | .battlefield tapped extraCounters alsoIds =>
+    | .battlefield tapped extraCounters alsoIds attachToMatching? =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause
       let g := exileUnchosen g cause
       let liveAlso := alsoIds.filter fun oid => (g.findObject? oid).isSome
       let g := g.placeSearchedBatch searcher (ids ++ liveAlso) tapped (cause := some cause)
         (extraEntersWith := extraCounters)
+      let firstFromId? := if attachToMatching?.isSome then ids[0]? else none
       if g.pending != .none then
-        g.chainWork (.finishSearchAfterPlace searcher none dest after shufflesLibrary #[] (some cause) libraryOwner?)
+        g.chainWork (.finishSearchAfterPlace searcher firstFromId? dest after shufflesLibrary #[] (some cause) libraryOwner?)
       else
-        g.finishSearchAfterPlace searcher none dest after shufflesLibrary #[] (some cause) libraryOwner?
+        g.finishSearchAfterPlace searcher firstFromId? dest after shufflesLibrary #[] (some cause) libraryOwner?
     | .hand =>
       let (g, cause) := allocSearchStepCause g
       let g := recordSearchIfNeeded g cause

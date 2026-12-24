@@ -498,7 +498,7 @@ namespace Game
       .chooseMode 0
   | .graveyardCastPermission options =>
     defaultGyCastPermAction g p options forAgent
-  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ | .collectEvidenceX _ _ => .decline
+  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ _ | .collectEvidenceX _ _ => .decline
   | .numberRange lo _ _ => .chooseMode lo
   | .chooseNamedCopyCard _ options =>
     if options.isEmpty then .decline else .chooseMode 0
@@ -546,6 +546,7 @@ namespace Game
   | .mutateOverOrUnder .. => .chooseMode 0
   | .secretChooseOpponent _ _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .secretCouncilVoteOtherPlayer .. => .chooseMode 0
+  | .secretCouncilVotePlayer .. => .chooseMode 0
   | .secretBinaryChoiceDamage .. => .chooseMode 0
   | .extraSurveil .. => .chooseMode 1
 

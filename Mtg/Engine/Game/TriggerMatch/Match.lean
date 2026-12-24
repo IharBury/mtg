@@ -21,6 +21,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (lastKnownPower : Option Int := none) (lastKnownToughness : Option Int := none)
     (cause : Option GameObject := none) (causeController : Option PlayerId := none)
     (causePlayers : Array PlayerId := #[])
+    (causeVotes : Array (PlayerId × VoteChoice) := #[])
     (causeCounters : CounterBag := #[])
     (eventCause : Option EventCause := none) (causeIds : Array ObjectId := #[])
     (causeEv? : Option GameEvent := none)
@@ -83,7 +84,7 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
       { controller, source := curSource, ability := ab, pattern := matchedPat,
         lastKnownPower, lastKnownToughness,
         causeId := cause.map (·.id), causeIds, causeAttachmentId?, cause, causeController, causePlayers,
-        causeCounters,
+        causeVotes, causeCounters,
         delayedStepEnv, triggerLkiObjects,
         grantorId?, causedByAttack,
         checked := true, eventCause }
@@ -839,6 +840,7 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
                         cause := h.cause
                         causeController := h.causeController
                         causePlayers := h.causePlayers
+                        causeVotes := h.causeVotes
                         causeCounters := h.eventCounters
                         eventCause := some dt.cause
                         delayedTrigger := some (dt.kind, dt.cause)
@@ -1115,6 +1117,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
                             (cause := h.cause)
                             (causeController := h.causeController)
                             (causePlayers := h.causePlayers)
+                            (causeVotes := h.causeVotes)
                             (causeCounters := h.eventCounters)
                             (eventCause := h.eventCause)
                             (causeIds := h.causeIds)

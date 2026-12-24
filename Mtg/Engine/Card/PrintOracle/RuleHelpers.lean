@@ -2233,7 +2233,11 @@ def printRuleModOne (ctx : PrintCtx) (targets : TargetSpec := .none)
 
 def printRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (dur? : Option DurationExpr := none) (r : RuleModification) (anaphor0 : Array Nat := #[]) : String :=
-  String.intercalate ". " (r.flatten.toList.map (printRuleModOne ctx targets dur? anaphor0 false))
+  let flat := r.flatten
+  if flat == #[.player (.cantLoseLife .you), .player (.cantLoseGame .you), .player (.cantWinGame .opponent)] then
+    "you can't lose life, you can't lose the game, and your opponents can't win the game"
+  else
+    String.intercalate ". " (flat.toList.map (printRuleModOne ctx targets dur? anaphor0 false))
 
 def solvedCondition : Condition :=
   Condition.thisMatches (.hasDesignation .solved)
@@ -2264,6 +2268,13 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   let special? : Option String :=
     if flat == #[.player (.cantLoseGame .you), .player (.cantWinGame .opponent)] then
       some "You can't lose the game and your opponents can't win the game."
+    else if flat == #[.player (.cantWinGame .you), .player (.cantLoseGame .opponent)] then
+      some "You can't win the game and your opponents can't lose the game."
+    else if flat == #[.player (.cantLoseLife .you), .player (.cantLoseGame .you), .player (.cantWinGame .opponent)] then
+      some "You can't lose life, you can't lose the game, and your opponents can't win the game."
+    else if flat == #[.combat (.attacksEachCombatIfAble (.matching ObjectFilter.enchantedCreature)),
+        .combat (.cantAttackPlayer ObjectFilter.enchantedCreature.pred .you none true)] then
+      some "Enchanted creature attacks each combat if able and can't attack you."
     else if flat == #[.play (.lookAtTopOfLibrary .you false),
         .play (.mayPlayFrom .you .library .anyObject true false false false false none none false false none none none false none)] then
       some "You may look at the top card of your library any time and you may play lands and cast spells from the top of your library."

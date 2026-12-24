@@ -735,6 +735,93 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           action := .eachPlayerMayPutCounters controller kind amount goadChosen cantAtk
             liveTail liveChosen cause }))
       else (g, pending)
+  | .attachFoundEquipmentToHost eqId libOwner shufflesLibrary after cause =>
+    let liveCands := spec.candidates.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
+    if q == p || !(g.findObject? eqId).any (·.isOnBattlefield) || liveCands.isEmpty then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        let g0 := clearPendingLocal g
+        if shufflesLibrary && libOwner != p && g0.stillInGame libOwner then
+          g0.shuffleSearch libOwner after
+        else g0
+      (g, g.pending)
+    else if liveCands != spec.candidates then
+      (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveCands }))
+    else (g, pending)
+  | .eachMayPutPermanentFromHand tail cause =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepEachMayPutPermanentFromHand liveTail cause
+      (g, g.pending)
+    else if liveTail != tail then
+      (g, .resolutionChoice q (.chooseObjects { spec with action := .eachMayPutPermanentFromHand liveTail cause }))
+    else (g, pending)
+  | .secretCouncilVotePermanent ctrl cands ctrKind tapAfter tail votes cause =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    let liveCands := cands.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
+    if ctrl == p || !g.stillInGame ctrl then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p || liveCands.size ≤ 1 then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let nextRem := if q == p then liveTail else #[q] ++ liveTail
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepSecretCouncilVotePermanent ctrl liveCands ctrKind tapAfter nextRem votes cause
+      (g, g.pending)
+    else if liveCands != spec.candidates || liveTail != tail then
+      (g, .resolutionChoice q (.chooseObjects {
+        spec with
+        candidates := liveCands
+        action := .secretCouncilVotePermanent ctrl liveCands ctrKind tapAfter liveTail votes cause }))
+    else (g, pending)
+  | .eachOpponentExilesGreatestPower ctrl srcId? dealDmg tail chosen cause =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    let liveChosen := chosen.filter fun (cp, cid) =>
+      cp != p && g.stillInGame cp && (g.findObject? cid).any (·.isOnBattlefield)
+    if ctrl == p || !g.stillInGame ctrl then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepEachOpponentExilesGreatestPower ctrl srcId? dealDmg liveTail liveChosen cause
+      (g, g.pending)
+    else if liveTail != tail || liveChosen != chosen then
+      (g, .resolutionChoice q (.chooseObjects {
+        spec with
+        action := .eachOpponentExilesGreatestPower ctrl srcId? dealDmg liveTail liveChosen cause }))
+    else (g, pending)
+  | .eachPlayerReturnsFromGraveyard maxCount tail chosen cause =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    let liveChosen := chosen.filter fun (cp, _) => cp != p && g.stillInGame cp
+    if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepEachPlayerReturnsFromGraveyard maxCount liveTail liveChosen cause
+      (g, g.pending)
+    else if liveTail != tail || liveChosen != chosen then
+      (g, .resolutionChoice q (.chooseObjects {
+        spec with
+        action := .eachPlayerReturnsFromGraveyard maxCount liveTail liveChosen cause }))
+    else (g, pending)
+  | .eachOpponentChoosesPermanent ctrl pred tail chosen cause =>
+    let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
+    let liveChosen := chosen.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
+    if ctrl == p || !g.stillInGame ctrl then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        let (g1, out?) := (clearPendingLocal g).stepEachOpponentChoosesPermanent ctrl pred liveTail liveChosen cause
+        match out? with
+        | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+        | none => g1
+      (g, g.pending)
+    else if liveTail != tail || liveChosen != chosen then
+      (g, .resolutionChoice q (.chooseObjects {
+        spec with
+        action := .eachOpponentChoosesPermanent ctrl pred liveTail liveChosen cause }))
+    else (g, pending)
   | .eachPlayerChooseExile controller filter maxPerPlayer tail chosen cause
       destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? =>
     let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
@@ -1021,6 +1108,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
   | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty ..
   | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .eachExilesCardOrPermanent .. | .finishSearch ..
+  | .attachFoundEquipmentToHost .. | .eachMayPutPermanentFromHand .. | .secretCouncilVotePermanent ..
+  | .eachOpponentExilesGreatestPower .. | .eachPlayerReturnsFromGraveyard .. | .eachOpponentChoosesPermanent ..
   | .chooseNextExplorer .. | .chooseRingBearer .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
@@ -1351,7 +1440,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, pending)
   | .miracleReveal _ _ =>
     if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
-  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ | .collectEvidenceX _ _ | .numberRange _ _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
+  | .payLifeAmount _ _ | .payPlayerCounters .. | .payManaX _ _ _ _ | .collectEvidenceX _ _ | .numberRange _ _ _ | .chooseNamedCopyCard _ _ | .cardName .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | .tapOrUntap objectIds cause prompt =>
     if q == p then
@@ -1540,6 +1629,25 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if rem' != rem then
         (g, .resolutionChoice q (.chooseOption (.secretCouncilVoteOtherPlayer ctrl srcId? dOpp dYou rem' votes cause)))
       else (g, pending)
+  | .secretCouncilVotePlayer ctrl rem votes cause =>
+    let rem' := rem.filter fun o => o != p && g.stillInGame o
+    if ctrl == p || !g.stillInGame ctrl then
+      (clearPendingAndLocal g clearProp, .none)
+    else if q == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepSecretCouncilVotePlayer ctrl rem' votes cause
+      (g, g.pending)
+    else
+      let living := g.apnapOrder.filter g.stillInGame
+      if living.size ≤ 1 then
+        let g := if clearProp.isEmpty then g else g.changes clearProp
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).stepSecretCouncilVotePlayer ctrl (#[q] ++ rem') votes cause
+        (g, g.pending)
+      else if rem' != rem then
+        (g, .resolutionChoice q (.chooseOption (.secretCouncilVotePlayer ctrl rem' votes cause)))
+      else (g, pending)
   | .secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem choices cause =>
     let rem' := rem.filter fun o => o != p && g.stillInGame o
     let choices' := choices.filter fun (opp, _) => opp != p && g.stillInGame opp
@@ -1602,7 +1710,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .muldrothaType .. | .auguryType .. | .redistributeLife .. | .endure ..
   | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector ..
   | .mutateCost .. | .mutateOverOrUnder ..
-  | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer ..
+  | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer .. | .secretCouncilVotePlayer ..
   | .secretBinaryChoiceDamage .. | .extraSurveil ..
   | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. | .equipFreeAlt .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind

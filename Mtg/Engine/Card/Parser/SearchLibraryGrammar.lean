@@ -246,6 +246,7 @@ private structure SearchAfterParsed where
   trailingGainLife? : Option Nat := none
   oppChooseToHand? : Option (PlayerExpr × Nat) := none
   oppChooseDest? : Option (DestZoneSpec × MoveMods) := none
+  attachToMatching? : Option ObjectPred := none
   consumed : Nat := 1
   ctx : DiscourseCtx
 
@@ -266,6 +267,7 @@ private structure SearchAfterParsed where
   let mut trailingGainLife? : Option Nat := none
   let mut oppChooseToHand? : Option (PlayerExpr × Nat) := none
   let mut oppChooseDest? : Option (DestZoneSpec × MoveMods) := none
+  let mut attachToMatching? : Option ObjectPred := none
   let mut consumed : Nat := 1
   let mut ctx3 := ctx2
 
@@ -448,6 +450,12 @@ private structure SearchAfterParsed where
     if let some bDisc := pDropSuffixCI? after ", discard a card at random" then
       discardAtRandomBeforeShuffle := true
       after := bDisc
+    if let some (preAtt, attTargetStr) := (pSplitFirstCI? after ", attach it to ").orElse
+        (fun _ => (pSplitFirstCI? after ", and attach it to ").orElse
+          (fun _ => pSplitFirstCI? after " and attach it to ")) then
+      if let some np := parseNounPhrase attTargetStr then
+        attachToMatching? := some np.filter.pred
+        after := preAtt
     if pLower after == "unlinked_exile them" || pLower after == "unlinked_exile it" ||
         pLower after == "exile that card" || pLower after == "exile those cards" then
       dest := .exile
@@ -504,7 +512,7 @@ private structure SearchAfterParsed where
       if let some altStr := altRaw? then
         if let some (da, ma, c4) := parseDestZoneWithMods? ctx3 altStr then
           altDest? := some (da, ma); ctx3 := c4
-  return { reveal, shuffle, dest, mods, firstDestCount, secondDest?, altDest?, altDestIf?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, trailingGainLife?, oppChooseToHand?, consumed, ctx := ctx3 }
+  return { reveal, shuffle, dest, mods, firstDestCount, secondDest?, altDest?, altDestIf?, discardAtRandomBeforeShuffle, discardAtRandomAfterShuffle, trailingGainLife?, oppChooseToHand?, attachToMatching?, consumed, ctx := ctx3 }
 
 @[noinline] private def parseSearchFollowupSents (ctx : DiscourseCtx) (sents : Array String) (idx : Nat)
     (consumed0 : Nat) (shuffle0 : Bool) : Bool × Option Condition × Option (Condition × ObjectPred × DestZoneSpec × MoveMods) × Option (Condition × DestZoneSpec × MoveMods) × Nat := Id.run do
@@ -700,6 +708,7 @@ def parseSearchLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : Na
     dest := parsed.dest, mods := parsed.mods, firstDestCount := parsed.firstDestCount
     secondDest? := parsed.secondDest?, altDest?, altDestIf?
     reveal := parsed.reveal, shuffle, exileRest, untapIf?, conditionalDest?
+    attachToMatching? := parsed.attachToMatching?
   })
   if let some n := parsed.trailingGainLife? then
     return some (.seq #[searchInstr, .life (.gain .you (.const (Int.ofNat n)))], consumed, parsed.ctx)

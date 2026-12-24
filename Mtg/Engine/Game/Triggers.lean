@@ -117,6 +117,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
     (causePlayers : Array PlayerId := #[])
+    (causeVotes : Array (PlayerId × VoteChoice) := #[])
     (causeCounters : CounterBag := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
@@ -182,6 +183,7 @@ def putTriggeredAbilityOnStack (g : Game) (controller : PlayerId) (source : Game
       triggerCauseAttachmentId? := causeAttachmentId?
       triggerCauseController := causeController.orElse (fun _ => cause.bind g.controllerOf)
       triggerCausePlayers := causePlayers
+      triggerCauseVotes := causeVotes
       triggerCausePower := cause.bind (fun c =>
         match g.findObject? c.id with
         | some cur =>
@@ -330,6 +332,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
     (causePlayers : Array PlayerId := #[])
+    (causeVotes : Array (PlayerId × VoteChoice) := #[])
     (causeCounters : CounterBag := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
@@ -359,6 +362,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     g.putTriggeredAbilityOnStack controller source ab event lastKnownPower lastKnownToughness
       (cause := cause) (causeId := causeId) (causeController := causeController)
       (causeIds := causeIds) (causePlayers := causePlayers)
+      (causeVotes := causeVotes)
       (causeCounters := causeCounters)
       (eventCause := eventCause)
       (delayedTrigger := delayedTrigger)
@@ -379,6 +383,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
     (causeController : Option PlayerId := none)
     (causeIds : Array ObjectId := #[])
     (causePlayers : Array PlayerId := #[])
+    (causeVotes : Array (PlayerId × VoteChoice) := #[])
     (causeCounters : CounterBag := #[])
     (eventCause : Option EventCause := none)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause) := none)
@@ -399,6 +404,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
       g.putTriggerOrFizzle controller source ab label lastKnownPower lastKnownToughness
         (cause := cause) (causeId := causeId) (causeController := causeController)
         (causeIds := causeIds) (causePlayers := causePlayers)
+        (causeVotes := causeVotes)
         (causeCounters := causeCounters)
         (eventCause := eventCause)
         (delayedTrigger := delayedTrigger)
@@ -415,6 +421,7 @@ def putQueuedTrigger (g : Game) (controller : PlayerId) (source : GameObject)
         lastKnownPower lastKnownToughness (cause := cause) (causeId := causeId)
         (causeController := causeController)
         (causeIds := causeIds) (causePlayers := causePlayers)
+        (causeVotes := causeVotes)
         (causeCounters := causeCounters)
         (eventCause := eventCause) (delayedTrigger := delayedTrigger)
         (delayedStepEnv := delayedStepEnv)
@@ -642,6 +649,7 @@ def waitingTriggerSame (w wt : WaitingTrigger) : Bool :=
     w.causeAttachmentId? == wt.causeAttachmentId? &&
     w.causeController == wt.causeController &&
     w.causePlayers == wt.causePlayers &&
+    w.causeVotes == wt.causeVotes &&
     w.isReflexive == wt.isReflexive &&
     w.sourceTransformCount? == wt.sourceTransformCount? &&
     (sameQueueId ||
@@ -670,6 +678,7 @@ def putWaitingTrigger (g : Game) (wt : WaitingTrigger) (pattern : TriggerPattern
       wt.lastKnownPower wt.lastKnownToughness
       (cause := wt.cause) (causeId := wt.causeId) (causeController := wt.causeController)
       (causeIds := wt.causeIds) (causePlayers := wt.causePlayers)
+      (causeVotes := wt.causeVotes)
       (causeCounters := wt.causeCounters)
       (eventCause := wt.eventCause) (delayedTrigger := wt.delayedTrigger)
       (delayedStepEnv := wt.delayedStepEnv)
