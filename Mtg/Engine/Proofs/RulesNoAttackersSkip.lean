@@ -2245,6 +2245,72 @@ private theorem array_foldl_combatSlicePreserved {α : Type} (xs : Array α) (in
     simp only [List.foldl_cons]
     exact (hstep init x).trans (ih (step init x))
 
+private theorem closeBatchWorldSupertypes_combatSlicePreserved (pre : GameSnapshot)
+    (batchId : BatchId) (batchEvents : Array GameEvent) (g : Game) :
+    CombatSlicePreserved g (closeBatchWorldSupertypes pre batchId batchEvents g) := by
+  have hobj : ∀ (acc : Game) (oid : ObjectId) (v : Option (Nat × Nat)),
+      CombatSlicePreserved acc (pushInBatch batchId acc (GameEvent.engine acc.turnNumber
+        (.object oid (.worldSupertypeSince v)))) := by
+    intro acc oid v
+    let ev := GameEvent.engine acc.turnNumber (.object oid (.worldSupertypeSince v))
+    have hcore : combatCoreFields (pushInBatch batchId acc ev) =
+        { combatCoreFields acc with events := acc.events.push ev } := by
+      unfold pushInBatch
+      dsimp only [ev, GameEvent.change]
+      rw [applyChange_engine_combatCoreFields]
+      dsimp only [applyEngineChange, applyObjectOrStackChange]
+      have hset : ∀ (st : Game) (i : Nat) (hi : i < st.objects.size),
+          combatCoreFields (st.setObjectAt i
+            ((st.objects[i]'hi).applyChange (.worldSupertypeSince v)) hi
+            (GameObject.applyChange_id _ _).symm (GameObject.applyChange_zone _ _).symm) =
+            combatCoreFields st := by
+        intro st i hi
+        unfold combatCoreFields Game.setObjectAt
+        dsimp only
+        congr 1
+        apply Array.ext
+        · simp
+        · intro k hk1 hk2
+          simp only [Array.getElem_map, Array.getElem_set]
+          split
+          · rename_i heq; subst heq; rfl
+          · rfl
+      split
+      · rw [hset]
+        exact pushEvent_combatCoreFields acc ev
+      · exact pushEvent_combatCoreFields acc ev
+    exact combatSlicePreserved_of_same_fields_and_sig ev hcore
+      ⟨isCombatPhaseBoundaryEvent_of_engine .., isDeclareAttackersStepBeganEvent_of_engine .., rfl⟩
+  have hstep1 : ∀ (acc : Game) (o : GameObject),
+      CombatSlicePreserved acc (closeBatchWorldSupertype pre batchId acc o) := by
+    intro acc o
+    unfold closeBatchWorldSupertype; dsimp only
+    split
+    · exact CombatSlicePreserved.refl acc
+    · exact CombatSlicePreserved.refl acc
+    · exact hobj ..
+    · exact hobj ..
+  have hstep2 : ∀ (acc : Game) (prev : GameObject),
+      CombatSlicePreserved acc (closeBatchWorldSupertypePhasedOut pre batchId acc prev) := by
+    intro acc prev
+    unfold closeBatchWorldSupertypePhasedOut
+    split
+    · exact CombatSlicePreserved.refl acc
+    · cases acc.findObject? prev.id with
+      | none => exact CombatSlicePreserved.refl acc
+      | some cur =>
+        dsimp only
+        split
+        · exact hobj ..
+        · exact CombatSlicePreserved.refl acc
+  unfold closeBatchWorldSupertypes; dsimp only
+  have h1 := array_foldl_combatSlicePreserved g.battlefield g (closeBatchWorldSupertype pre batchId) hstep1
+  let g1 := g.battlefield.foldl (closeBatchWorldSupertype pre batchId) g
+  split
+  · exact h1.trans (array_foldl_combatSlicePreserved pre.battlefield g1
+      (closeBatchWorldSupertypePhasedOut pre batchId) hstep2)
+  · exact h1
+
 /-- CR 508.8: Closing any rules-event batch via `Game.closeBatch` satisfies
 `CombatSlicePreserved` unconditionally — preserving `step`, `turnNumber`,
 `result`, `pendingExtraSteps`, and `currentCombatEventSlice.any isAttackerEnteredCombatEvent`,
@@ -2270,7 +2336,7 @@ theorem closeBatch_combatSlicePreserved (g : Game) (pre : GameSnapshot)
     cases hwtsEmp : wts.isEmpty with
     | true =>
       simp only [↓reduceIte]
-      exact h13
+      exact h13.trans (closeBatchWorldSupertypes_combatSlicePreserved pre batchId batchEvents g3)
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       let firedDelayed := wts.filterMap
@@ -2293,8 +2359,9 @@ theorem closeBatch_combatSlicePreserved (g : Game) (pre : GameSnapshot)
       rw [Array.foldl_toList] at h5'
       have h15 := (h13.trans h4).trans h5'
       split
-      · exact h15
-      · exact h15.trans (enqueueWaitingTriggers_combatSlicePreserved ..)
+      · exact h15.trans (closeBatchWorldSupertypes_combatSlicePreserved pre batchId batchEvents _)
+      · exact (h15.trans (enqueueWaitingTriggers_combatSlicePreserved ..)).trans
+          (closeBatchWorldSupertypes_combatSlicePreserved pre batchId batchEvents _)
 
 /-- CR 508.8: `Game.flushPendingPfeCheck` satisfies `CombatSlicePreserved`
 and preserves `hadAttackersThisCombat` identically. -/
@@ -3172,6 +3239,34 @@ private theorem closeBatch_batchMeta (g : Game) (pre : GameSnapshot)
       rw [applyChange_rules_batchMeta]
       dsimp only [applyRulesEvent, applyTriggerQueueEvent]
       rfl
+  have hws : ∀ st, batchMeta (closeBatchWorldSupertypes pre batchId batchEvents st) = batchMeta st := by
+    have hobj : ∀ (acc : Game) (oid : ObjectId) (v : Option (Nat × Nat)),
+        batchMeta (pushInBatch batchId acc (GameEvent.engine acc.turnNumber
+          (.object oid (.worldSupertypeSince v)))) = batchMeta acc := by
+      intro acc oid v
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      rw [applyChange_engine_batchMeta]; dsimp only [applyEngineChange, applyObjectOrStackChange]
+      split <;> rfl
+    have hw1 : ∀ acc o, batchMeta (closeBatchWorldSupertype pre batchId acc o) = batchMeta acc := by
+      intro acc o; unfold closeBatchWorldSupertype; dsimp only
+      split
+      · rfl
+      · rfl
+      · exact hobj ..
+      · exact hobj ..
+    have hw2 : ∀ acc prev, batchMeta (closeBatchWorldSupertypePhasedOut pre batchId acc prev) = batchMeta acc := by
+      intro acc prev; unfold closeBatchWorldSupertypePhasedOut
+      split
+      · rfl
+      · cases acc.findObject? prev.id with
+        | none => rfl
+        | some cur => dsimp only; split; exact hobj ..; rfl
+    intro st; unfold closeBatchWorldSupertypes; dsimp only
+    have ha := hfold st.battlefield st (closeBatchWorldSupertype pre batchId) hw1
+    let s1 := st.battlefield.foldl (closeBatchWorldSupertype pre batchId) st
+    split
+    · exact (hfold pre.battlefield s1 (closeBatchWorldSupertypePhasedOut pre batchId) hw2).trans ha
+    · exact ha
   unfold closeBatch
   split
   · rfl
@@ -3185,7 +3280,7 @@ private theorem closeBatch_batchMeta (g : Game) (pre : GameSnapshot)
     have h13 : batchMeta g3 = batchMeta g := (hg3.trans hg2).trans hg1
     generalize hwts : ((matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller)) = wts
     cases hwtsEmp : wts.isEmpty with
-    | true => simp only [↓reduceIte]; exact h13
+    | true => simp only [↓reduceIte]; exact (hws g3).trans h13
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       let firedDelayed := wts.filterMap
@@ -3210,8 +3305,8 @@ private theorem closeBatch_batchMeta (g : Game) (pre : GameSnapshot)
         · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]
           split <;> rfl
       split
-      · exact h5'.trans (hg4.trans h13)
-      · exact ((henq _ _).trans h5').trans (hg4.trans h13)
+      · exact (hws _).trans (h5'.trans (hg4.trans h13))
+      · exact (hws _).trans (((henq _ _).trans h5').trans (hg4.trans h13))
 
 private theorem flushPendingPfeCheck_batchMeta (g : Game) (keepStillPlayable : Bool) :
     batchMeta (g.flushPendingPfeCheck keepStillPlayable) = batchMeta g := by
@@ -3393,6 +3488,34 @@ private theorem closeBatch_fullMeta (g : Game) (pre : GameSnapshot)
         rw [applyChange_engine_fullGameMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; rfl
     · unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
       rw [applyChange_rules_fullGameMeta]; dsimp only [applyRulesEvent, applyTriggerQueueEvent]; rfl
+  have hws : ∀ st, fullGameMeta (closeBatchWorldSupertypes pre batchId batchEvents st) = fullGameMeta st := by
+    have hobj : ∀ (acc : Game) (oid : ObjectId) (v : Option (Nat × Nat)),
+        fullGameMeta (pushInBatch batchId acc (GameEvent.engine acc.turnNumber
+          (.object oid (.worldSupertypeSince v)))) = fullGameMeta acc := by
+      intro acc oid v
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      rw [applyChange_engine_fullGameMeta]; dsimp only [applyEngineChange, applyObjectOrStackChange]
+      split <;> rfl
+    have hw1 : ∀ acc o, fullGameMeta (closeBatchWorldSupertype pre batchId acc o) = fullGameMeta acc := by
+      intro acc o; unfold closeBatchWorldSupertype; dsimp only
+      split
+      · rfl
+      · rfl
+      · exact hobj ..
+      · exact hobj ..
+    have hw2 : ∀ acc prev, fullGameMeta (closeBatchWorldSupertypePhasedOut pre batchId acc prev) = fullGameMeta acc := by
+      intro acc prev; unfold closeBatchWorldSupertypePhasedOut
+      split
+      · rfl
+      · cases acc.findObject? prev.id with
+        | none => rfl
+        | some cur => dsimp only; split; exact hobj ..; rfl
+    intro st; unfold closeBatchWorldSupertypes; dsimp only
+    have ha := hfold st.battlefield st (closeBatchWorldSupertype pre batchId) hw1
+    let s1 := st.battlefield.foldl (closeBatchWorldSupertype pre batchId) st
+    split
+    · exact (hfold pre.battlefield s1 (closeBatchWorldSupertypePhasedOut pre batchId) hw2).trans ha
+    · exact ha
   unfold closeBatch
   split
   · rfl
@@ -3406,7 +3529,7 @@ private theorem closeBatch_fullMeta (g : Game) (pre : GameSnapshot)
     have h13 : fullGameMeta g3 = fullGameMeta g := (hg3.trans hg2).trans hg1
     generalize hwts : ((matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller)) = wts
     cases hwtsEmp : wts.isEmpty with
-    | true => simp only [↓reduceIte]; exact h13
+    | true => simp only [↓reduceIte]; exact (hws g3).trans h13
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       let firedDelayed := wts.filterMap
@@ -3430,8 +3553,8 @@ private theorem closeBatch_fullMeta (g : Game) (pre : GameSnapshot)
         · rfl
         · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; split <;> rfl
       split
-      · exact h5'.trans (hg4.trans h13)
-      · exact ((henq _ _).trans h5').trans (hg4.trans h13)
+      · exact (hws _).trans (h5'.trans (hg4.trans h13))
+      · exact (hws _).trans (((henq _ _).trans h5').trans (hg4.trans h13))
 
 private theorem flushPendingPfeCheck_fullMeta (g : Game) (keepStillPlayable : Bool) :
     coreGameMeta (g.flushPendingPfeCheck keepStillPlayable) = coreGameMeta g ∧
@@ -10151,6 +10274,36 @@ private theorem closeBatch_objIdZoneMeta (g : Game) (pre : GameSnapshot)
         rw [applyChange_engine_objIdZoneMeta]; dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; rfl
     · unfold recordTriggeredWithOrigin; dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
       rw [applyChange_rules_objIdZoneMeta]; dsimp only [applyRulesEvent, applyTriggerQueueEvent]; rfl
+  have hws : ∀ st, objIdZoneMeta (closeBatchWorldSupertypes pre batchId batchEvents st) = objIdZoneMeta st := by
+    have hobj : ∀ (acc : Game) (oid : ObjectId) (v : Option (Nat × Nat)),
+        objIdZoneMeta (pushInBatch batchId acc (GameEvent.engine acc.turnNumber
+          (.object oid (.worldSupertypeSince v)))) = objIdZoneMeta acc := by
+      intro acc oid v
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      rw [applyChange_engine_objIdZoneMeta]; dsimp only [applyEngineChange, applyObjectOrStackChange]
+      split
+      · exact setObjectAt_objIdZoneMeta ..
+      · rfl
+    have hw1 : ∀ acc o, objIdZoneMeta (closeBatchWorldSupertype pre batchId acc o) = objIdZoneMeta acc := by
+      intro acc o; unfold closeBatchWorldSupertype; dsimp only
+      split
+      · rfl
+      · rfl
+      · exact hobj ..
+      · exact hobj ..
+    have hw2 : ∀ acc prev, objIdZoneMeta (closeBatchWorldSupertypePhasedOut pre batchId acc prev) = objIdZoneMeta acc := by
+      intro acc prev; unfold closeBatchWorldSupertypePhasedOut
+      split
+      · rfl
+      · cases acc.findObject? prev.id with
+        | none => rfl
+        | some cur => dsimp only; split; exact hobj ..; rfl
+    intro st; unfold closeBatchWorldSupertypes; dsimp only
+    have ha := hfold st.battlefield st (closeBatchWorldSupertype pre batchId) hw1
+    let s1 := st.battlefield.foldl (closeBatchWorldSupertype pre batchId) st
+    split
+    · exact (hfold pre.battlefield s1 (closeBatchWorldSupertypePhasedOut pre batchId) hw2).trans ha
+    · exact ha
   unfold closeBatch
   split
   · rfl
@@ -10164,7 +10317,7 @@ private theorem closeBatch_objIdZoneMeta (g : Game) (pre : GameSnapshot)
     have h13 : objIdZoneMeta g3 = objIdZoneMeta g := (hg3.trans hg2).trans hg1
     generalize hwts : ((matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller)) = wts
     cases hwtsEmp : wts.isEmpty with
-    | true => simp only [↓reduceIte]; exact h13
+    | true => simp only [↓reduceIte]; exact (hws g3).trans h13
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       let firedDelayed := wts.filterMap
@@ -10185,8 +10338,8 @@ private theorem closeBatch_objIdZoneMeta (g : Game) (pre : GameSnapshot)
         · rfl
         · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; split <;> rfl
       split
-      · exact h5'.trans (hg4.trans h13)
-      · exact ((henq _ _).trans h5').trans (hg4.trans h13)
+      · exact (hws _).trans (h5'.trans (hg4.trans h13))
+      · exact (hws _).trans (((henq _ _).trans h5').trans (hg4.trans h13))
 
 private theorem flushPendingPfeCheck_objIdZoneMeta (g : Game) (keepStillPlayable : Bool) :
     objIdZoneMeta (g.flushPendingPfeCheck keepStillPlayable) = objIdZoneMeta g := by
@@ -14786,6 +14939,50 @@ private theorem closeBatch_noMatch_wt_and_trigAbMeta (g : Game) (pre : GameSnaps
       simp only [List.foldl_cons]
       have h1 := hf init x; have h2 := ih (f init x)
       exact ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩
+  have hws : ∀ st,
+      (closeBatchWorldSupertypes pre bid evs st).waitingTriggers = st.waitingTriggers ∧
+      objTrigAbMeta (closeBatchWorldSupertypes pre bid evs st) = objTrigAbMeta st := by
+    have hobj : ∀ (acc : Game) (oid : ObjectId) (v : Option (Nat × Nat)),
+        (pushInBatch bid acc (GameEvent.engine acc.turnNumber
+          (.object oid (.worldSupertypeSince v)))).waitingTriggers = acc.waitingTriggers ∧
+        objTrigAbMeta (pushInBatch bid acc (GameEvent.engine acc.turnNumber
+          (.object oid (.worldSupertypeSince v)))) = objTrigAbMeta acc := by
+      intro acc oid v
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      constructor
+      · rw [applyChange_proj_nas (·.waitingTriggers) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+        dsimp only [applyEngineChange, applyObjectOrStackChange]
+        split <;> rfl
+      · rw [applyChange_objTrigAbMeta]
+        dsimp only [applyEngineChange, applyObjectOrStackChange]
+        split
+        · exact setObjectAt_objTrigAbMeta _ _ _ _ _ _ rfl rfl
+        · rfl
+    have hw1 : ∀ acc o,
+        (closeBatchWorldSupertype pre bid acc o).waitingTriggers = acc.waitingTriggers ∧
+        objTrigAbMeta (closeBatchWorldSupertype pre bid acc o) = objTrigAbMeta acc := by
+      intro acc o; unfold closeBatchWorldSupertype; dsimp only
+      split
+      · exact ⟨rfl, rfl⟩
+      · exact ⟨rfl, rfl⟩
+      · exact hobj ..
+      · exact hobj ..
+    have hw2 : ∀ acc prev,
+        (closeBatchWorldSupertypePhasedOut pre bid acc prev).waitingTriggers = acc.waitingTriggers ∧
+        objTrigAbMeta (closeBatchWorldSupertypePhasedOut pre bid acc prev) = objTrigAbMeta acc := by
+      intro acc prev; unfold closeBatchWorldSupertypePhasedOut
+      split
+      · exact ⟨rfl, rfl⟩
+      · cases acc.findObject? prev.id with
+        | none => exact ⟨rfl, rfl⟩
+        | some cur => dsimp only; split; exact hobj ..; exact ⟨rfl, rfl⟩
+    intro st; unfold closeBatchWorldSupertypes; dsimp only
+    have ha := hfold st.battlefield st (closeBatchWorldSupertype pre bid) hw1
+    let s1 := st.battlefield.foldl (closeBatchWorldSupertype pre bid) st
+    split
+    · have hb := hfold pre.battlefield s1 (closeBatchWorldSupertypePhasedOut pre bid) hw2
+      exact ⟨hb.1.trans ha.1, hb.2.trans ha.2⟩
+    · exact ha
   unfold closeBatchLiveTriggers at hnoMatch
   unfold closeBatch
   cases hemp : evs.isEmpty with
@@ -14801,7 +14998,8 @@ private theorem closeBatch_noMatch_wt_and_trigAbMeta (g : Game) (pre : GameSnaps
     generalize hg3 : g2.battlefield.foldl (closeBatchNonCreatureCombat pre bid) g2 = g3 at h3 hnoMatch ⊢
     rw [hnoMatch]
     simp only [Array.isEmpty_empty, ↓reduceIte]
-    exact ⟨h3.1.trans (h2.1.trans h1.1), h3.2.trans (h2.2.trans h1.2)⟩
+    have h4 := hws g3
+    exact ⟨h4.1.trans (h3.1.trans (h2.1.trans h1.1)), h4.2.trans (h3.2.trans (h2.2.trans h1.2))⟩
 
 private theorem putObject_wt_pend_stk_mem (s : Game) (o : GameObject) :
     (s.putObject o).waitingTriggers = s.waitingTriggers ∧
@@ -15976,6 +16174,35 @@ private theorem closeBatch_teammates (g : Game) (pre : GameSnapshot)
     induction xs.toList generalizing init with
     | nil => rfl
     | cons x rest ih => simp only [List.foldl_cons]; exact (ih (f init x)).trans (hf init x)
+  have hws : ∀ st, (closeBatchWorldSupertypes pre bid evs st).players.map (·.teammate) = st.players.map (·.teammate) := by
+    have hobj : ∀ (acc : Game) (oid : ObjectId) (v : Option (Nat × Nat)),
+        (pushInBatch bid acc (GameEvent.engine acc.turnNumber
+          (.object oid (.worldSupertypeSince v)))).players.map (·.teammate) = acc.players.map (·.teammate) := by
+      intro acc oid v
+      unfold pushInBatch; dsimp only [GameEvent.change]
+      rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
+      dsimp only [applyEngineChange, applyObjectOrStackChange]
+      split <;> rfl
+    have hw1 : ∀ acc o, (closeBatchWorldSupertype pre bid acc o).players.map (·.teammate) = acc.players.map (·.teammate) := by
+      intro acc o; unfold closeBatchWorldSupertype; dsimp only
+      split
+      · rfl
+      · rfl
+      · exact hobj ..
+      · exact hobj ..
+    have hw2 : ∀ acc prev, (closeBatchWorldSupertypePhasedOut pre bid acc prev).players.map (·.teammate) = acc.players.map (·.teammate) := by
+      intro acc prev; unfold closeBatchWorldSupertypePhasedOut
+      split
+      · rfl
+      · cases acc.findObject? prev.id with
+        | none => rfl
+        | some cur => dsimp only; split; exact hobj ..; rfl
+    intro st; unfold closeBatchWorldSupertypes; dsimp only
+    have ha := hfold st.battlefield st (closeBatchWorldSupertype pre bid) hw1
+    let s1 := st.battlefield.foldl (closeBatchWorldSupertype pre bid) st
+    split
+    · exact (hfold pre.battlefield s1 (closeBatchWorldSupertypePhasedOut pre bid) hw2).trans ha
+    · exact ha
   unfold closeBatch
   cases evs.isEmpty with
   | true => simp only [↓reduceIte]
@@ -15990,7 +16217,7 @@ private theorem closeBatch_teammates (g : Game) (pre : GameSnapshot)
     have h13 : g3.players.map (·.teammate) = g.players.map (·.teammate) := h3.trans (h2.trans h1)
     generalize hwts : ((matchTriggers pre g3 evs).filter (fun w => g3.stillInGame w.controller)) = wts
     cases hwtsEmp : wts.isEmpty with
-    | true => simp only [↓reduceIte]; exact h13
+    | true => simp only [↓reduceIte]; exact (hws g3).trans h13
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
       let g4 := (wts.filterMap fun wt => match wt.delayedTrigger with | some (k, c) => if k.isOneShot then some (wt.controller, k, c) else none | none => none).foldl (closeBatchConsumeDelayed bid) g3
@@ -16022,8 +16249,8 @@ private theorem closeBatch_teammates (g : Game) (pre : GameSnapshot)
         · rfl
         · dsimp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]; split <;> rfl
       split
-      · exact h5.trans (h4.trans h13)
-      · exact (henq _ _).trans (h5.trans (h4.trans h13))
+      · exact (hws _).trans (h5.trans (h4.trans h13))
+      · exact (hws _).trans ((henq _ _).trans (h5.trans (h4.trans h13)))
 
 private theorem flushPendingPfeCheck_teammates (g : Game) (keepStillPlayable : Bool) :
     (g.flushPendingPfeCheck keepStillPlayable).players.map (·.teammate) = g.players.map (·.teammate) := by

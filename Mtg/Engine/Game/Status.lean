@@ -196,6 +196,11 @@ structure Status where
   craftedWith : Array ObjectId := #[]
   /-- Creature types already noted on this permanent (e.g. *Long List of the Ents*). -/
   notedCreatureTypes : Array CardSubtype := #[]
+  /-- Timestamp `(tier, key)` when this permanent continuously began having the `world`
+  supertype on the battlefield (CR 205.4f / 704.5k; non-copiable per CR 707.2, preserved
+  while phased out per CR 702.26d, cleared when losing `world` while phased in, and reset
+  on leaving the battlefield per CR 400.7). -/
+  worldSupertypeSince : Option (Nat × Nat) := none
 deriving Inhabited, BEq
 
 namespace Status
