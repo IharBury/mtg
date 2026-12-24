@@ -67,6 +67,8 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("choose a land card name", (.player (.choose .you .landCardName), true)),
     ("choose an opponent", (.player (.choose .you .opponent), true)),
     ("choose an opponent at random", (.player (.choose .you .opponentAtRandom), true)),
+    ("choose a player at random", (.player (.choose .you .playerAtRandom), true)),
+    ("choose a creature card name", (.player (.choose .you (.creatureCardName true)), true)),
     ("choose odd or even", (.player (.choose .you .oddOrEven), true)),
     ("choose a nonbasic land type", (.player (.choose .you .nonbasicLandType), true)),
     ("choose a player with the most life or tied for most life", (.player (.choose .you .playerWithMostLife), true)),
@@ -98,7 +100,12 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("the active player may end the turn", (.optional .activePlayer none (.turn .endTurn) .noop, false)),
     ("take an extra turn after this one", (.turn (.extraTurn .you none), false)),
     ("that player gets an additional upkeep step after this step", (.turn (.extraStep .upkeep true), false)),
+    ("you get an additional upkeep step after this step", (.turn (.extraStep .upkeep true), false)),
     ("you get that many additional upkeep steps after this phase", (.turn (.extraStep .upkeep true .eventAmount true), false)),
+    ("reverse the game's turn order", (.turn .reverseTurnOrder, false)),
+    ("chaos ensues", (.player .chaosEnsues, false)),
+    ("each player chooses green anchor or red waterfall", (.player (.chooseNamedAnchor .eachPlayer #["green anchor", "red waterfall"] false), false)),
+    ("each player who last chose green anchor chooses red waterfall, and vice versa", (.player (.chooseNamedAnchor .eachPlayer #["green anchor", "red waterfall"] true), false)),
     ("after this step, there is an additional upkeep step", (.turn (.extraStep .upkeep true), false)),
     ("there is an additional upkeep step", (.turn (.extraStep .upkeep false), false)),
     ("there is an additional end step after this step", (.turn (.extraStep .end true), false)),
@@ -157,15 +164,33 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
         | some np, some v =>
           return some (.player (.killingWave np.filter v), false, ctx)
         | _, _ => pure ()
-  -- `Collective Defiance` mode 1: `"<who> discards all the cards in their hand, then draws that many cards"`
-  if let some whoStr := sl.dropSuffixLow? " discards all the cards in their hand, then draws that many cards" then
+  -- `Collective Defiance` mode 1 / `Sycorax Commander` mode 1: `"<who> discards all the cards in their hand, then draws that many cards[ minus N]"`
+  if let some (whoStr, tailD) := sl.splitFirstLow? " discards all the cards in their hand, then draws that many cards" false then
     let wLow := lower (cleanClause whoStr)
     if wLow != "each player" && wLow != "each opponent" then
-      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-        let (vDisc, ctx2) := ctx1.allocVar
-        let discI : Instruction := .moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard {}
-        let drawI : Instruction := .player (.drawCards who (.stepMetric .movedCount vDisc))
-        return some (.bind vDisc discI drawI, false, { ctx2 with lastPlayer? := some who })
+      let tClean := cleanClause tailD
+      let subN? : Option Nat :=
+        if tClean.isEmpty then some 0
+        else if let some nStr := dropPrefixCI? tClean "minus " then parseNatWord? nStr
+        else none
+      if let some subN := subN? then
+        if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+          let (vDisc, ctx2) := ctx1.allocVar
+          let discI : Instruction := .moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard {}
+          let drawAmt : ValueExpr :=
+            if subN == 0 then .stepMetric .movedCount vDisc
+            else .binary .max (.const 0) (.binary .sub (.stepMetric .movedCount vDisc) (.const (Int.ofNat subN)))
+          let drawI : Instruction := .player (.drawCards who drawAmt)
+          return some (.bind vDisc discI drawI, false, { ctx2 with lastPlayer? := some who })
+  -- `Truth or Consequences`: `"each player secretly votes for <optA> or <optB>, then those votes are revealed"`
+  if let some voteTail := sl.dropPrefixLow? "each player secretly votes for " then
+    if let some optPair := dropSuffixCI? voteTail ", then those votes are revealed" then
+      if let some (optA, optB) := splitFirstUnquotedCI? optPair " or " then
+        let aL := lower (cleanClause optA)
+        let bL := lower (cleanClause optB)
+        if !aL.isEmpty && !bL.isEmpty && !aL.contains ' ' && !bL.contains ' ' &&
+            aL != "a" && aL != "an" && aL != "another" && aL != "up" then
+          return some (.player (.secretVoteCount aL bL), true, ctx)
   -- `Vexing Devil` standalone clause: `"any opponent may have <src> deal <amt> damage to them"`
   if let some vdRest := sl.dropPrefixLow? "any opponent may have " then
     if let some (srcStr, dmgTail) := splitFirstUnquotedCI? vdRest " deal " then

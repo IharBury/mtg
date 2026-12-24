@@ -314,7 +314,14 @@ theorem commanderColorIdentity_withKeyword_livingWeapon (commanders : Array Card
         acc.union (cardFullColorIdentity c)) := by
     funext acc c
     rw [cardFullColorIdentity_withKeyword_livingWeapon]
+  have hnone : ∀ (a : ColorSet) (b : Bool),
+      (have base := a; have hasChooseColor := b;
+       match hasChooseColor, (none : Option Color) with
+       | true, some c => base.insert c
+       | _, _ => base) = a := by
+    intro a b; cases b <;> rfl
   rw [hstep]
+  exact (hnone _ _).trans (hnone _ _).symm
 
 namespace Game
 
@@ -398,7 +405,8 @@ private def maskAddPlayerSpecLw (m : BatchEventMask) : PlayerEvent → BatchEven
   | .committedCrime .. | .becameMonarch .. | .coinFlipped ..
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .collectedEvidence .. | .gaveGift ..
-  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting .. =>
+  | .investigated .. | .wonClash .. | .discovered .. | .finishedVoting ..
+  | .planeswalked .. | .chaosEnsued .. | .rolledPlanarDie .. | .encounteredPhenomenon .. =>
     { m with hasPlayerAction := true }
   | .manaSpent .. => { m with hasManaSpent := true }
   | .dieRolled .. => { m with hasDieRoll := true }
@@ -2321,7 +2329,13 @@ theorem attachSourceTo_legal_records_attached_lw (g : Game) (src host : GameObje
     (hnoCraft : (((g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id
       (previous := src.attachedTo)
       (cause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)))).findObject?
-      src.id).getD src).status.craftedWith = #[]) :
+      src.id).getD src).status.craftedWith = #[])
+    (hnoStat :
+      let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
+      let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
+      let srcObj := (g1.findObject? src.id).getD src
+      let hostObj := (g1.findObject? host.id).getD host
+      (g1.logMsg s!"{g1.name srcObj} attaches to {g1.name hostObj}").staticAbilities srcObj = #[]) :
     g.attachSourceTo src host cause =
       let effCause := g.resolveOptionalCause cause (fallbackSrc := some src.id) (fallbackCtrl := g.controllerOf src)
       let g1 := g.record (GameEvent.attached g.turnNumber (g.snapshot src) host.id (previous := src.attachedTo) (cause := effCause))
@@ -2344,7 +2358,8 @@ theorem attachSourceTo_legal_records_attached_lw (g : Game) (src host : GameObje
           rw [h'] at h
           exact Bool.noConfusion h
       exact hne (by rw [hat, haid])
-  simp [hbeq, hlegal, hnoCraft]
+  dsimp only at hnoStat
+  simp [hbeq, hlegal, hnoCraft, hnoStat]
 
 /-- CR 701.3a / CR 702.92a: When `src` is not yet attached to any object (`src.attachedTo = none`,
 the standard case when an entering Equipment's Living weapon trigger attaches it to its freshly

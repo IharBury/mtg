@@ -228,7 +228,8 @@ def applyPlayerEvent (g : Game) (e : PlayerEvent) : Game :=
   | .manifestedDread .. | .schemeSetInMotion .. | .schemeAbandoned ..
   | .expended .. | .foraged .. | .gaveGift .. | .dieRolled .. | .collectedEvidence ..
   | .investigated .. | .wonClash .. | .discovered .. | .tokenReplacementUsed ..
-  | .lookedAt .. | .revealed .. | .searched .. | .finishedVoting .. => g
+  | .lookedAt .. | .revealed .. | .searched .. | .finishedVoting ..
+  | .planeswalked .. | .chaosEnsued .. | .rolledPlanarDie .. | .encounteredPhenomenon .. => g
 
 /-- Apply a `TriggerQueueEvent` to `g` (CR 603.2 / 603.3). -/
 def applyTriggerQueueEvent (g : Game) (e : TriggerQueueEvent) (evIdx? : Option Nat := none) : Game :=

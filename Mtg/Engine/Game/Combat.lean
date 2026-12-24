@@ -838,6 +838,26 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
       let obeyedTotal := obeyedCount + mustBlockBonus
       if obeyedTotal < maxObeyable then
         throw s!"Must satisfy as many blocking requirements as possible (CR 509.1c: obeyed {obeyedTotal} of {maxObeyable})"
+    -- CR 509.1c (Ace's Baseball Bat): attackers with `mustBeBlockedByMatching` must be blocked
+    -- by at least one matching creature if able.
+    for o in g.battlefield do
+      if o.status.attacking then
+        let defP := gBefore.defendingPlayerOf o
+        if defP == p || gBefore.areTeammates defP p then
+          let curBlockers := g.blockersOf o.id
+          for (reqCtrl, reqPred) in gBefore.mustBeBlockedByMatchingSpecs o do
+            let satisfied := curBlockers.any fun b => gBefore.evalStaticPredFull o reqCtrl b reqPred
+            if !satisfied then
+              let couldBlock := gBefore.battlefield.any fun b =>
+                b.isOnBattlefield && gBefore.isCreature b && !b.status.tapped &&
+                  b.status.blocking.isEmpty && gBefore.blockTaxForCreature b == 0 &&
+                  (gBefore.controlledBy b p ||
+                    gBefore.livingPlayers.any (fun m => gBefore.areTeammates p m.id && gBefore.controlledBy b m.id)) &&
+                  gBefore.evalStaticPredFull o reqCtrl b reqPred &&
+                  gBefore.canBlock b o &&
+                  (g.findObject? b.id).any (fun curB => curB.status.blocking.isEmpty)
+              if couldBlock then
+                throw s!"{g.name o} must be blocked by a matching creature if able (CR 509.1c)"
     let rest := g.blockersQueue.extract 1 g.blockersQueue.size
     if rest.isEmpty then
       for o in g.battlefield do

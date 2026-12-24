@@ -36,8 +36,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
   if !post.stillInGame controller then (w, fs)
   else if ab.isManaAbility &&
       (match matchedPat with
-       | .activateAbility _ _ (.tappedForMana _) _ _ _ _ => true
-       | .activateAbility _ _ .manaAbility _ _ _ _ => true
+       | .activateAbility _ _ (.tappedForMana _) _ _ _ _ _ => true
+       | .activateAbility _ _ .manaAbility _ _ _ _ _ => true
        | _ => false) then (w, fs)
   else if !whenConds.all (board.evalTriggerCondWithTargeting controller (some source) cause ·
       (some Game.spellCouldTargetPerm) (causeController := causeController)) then (w, fs)
@@ -801,8 +801,8 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
           let isTapForManaAtomic : Bool :=
             ab.isManaAbility &&
               (match atomicPat with
-               | .activateAbility _ _ (.tappedForMana _) _ _ _ _ => true
-               | .activateAbility _ _ .manaAbility _ _ _ _ => true
+               | .activateAbility _ _ (.tappedForMana _) _ _ _ _ _ => true
+               | .activateAbility _ _ .manaAbility _ _ _ _ _ => true
                | _ => false)
           if !isTapForManaAtomic && (!oneShot || !st.firedOnce) && patternCouldMatchMask mask atomicPat then
             let board : Game := if atomicPat.usesLookBack then pre else post
@@ -1058,7 +1058,9 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
         if !abs.isEmpty then
           let srcBc := srcBoard.baseCard src
           let isEmblem := src.zone == .command && srcBc.types.isEmpty
-          let isFaceUpScheme := src.zone == .command && !src.status.faceDown && srcBc.types.contains .scheme
+          let isFaceUpCommandCard :=
+            src.zone == .command && !src.status.faceDown &&
+              (srcBc.types.contains .scheme || srcBc.types.contains .plane || srcBc.types.contains .phenomenon)
           let srcZoneKind : ZoneKind := if isEmblem then .battlefield else src.zone.kind
           let mut seenAbCounts : Array (TriggeredAbility × Nat) := #[]
           for (ab, boundEnv, grantorId?) in abs do
@@ -1077,7 +1079,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
             if !ab.isManaSpentCastScry then
               let zoneOk :=
                 if fromDisc then ab.activeZones.contains .hand
-                else if isFaceUpScheme then
+                else if isFaceUpCommandCard then
                   ab.activeZones.contains .command || ab.activeZones.contains .battlefield
                 else ab.activeZones.contains srcZoneKind
               if zoneOk then

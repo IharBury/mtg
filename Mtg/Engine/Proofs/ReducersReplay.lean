@@ -941,7 +941,7 @@ private theorem applyTurnEvent_preserves (g : Game) (e : TurnEvent) :
   | turnBegan player extra => exact applyTurnBeganEvent_preserves g _ player extra
   | phaseBegan phase => exact applyPhaseBeganEvent_preserves g phase
   | extraTurnAdded player _ rule? => exact applyExtraTurnAddedEvent_preserves g _ player rule?
-  | turnEnded _ | departedTurnSkipped _ => exact PreservesStateInv.refl g
+  | turnEnded _ | departedTurnSkipped _ | turnOrderReversed => exact PreservesStateInv.refl g
   | stepBegan _ _ | stepEnded _ | phaseEnded _ | extraStepAdded _ _
   | dayNightChanged _ | extraPhaseAdded _ _ _ _ _ _ =>
     exact applyTurnStepPhaseMiscEvent_preserves g _

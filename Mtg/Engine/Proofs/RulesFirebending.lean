@@ -489,7 +489,9 @@ private def maskAddRuleSpecFb (m : BatchEventMask) : RulesEvent → BatchEventMa
   | .player (.committedCrime ..) | .player (.becameMonarch ..) | .player (.coinFlipped ..)
   | .player (.manifestedDread ..) | .player (.schemeSetInMotion ..) | .player (.schemeAbandoned ..)
   | .player (.expended ..) | .player (.foraged ..) | .player (.collectedEvidence ..) | .player (.gaveGift ..)
-  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) | .player (.finishedVoting ..) =>
+  | .player (.investigated ..) | .player (.wonClash ..) | .player (.discovered ..) | .player (.finishedVoting ..)
+  | .player (.planeswalked ..) | .player (.chaosEnsued ..)
+  | .player (.rolledPlanarDie ..) | .player (.encounteredPhenomenon ..) =>
     { m with hasPlayerAction := true }
   | .player (.manaSpent ..) => { m with hasManaSpent := true }
   | .player (.dieRolled ..) => { m with hasDieRoll := true }
@@ -2847,15 +2849,39 @@ private theorem mem_playersInOrderFrom_fb (g : Game) (start p : PlayerId)
   rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
   let n := g.players.size
   have hnPos : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) hp
-  let k := (p.idx + n - start.idx % n) % n
-  have hkLt : k < n := Nat.mod_lt _ hnPos
-  have hmod : (start.idx + k) % n = p.idx := by
+  let k :=
+    if g.turnOrderReversed then (start.idx % n + n - p.idx) % n
+    else (p.idx + n - start.idx % n) % n
+  have hkLt : k < n := by
+    dsimp only [k]; split <;> exact Nat.mod_lt _ hnPos
+  have hmod : (if g.turnOrderReversed = true then (start.idx + n - k) % n else (start.idx + k) % n) = p.idx := by
     have h1 : start.idx % n < n := Nat.mod_lt _ hnPos
-    dsimp only [k]
-    rw [Nat.add_mod, Nat.mod_mod, ← Nat.add_mod]
-    have hsum : start.idx + (p.idx + n - start.idx % n) = p.idx + n + n * (start.idx / n) := by
-      have := Nat.div_add_mod start.idx n; omega
-    rw [hsum, Nat.add_mul_mod_self_left, Nat.add_mod_right, Nat.mod_eq_of_lt hp]
+    by_cases hrev : g.turnOrderReversed = true
+    · simp only [hrev, ↓reduceIte]
+      have hkEq0 : k = (start.idx % n + n - p.idx) % n := by simp [k, hrev]
+      have hkLe : k ≤ n := Nat.le_of_lt hkLt
+      have hsum : start.idx + n - k = n * (start.idx / n) + (start.idx % n + n - k) := by
+        have := Nat.div_add_mod start.idx n; omega
+      rw [hsum, Nat.mul_add_mod_self_left]
+      by_cases hge : p.idx ≤ start.idx % n
+      · have hkEq : k = start.idx % n - p.idx := by
+          rw [hkEq0]
+          have : start.idx % n + n - p.idx = (start.idx % n - p.idx) + n := by omega
+          rw [this, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
+        have : start.idx % n + n - k = p.idx + n := by omega
+        rw [this, Nat.add_mod_right, Nat.mod_eq_of_lt hp]
+      · have hkEq : k = start.idx % n + n - p.idx := by
+          rw [hkEq0]
+          exact Nat.mod_eq_of_lt (by omega)
+        have : start.idx % n + n - k = p.idx := by omega
+        rw [this, Nat.mod_eq_of_lt hp]
+    · have hrevF : g.turnOrderReversed = false := Bool.eq_false_iff.mpr hrev
+      simp only [hrevF, Bool.false_eq_true, ↓reduceIte]
+      have hkEq0 : k = (p.idx + n - start.idx % n) % n := by simp [k, hrevF]
+      rw [hkEq0, Nat.add_mod, Nat.mod_mod, ← Nat.add_mod]
+      have hsum : start.idx + (p.idx + n - start.idx % n) = p.idx + n + n * (start.idx / n) := by
+        have := Nat.div_add_mod start.idx n; omega
+      rw [hsum, Nat.add_mul_mod_self_left, Nat.add_mod_right, Nat.mod_eq_of_lt hp]
   have hkMem : k ∈ List.range' 0
       (Std.Legacy.Range.size { start := 0, stop := n, step := 1, step_pos := by omega }) 1 := by
     rw [List.mem_range']
@@ -2864,18 +2890,24 @@ private theorem mem_playersInOrderFrom_fb (g : Game) (start p : PlayerId)
     exact hkLt
   refine list_forIn'_push_mem_hit_fb _ #[] _ ?_ k hkMem p ?_
   · intro j hj a
-    split
-    · exact ⟨a.push _, rfl, fun x hx => Array.mem_push.mpr (Or.inl hx)⟩
-    · exact ⟨a, rfl, fun x hx => hx⟩
+    by_cases helj : eligible (g.playerOf
+        ⟨if g.turnOrderReversed = true then (start.idx + g.players.size - j) % g.players.size
+         else (start.idx + j) % g.players.size⟩
+        (by split <;> exact Nat.mod_lt _ hnPos)) = true
+    · simp only [helj, ↓reduceIte]
+      exact ⟨a.push _, rfl, fun x hx => Array.mem_push.mpr (Or.inl hx)⟩
+    · simp only [helj]
+      exact ⟨a, rfl, fun x hx => hx⟩
   · intro a
-    have hel : eligible (g.playerOf ⟨(start.idx + k) % n⟩ (Nat.mod_lt _ hnPos)) = true := by
+    have hel : eligible (g.playerOf ⟨if g.turnOrderReversed = true then (start.idx + n - k) % n else (start.idx + k) % n⟩
+        (by split <;> exact Nat.mod_lt _ hnPos)) = true := by
       unfold Game.playerOf
       simp only [hmod]
       exact helig
     rw [hel]
     simp only [↓reduceIte]
-    refine ⟨a.push ⟨(start.idx + k) % n⟩, rfl, ?_⟩
-    have hpeq : (⟨(start.idx + k) % n⟩ : PlayerId) = p := by
+    refine ⟨a.push ⟨if g.turnOrderReversed = true then (start.idx + n - k) % n else (start.idx + k) % n⟩, rfl, ?_⟩
+    have hpeq : (⟨if g.turnOrderReversed = true then (start.idx + n - k) % n else (start.idx + k) % n⟩ : PlayerId) = p := by
       cases p with
       | mk idx => simp only [hmod]
     rw [hpeq]

@@ -215,6 +215,14 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             s!"{g.name moved} becomes plotted"
         else g
       let g :=
+        if mods.becomesForetold && !moved.printed.isToken && !moved.isCopy then
+          let foreteller := moved.owner
+          let g := g.changeObject moved.id (.faceDown true)
+          let g := g.changeObject moved.id (.foretoldTurn (some g.turnNumber))
+          let g := g.changeObject moved.id (.foretoldBy (some foreteller))
+          g.logMsg s!"{g.playerName foreteller} foretells a card face down (CR 702.143)"
+        else g
+      let g :=
         if mods.controllerMayLookAt && moved.status.faceDown then
           (g.record (GameEvent.lookedAt g.turnNumber ctx.controller #[moved.id] (cause := some cause))).logMsg
             s!"{g.playerName ctx.controller} looks at the face-down exiled card"
@@ -290,6 +298,7 @@ def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
   if mods.enterAsCloak then em := em.push .cloak
   if mods.enterFaceDown then em := em.push .faceDown
   if mods.enterFaceDownAsForestLand then em := em.push .faceDownForest
+  if mods.enterFaceDownAsCyberman then em := em.push .faceDownCyberman
   if mods.assimilateOnEnter then em := em.push .assimilate
   if mods.enterAsPredefined? == some .treasure then em := em.push .onlyTreasureArtifact
   if let some tm := mods.enterTypeMod? then
@@ -311,7 +320,7 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
     mods.goaded || mods.attachTo?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
-    mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand ||
+    mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand || mods.enterFaceDownAsCyberman ||
     mods.attacking || mods.blocking?.isSome || mods.enterTappedAndAttackingIf?.isSome ||
     mods.mayTransformOnEnter || mods.enterTransformed
 
@@ -832,7 +841,9 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     if o.zone == .stack then (g.returnStackSpell o.id, none)
     else (g.returnToHand o.id dstP (cause := some cause), none)
   | .exile, _ =>
-    if mods.exileUntilSourceLeaves then
+    if o.isOnBattlefield && g.cantSacrificeOrExileFromOwnTriggers ((g.controllerOf o).getD o.owner) o then
+      (g.logMsg s!"{oName} can't be exiled by that triggered ability", none)
+    else if mods.exileUntilSourceLeaves then
       let hasSource := (ctx.sourceId.bind g.findObject?).any (·.isOnBattlefield)
       if !hasSource then
         (g.logMsg "The source has left the battlefield. Nothing is exiled.", none)

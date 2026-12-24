@@ -2847,7 +2847,8 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
     (hnoBack : rep.dealBackSpecs = #[])
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
-    (hnoSplitRedir : rep.splitRedirectSpecs = #[]) :
+    (hnoSplitRedir : rep.splitRedirectSpecs = #[])
+    (hnoShuf : rep.shuffleCreatureTargets = #[] := by rfl) :
     let srcSnap := (source.map g.refreshOrKeepDamageSnapshot)
       |>.orElse (fun _ => sourceObj.map g.snapshotDamageSource)
       |>.orElse (fun _ => g.resolvingDamageSourceEvent?)
@@ -2865,7 +2866,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
     hredir, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons, hnoConsRedir,
-    hnoSplitRedir, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack,
+    hnoSplitRedir, hnoShuf, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack,
     Bool.and_true, decide_true]
 
 /-- CR 702.64a / CR 615.6 / CR 120.3c–e,h / CR 702.2b / CR 702.80a / CR 702.90c: When

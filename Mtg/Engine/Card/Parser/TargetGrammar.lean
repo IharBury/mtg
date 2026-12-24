@@ -427,6 +427,9 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot TargetDomain.spellOrCreature qCount qXBound?)
     if atLow == "spell or permanent" || atLow == "spells or permanents" then
       return some (mkSlot (.anyOf #[.object .stack .isSpell, .object .battlefield .anyObject]) qCount qXBound?)
+    if atLow == "permanent or suspended card" || atLow == "permanents or suspended cards" ||
+        atLow == "permanent or suspended card in exile" then
+      return some (mkSlot (.anyOf #[.object .battlefield .anyObject, .object .exile (.all #[.isKind .suspended, .isKind .card])]) qCount qXBound?)
     if atLow == "spell or nonland permanent" || atLow == "spells or nonland permanents" then
       return some (mkSlot (.anyOf #[.object .stack .isSpell, .object .battlefield (.not (.hasType .land))]) qCount qXBound?)
     if atLow == "spell or nonland permanent an opponent controls" ||

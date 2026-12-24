@@ -175,8 +175,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.enterAsEnchantStep cardId dstP slot mods cause (some ids)))
     | .ext (.collectEvidenceXStep payer onYes onNo cause cx _) =>
       some (.ext (.collectEvidenceXStep payer onYes onNo cause cx (some ids)))
-    | .willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ =>
-      some (.willOfTheCouncilVote cands cur rem votes cause ids[0]? secret upToOne destroyInstead ids.isEmpty)
+    | .willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ curOpt =>
+      some (.willOfTheCouncilVote cands cur rem votes cause ids[0]? secret upToOne destroyInstead ids.isEmpty curOpt)
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -186,8 +186,8 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.chooseBranch branches isLib (some idx) recUnused)
     | .afterLibraryTopBottom oid whose topPos verb mods cause _ =>
       some (.afterLibraryTopBottom oid whose topPos verb mods cause (some idx))
-    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote maj secret =>
-      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched isVote maj secret)
+    | .councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote maj secret curOpt deliv =>
+      some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB (some idx) batched isVote maj secret curOpt deliv)
     | .afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause _ =>
       some (.afterFaceDownFaceUpPileChoice ctrl fd fu cd ocp ord cause (some idx))
     | .afterLilianaChoosePile victim p1 p2 cause _ =>
@@ -297,6 +297,8 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       rolledSixCount := max prev.rolledSixCount ov.rolledSixCount
       matchingManaValueCount := max prev.matchingManaValueCount ov.matchingManaValueCount
       headsCount := max prev.headsCount ov.headsCount
+      optACount := max prev.optACount ov.optACount
+      optBCount := max prev.optBCount ov.optBCount
       secondaryPlayers := if ov.secondaryPlayers.isEmpty then prev.secondaryPlayers else ov.secondaryPlayers
       clashWon := prev.clashWon || ov.clashWon
       controllerLifeLost := if ov.controllerLifeLost == 0 then prev.controllerLifeLost else ov.controllerLifeLost }
@@ -521,9 +523,11 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.learnStep q idx ph db dl cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.learnStep q idx ph db dl cause (some #[]))) }
-      | some (.willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _) =>
+      | some (.willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ curOpt) =>
+        let cur' := if departingPlayer?.isSome && cur == departingPlayer? then none else cur
+        let livingRem := rem.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
         g.updateTopInterp { st with
-          stack := st.stack.pop.push (.willOfTheCouncilVote cands cur rem votes cause none secret upToOne destroyInstead true) }
+          stack := st.stack.pop.push (.willOfTheCouncilVote cands cur' livingRem votes cause none secret upToOne destroyInstead true curOpt) }
       | some (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause (some #[]))) }
@@ -552,12 +556,12 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         let livingCh := ch.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.collectPlayersChoice mode cur' livingRest livingCh (some #[]) (some false)) }
-      | some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote maj secret) =>
+      | some (.councilsDilemmaVote v optA optB onA onB cur rem vA vB _ batched isVote maj secret curOpt deliv) =>
         let cur' := if departingPlayer?.isSome && cur == departingPlayer? then none else cur
-        let livingRem := rem.filter fun pid => departingPlayer? != some pid && g.stillInGame pid
-        let choice? := if cur'.isSome then some 0 else none
+        let livingRem := rem.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
+        let choice? := if cur'.isSome then some (if curOpt then 2 else 0) else none
         g.updateTopInterp { st with
-          stack := st.stack.pop.push (.councilsDilemmaVote v optA optB onA onB cur' livingRem vA vB choice? batched isVote maj secret) }
+          stack := st.stack.pop.push (.councilsDilemmaVote v optA optB onA onB cur' livingRem vA vB choice? batched isVote maj secret curOpt deliv) }
       | some (.afterExileAsManyAsYouChoose p ex cause pt? _) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.afterExileAsManyAsYouChoose p ex cause pt? (some false)) }

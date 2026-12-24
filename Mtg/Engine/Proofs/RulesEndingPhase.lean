@@ -3108,7 +3108,8 @@ private theorem finishSbaSweep_empty_noop (g : Game)
     fun _ => rfl
   unfold finishSbaSweep
   simp only [Id.run, Pure.pure, Bind.bind, Bool.true_or, ↓reduceIte,
-    hst1, hst2, hst3, hst4, hst5, Bool.false_eq_true, Array.size_empty, hfm,
+    hst1, hst2, hst3, hst4, hst5, Bool.false_eq_true, Array.size_empty, Array.isEmpty_empty,
+    Bool.not_true, Bool.false_and, hfm,
     range_zero_forIn_id, array_empty_forIn_id, hfin]
 
 private theorem withBatchCoreReturn_none_sbaChecked {α : Type} (g : Game)
@@ -3285,8 +3286,8 @@ private theorem runSingleSbaPass_emptyBoard_twoPlayer (g : Game)
     have hwm0 : g0.worldRuleMoves #[] = #[] := by
       unfold worldRuleMoves worldRuleVictims worldPermanents
       simp
-    simp only [hbf0, hobj0, Array.map_empty, Array.filterMap_empty, Array.foldl_empty,
-      Array.empty_append, legendRuleGroups_some_empty, hwm0, Id.run, Pure.pure, Bind.bind,
+    simp only [hbf0, hobj0, hcmd0, Array.map_empty, Array.filterMap_empty, Array.foldl_empty,
+      Array.empty_append, Array.isEmpty_empty, legendRuleGroups_some_empty, hwm0, Id.run, Pure.pure, Bind.bind,
       array_empty_forIn_id, hsb, hsg, hsye0, hloss0, hfin0, hne0, Bool.false_eq_true, ↓reduceIte]
     rw [finishSbaSweep_empty_noop g0 hfin1, hchg0]
 

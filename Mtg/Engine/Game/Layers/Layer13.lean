@@ -263,6 +263,9 @@ def copiableValuesWithTs (g : Game) (o : GameObject) : CardDef × (Nat × Nat) :
     let fdCard : CardDef :=
       if o.status.faceDownForest then
         { name := "", types := #[.land], subtypes := #[.forest] }
+      else if o.status.faceDownCyberman then
+        { name := "", types := #[.artifact, .creature], subtypes := #[CardSubtype.ofName "Cyberman"],
+          power := some (.fixed 2), toughness := some (.fixed 2) }
       else
         { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
           keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
@@ -279,6 +282,9 @@ def copiableValues (g : Game) (o : GameObject) : CardDef :=
   if isFaceDownMasked o then
     if o.status.faceDownForest then
       { name := "", types := #[.land], subtypes := #[.forest] }
+    else if o.status.faceDownCyberman then
+      { name := "", types := #[.artifact, .creature], subtypes := #[CardSubtype.ofName "Cyberman"],
+        power := some (.fixed 2), toughness := some (.fixed 2) }
     else
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
@@ -365,13 +371,19 @@ def objectNames (g : Game) (o : GameObject) : Array String :=
       if primary.isEmpty then extra else #[primary] ++ extra
 
 /-- Whether a command-zone object `o` with base card `bc` functions as an active static/trigger
-source in the command zone: either an emblem (`bc.types.isEmpty`, CR 114.4) or a face-up
-Archenemy scheme (`!o.status.faceDown && bc.types.contains .scheme`, CR 314.2 / 314.5). -/
+source in the command zone: an emblem (`bc.types.isEmpty`, CR 114.4), a face-up
+Archenemy scheme (`!o.status.faceDown && bc.types.contains .scheme`, CR 314.2 / 314.5),
+a face-up Planechase plane (`!o.status.faceDown && bc.types.contains .plane`, CR 311.2 / 901.6),
+or a face-up Planechase phenomenon (`!o.status.faceDown && bc.types.contains .phenomenon`,
+CR 312.5 / 901.6). -/
 @[inline] def isCommandActiveCard (o : GameObject) (bc : CardDef) : Bool :=
-  bc.types.isEmpty || (!o.status.faceDown && bc.types.contains .scheme)
+  bc.types.isEmpty ||
+    (!o.status.faceDown &&
+      (bc.types.contains .scheme || bc.types.contains .plane || bc.types.contains .phenomenon))
 
-/-- All phased-in battlefield permanents plus active command-zone emblems (CR 114.4)
-and face-up Archenemy schemes (CR 314.2 / 314.5). -/
+/-- All phased-in battlefield permanents plus active command-zone emblems (CR 114.4),
+face-up Archenemy schemes (CR 314.2 / 314.5), and face-up Planechase planes and
+phenomena (CR 311.2 / 312.5 / 901.6). -/
 def battlefieldAndEmblems (g : Game) : Array GameObject :=
   let bf := g.battlefield
   let cmds := g.zoneObjects .command
@@ -412,6 +424,13 @@ private def layer3SetName? (g : Game) (o : GameObject) : Option String :=
                     best := match best with
                       | none => some (ts, nm)
                       | some (bts, _) => if ts.1 > bts.1 || (ts.1 == bts.1 && ts.2 >= bts.2) then some (ts, nm) else best
+                  | .setChosenCardName =>
+                    if let some nm := att.status.chosenName then
+                      if !nm.isEmpty then
+                        let ts := g.attachmentTimestamp att o.id
+                        best := match best with
+                          | none => some (ts, nm)
+                          | some (bts, _) => if ts.1 > bts.1 || (ts.1 == bts.1 && ts.2 >= bts.2) then some (ts, nm) else best
                   | _ => pure ()
             | _ => pure ()
     return best.map Prod.snd

@@ -65,7 +65,7 @@ private def untilBodyVerbSeps : Array (String × String) := #[
   (" becomes ", "becomes"), (" become ", "become"), (" gets ", "gets"), (" get ", "get"),
   (" gains ", "gains"), (" gain ", "gain"), (" has ", "has"), (" have ", "have"),
   (" loses ", "loses"), (" lose ", "lose"), (" attacks ", "attacks"), (" attack ", "attack"),
-  (" must ", "must")
+  (" can't ", "can't"), (" must ", "must")
 ]
 
 private def subjectContModVerbSeps : Array (String × String) := #[
@@ -76,6 +76,7 @@ private def subjectContModVerbSeps : Array (String × String) := #[
   (" has ", "has"), (" have ", "have"), (" can't ", "can't"), (" doesn't ", "doesn't"),
   (" don't ", "don't"), (" attacks ", "attacks"), (" blocks ", "blocks"), (" block ", "block"),
   (" assigns ", "assigns"), (" assign ", "assign"), (" must ", "must"),
+  (" isn't ", "isn't"), (" aren't ", "aren't"),
   (" is ", "is"), (" are ", "are")
 ]
 
@@ -104,6 +105,17 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
       if let some kw := parseKeywordAbility kwPart then
         let pred := parseSpellRulePred spellPart
         return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.grantKeywordToSpells .you pred kw true))), false, ctx)
+    if let some (spellPart, kwPart) := (ncSl.splitFirstLow? " they cast this turn has ").orElse
+        (fun _ => (ncSl.splitFirstLow? " they cast has ").orElse
+          (fun _ => (ncSl.splitFirstLow? " that player casts this turn has ").orElse
+            (fun _ => ncSl.splitFirstLow? " that player casts has "))) then
+      if let some kw := parseKeywordAbility kwPart then
+        let pred := parseSpellRulePred spellPart
+        let who : PlayerFilter :=
+          match ctx.lastPlayer? with
+          | some p => .ofExpr p
+          | none => .thatPlayer
+        return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.play (.grantKeywordToSpells who pred kw true))), false, ctx)
     if let some spellPart := (ncSl.dropSuffixLow? " you cast this turn can be cast as though it had flash").orElse
         (fun _ => (ncSl.dropSuffixLow? " you cast can be cast as though it had flash").orElse
           (fun _ => (ncSl.dropSuffixLow? " you play this turn can be played as though it had flash").orElse
@@ -195,6 +207,18 @@ def parseLeadingSpellRule? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlic
         | some mc => ValueExpr.const (Int.ofNat mc.genericCount)
         | none => (parseValueWithCtx ctx amtStr).getD (.const 1)
       return some (.installEffect (.applyRule .untilEndOfTurn (.costMod (.spells .you pred none none #[.battlefield]) (.reduceGeneric amt) false)), false, ctx)
+  -- `The Dining Car`: `"activated abilities of <pred> cost {2} less to activate this turn"`
+  if let some actRest := sl.dropPrefixLow? "activated abilities of " then
+    let (actCore, dur?) := peelTrailingDuration actRest (some ctx)
+    if let some (srcStr, costPart) := splitFirstUnquotedCI? actCore " cost " then
+      if let some amtStr := (dropSuffixCI? costPart " less to activate").orElse
+          (fun _ => dropSuffixCI? costPart " less to cast") then
+        if let some np := parseNounPhrase srcStr then
+          let amt := match parseManaCost? amtStr with
+            | some mc => ValueExpr.const (Int.ofNat mc.genericCount)
+            | none => (parseValueWithCtx ctx amtStr).getD (.const 1)
+          return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn)
+            (.costMod (.abilities .any none np.filter none none false) (.reduceGeneric amt) false)), false, ctx)
   let (slCore, durTrail?) := peelTrailingDuration sl.orig (some ctx)
   if let some dur := durTrail? then
     let cSl := LowerSlice.of slCore
@@ -460,6 +484,39 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
               return some (.installEffect (.applyContinuous dur obj (.replaceSubtypeText (.literal fromSub) toRef)), false, ctx1)
   if low == "players can't cast spells this turn" || low == "players can't cast spells until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantCastSpells .any .anyObject))), false, ctx)
+  if low == "players gain hexproof until end of turn" || low == "players gain hexproof this turn" ||
+      low == "each player gains hexproof until end of turn" || low == "each player gains hexproof this turn" ||
+      low == "players have hexproof until end of turn" ||
+      low == "a player has hexproof until end of turn" || low == "a player has hexproof this turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.player (.hexproof .any none))), false, ctx)
+  if low == "players can't lose life this turn and players can't lose the game or win the game this turn" ||
+      low == "players can't lose life this turn and players can't win or lose the game this turn" then
+    return some (.seq #[
+      .installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseLife .any))),
+      .installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseGame .any))),
+      .installEffect (.applyRule .untilEndOfTurn (.player (.cantWinGame .any)))
+    ], false, ctx)
+  if low == "players can't lose life this turn" || low == "players can't lose life until end of turn" ||
+      low == "each player can't lose life this turn" || low == "each player can't lose life until end of turn" ||
+      low == "a player can't lose life this turn" || low == "a player can't lose life until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseLife .any))), false, ctx)
+  if low == "players can't lose the game or win the game this turn" ||
+      low == "players can't win or lose the game this turn" then
+    return some (.seq #[
+      .installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseGame .any))),
+      .installEffect (.applyRule .untilEndOfTurn (.player (.cantWinGame .any)))
+    ], false, ctx)
+  if low == "players can't lose the game this turn" || low == "players can't lose the game until end of turn" ||
+      low == "each player can't lose the game this turn" || low == "each player can't lose the game until end of turn" ||
+      low == "a player can't lose the game this turn" || low == "a player can't lose the game until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseGame .any))), false, ctx)
+  if low == "players can't win the game this turn" || low == "players can't win the game until end of turn" ||
+      low == "each player can't win the game this turn" || low == "each player can't win the game until end of turn" ||
+      low == "a player can't win the game this turn" || low == "a player can't win the game until end of turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.player (.cantWinGame .any))), false, ctx)
+  if low == "cards can't enter from exile this turn" || low == "cards can't enter from exile until end of turn" ||
+      low == "cards can't enter from exile" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.game (.cantEnterFromZones .anyObject #[.exile]))), false, ctx)
   if low == "damage can't be prevented this turn" || low == "damage can't be prevented until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.game .damageCantBePrevented)), false, ctx)
   if low.startsWith "damage that would be dealt by this " &&
@@ -873,6 +930,28 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     let (_, dur?) := peelTrailingDuration ("x " ++ untapTail) (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.applyRule (.game (.cantBecomeUntapped .self)))), false, ctx1)
+  if let some (objStr, phaseTail) := sl.splitFirstLow? " can't phase in" then
+    let (_, dur?) := peelTrailingDuration ("x " ++ phaseTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let pred : ObjectPred :=
+        match obj with
+        | .target i => .sameAs (.target i)
+        | .stepObjects v => .sameAs (.stepVar v)
+        | .this => .sameAs .this
+        | .inZones _ p => p
+        | .allTargets => .sameAs (.target 0)
+        | _ => .sameAs .triggerSubject
+      return some (.installEffect (.applyRule (dur?.getD .untilEndOfTurn) (.game (.cantPhaseIn { zones := .battlefield, pred }))), false, ctx1)
+  if let some (objStr, cowTail) := (sl.splitFirstLow? " can't block this turn and becomes ").orElse
+      (fun _ => sl.splitFirstLow? " can't block and becomes ") then
+    let (bodyCore, dur?) := peelTrailingDuration cowTail (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let bodyMod? :=
+        (parseContinuousMod? qp ctx1 ("becomes " ++ bodyCore)).orElse fun _ =>
+          parseContinuousMod? qp ctx1 ("becomes a " ++ bodyCore)
+      if let some (cm, ctx2) := bodyMod? then
+        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj
+          (.all #[.applyRule (.combat (.cantBlock .self none)), cm])), false, ctx2)
   if let some (objStr, _) := (sl.splitFirstLow? " doesn't untap during its controller's next untap step").orElse
       (fun _ => (sl.splitFirstLow? " don't untap during their controllers' next untap steps").orElse
         (fun _ => sl.splitFirstLow? " don't untap during their controller's next untap step")) then

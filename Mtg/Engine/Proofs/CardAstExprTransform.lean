@@ -56,7 +56,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn
-  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice => unfold mapPlayerPred; rfl
+  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice | .lastChoseAnchor _ => unfold mapPlayerPred; rfl
   | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .wasDealtDamageThisTurn _ sp? _ =>
     unfold mapPlayerPred
@@ -103,6 +103,7 @@ theorem id_mapPlayerExpr (pe : PlayerExpr) :
   | .controllerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .ownerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .playerToRight who => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
+  | .playerToLeft who => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .matching _ pred => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerPred pred]
   | .chosenBy ch _ flt =>
     unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerExpr ch, id_mapPlayerFilter flt]
@@ -112,7 +113,7 @@ termination_by sizeOf pe
 theorem id_mapCombatRolePred (r : CombatRolePred) :
     ({} : ExprTransform).mapCombatRolePred r = r := by
   match r with
-  | .attacking | .attackingAlone | .blocking | .blocked | .unblocked => unfold mapCombatRolePred; rfl
+  | .attacking | .attackingAlone | .blocking | .blockingAlone | .blocked | .unblocked => unfold mapCombatRolePred; rfl
   | .attackingPlayer who => unfold mapCombatRolePred; rw [id_mapPlayerExpr who]
   | .attackingPlayerOrPlaneswalker who => unfold mapCombatRolePred; rw [id_mapPlayerExpr who]
   | .blockingObject atk => unfold mapCombatRolePred; rw [id_mapObjectExpr atk]
@@ -130,7 +131,7 @@ termination_by sizeOf e
 theorem id_mapRecipientFilter (rf : RecipientFilter) :
     ({} : ExprTransform).mapRecipientFilter rf = rf := by
   match rf with
-  | .any => unfold mapRecipientFilter; rfl
+  | .any | .ownerOfSource => unfold mapRecipientFilter; rfl
   | .player pf => unfold mapRecipientFilter; rw [id_mapPlayerFilter pf]
   | .object of => unfold mapRecipientFilter; rw [id_mapObjectFilter of]
   | .playerOrObject pf of =>
@@ -291,6 +292,7 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     · rename_i pf _ _; rw [id_mapPlayerFilter pf]
     · rename_i recObj byP _ _; rw [id_mapObjectExpr recObj, id_mapPlayerExpr byP]
     · rename_i pf sp _ _ _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred sp]
+    · rename_i pred _ _; rw [id_mapObjectPred pred]
     · rename_i _ a b _ _; rw [id_mapValueExpr a, id_mapValueExpr b]
     · exact id_mapValueExprLeaf _
 termination_by sizeOf ve

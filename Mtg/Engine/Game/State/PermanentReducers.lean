@@ -100,6 +100,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
           phasedWith := none
           phasedOutController := none
           phasedOutEventIdx := none
+          phasedOutUntilSourceLeaves := none
           bestowed := bestowed' } } hi rfl rfl
     | none => g
   | _ => g
@@ -140,7 +141,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
         else o.mergedUnder
       g.setObjectAt i { o with
         mergedUnder := mergedUnder'
-        status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } } hi rfl rfl
+        status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownCyberman := false, faceDownWard := false } } hi rfl rfl
     | none => g
   | .turnedFaceDown object =>
     match h : findEventObjectIdx? g object.id with
@@ -159,6 +160,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
           faceDown := true
           manifested := false
           faceDownForest := false
+          faceDownCyberman := false
           faceDownWard := false
           transformed := false } } hi rfl rfl
     | none => g

@@ -101,6 +101,8 @@ inductive PlayerPred where
   /-- In the triggering vote event (`triggerVotes`), this player cast at least one vote for
   a choice that you did not vote for (CR 701.38 / Erestor of the Council ruling 13112). -/
   | votedAgainstYourChoice
+  /-- Player's last chosen named anchor equals `anchor` (Two Streams Facility). -/
+  | lastChoseAnchor (anchor : String)
 
 /-- Pure expression evaluating to zero, one, or more players (14 constructors). -/
 inductive PlayerExpr where
@@ -113,6 +115,9 @@ inductive PlayerExpr where
   /-- The living player immediately to the right of `of` (previous in clockwise turn order;
   CR 800.5 / Hithlain Rope rulings 13166, 13168). -/
   | playerToRight (of : PlayerExpr)
+  /-- The living player immediately to the left of `of` (next in clockwise turn order;
+  CR 800.5 / Bowie Base One, Caught in a Parallel Universe). -/
+  | playerToLeft (of : PlayerExpr)
   | target (slot : Nat := 0)
   /-- All announced player targets across slots (e.g. Officious Interrogation). -/
   | allTargets
@@ -135,6 +140,7 @@ inductive CombatRolePred where
   | attackingPlayerOrPlaneswalker (who : PlayerExpr)
   | attackingAlone
   | blocking
+  | blockingAlone
   | blockingObject (attacker : ObjectExpr)
   | blockedByObject (blocker : ObjectExpr)
   | blocked
@@ -152,6 +158,8 @@ inductive RecipientFilter where
   | player (filter : PlayerFilter)
   | object (filter : ObjectFilter)
   | playerOrObject (player : PlayerFilter) (object : ObjectFilter)
+  /-- The owner of the damage source (e.g. The Beast, Deathless Prince: "deals combat damage to its owner"). -/
+  | ownerOfSource
   | any
 
 /-- Owner filter for owned zones (`library`, `hand`, `graveyard`, `outside`; CR 400.1). -/
@@ -361,7 +369,7 @@ inductive ValueExpr where
   | colorCountAmong (objs : ObjectExpr)
   | playerMetric (metric : PlayerMetric) (who : PlayerExpr)
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
-  | manaSymbols (colors : ColorSet) (objs : ObjectExpr)
+  | manaSymbols (colors : ColorSet) (objs : ObjectExpr) (fromStepColor? : Option VarId := none)
   | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false) (fromArtifactOnly : Bool := false)
       (fromSubtype? : Option SubtypeRef := none)
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
@@ -404,6 +412,8 @@ inductive ValueExpr where
   at the time the damage was dealt whose LKI characteristics matched `sourcePred` (CR 120 / Temple of Power). -/
   | damageDealtBySourcesThisTurn (who : PlayerFilter) (sourcePred : ObjectPred)
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
+  /-- Sum of LKI powers of all creatures matching `pred` that died this turn (CR 700.4 / Genesis of the Daleks). -/
+  | sumPowerDiedThisTurn (pred : ObjectPred)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -573,6 +583,7 @@ inductive DurationExpr where
   | whilePlayerHasCounter (who : PlayerExpr) (kind : CounterKind)
   | whileInZone (obj : ObjectExpr) (zone : ZoneKind)
   | whileTapped (obj : ObjectExpr)
+  | whileFaceUp (obj : ObjectExpr)
   | untilAnotherExiledWith (source : ObjectExpr)
   /-- Lasts for as long as `who` is the monarch (CR 726, e.g. Garland, Royal Kidnapper). -/
   | whilePlayerIsMonarch (who : PlayerExpr)

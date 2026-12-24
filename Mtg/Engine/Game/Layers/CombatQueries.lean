@@ -382,6 +382,72 @@ def mustBeBlockedIfAble (g : Game) (o : GameObject) : Bool :=
     | .combat (.mustBeBlockedIfAble rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
+/-- Whether `o` must be blocked by a creature matching `pred` (for each matching
+requirement, returns `(controller, blockerPred)` — CR 509.1c, e.g. Ace's Baseball Bat). -/
+def mustBeBlockedByMatchingSpecs (g : Game) (o : GameObject) :
+    Array (PlayerId × ObjectPred) := Id.run do
+  let mut out : Array (PlayerId × ObjectPred) := #[]
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.mustBeBlockedByMatching oid ctrl pred) d =>
+      if oid == o.id && g.durationActive d then
+        out := out.push (ctrl, pred)
+    | _ => pure ()
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rm =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for r in rm.flatten do
+            match r with
+            | .combat (.mustBeBlockedByMatching rs pred) =>
+              if g.ruleScopeMatches src srcCtrl o none rs then
+                out := out.push (srcCtrl, pred)
+            | _ => pure ()
+      | .continuous cond? scope mod =>
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          for m in mod.flatten do
+            match m with
+            | .applyRule rm =>
+              for r in rm.flatten do
+                match r with
+                | .combat (.mustBeBlockedByMatching rs pred) =>
+                  if g.ruleScopeMatches src srcCtrl o (some scope) rs then
+                    out := out.push (srcCtrl, pred)
+                | _ => pure ()
+            | _ => pure ()
+      | _ => pure ()
+  return out
+
+/-- Whether `o` can't be blocked unless it's attacking its owner or a permanent its owner controls
+(CR 509.1b / Become the Pilot). -/
+def cantBeBlockedUnlessAttackingOwner (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.cantBeBlockedUnlessAttackingOwner oid) d => oid == o.id && g.durationActive d
+    | _ => false) ||
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.cantBeBlockedUnlessAttackingOwner rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
+    | _ => false
+
+/-- Whether `o` can't become tapped unless it's being declared as an attacker (Ood Sphere). -/
+def cantBecomeTappedExceptAttacking (g : Game) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.cantBecomeTappedExceptAttacking oid) d => oid == o.id && g.durationActive d
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .game (.cantBecomeTappedExceptAttacking sc) =>
+            g.matchesStaticScopeFull src srcCtrl o sc
+          | _ => false
+
 /-- Whether `o` must be blocked by all creatures able to block it (CR 509.1c,
 e.g. Taunting Challenge, Lure). -/
 def mustBeBlockedByAll (g : Game) (o : GameObject) : Bool :=
@@ -421,6 +487,8 @@ def playerCantAttackTarget (g : Game) (attacker defender : PlayerId)
     | .playerRule q (.cantAttackPlayer tgt?) d =>
       q == attacker && g.durationActive d &&
         (tgt?.isNone || (!isPlaneswalker && tgt? == some defender))
+    | .playerRule q (.cantAttackPlayerAndPermanents prot) d =>
+      q == attacker && prot == defender && g.durationActive d
     | _ => false) ||
   g.battlefield.any (fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
@@ -800,23 +868,27 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? _ fromZone?) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? _ fromZone? notFromZone? costEqualManaCost) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
               let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
-              let zoneOk := fromZone?.all fun zk =>
-                spell.zone.kind == zk ||
-                  (spell.zone == .stack &&
-                    (g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.original.zone.kind == zk) ||
-                      (!spell.isCopy && !GameEvent.isUncastStackCopy g.events spell.id &&
-                        g.events.any fun e =>
-                          match e.change with
-                          | .rules (.cast (.spellCast s _ fromZ)) =>
-                            s.id == some spell.id && fromZ.kind == zk
-                          | .rules (.cast (.proposed obj _ fromZ _)) =>
-                            obj == spell.id && fromZ.kind == zk
-                          | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
-                            after.id == some spell.id && fromZ.kind == zk
-                          | _ => false)))
+              let spellFromZoneKind? : Option ZoneKind :=
+                if spell.zone != .stack then some spell.zone.kind
+                else if let some prop := g.proposedSpell.filter (·.spellId == spell.id) then
+                  some prop.original.zone.kind
+                else if !spell.isCopy && !GameEvent.isUncastStackCopy g.events spell.id then
+                  g.events.findSomeRev? fun e =>
+                    match e.change with
+                    | .rules (.cast (.spellCast s _ fromZ)) =>
+                      if s.id == some spell.id then some fromZ.kind else none
+                    | .rules (.cast (.proposed obj _ fromZ _)) =>
+                      if obj == spell.id then some fromZ.kind else none
+                    | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
+                      if after.id == some spell.id then some fromZ.kind else none
+                    | _ => none
+                else none
+              let zoneOk :=
+                fromZone?.all (fun zk => spellFromZoneKind? == some zk) &&
+                notFromZone?.all (fun zk => spellFromZoneKind?.any (· != zk))
               if turnOk && manaOk && zoneOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
                 let nthOk :=
@@ -829,11 +901,13 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
                       let mut cnt : Nat := 0
                       for h : i in [lo:hi'] do
                         match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))).change with
-                        | .rules (.cast (.spellCast eo q _)) =>
+                        | .rules (.cast (.spellCast eo q fromZ)) =>
                           if eo.id == some spell.id then break
                           if q == p &&
                               !(eo.name.isEmpty && !eo.faceDown) &&
-                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) then
+                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) &&
+                              fromZone?.all (· == fromZ.kind) &&
+                              notFromZone?.all (· != fromZ.kind) then
                             let prevObj := lkiEventObjectAsGameObject eo
                             if g.evalStaticPredFull src srcCtrl prevObj spellPred &&
                                 manaSpentPred?.all (spellMatchesManaSpentPred g prevObj) then
@@ -842,7 +916,14 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
                       return cnt
                     prevCnt + 1 == n
                 if nthOk then
-                  out := out.push kw
+                  let effKw :=
+                    if costEqualManaCost then
+                      let rawMc := (g.baseCard spell).manaCost
+                      match kw with
+                      | .replicate _ => .replicate (CostSpec.ofMana rawMc)
+                      | other => other
+                    else kw
+                  out := out.push effKw
             | .play (.grantEmerge who spellPred fromQuality? fixedCost?) =>
               if g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
@@ -870,23 +951,27 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? gainAsYouCast fromZone?) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? gainAsYouCast fromZone? notFromZone? costEqualManaCost) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
               let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
-              let zoneOk := fromZone?.all fun zk =>
-                spell.zone.kind == zk ||
-                  (spell.zone == .stack &&
-                    (g.proposedSpell.any (fun prop => prop.spellId == spell.id && prop.original.zone.kind == zk) ||
-                      (!spell.isCopy && !GameEvent.isUncastStackCopy g.events spell.id &&
-                        g.events.any fun e =>
-                          match e.change with
-                          | .rules (.cast (.spellCast s _ fromZ)) =>
-                            s.id == some spell.id && fromZ.kind == zk
-                          | .rules (.cast (.proposed obj _ fromZ _)) =>
-                            obj == spell.id && fromZ.kind == zk
-                          | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
-                            after.id == some spell.id && fromZ.kind == zk
-                          | _ => false)))
+              let spellFromZoneKind? : Option ZoneKind :=
+                if spell.zone != .stack then some spell.zone.kind
+                else if let some prop := g.proposedSpell.filter (·.spellId == spell.id) then
+                  some prop.original.zone.kind
+                else if !spell.isCopy && !GameEvent.isUncastStackCopy g.events spell.id then
+                  g.events.findSomeRev? fun e =>
+                    match e.change with
+                    | .rules (.cast (.spellCast s _ fromZ)) =>
+                      if s.id == some spell.id then some fromZ.kind else none
+                    | .rules (.cast (.proposed obj _ fromZ _)) =>
+                      if obj == spell.id then some fromZ.kind else none
+                    | .rules (.zone (.moved _ after fromZ .stack .cast ..)) =>
+                      if after.id == some spell.id then some fromZ.kind else none
+                    | _ => none
+                else none
+              let zoneOk :=
+                fromZone?.all (fun zk => spellFromZoneKind? == some zk) &&
+                notFromZone?.all (fun zk => spellFromZoneKind?.any (· != zk))
               if turnOk && manaOk && zoneOk && g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
                 let nthOk :=
@@ -899,11 +984,13 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
                       let mut cnt : Nat := 0
                       for h : i in [lo:hi'] do
                         match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))).change with
-                        | .rules (.cast (.spellCast eo q _)) =>
+                        | .rules (.cast (.spellCast eo q fromZ)) =>
                           if eo.id == some spell.id then break
                           if q == p &&
                               !(eo.name.isEmpty && !eo.faceDown) &&
-                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) then
+                              !GameEvent.isUncastStackCopy g.events (eo.id.getD ⟨0⟩) &&
+                              fromZone?.all (· == fromZ.kind) &&
+                              notFromZone?.all (· != fromZ.kind) then
                             let prevObj := lkiEventObjectAsGameObject eo
                             if g.evalStaticPredFull src srcCtrl prevObj spellPred &&
                                 manaSpentPred?.all (spellMatchesManaSpentPred g prevObj) then
@@ -912,7 +999,14 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
                       return cnt
                     prevCnt + 1 == n
                 if nthOk then
-                  out := out.push (src.id, kw, abTs, gainAsYouCast)
+                  let effKw :=
+                    if costEqualManaCost then
+                      let rawMc := (g.baseCard spell).manaCost
+                      match kw with
+                      | .replicate _ => .replicate (CostSpec.ofMana rawMc)
+                      | other => other
+                    else kw
+                  out := out.push (src.id, effKw, abTs, gainAsYouCast)
             | _ => pure ()
       | _ => pure ()
   return out
@@ -926,7 +1020,12 @@ def cantBeBeamedUp (g : Game) (o : GameObject) : Bool :=
 
 /-- Whether permanent `o` can't phase in (CR 702.26). -/
 def cantPhaseIn (g : Game) (o : GameObject) : Bool :=
-  g.battlefield.any fun src =>
+  o.status.phasedOutUntilSourceLeaves.isSome ||
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .gameRule (.cantPhaseIn oid) d => oid == o.id && g.durationActive d
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -935,6 +1034,51 @@ def cantPhaseIn (g : Game) (o : GameObject) : Bool :=
           | .game (.cantPhaseIn sc) =>
             g.evalStaticPredFull src srcCtrl o sc.pred
           | _ => false
+
+/-- Whether an active rule says triggered abilities controlled by `p` can't cause `p` to
+sacrifice or exile permanent `o` (CR 101.2 / The Master, Multiplied). -/
+def cantSacrificeOrExileFromOwnTriggersRule (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q (.cantSacrificeOrExileFromOwnTriggers pred) d =>
+      q == p && g.durationActive d && g.evalStaticPredFull o p o pred
+    | _ => false) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          match r with
+          | .player (.cantSacrificeOrExileFromOwnTriggers who pred) =>
+            g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              g.evalStaticPredFull src srcCtrl o pred
+          | _ => false
+
+/-- Whether triggered abilities controlled by `p` can't cause `p` to sacrifice or exile
+permanent `o` (CR 101.2 / The Master, Multiplied). -/
+def cantSacrificeOrExileFromOwnTriggers (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  let resolvingOwnTrigger : Bool :=
+    match g.stack.back? with
+    | some top =>
+      top.controller == p &&
+        (top.delayedTrigger.isSome || (g.findObject? top.objectId).any (fun so => so.triggeredAbility.isSome))
+    | none => false
+  resolvingOwnTrigger &&
+    (g.activeEffects.any (fun (_, s) =>
+      match s with
+      | .playerRule q (.cantSacrificeOrExileFromOwnTriggers pred) d =>
+        q == p && g.durationActive d && g.evalStaticPredFull o p o pred
+      | _ => false) ||
+    g.battlefieldAndEmblems.any fun src =>
+      let srcCtrl := g.controllerOf src |>.getD src.owner
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+            match r with
+            | .player (.cantSacrificeOrExileFromOwnTriggers who pred) =>
+              g.matchStaticPlayerFilterFull src srcCtrl who p &&
+                g.evalStaticPredFull src srcCtrl o pred
+            | _ => false)
 
 /-- Whether `o`'s controller may choose not to untap `o` during their untap step (CR 502.3). -/
 def mayChooseNotToUntap (g : Game) (o : GameObject) : Bool :=
@@ -948,6 +1092,7 @@ When `causeCtrl?` is `some cc`, rules with `fromOpponentSpellsOrAbilities := tru
 (`Sigarda, Host of Herons`) also apply if `cc` is an opponent of `p`. -/
 def cantSacrificeObject (g : Game) (p : PlayerId) (o : GameObject)
     (causeCtrl? : Option PlayerId := none) : Bool :=
+  g.cantSacrificeOrExileFromOwnTriggers p o ||
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .playerRule q (.cantSacrificeObjects ids) d =>
@@ -1260,7 +1405,8 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
   (!(g.hasShadow attacker) || g.hasShadow blocker) &&
   (!(g.hasShadow blocker) || g.hasShadow attacker) &&
   !(g.cantBeBlockedByPlayer attacker).any (g.controlledBy blocker ·) &&
-  !(g.cantBeBlockedExceptByHasteUntilEot attacker && !g.hasHaste blocker)
+  !(g.cantBeBlockedExceptByHasteUntilEot attacker && !g.hasHaste blocker) &&
+  !(g.cantBeBlockedUnlessAttackingOwner attacker && g.defendingPlayerOf attacker != attacker.owner)
 
 /-- True when `id` is the source of a chapter ability waiting or on the stack
 (CR 715.4). -/
@@ -1295,6 +1441,19 @@ def siegeTriggeredAbilityPending (g : Game) (id : ObjectId) : Bool :=
       match g.findObject? e.objectId with
       | some o => o.sourceId == some id && o.triggeredAbility.isSome
       | none => false)
+  waiting || stacked
+
+/-- True when phenomenon `id` has a triggered ability waiting to be put on the stack
+or currently on the stack (CR 704.6f / 312.7). -/
+def phenomenonTriggerPending (g : Game) (id : ObjectId) : Bool :=
+  let waiting :=
+    g.waitingTriggers.any fun wt =>
+      wt.source.id == id
+  let stacked :=
+    g.stack.any fun e =>
+      match g.findObject? e.objectId with
+      | some o => o.sourceId == some id && o.triggeredAbility.isSome
+      | none => false
   waiting || stacked
 
 /-- True when at least one attacking creature on the battlefield is currently attacking

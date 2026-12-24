@@ -111,7 +111,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **311.1–311.7** | Planechase Plane cards and planar subtypes | **AST / Reserved** | `CardType.plane`, `planarTypes`, and `stripChaosSymbol` exist in `TypeLine.lean` / `OracleNorm.lean`; zero runtime Planechase support. | [`CardType.plane`](../../Mtg/Engine/TypeLine.lean), [`planarTypes`](../../Mtg/Engine/TypeLine.lean), [`stripChaosSymbol`](../../Mtg/Engine/Card/OracleNorm.lean) |
+| **311.1–311.7** | Planechase Plane cards and planar subtypes | **Partial** | `CardType.plane`, `planarTypes`, and `stripChaosSymbol` parse all WHO Plane cards; `Game.isCommandActiveCard`, `Game.battlefieldAndEmblems`, Layers 4–7, `Movement.lean`, and `TriggerMatch` activate static and triggered abilities of face-up planes in `.command` (while keeping face-down planes inactive), and `Game.planeswalk` / `Game.rollPlanarDie` cycle planes and emit `PlayerEvent.planeswalked` / `PlayerEvent.chaosEnsued`. **Gaps**: no `StartConfig` planar-deck setup, no sorcery-speed planar-die special action (CR 901.9), and no automatic planar-controller transfer. | [`CardType.plane`](../../Mtg/Engine/TypeLine.lean), [`planarTypes`](../../Mtg/Engine/TypeLine.lean), [`stripChaosSymbol`](../../Mtg/Engine/Card/OracleNorm.lean), [`Game.isCommandActiveCard`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Game.planeswalk`](../../Mtg/Engine/Game/Movement.lean), [`TriggerMatch/Patterns.lean`](../../Mtg/Engine/Game/TriggerMatch/Patterns.lean) |
 
 ---
 
@@ -119,7 +119,7 @@ See [`comprehensive-rules.md`](../comprehensive-rules.md) for the support-status
 
 | Rule | Topic | Status | Support & Gaps | Related Code |
 | :--- | :--- | :--- | :--- | :--- |
-| **312.1–312.7** | Planechase Phenomenon cards | **AST / Reserved** | `CardType.phenomenon` exists in `TypeLine.lean` only; zero runtime Planechase support. | [`CardType.phenomenon`](../../Mtg/Engine/TypeLine.lean) |
+| **312.1–312.7** | Planechase Phenomenon cards | **Partial** | `CardType.phenomenon` parses all WHO Phenomenon cards; `Game.isCommandActiveCard`, `Game.battlefieldAndEmblems`, `Game.planeswalk`, `PlayerEvent.encounteredPhenomenon`, and `TriggerPattern.encounterThis` activate face-up phenomena and their encounter triggers in `.command` (including interactive multi-player choices on *Caught in a Parallel Universe* and *Human–Time Lord Meta-Crisis*), and the CR 704.6f / 312.7 state-based action (`StateBasedAction.phenomenonDeparture`, `Game.phenomenonTriggerPending`, `finishSbaSweep` / `runSingleSbaPass`) automatically planeswalks away once the encounter trigger has left the stack and is not waiting. **Gap**: no `StartConfig` planar-deck setup. | [`CardType.phenomenon`](../../Mtg/Engine/TypeLine.lean), [`Game.isCommandActiveCard`](../../Mtg/Engine/Game/Layers/Layer13.lean), [`Game.planeswalk`](../../Mtg/Engine/Game/Movement.lean), [`Game.phenomenonTriggerPending`](../../Mtg/Engine/Game/Layers/CombatQueries.lean), [`StateBasedActions.lean`](../../Mtg/Engine/Game/StateBasedActions.lean), [`PlayerEvent.encounteredPhenomenon`](../../Mtg/Engine/Game/Event/Rules.lean), [`TriggerPattern.encounterThis`](../../Mtg/Engine/Card/TriggerPattern.lean) |
 
 ---
 

@@ -513,6 +513,7 @@ theorem supertypes_faceDown_clean_not_world (g : Game) (o : GameObject)
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = true)
     (hnf : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hnw : o.status.faceDownWard = false)
     (hnoEff : g.activeEffects = #[])
     (hnoStat : ∀ f : ContinuousModification → Bool,
@@ -529,7 +530,7 @@ theorem supertypes_faceDown_clean_not_world (g : Game) (o : GameObject)
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold fastBaseCard baseCard
     simp only [hfd, Bool.true_or, Bool.or_true, Bool.not_true, Bool.and_false, ↓reduceIte]
-    exact copiableValues_faceDown g o hfd hnf hnw (Or.inl hzone)
+    exact copiableValues_faceDown g o hfd hnf hnc hnw (Or.inl hzone)
   simp only [hlki, hbf, hnoEff, Array.any_empty, Bool.and_false, Bool.false_eq_true,
     Bool.not_true, Bool.not_false, ↓reduceIte, hcopy, hnoStat, hbase]
   split

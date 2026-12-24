@@ -667,6 +667,22 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         return some (.moveZone (.union #[lhsObj, rhsObj]) .exile .exile
           { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown,
             linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx2)
+  -- `"exile all <p1>, all <p2>, and all <p3>"` (`Everything Comes to Dust`)
+  if oSl.startsWithLow "all " && oSl.low.contains ", all " && oSl.low.contains ", and all " then
+    if let some (headParts, lastPart) := oSl.splitLastLow? ", and " then
+      let segs := ((headParts.splitOn ", ").map cleanClause |>.filter (!·.isEmpty)).toArray.push (cleanClause lastPart)
+      if segs.size ≥ 2 && segs.all (fun seg => (lower seg).startsWith "all ") then
+        let mut objs : Array ObjectExpr := #[]
+        let mut curCtx := ctx
+        let mut ok := true
+        for seg in segs do
+          match parseObjWithCtx curCtx seg with
+          | some (o, cNext) => objs := objs.push o; curCtx := cNext
+          | none => ok := false; break
+        if ok && objs.size == segs.size then
+          return some (.moveZone (.union objs) .exile .exile
+            { exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown,
+              linkToSource := linkedSrc, enterCounters := exCounters }, true, curCtx)
   -- `"exile <lhs> or the chosen <creature/permanent>"` (e.g., `"a nonland card from their hand or the chosen creature"`)
   if let some (lhsEx, _) := oSl.splitFirstLow? " or the chosen " then
     let lhsNorm := lhsEx.replace " from " " in "
@@ -979,6 +995,24 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       let pool := ObjectExpr.inZones np.filter.zones np.filter.pred
       let ch : MoveChoiceSpec := { chooser := .player .you, count := .anyNumber, filter? := some np.filter.pred }
       return some (wrapSac (.moveZone pool .graveyard .sacrifice { choice? := some ch }) ctx)
+  -- `"sacrifice a <noun> with the least/greatest toughness/power among ..."` (`The Dining Car`)
+  for (sfx, isMax, metric) in #[
+      (" with the least toughness", false, ObjectMetric.stat .toughness),
+      (" with the greatest toughness", true, ObjectMetric.stat .toughness),
+      (" with the least power", false, ObjectMetric.stat .power),
+      (" with the greatest power", true, ObjectMetric.stat .power),
+      (" with the greatest mana value", true, ObjectMetric.stat .manaValue),
+      (" with the least mana value", false, ObjectMetric.stat .manaValue)
+    ] do
+    let basePart? : Option String :=
+      (splitFirstUnquotedCI? rest (sfx ++ " among ")).map Prod.fst
+      |>.orElse fun _ => dropSuffixCI? rest sfx
+    if let some basePart := basePart? then
+      let bClean := ((dropPrefixCI? basePart "a ").orElse fun _ => dropPrefixCI? basePart "an ") |>.getD basePart
+      if let some np := parseNounPhrase bClean then
+        let pool := ObjectExpr.inZones .battlefield (.all #[np.filter.pred, .controlledBy .you])
+        let ch : MoveChoiceSpec := { chooser := .player .you, count := .exact (.const 1), filter? := some np.filter.pred, extremeMetric? := some (isMax, metric) }
+        return some (wrapSac (.moveZone pool .graveyard .sacrifice { choice? := some ch }) ctx)
   let restLow := lower rest
   let isDefiniteOrTargeted :=
     restLow.contains "target " || restLow.startsWith "all " || restLow.startsWith "each " ||
@@ -1192,8 +1226,9 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         if itLow == "your library" || itLow == "their library" || itLow == "their libraries" ||
             itLow == "its owner's library" || itLow == "their owners' libraries" then
           if let some (zs, ctxZ) := parseZoneSetWithCtx ctx objStr then
-            if zs.zones == #[.graveyard] || zs.zones == #[.hand] || zs.zones == #[.hand, .graveyard] then
-              return some (.moveZone (.inZones zs .anyObject) (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctxZ)
+            if zs.zones == #[.graveyard] || zs.zones == #[.hand] || zs.zones == #[.hand, .graveyard] || zs.zones == #[.graveyard, .hand] then
+              let zsNorm := if zs.zones == #[.graveyard, .hand] then { zs with zones := #[.hand, .graveyard] } else zs
+              return some (.moveZone (.inZones zsNorm .anyObject) (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctxZ)
           if let some (obj0, ctx1) := parseObjWithCtx ctx objStr then
             let obj := match obj0 with
               | .inZones zs (.isKind .card) => .inZones zs .anyObject
@@ -1314,6 +1349,11 @@ private def extractLibDest (restOwn : String) : Option String :=
           let pool := ObjectExpr.inZones { zones := #[.hand, .graveyard], owner := .ofPlayer who } .anyObject
           return some (.moveZone pool (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, { ctx1 with lastPlayer? := some who })
       if let some (objStr, _) := splitFirstUnquotedCI? shufTail " into " then
+        let oLow := lower (cleanClause objStr)
+        if oLow == "another creature they own" || oLow == "a creature they own" then
+          let pool : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .ownedBy (.ofExpr who)])
+          let ch : MoveChoiceSpec := { chooser := .player who, count := .exact (.const 1) }
+          return some (.moveZone pool (.library .owner .shuffledIn false) .shuffleIntoLibrary { choice? := some ch }, true, ctx1)
         if let some (obj, ctx2) := parseObjWithCtx { ctx1 with lastPlayer? := some who } objStr then
           return some (.moveZone obj (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx2)
   if let some (whoStr, putTail) := (sl.splitFirstLow? " puts ").orElse (fun _ => sl.splitFirstLow? " put ") then

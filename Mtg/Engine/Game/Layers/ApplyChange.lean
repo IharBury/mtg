@@ -261,6 +261,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
     applyPhaseBeganEvent g phase
   | .extraTurnAdded player _ rule? =>
     applyExtraTurnAddedEvent g priorLimit player rule?
+  | .turnOrderReversed =>
+    { g with turnOrderReversed := !g.turnOrderReversed }
   | .turnEnded _ | .departedTurnSkipped _ => g
   | _ =>
     applyTurnStepPhaseMiscEvent g e

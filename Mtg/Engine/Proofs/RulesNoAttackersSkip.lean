@@ -3976,10 +3976,12 @@ private theorem becomeTapped_preserves_all (g : Game) (o : GameObject) (cause : 
   unfold becomeTapped
   split
   · exact logMsg_preserves_all g _
-  · dsimp only [GameEvent.tapped, ↓reduceIte]
-    have ht := record_tapped_preserves_all g (g.snapshot o) ((g.controllerOf o).any g.isOnActiveTeam)
-      (g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o))
-    exact ⟨ht.1.trans (logMsg_preserves_all _ _).1, (logMsg_preserves_all _ _).2.trans ht.2⟩
+  · split
+    · exact logMsg_preserves_all g _
+    · dsimp only [GameEvent.tapped, ↓reduceIte]
+      have ht := record_tapped_preserves_all g (g.snapshot o) ((g.controllerOf o).any g.isOnActiveTeam)
+        (g.resolveOptionalCause cause (fallbackCtrl := g.controllerOf o))
+      exact ⟨ht.1.trans (logMsg_preserves_all _ _).1, (logMsg_preserves_all _ _).2.trans ht.2⟩
 
 private theorem applyDeclaredAttackerStep_preserves_all (gPreTap g : Game) (p : PlayerId)
     (id : ObjectId) (dest : PlayerId) (pw? : Option GameObject)
@@ -5351,6 +5353,20 @@ theorem finishMoveArrivalBecameAttacking_makes_hadAttackersThisCombat
             let nextIds := ids.map (fun id => if id == old.id then fresh.id else id)
             acc.change (.retargetEffect oldEid (.layered (.objects nextIds) le nextDur))
           else acc
+        | .replacement rspec (.whileInZone sid .stack) =>
+          if sid == old.id && preMove.durationActive (.whileInZone sid .stack) then
+            match rspec.kind with
+            | .exileIfLeavesBattlefield oid =>
+              if oid == old.id then
+                acc.change (.retargetEffect oldEid (.replacement
+                  { rspec with
+                    id := { rspec.id with object := some fresh.id }
+                    source := some fresh.id
+                    kind := .exileIfLeavesBattlefield fresh.id }
+                  .indefinite))
+              else acc
+            | _ => acc
+          else acc
         | _ => acc) st).findObject? fresh.id = some o ∧ o.isOnBattlefield = true) := by
     intro effs st h0
     rw [← Array.foldl_toList]
@@ -5367,6 +5383,21 @@ theorem finishMoveArrivalBecameAttacking_makes_hadAttackersThisCombat
           dsimp only; split
           · exact hretargetBf st pair.1 _ h0
           · exact h0
+        | _ => exact h0
+      | replacement rspec dur =>
+        cases dur with
+        | whileInZone sid z =>
+          cases z with
+          | stack =>
+            dsimp only; split
+            · cases rspec.kind with
+              | exileIfLeavesBattlefield oid =>
+                dsimp only; split
+                · exact hretargetBf st pair.1 _ h0
+                · exact h0
+              | _ => exact h0
+            · exact h0
+          | _ => exact h0
         | _ => exact h0
       | _ => exact h0
   dsimp only
@@ -5385,6 +5416,20 @@ theorem finishMoveArrivalBecameAttacking_makes_hadAttackersThisCombat
                  | other => other
                let nextIds := ids.map (fun id => if id == old.id then fresh.id else id)
                acc.change (.retargetEffect oldEid (.layered (.objects nextIds) le nextDur))
+             else acc
+           | .replacement rspec (.whileInZone sid .stack) =>
+             if sid == old.id && preMove.durationActive (.whileInZone sid .stack) then
+               match rspec.kind with
+               | .exileIfLeavesBattlefield oid =>
+                 if oid == old.id then
+                   acc.change (.retargetEffect oldEid (.replacement
+                     { rspec with
+                       id := { rspec.id with object := some fresh.id }
+                       source := some fresh.id
+                       kind := .exileIfLeavesBattlefield fresh.id }
+                     .indefinite))
+                 else acc
+               | _ => acc
              else acc
            | _ => acc) g
        else g).findObject? fresh.id = some o ∧ o.isOnBattlefield = true := by
@@ -16774,12 +16819,14 @@ private theorem applyDeclaredAttackerSteps_declMetaEq (gPreTap g : Game) (p : Pl
       (s.currentBatch.isSome = true → (s.becomeTapped o c).currentBatch.isSome = true ∧ (s.becomeTapped o c).waitingTriggers = s.waitingTriggers) := by
     intro s o c; unfold becomeTapped; split
     · exact hlogStep s _
-    · have ht := record_tapped_declMetaEq s (s.snapshot o) ((s.controllerOf o).any s.isOnActiveTeam)
-        (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))
-      have hl := hlogStep (s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
-        ((s.controllerOf o).any s.isOnActiveTeam) (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))))
-        s!"{s.name o} becomes tapped"
-      exact ⟨ht.1.trans hl.1, fun hs => ⟨(hl.2 (ht.2 hs).1).1, (hl.2 (ht.2 hs).1).2.trans (ht.2 hs).2⟩⟩
+    · split
+      · exact hlogStep s _
+      · have ht := record_tapped_declMetaEq s (s.snapshot o) ((s.controllerOf o).any s.isOnActiveTeam)
+          (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))
+        have hl := hlogStep (s.record (GameEvent.tapped s.turnNumber (s.snapshot o) true
+          ((s.controllerOf o).any s.isOnActiveTeam) (s.resolveOptionalCause c (fallbackCtrl := s.controllerOf o))))
+          s!"{s.name o} becomes tapped"
+        exact ⟨ht.1.trans hl.1, fun hs => ⟨(hl.2 (ht.2 hs).1).1, (hl.2 (ht.2 hs).1).2.trans (ht.2 hs).2⟩⟩
   have hone : ∀ (s s' : Game) (id : ObjectId) (dest : PlayerId) (pw? : Option GameObject),
       applyDeclaredAttackerStep gPreTap s p id dest pw? exertAttackers = Except.ok s' →
       DeclMetaEq s s' ∧

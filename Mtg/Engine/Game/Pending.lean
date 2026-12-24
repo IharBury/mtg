@@ -821,10 +821,11 @@ inductive ObjectChoiceAction where
   | eachMayPutPermanentFromHand (remaining : Array PlayerId) (cause : EventCause)
   /-- Trap the Trespassers (rulings 13184, 13186): each player in `remaining` secretly votes for
   a permanent in `candidates`; after reveal, put N `counterKind` counters on each voted permanent
-  (and tap it if `tapAfter`). -/
+  (and tap it if `tapAfter`). Each entry in `remaining` is `(voter, isOptionalExtra)`. -/
   | secretCouncilVotePermanent (controller : PlayerId) (candidates : Array ObjectId)
       (counterKind : CounterKind) (tapAfter : Bool)
-      (remaining : Array PlayerId) (votes : Array (PlayerId × ObjectId)) (cause : EventCause)
+      (remaining : Array (PlayerId × Bool)) (votes : Array (PlayerId × ObjectId)) (cause : EventCause)
+      (isOptional : Bool := false)
   /-- Olórin's Searing Light (rulings 13073, 13100, 13235): in APNAP order each opponent chooses a
   greatest-power creature they control, then all chosen creatures are exiled simultaneously and
   (when `dealPowerDamage`) damage equal to each exiled creature's last-known power is dealt to its controller. -/
@@ -839,6 +840,23 @@ inductive ObjectChoiceAction where
   delivering all chosen `ObjectId`s as a `StepOutcome` to the continuation interpreter. -/
   | eachOpponentChoosesPermanent (controller : PlayerId) (pred : ObjectPred)
       (remaining : Array PlayerId) (chosen : Array ObjectId) (cause : EventCause)
+  /-- *The Seventh Doctor* (Gatherer ruling 13467): attacker chooses a card in hand face down;
+  `defendingPlayer` then guesses whether its mana value exceeds `controller`'s artifact count. -/
+  | seventhDoctorChooseCard (controller defendingPlayer : PlayerId) (cause : EventCause)
+  /-- *Caught in a Parallel Universe*: in APNAP order each player chooses a creature controlled
+  by the player to their left; once all have chosen, each creates a token copy (with menace when
+  `grantMenace`). -/
+  | chooseLeftCreatureToCopy (grantMenace : Bool) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- *Human–Time Lord Meta-Crisis*: in APNAP order each player chooses a first creature they
+  control to copy (nonlegendary), then optionally a second creature for `+1/+1` counters equal
+  to its power. -/
+  | metaCrisisChooseFirst (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × ObjectId × Option ObjectId)) (cause : EventCause)
+  /-- *Human–Time Lord Meta-Crisis*: optional second creature choice for the current player
+  (after choosing `firstId`), before advancing to `remaining`. -/
+  | metaCrisisChooseSecond (firstId : ObjectId) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × ObjectId × Option ObjectId)) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -975,6 +993,7 @@ inductive OptionChoiceKind where
       (prompt : String := "choose a creature type") (writeToBuddyList : Bool := false)
       (secretOnSource? : Option (ObjectId × PlayerId) := none)
       (noteOnSource? : Option ObjectId := none)
+      (setChosenOnSource? : Option ObjectId := none)
   /-- *Gollum, Scheming Guide*: `owner` chooses land (0) or nonland (1); then an opponent
   from `opponents` guesses whether the top card of `owner`'s library is that kind. -/
   | gollumChooseKind (owner : PlayerId) (opponents : Array PlayerId)
@@ -1077,9 +1096,11 @@ inductive OptionChoiceKind where
   | numberRange (lo hi : Nat) (prompt : String := "choose a number")
   /-- CR 707.13 (Garth One-Eye): choose a card name not yet chosen on `sourceId`. -/
   | chooseNamedCopyCard (sourceId : ObjectId) (options : Array NamedCopyCard)
-  /-- CR 201.4 (The Clone Saga Ch III, Petrified Hamlet): choose a card name during resolution. -/
+  /-- CR 201.4 (The Clone Saga Ch III, Petrified Hamlet, Day of the Moon, Psychic Paper):
+  choose a card name during resolution or as an Equipment becomes attached. -/
   | cardName (sourceId? : Option ObjectId := none) (prompt : String := "choose a card name")
-      (landsOnly : Bool := false)
+      (landsOnly : Bool := false) (creaturesOnly : Bool := false)
+      (appendChosenName : Bool := false) (thenChooseCreatureType : Bool := false)
   /-- Choose whether to tap (0) or untap (1) permanents (e.g. Elite Interceptor // Rejoinder). -/
   | tapOrUntap (objectIds : Array ObjectId) (cause : EventCause)
       (prompt : String := "choose tap (0) or untap (1)")
@@ -1175,15 +1196,44 @@ inductive OptionChoiceKind where
       (opponents : Array PlayerId) (cause : EventCause)
   /-- Secret council: each player in `remaining` secretly votes for another living player, then
   all votes are revealed simultaneously; each opponent takes `damagePerOppVote` per vote received
-  (and each creature they control), and `controller` draws `drawPerYourVote` per vote received. -/
+  (and each creature they control), and `controller` draws `drawPerYourVote` per vote received.
+  Each entry in `remaining` is `(voter, isOptionalExtra)`. -/
   | secretCouncilVoteOtherPlayer (controller : PlayerId) (sourceId? : Option ObjectId)
       (damagePerOppVote drawPerYourVote : Nat)
-      (remaining : Array PlayerId) (votes : Array (PlayerId × PlayerId)) (cause : EventCause)
+      (remaining : Array (PlayerId × Bool)) (votes : Array (PlayerId × PlayerId)) (cause : EventCause)
+      (isOptional : Bool := false)
   /-- Círdan the Shipwright (ruling 13036): each player in `remaining` secretly votes for any
   living player; after reveal, each player draws a card per vote received (in APNAP order), then
-  each player who received 0 votes may put a permanent card from hand onto the battlefield (in APNAP order). -/
+  each player who received 0 votes may put a permanent card from hand onto the battlefield (in APNAP order).
+  Each entry in `remaining` is `(voter, isOptionalExtra)`. -/
   | secretCouncilVotePlayer (controller : PlayerId)
-      (remaining : Array PlayerId) (votes : Array (PlayerId × PlayerId)) (cause : EventCause)
+      (remaining : Array (PlayerId × Bool)) (votes : Array (PlayerId × PlayerId)) (cause : EventCause)
+      (isOptional : Bool := false)
+  /-- *The Seventh Doctor* (Gatherer ruling 13467): defending player guesses whether the chosen
+  hand card `cardId`'s mana value is greater (`0`) or not greater (`1`) than the number of artifacts
+  `controller` controls. -/
+  | seventhDoctorGuess (controller : PlayerId) (cardId : ObjectId) (cause : EventCause)
+  /-- *The Toymaker's Trap* (Gatherer ruling 13468): controller secretly chooses an unused number
+  from `available` (subset of 1..5). -/
+  | toymakerChooseNumber (sourceId? : Option ObjectId) (available : Array Nat)
+      (opponents : Array PlayerId) (cause : EventCause)
+  /-- *The Toymaker's Trap* (CR 608.2d multiplayer): controller chooses which living opponent
+  from `opponents` guesses `chosenNum`. -/
+  | toymakerChooseOpponent (controller : PlayerId) (sourceId? : Option ObjectId)
+      (chosenNum : Nat) (opponents : Array PlayerId) (cause : EventCause)
+  /-- *The Toymaker's Trap* (Gatherer ruling 13468): opponent guesses a number from 1 to 5.
+  If wrong, they lose life equal to the guessed number and `controller` draws a card; if right,
+  `controller` sacrifices `sourceId?`. -/
+  | toymakerOppGuess (controller : PlayerId) (sourceId? : Option ObjectId)
+      (chosenNum : Nat) (cause : EventCause)
+  /-- *Two Streams Facility*: in APNAP order each player chooses one of `options`
+  (e.g. `"green anchor"` or `"red waterfall"`), updating `Player.lastChosenAnchor`. -/
+  | chooseNamedAnchor (options : Array String) (remaining : Array PlayerId) (cause : EventCause)
+  /-- *Susan Foreman* (CR 614.1a / 901): look at the top two cards (`top0`, `top1`) of the planar
+  deck, choose which goes on top (mode 0 = `top0`, mode 1 = `top1`) while putting the other on the
+  bottom of the planar deck, then planeswalk (with `appliedSources` already applied per CR 614.5). -/
+  | susanPlaneswalkOrder (top0 : ObjectId) (top1 : ObjectId) (cause : EventCause)
+      (fromPlanarDie : Bool := false) (appliedSources : Array ObjectId := #[])
   /-- Secret binary choice by each opponent (e.g. silence vs. snitch): reveal all choices simultaneously
   and deal `dmgAllA` (all A), `dmgAllB` (all B), or `dmgMixedA` (to A choosers in mixed case). -/
   | secretBinaryChoiceDamage (controller : PlayerId) (sourceId? : Option ObjectId)
@@ -1203,6 +1253,9 @@ inductive ResolutionCastCleanup where
   | ceaseCopy
   | multiExile (castsLeft : Nat)
   | multiFreeCopies (budget : Nat) (castsLeft : Nat)
+  /-- *The Seventh Doctor* (Gatherer ruling 13467): if the controller declines to cast the
+  chosen hand card without paying its mana cost, they investigate instead. -/
+  | investigateOnDecline (controller : PlayerId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Extra zone/type eligibility filter for `ResolutionChoice.castDuringResolution`. -/

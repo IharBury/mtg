@@ -237,6 +237,10 @@ inductive StepMetric where
   | controllerLifeLost
   /-- Number of cards put on top of a library during a surveil/scry step (Starving Revenant). -/
   | putOnTopCount
+  /-- Number of votes cast for option A in a `PlayerOp.secretVoteCount` step (Truth or Consequences). -/
+  | optACount
+  /-- Number of votes cast for option B in a `PlayerOp.secretVoteCount` step (Truth or Consequences). -/
+  | optBCount
 deriving DecidableEq, Inhabited, BEq
 
 /-- Named player role carried by a triggering event (`PlayerExpr.triggerPlayer`). -/
@@ -287,10 +291,12 @@ inductive ColorRef where
   | fromStep (v : VarId)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
-/-- Card name reference: printed literal or card name chosen on the source (CR 201.4 / 614.12). -/
+/-- Card name reference: printed literal, last card name chosen on the source (CR 201.4 / 614.12),
+or any card name chosen for the source (Day of the Moon). -/
 inductive NameRef where
   | literal (name : String)
   | chosenOnSource
+  | anyChosenOnSource
 deriving DecidableEq, Inhabited, BEq
 
 /-- Parity reference: literal odd/even, parity chosen on the source (CR 614.12),
@@ -404,6 +410,8 @@ inductive MechanicKeyword where
   | haunt
   /-- CR 702.26a: Phasing — during your untap step before untapping, phased-in permanents with phasing you control phase out simultaneously as phased-out permanents phase in. -/
   | phasing
+  /-- CR 702.124m: Doctor's companion — you can have two commanders if the other is the Doctor. -/
+  | doctorsCompanion
 deriving DecidableEq, Inhabited, BEq
 
 namespace MechanicKeyword
@@ -457,13 +465,14 @@ def oracleName : MechanicKeyword → String
   | .enlist => "enlist"
   | .haunt => "haunt"
   | .phasing => "phasing"
+  | .doctorsCompanion => "Doctor's companion"
 
 def all : List MechanicKeyword := [
   .battleCry, .melee, .rebound, .undaunted, .partner, .delve, .storm, .evolve,
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt, .phasing
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt, .phasing, .doctorsCompanion
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -515,6 +524,7 @@ def ofName? : String → Option MechanicKeyword
   | "enlist" => some .enlist
   | "haunt" => some .haunt
   | "phasing" => some .phasing
+  | "doctor's companion" | "Doctor's companion" => some .doctorsCompanion
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
@@ -570,6 +580,7 @@ def displayOffset : MechanicKeyword → Nat
   | .enlist => 45
   | .haunt => 46
   | .phasing => 47
+  | .doctorsCompanion => 48
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
@@ -1572,6 +1583,10 @@ inductive ObjectCategory where
   | hasTapActivatedAbility
   /-- CR 712: A double-faced card or permanent (printed card has an `otherFace`). -/
   | doubleFaced
+  /-- CR 702.62b: A card in exile that has suspend and one or more time counters on it. -/
+  | suspended
+  /-- CR 702.143a: A face-down card in exile that was foretold. -/
+  | foretold
 deriving DecidableEq, Inhabited, BEq
 
 end Mtg.Engine

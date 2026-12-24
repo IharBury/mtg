@@ -32,6 +32,7 @@ inductive EnterMod where
   | cloak
   | faceDown
   | faceDownForest
+  | faceDownCyberman
   | assimilate
   | onlyTreasureArtifact
   | typeMod (mod : TypeSetMod)
@@ -67,6 +68,9 @@ structure Status where
   /-- `Game.events` index of this permanent's most recent phase-out or phased-out arrival.
   Cleared when it phases back in. -/
   phasedOutEventIdx : Option Nat := none
+  /-- CR 610.3 / 610.4 (Out of Time, The Moment): Source permanent until whose departure
+  this phased-out permanent remains phased out (does not phase in during untap steps). -/
+  phasedOutUntilSourceLeaves : Option ObjectId := none
   /-- The Mind Stone (or similar) has been harnessed. -/
   harnessed : Bool := false
   /-- This permanent is currently showing its back face (MSH modal DFC). -/
@@ -85,6 +89,8 @@ structure Status where
   hauntingId : Option ObjectId := none
   /-- Card name chosen as this permanent entered (Meddling Mage). -/
   chosenName : Option String := none
+  /-- All card names chosen for this permanent (Day of the Moon). -/
+  chosenNames : Array String := #[]
   /-- Face down (morph/manifest, CR 702.37 / 701.40). A 2/2 creature with no abilities. -/
   faceDown : Bool := false
   /-- Manifested face down (CR 701.40a–b). May be turned face up for its mana cost if it is a creature card. -/
@@ -94,6 +100,9 @@ structure Status where
   per CR 305.6; e.g. Yedora, Grave Gardener). Contrast CR 708.2a for the default 2/2 creature mask
   when an effect specifies no characteristics. -/
   faceDownForest : Bool := false
+  /-- CR 708.2 (WHO Cybermen): Face-down permanent whose defining effect sets its copiable
+  characteristics to a 2/2 colorless nameless Cyberman artifact creature with no abilities. -/
+  faceDownCyberman : Bool := false
   /-- CR 702.168 / 701.58: Face-down disguised or cloaked permanent/spell whose defining effect
   grants `ward {2}` in addition to the default 2/2 colorless nameless creature mask. -/
   faceDownWard : Bool := false

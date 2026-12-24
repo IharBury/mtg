@@ -33,7 +33,7 @@ def exileOppDeathBonusToken? (g : Game) (o : GameObject) : Option TokenSpec :=
     match ab with
     | .replacement _ rspec =>
       rspec.flatten.findSome? fun
-        | .exileInsteadOfDying _ (some tok) _ true => some tok
+        | .exileInsteadOfDying _ (some tok) _ true _ => some tok
         | _ => none
     | _ => none
 
@@ -67,6 +67,8 @@ structure ZoneMoveReplacementResult where
   exileLinkToSource? : Option ObjectId := none
   /-- Life-gain side effects bundled with an exile-instead-of-dying replacement (CR 614.6). -/
   exileGainLife : Array (PlayerId × Nat) := #[]
+  /-- Life-loss side effects bundled with an exile-instead-of-dying replacement (The Doctor's Tomb). -/
+  exileLoseLife : Array (PlayerId × Nat) := #[]
   /-- Direct non-reflexive token-creation side effects bundled with an exile-instead-of-dying
   replacement (CR 614.1a / 614.6, e.g. Kalitas, Traitor of Ghet). -/
   exileCreateTokens : Array (PlayerId × TokenSpec) := #[]
@@ -105,7 +107,9 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     (riotHaste : Bool := false)
     (entersKeywords : Array KeywordAbility := #[])
     (entersSubtypes : Array CardSubtype := #[])
-    (entersBasePt? : Option (Int × Int × KeywordAbility) := none) : Game := Id.run do
+    (entersTypes : Array CardType := #[])
+    (entersBasePt? : Option (Int × Int × KeywordAbility) := none)
+    (entersBasePtOnly? : Option (Int × Int) := none) : Game := Id.run do
   let addEff (st : Game) (eff : ContinuousEffectSpec) (c : Option EventCause) : Game :=
     if record then
       match hooks? with
@@ -130,8 +134,10 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
     g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := #[Keyword.haste] } .none) .indefinite) baseCause
   if !entersKeywords.isEmpty then
     g' := addEff g' (.layered (.objects #[newId]) (.abilities { keywords := entersKeywords } .none) .indefinite) baseCause
-  if !entersSubtypes.isEmpty then
-    g' := addEff g' (.layered (.objects #[newId]) (.types .add #[] entersSubtypes #[]) .indefinite) baseCause
+  if !entersSubtypes.isEmpty || !entersTypes.isEmpty then
+    g' := addEff g' (.layered (.objects #[newId]) (.types .add entersTypes entersSubtypes #[]) .indefinite) baseCause
+  if let some (p0, t0) := entersBasePtOnly? then
+    g' := addEff g' (.layered (.objects #[newId]) (.ptSet p0 t0) .indefinite) baseCause
   if let some (p0, t0, kw) := entersBasePt? then
     let baseCard? :=
       (dedupSubtypeObj?.orElse fun _ => g'.findObject? newId).map fun obj => g'.copiableValues obj
@@ -332,9 +338,9 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               controller := oldCtrl
               affectedPlayer := affected
               kind := .exileInsteadOfGraveyard (some old.id) false }, none, true)
-        -- Creature/permanent death-to-exile replacements (Head of the Hunt, Kalitas, etc., CR 614.6).
+        -- Creature/permanent death-to-exile replacements (Head of the Hunt, Kalitas, The Doctor's Tomb, CR 614.6).
         if proposed.watches .wouldDie then
-          for src in bf do
+          for src in board.battlefieldAndEmblems do
             if src.id != old.id then
               let srcCtrl := (board.controllerOf src).getD src.owner
               let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
@@ -344,7 +350,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                   | .replacement cond? spec =>
                     if cond?.all (EvalExpr.evalCondition board env) then
                       spec.flatten.findSome? fun
-                        | .exileInsteadOfDying sc bonusTok? _ refl =>
+                        | .exileInsteadOfDying sc bonusTok? _ refl _ =>
                           if EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then
                             some (bonusTok?.isSome && refl)
                           else none
@@ -468,6 +474,60 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
                     controller := some srcCtrl
                     affectedPlayer := affected
                     kind := .exileInsteadOfGraveyard (some old.id) false }, none, false)
+        -- CR 614.1c (Don't Blink): If one or more permanents matching `scope` would enter the
+        -- battlefield from exile or after being cast from exile, their owners shuffle them into
+        -- their libraries instead.
+        let enteredFromExile : Bool :=
+          old.zone == .exile ||
+            (old.zone == .stack && !old.isCopy && !GameEvent.isUncastStackCopy g.events old.id &&
+              g.events.any fun e =>
+                match e.change with
+                | .rules (.cast (.spellCast s _ .exile)) => s.id == some old.id
+                | .rules (.cast (.proposed obj _ .exile _)) => obj == old.id
+                | .rules (.zone (.moved _ after .exile .stack .cast ..)) => after.id == some old.id
+                | _ => false)
+        if curDest == .battlefield && enteredFromExile then
+          let hypObj : GameObject := {
+            old with
+            zone := .battlefield
+            controller := some affected
+            timestamp := board.timestamp + 1
+            printed := adjustTokenCardDef (old.printed.isToken || (old.zone == .stack && old.isCopy)) old.printed
+          }
+          for src in bf do
+            if src.id != old.id then
+              let srcCtrl := (board.controllerOf src).getD src.owner
+              let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+              let matchesBlink : Bool :=
+                (board.staticAbilities src).any fun ab =>
+                  match ab with
+                  | .replacement cond? spec =>
+                    cond?.all (EvalExpr.evalCondition board env) &&
+                      spec.flatten.any fun
+                        | .shuffleInsteadOfEnteringFromExile scope =>
+                          EvalExpr.evalObjectPred board env (.live hypObj) scope.pred
+                        | _ => false
+                  | _ => false
+              if matchesBlink then
+                specs := specs.push (
+                  { id := { kind := .shuffleInsteadOfEnteringFromExile, object := some src.id }
+                    source := some src.id
+                    controller := some srcCtrl
+                    affectedPlayer := affected
+                    kind := .shuffleInsteadOfEnteringFromExile old.id }, some src, false)
+          for (eid, eff) in board.activeEffects do
+            match eff with
+            | .gameRule (.shuffleInsteadOfEnteringFromExile ctrl scope) d =>
+              if board.durationActive d then
+                let env : EvalEnv := { controller := ctrl }
+                if EvalExpr.evalObjectPred board env (.live hypObj) scope.pred then
+                  specs := specs.push (
+                    { id := { kind := .shuffleInsteadOfEnteringFromExile, effectId := some eid }
+                      source := none
+                      controller := some ctrl
+                      affectedPlayer := affected
+                      kind := .shuffleInsteadOfEnteringFromExile old.id }, none, false)
+            | _ => pure ()
         -- CR 614.1a / 701.9: discard-to-top-of-library replacement (Library of Leng).
         -- Applies only when discarding from hand to graveyard due to a spell/ability effect
         -- (never costs or cleanup discard when `effectsOnly := true`).
@@ -591,38 +651,43 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             match withCtr? with
             | some k => st.exileCounters.push k
             | none => st.exileCounters
-          let (exGl, exToks) :=
+          let (exGl, exLl, exToks) :=
             if chosen.id.kind == .exileOppDeath then
               match hSrc with
               | some src =>
                 let srcCtrl := (board.controllerOf src).getD src.owner
                 let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-                let (amt, toks) := (board.staticAbilities src).foldl (fun (accGl, accToks) ab =>
+                let (amt, lossAmt, toks) := (board.staticAbilities src).foldl (fun (accGl, accLl, accToks) ab =>
                   match ab with
                   | .replacement cond? rspec =>
                     if cond?.all (EvalExpr.evalCondition board env) then
-                      rspec.flatten.foldl (fun (a, ts) sp =>
+                      rspec.flatten.foldl (fun (a, l, ts) sp =>
                         match sp with
-                        | .exileInsteadOfDying sc bonusTok? gl refl =>
+                        | .exileInsteadOfDying sc bonusTok? gl refl ll =>
                           if EvalExpr.evalObjectPred board env (.live boardOld) sc.pred then
                             let a' := if gl > 0 then a + gl else a
+                            let l' := if ll > 0 then l + ll else l
                             let ts' := match bonusTok? with
                               | some tok => if !refl then ts.push (srcCtrl, tok) else ts
                               | none => ts
-                            (a', ts')
-                          else (a, ts)
-                        | _ => (a, ts)) (accGl, accToks)
-                    else (accGl, accToks)
-                  | _ => (accGl, accToks)) (0, st.exileCreateTokens)
-                (if amt > 0 then st.exileGainLife.push (srcCtrl, amt) else st.exileGainLife, toks)
-              | none => (st.exileGainLife, st.exileCreateTokens)
-            else (st.exileGainLife, st.exileCreateTokens)
+                            (a', l', ts')
+                          else (a, l, ts)
+                        | _ => (a, l, ts)) (accGl, accLl, accToks)
+                    else (accGl, accLl, accToks)
+                  | _ => (accGl, accLl, accToks)) (0, 0, st.exileCreateTokens)
+                let dyingCtrl := oldCtrl.getD old.owner
+                (if amt > 0 then st.exileGainLife.push (srcCtrl, amt) else st.exileGainLife,
+                 if lossAmt > 0 then st.exileLoseLife.push (dyingCtrl, lossAmt) else st.exileLoseLife,
+                 toks)
+              | none => (st.exileGainLife, st.exileLoseLife, st.exileCreateTokens)
+            else (st.exileGainLife, st.exileLoseLife, st.exileCreateTokens)
           { st with
             dest := .exile
             exileInstead := true
             finalityExile := st.finalityExile || isFinality
             exileCounters := exCtrs
             exileGainLife := exGl
+            exileLoseLife := exLl
             exileCreateTokens := exToks
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }
@@ -677,6 +742,11 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             dest := .library old.owner
             shuffleIntoLibrary := true
             revealOnReplace := st.revealOnReplace || reveal
+            cause := curCause }
+        | .shuffleInsteadOfEnteringFromExile _ =>
+          { st with
+            dest := .library old.owner
+            shuffleIntoLibrary := true
             cause := curCause }
         | .discardToLibraryTop _ =>
           { st with
@@ -876,7 +946,9 @@ private structure MoveArrivalResult where
   buddyListSub? : Option CardSubtype := none
   entersKeywords : Array KeywordAbility := #[]
   entersSubtypes : Array CardSubtype := #[]
+  entersTypes : Array CardType := #[]
   entersBasePt? : Option (Int × Int × KeywordAbility) := none
+  entersBasePtOnly? : Option (Int × Int) := none
   playerCountersOnEnter : Array (PlayerId × CounterKind × Nat) := #[]
   etbResume? : Option (EtbLoopState × Array ReplacementId) := none
 
@@ -1030,12 +1102,13 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
   let isManifest := targetZone == .battlefield && enterMods.contains .manifest
   let isCloak := targetZone == .battlefield && enterMods.contains .cloak
   let isFaceDownForest := targetZone == .battlefield && enterMods.contains .faceDownForest
+  let isFaceDownCyberman := targetZone == .battlefield && enterMods.contains .faceDownCyberman
   let isEnterFaceDown := targetZone == .battlefield && enterMods.contains .faceDown
   let craftedWithIds : Array ObjectId :=
     if targetZone == .battlefield then
       enterMods.foldl (fun acc m => match m with | .craftedWith ids => acc ++ ids | _ => acc) #[]
     else #[]
-  let faceDown := isManifest || isCloak || isFaceDownForest || isEnterFaceDown || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
+  let faceDown := isManifest || isCloak || isFaceDownForest || isFaceDownCyberman || isEnterFaceDown || faceDown?.getD (targetZone == .battlefield && old.zone == .stack && old.status.faceDown)
   let faceDownWard := isCloak || (faceDown && targetZone == .battlefield && old.zone == .stack && old.status.faceDownWard)
   let fromStackTime :=
     fromStackTime?.getD (if targetZone == .battlefield && old.zone == .stack then old.status.time else 0)
@@ -1059,6 +1132,7 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
       { faceDown := faceDown
         manifested := isManifest || isCloak
         faceDownForest := isFaceDownForest
+        faceDownCyberman := isFaceDownCyberman
         faceDownWard := faceDownWard
         tapped := tapped
         summoningSick := summoningSick
@@ -1096,6 +1170,20 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
     chosenX := if targetZone == .stack then old.chosenX else none
     disturbedCast := if targetZone == .stack || targetZone == .battlefield then old.disturbedCast else false
   }
+  -- CR 122.2 (Me, the Immortal): preserve counters across zone transitions to non-excluded zones.
+  let preservedCounters : CounterBag :=
+    if old.status.counters.isEmpty then #[]
+    else
+      let statics :=
+        if old.isOnBattlefield then g.staticAbilities old
+        else old.printed.staticAbilities
+      let keeps := statics.any fun ab =>
+        ab.anyRule fun _ r =>
+          match r with
+          | .game (.countersRemainAcrossZones .self excluded) =>
+            !excluded.contains targetZone.kind
+          | _ => false
+      if keeps then old.status.toCounterBag else #[]
   if targetZone == .battlefield then
     let gForArrival :=
       installArrivalEffects g newId none preImpendingNotCreature
@@ -1140,7 +1228,10 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
         (resumeState? := etbResume?)
     let postImpendingNotCreature :=
       preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
-    { fresh := etb.candidate
+    let finalFresh :=
+      if preservedCounters.isEmpty then etb.candidate
+      else { etb.candidate with status := etb.candidate.status.withCounterBag (etb.candidate.status.toCounterBag.merge preservedCounters) }
+    { fresh := finalFresh
       entersWith := etb.entersWith
       weaverBonus := etb.weaverBonus
       impendingNotCreature := postImpendingNotCreature
@@ -1162,13 +1253,18 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
       buddyListSub? := etb.buddyListSub?
       entersKeywords := etb.entersKeywords
       entersSubtypes := etb.entersSubtypes
+      entersTypes := etb.entersTypes
       entersBasePt? := etb.entersBasePt?
+      entersBasePtOnly? := etb.entersBasePtOnly?
       playerCountersOnEnter := etb.playerCountersOnEnter
       etbResume? := etb.etbResume? }
   else
+    let nonBfCounters :=
+      if targetZone == .exile then extraEntersWith.merge preservedCounters
+      else preservedCounters
     let candidate' :=
-      if targetZone == .exile && !extraEntersWith.isEmpty then
-        { candidate with status := candidate.status.withCounterBag extraEntersWith }
+      if !nonBfCounters.isEmpty then
+        { candidate with status := candidate.status.withCounterBag nonBfCounters }
       else candidate
     let entersExile := if targetZone == .exile then extraEntersWith else #[]
     { fresh := candidate'
@@ -1263,7 +1359,9 @@ def enteringMoveAmplifyChoice? (g : Game) (id : ObjectId) (dest : Zone)
       installArrivalEffects gBase newId arr.tempCopyUntilEot arr.impendingNotCreature
         returnedAsArtifact onlyFoodArtifact enterMods
         (record := false) (dedupSubtypeObj? := some freshForSnap) (riotHaste := arr.riotHaste)
-        (entersKeywords := arr.entersKeywords) (entersSubtypes := arr.entersSubtypes) (entersBasePt? := arr.entersBasePt?)
+        (entersKeywords := arr.entersKeywords) (entersSubtypes := arr.entersSubtypes)
+        (entersTypes := arr.entersTypes) (entersBasePt? := arr.entersBasePt?)
+        (entersBasePtOnly? := arr.entersBasePtOnly?)
     else gBase
   let afterSnap : EventObject :=
     match arr.tempCopyUntilEot with
@@ -1319,6 +1417,20 @@ def finishMoveArrivalBecameAttacking (preMove g : Game) (old fresh : GameObject)
             let nextIds := ids.map (fun id => if id == old.id then newId else id)
             g.change (.retargetEffect oldEid (.layered (.objects nextIds) le nextDur))
           else g
+        | .replacement rspec (.whileInZone sid .stack) =>
+          if sid == old.id && preMove.durationActive (.whileInZone sid .stack) then
+            match rspec.kind with
+            | .exileIfLeavesBattlefield oid =>
+              if oid == old.id then
+                g.change (.retargetEffect oldEid (.replacement
+                  { rspec with
+                    id := { rspec.id with object := some newId }
+                    source := some newId
+                    kind := .exileIfLeavesBattlefield newId }
+                  .indefinite))
+              else g
+            | _ => g
+          else g
         | _ => g) g
     else g
   g.recordEnteredAttackingIfNeeded
@@ -1350,7 +1462,9 @@ def finishMoveArrivalBecameAttacking (preMove g : Game) (old fresh : GameObject)
           (riotHaste := arr.riotHaste)
           (entersKeywords := arr.entersKeywords)
           (entersSubtypes := arr.entersSubtypes)
+          (entersTypes := arr.entersTypes)
           (entersBasePt? := arr.entersBasePt?)
+          (entersBasePtOnly? := arr.entersBasePtOnly?)
           (betweenBaseAndMods := fun g =>
             let g : Game :=
               if old.zone == .stack && preMove.isCreature old &&
@@ -2166,6 +2280,16 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             if gl > 0 && g.stillInGame gp then
               g.chainWork (.gainLife gp gl (some resolvedFinalCause))
             else g) g
+      -- CR 614.6 (The Doctor's Tomb): apply any life loss bundled into an exile-instead-of-dying replacement.
+      let g :=
+        if moveRep.exileLoseLife.isEmpty || quietMove then g
+        else
+          moveRep.exileLoseLife.foldl (fun g (lp, ll) =>
+            if ll > 0 && g.stillInGame lp && !g.lifeCantChange lp then
+              let g := g.record (GameEvent.life g.turnNumber lp ll (gained := false)
+                (cause := resolvedFinalCause))
+              g.logMsg s!"{g.playerName lp} loses {ll} life"
+            else g) g
       -- CR 614.1a / 614.6: create any non-reflexive token bundled into an exile-instead-of-dying
       -- replacement (e.g. Kalitas, Traitor of Ghet) directly during the replacement without a stack trigger.
       let g :=
@@ -2318,6 +2442,35 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
   let g :=
     if old.zone == .battlefield && !old.linkedExile.isEmpty then
       g.returnLinkedExileMoves old.linkedExile (suppressInteractive := quietMove)
+    else g
+  -- CR 702.26 / 610.4 (Out of Time, The Moment): phase in permanents phased out until `old` leaves.
+  let g :=
+    if old.zone == .battlefield then
+      let toPhaseIn := g.objects.filter fun o =>
+        o.zone == .battlefield && o.status.phasedOut &&
+          o.status.phasedOutUntilSourceLeaves == some old.id
+      if toPhaseIn.isEmpty then g
+      else
+        toPhaseIn.foldl (fun acc po =>
+          match acc.findObject? po.id with
+          | some livePo =>
+            if livePo.zone == .battlefield && livePo.status.phasedOut then
+              let acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo)
+                (cause := EventCause.gameRule .continuousEffect))
+              let acc := acc.logMsg s!"{acc.name livePo} phases in (CR 702.26)"
+              -- Also phase in attachments indirectly phased out with `livePo` (CR 702.26g).
+              let indirect := acc.objects.filter fun a =>
+                a.zone == .battlefield && a.status.phasedOut && a.status.phasedWith == some livePo.id
+              indirect.foldl (fun acc2 att =>
+                match acc2.findObject? att.id with
+                | some liveAtt =>
+                  if liveAtt.zone == .battlefield && liveAtt.status.phasedOut then
+                    acc2.record (GameEvent.phasedIn acc2.turnNumber (acc2.snapshot liveAtt)
+                      (indirectly := true) (cause := EventCause.gameRule .continuousEffect))
+                  else acc2
+                | none => acc2) acc
+            else acc
+          | none => acc) g
     else g
   let g := g.flushQueuedLinkedExile (suppressInteractive := quietMove)
   -- Head of the Hunt / Kalitas, Traitor of Ghet: bonus token creation after exile-instead-of-dying
@@ -3434,6 +3587,152 @@ def abandonScheme (g : Game) (p : PlayerId) (schemeId : ObjectId)
         (g2.logMsg s!"{g2.playerName p} abandons {o.printed.name}", true)
     else (g, false)
   | none => (g, false)
+
+/-- Order face-down Plane and Phenomenon cards in `.command` as a deterministic planar deck:
+cards not yet moved to the bottom via `.faceDown true` / planeswalk / phenomenon events come
+first (in zone order), followed by cards ordered from earliest to most recent bottom/visit
+event (CR 701.31a / 901.4). -/
+private def orderedFaceDownPlanarCards (g : Game) : Array GameObject :=
+  let raw := (g.zoneObjects .command).filter fun o =>
+    o.status.faceDown &&
+      let bc := g.baseCard o
+      bc.types.contains .plane || bc.types.contains .phenomenon
+  if raw.size ≤ 1 then raw
+  else
+    let lastBottomedIdx (pid : ObjectId) : Option Nat := Id.run do
+      let mut i := g.events.size
+      while i > 0 do
+        i := i - 1
+        if hi : i < g.events.size then
+          match (g.events[i]'hi).change with
+          | .engine (.object id (.faceDown true)) =>
+            if id == pid then return some i
+          | .rules (.player (.planeswalked _ (some id))) =>
+            if id == pid then return some i
+          | .rules (.player (.encounteredPhenomenon _ id)) =>
+            if id == pid then return some i
+          | _ => pure ()
+      return none
+    let keyed := raw.mapIdx fun idx o => (o, lastBottomedIdx o.id, idx)
+    let sorted := keyed.qsort fun (_, visA, idxA) (_, visB, idxB) =>
+      match visA, visB with
+      | none, none => idxA < idxB
+      | none, some _ => true
+      | some _, none => false
+      | some ia, some ib => if ia != ib then ia < ib else idxA < idxB
+    sorted.map (·.1)
+
+/-- Active unapplied `.planeswalkLookTopTwo` replacement sources (*Susan Foreman*,
+CR 614.1a / 614.5) matching player `p`. -/
+private def planeswalkLookTopTwoSources (g : Game) (p : PlayerId)
+    (applied : Array ObjectId) : Array ObjectId :=
+  g.battlefieldAndEmblems.filterMap fun src =>
+    if applied.contains src.id then none
+    else
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      let matchesAny := (g.staticAbilities src).any fun ab =>
+        match ab with
+        | .replacement cond? (.planeswalkLookTopTwo who) =>
+          EvalExpr.matchesPlayerFilter g env who p &&
+            cond?.all (EvalExpr.evalCondition g env)
+        | _ => false
+      if matchesAny then some src.id else none
+
+/-- CR 701.31 / 901.11: Planeswalk under `p`'s control.
+- When `fromPlanarDie := true` and a `.planeswalkBecomesChaos` game rule (*Fixed Point in Time*)
+  is active, chaos ensues instead of planeswalking.
+- When no Plane or Phenomenon cards exist in `.command` (non-Planechase game, CR 701.31c),
+  nothing happens and `(g, none)` is returned.
+- When an unapplied `.planeswalkLookTopTwo` replacement (*Susan Foreman*) applies to `p` and
+  at least two face-down planar cards exist in `.command`, pauses with
+  `OptionChoiceKind.susanPlaneswalkOrder` so `p` puts one on the bottom and the other on top
+  before planeswalking (CR 614.1a / 614.5).
+- Otherwise turns any currently face-up Plane/Phenomenon in `.command` face down (moving it
+  to the bottom of the planar deck ordering), turns the next face-down Plane/Phenomenon face up,
+  and emits `PlayerEvent.planeswalked` (with `toPlane? := some id` for Planes, or `toPlane? := none`
+  followed by `PlayerEvent.encounteredPhenomenon` for Phenomena per CR 901.11 / 312.5) so
+  planeswalk-to / planeswalk / encounter triggers fire. -/
+def planeswalk (g : Game) (p : PlayerId) (cause : Option EventCause := none)
+    (fromPlanarDie : Bool := false) (appliedLookTopTwo : Array ObjectId := #[]) :
+    Game × Option ObjectId :=
+  let effCause := cause.getD (.oneShotEffect none none (some p))
+  let planeswalkBecomesChaos :=
+    g.activeEffects.any fun (_, s) =>
+      match s with
+      | .gameRule .planeswalkBecomesChaos d => g.durationActive d
+      | _ => false
+  if fromPlanarDie && planeswalkBecomesChaos then
+    let g1 := g.record (GameEvent.chaosEnsued g.turnNumber p (cause := effCause))
+    (g1.logMsg s!"{g1.playerName p} would planeswalk from the planar die, so chaos ensues instead", none)
+  else
+    let faceUpPlanar := (g.zoneObjects .command).filter fun o =>
+      !o.status.faceDown &&
+        let bc := g.baseCard o
+        bc.types.contains .plane || bc.types.contains .phenomenon
+    let faceDownPlanar := orderedFaceDownPlanarCards g
+    if faceUpPlanar.isEmpty && faceDownPlanar.isEmpty then
+      (g.logMsg s!"{g.playerName p} attempts to planeswalk, but there is no planar deck (CR 701.31c)", none)
+    else
+      let lookSources := g.planeswalkLookTopTwoSources p appliedLookTopTwo
+      match lookSources[0]?, faceDownPlanar[0]?, faceDownPlanar[1]? with
+      | some srcId, some c0, some c1 =>
+        if g.stillInGame p then
+          let g1 := g.beginResolutionChoice p
+            (.chooseOption (.susanPlaneswalkOrder c0.id c1.id effCause fromPlanarDie
+              (appliedLookTopTwo.push srcId)))
+            s!"{g.playerName p} looks at the top two cards of their planar deck"
+          (g1, none)
+        else
+          g.withBatchReturn (some effCause) fun g0 =>
+            let g1 := faceUpPlanar.foldl (fun acc cur =>
+              acc.change (.object cur.id (.faceDown true))) g0
+            let g2 := g1.change (.object c0.id (.faceDown false))
+            let bc := g2.baseCard c0
+            if bc.types.contains .phenomenon then
+              -- CR 901.11 / 312.5: turning the top planar card face up is planeswalking
+              -- (firing `"When a player planeswalks"` triggers) as well as encountering the phenomenon.
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none) (cause := effCause))
+              let g4 := g3.record (GameEvent.encounteredPhenomenon g3.turnNumber p c0.id (cause := effCause))
+              (g4.logMsg s!"{g4.playerName p} encounters {bc.name}", some c0.id)
+            else
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some c0.id) (cause := effCause))
+              (g3.logMsg s!"{g3.playerName p} planeswalks to {bc.name}", some c0.id)
+      | _, _, _ =>
+        g.withBatchReturn (some effCause) fun g0 =>
+          let g1 := faceUpPlanar.foldl (fun acc cur =>
+            acc.change (.object cur.id (.faceDown true))) g0
+          match faceDownPlanar[0]? with
+          | some nextCard =>
+            let g2 := g1.change (.object nextCard.id (.faceDown false))
+            let bc := g2.baseCard nextCard
+            if bc.types.contains .phenomenon then
+              -- CR 901.11 / 312.5: turning the top planar card face up is planeswalking
+              -- (firing `"When a player planeswalks"` triggers) as well as encountering the phenomenon.
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none) (cause := effCause))
+              let g4 := g3.record (GameEvent.encounteredPhenomenon g3.turnNumber p nextCard.id (cause := effCause))
+              (g4.logMsg s!"{g4.playerName p} encounters {bc.name}", some nextCard.id)
+            else
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some nextCard.id) (cause := effCause))
+              (g3.logMsg s!"{g3.playerName p} planeswalks to {bc.name}", some nextCard.id)
+          | none =>
+            -- Only a single planar card exists in `.command`; turn it face down and emit planeswalked.
+            let g2 := g1.record (GameEvent.planeswalked g1.turnNumber p (toPlane? := none) (cause := effCause))
+            (g2.logMsg s!"{g2.playerName p} planeswalks away", none)
+
+/-- CR 901.9: Record a planar die roll (`0` = blank, `1` = planeswalk, `2` = chaos) and execute
+the corresponding Planechase action (respecting `.planeswalkBecomesChaos` on `outcome == 1`). -/
+def rollPlanarDie (g : Game) (p : PlayerId) (outcome : Nat)
+    (cause : Option EventCause := none) : Game :=
+  let effCause := cause.getD (.oneShotEffect none none (some p))
+  let g1 := g.record (GameEvent.rolledPlanarDie g.turnNumber p outcome (cause := effCause))
+  if outcome == 1 then
+    (g1.planeswalk p (cause := some effCause) (fromPlanarDie := true)).1
+  else if outcome == 2 then
+    let g2 := g1.record (GameEvent.chaosEnsued g1.turnNumber p (cause := effCause))
+    g2.logMsg s!"Chaos ensues! (CR 901.9b / 311.7)"
+  else
+    g1.logMsg s!"{g1.playerName p} rolls a blank on the planar die"
 
 end Game
 end Mtg.Engine

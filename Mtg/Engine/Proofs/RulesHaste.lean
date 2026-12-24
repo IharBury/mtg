@@ -199,12 +199,13 @@ theorem mem_manaSources_of_hasHaste (g : Game) (p : PlayerId) (o : GameObject)
     (hperm : o ∈ g.permanentsOf p)
     (hmana : (g.manaAbilitiesOf o).isEmpty = false)
     (huntap : o.status.tapped = false)
+    (hcanTap : g.cantBecomeTappedExceptAttacking o = false := by rfl)
     (hh : g.hasHaste o = true) :
     (o, g.manaAbilitiesOf o) ∈ g.manaSources p := by
   unfold manaSources
   rw [Array.mem_filterMap]
   refine ⟨o, hperm, ?_⟩
-  simp [hmana, huntap, hasSummoningSickness_false_of_hasHaste g o hh]
+  simp [hmana, huntap, hcanTap, hasSummoningSickness_false_of_hasHaste g o hh]
 
 /-- CR 702.10c / 302.6 / 605.3: A summoning-sick battlefield creature without haste and without
 `activatesAsThoughHaste` for its controller yields no tap mana choices in

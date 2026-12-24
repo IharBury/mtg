@@ -983,6 +983,15 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.staticEnterAddSubtype? else none)
     let consumedGyRuleEffectId? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.consumedGyRuleEffectId? else none)
+    let reflexiveFoodSrc? : Option GameObject :=
+      g.proposedSpell.bind fun prop =>
+        if prop.spellId == spell.id && prop.original.zone == .library p then
+          g.staticPlayReflexiveFoodSource? p prop.original .library
+        else none
+    let grantExileOnLeave : Bool :=
+      g.proposedSpell.any fun prop =>
+        prop.spellId == spell.id && prop.original.zone == .graveyard p &&
+          g.staticPlayExileOnLeave? p prop.original .graveyard
     let muldrothaSlot? :=
       g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.muldrothaSlot? else none)
     let paidWaterbend :=
@@ -1027,6 +1036,37 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
             (.abilities { triggeredAbilities := #[serraParagonDieTrigger lifeGain] } .none)
             (.whileInZone spell.id .stack))
           (cause := some (.gameRule .spellCast))
+      | none => g
+    let g :=
+      if grantExileOnLeave then
+        g.createEffect
+          (.replacement
+            { id := { kind := .exileIfLeavesBattlefield, object := some spell.id }
+              source := some spell.id
+              affectedPlayer := p
+              kind := .exileIfLeavesBattlefield spell.id }
+            (.whileInZone spell.id .stack))
+          (cause := some (.gameRule .spellCast))
+      else g
+    let g :=
+      match reflexiveFoodSrc? with
+      | some srcObj =>
+        if g.stillInGame p then
+          let foodEff : Effect := { body := Instruction.createTokensFixed .food 1 }
+          let foodAb : TriggeredAbility := TriggeredAbility.ofPattern .thisEnters foodEff.body (word := .when)
+          g.recordReflexiveTrigger {
+            controller := p
+            source := srcObj
+            ability := foodAb
+            pattern := foodAb.pattern
+            causeId := some spell.id
+            cause := some spell
+            causeController := some p
+            eventCause := some (.gameRule .spellCast)
+            abilityEffect := some foodEff
+            isReflexive := true
+            checked := true }
+        else g
       | none => g
     let g :=
       match staticEnterCounter? with

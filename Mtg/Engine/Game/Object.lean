@@ -76,6 +76,9 @@ structure StepOutcome where
   movedToGraveyardCount : Nat := 0
   /-- Count of cards put on top of library during a surveil/scry step (Starving Revenant). -/
   putOnTopCount : Nat := 0
+  /-- Count of votes for option A / option B in a `PlayerOp.secretVoteCount` step (Truth or Consequences). -/
+  optACount : Nat := 0
+  optBCount : Nat := 0
 deriving Inhabited, BEq
 
 /-- One card merged underneath the top component of a mutated permanent (CR 702.140 / 731). -/
@@ -469,6 +472,7 @@ inductive StateBasedAction where
   | siegeCompleted      -- 704.5v / 310.7
   | roleLimit           -- 704.5z
   | startYourEngines    -- 702.179a / 704.5aa
+  | phenomenonDeparture -- 704.6f / 312.7
 deriving DecidableEq, Inhabited, BEq
 
 /-- A special action (CR 116.2). -/
@@ -615,6 +619,8 @@ inductive ReplacementEffectKind where
   | preventDamageCreateTokens            -- 615 (Inkshield)
   | preventDamageMillEachOpponent        -- 615 (The Mindskinner)
   | preventCombatDamageToPlayerDrawHalf  -- 615 / 615.12 (Sokrates, Athenian Teacher)
+  | preventCombatDamageToCreatureShuffle -- 615 / 615.12 (Weeping Angel)
+  | shuffleInsteadOfEnteringFromExile    -- 614.1c (Don't Blink)
   | bottomOfLibraryInsteadOfGraveyard    -- 614.1a (Quintorius, Loremaster)
   | exileFoundWhileSearching             -- 614.1a (Opposition Agent)
   | compleatedMinusLoyalty               -- 702.150a (Compleated, Vraska)
@@ -850,6 +856,7 @@ structure EventObject where
   per CR 305.6; e.g. Yedora, Grave Gardener). Contrast CR 708.2a for the default 2/2 creature mask
   when an effect specifies no characteristics. -/
   faceDownForest  : Bool                 := false
+  faceDownCyberman : Bool                := false
   faceDownWard    : Bool                 := false
   transformed     : Bool                 := false
   prepared        : Bool                 := false

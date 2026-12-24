@@ -279,6 +279,7 @@ def movesToOrFromLibraryFold : AstFold Bool := {
       | .player (.parley _ _ true _) => true
       | .player (.temptingOfferSearch ..) => true
       | .player (.eachPlayerMayDrawThenGainLife dc _) => dc > 0
+      | .player .eachPlayerMayDrawNoAttackNextTurn => true
       | .player .secretCouncilVotePlayer => true
       | .player (.exileAndCloakPile ..) => true
       | .player (.eachMayExileHandAndDraw _) => true
@@ -320,7 +321,7 @@ def doesNothing : Instruction → Bool
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step _ => doesNothing step
   | .councilsDilemma _ _ _ onA onB _ _ _ _ => doesNothing onA && doesNothing onB
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
     let aeNoop := match alwaysEffect? with
       | none => true
       | some ae => doesNothing ae
@@ -366,7 +367,7 @@ termination_by sizeOf e
 
 private def instrHasModalTargets (i : Instruction) : Bool :=
   match i with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
     let aeHas := match alwaysEffect? with
       | none => false
       | some ae => instrHasModalTargets ae
@@ -538,7 +539,7 @@ def isPreferredDefaultMode (e : Effect) : Bool :=
   | .seq #[.moveZone (.target 0) .graveyard .destroy _, .life (.lose (.controllerOf (.target 0)) _)] =>
     true
   | .seq #[.installEffect (.applyContinuous _ (.target 0) (.modifyPT (.const p) (.const t))),
-           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _))] =>
+           .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _ _))] =>
     p < 0 || t < 0
   | _ => false
 
@@ -618,7 +619,7 @@ termination_by sizeOf e
 
 private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : SpellCastKind :=
   match instr with
-  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
+  | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, modes⟩ =>
     if h0 : 0 < modes.size then
       have hmem : modes[0] ∈ modes := Array.getElem_mem h0
       have h1 : sizeOf modes[0] < sizeOf modes := Array.sizeOf_lt_of_mem hmem
@@ -723,11 +724,11 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
     | .applyRule (.combat (.cantBeBlocked _)) => .pump
     | _ => .extraLand
   | .installEffect (.applyRule _ (.player (.additionalLands _ _))) => .extraLand
-  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _)) => .creatureDamage
+  | .installEffect (.applyReplacement _ (.exileInsteadOfDying _ _ _ _ _)) => .creatureDamage
   | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
   | .permanent (.earthbend _ _) => .pump
   | .permanent (.setTapped _ true _) => .pump
-  | .permanent (.phaseOut _ _) => .counter
+  | .permanent (.phaseOut _ _ _) => .counter
   | .player (.airbend _) => .destroyCreature
   | .player (.drawCards _ _ _) | .player (.scry _ _) | .player (.surveil _ _)
   | .player (.fateseal _ _) | .player (.timeTravel _ _)

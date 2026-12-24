@@ -650,6 +650,14 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         if aLow.isEmpty || enterCtr?.isSome then
           return some #[.ruleModifying (some cond) (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false
             (enterCounter? := enterCtr?) (thisCardOnly := true)))]
+  if selfLow == "once during each of your turns, you may play a historic land or cast a historic permanent spell from your graveyard. if you do, it gains \"if this permanent would leave the battlefield, exile it instead of putting it anywhere else.\"" ||
+      selfLow == "once during each of your turns, you may play a historic permanent card from your graveyard. if you do, it gains \"if this permanent would leave the battlefield, exile it instead of putting it anywhere else.\"" then
+    return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.all #[ObjectPred.historic, .isKind .permanentCard]) true
+      (onceEachTurn := true) (duringYourTurnOnly := true) (exileIfWouldLeaveBattlefield := true)))]
+  if selfLow == "once each turn, you may play a historic land or cast a historic spell from the top of your library. when you do, create a food token" ||
+      selfLow == "once each turn, you may play a historic card from the top of your library. when you do, create a food token" then
+    return some #[.ruleModifying none (.play (.mayPlayFrom .you .library ObjectPred.historic true
+      (onceEachTurn := true) (reflexiveCreateFood := true)))]
   -- `Ian Malcolm, Chaotician`: `"During each player's turn, that player may cast a spell from among the cards they don't own exiled with <self>, and mana of any type can be spent to cast it."`
   if let some restEach := sl.dropPrefixLow? "during each player's turn, that player may cast a spell from among the cards they don't own exiled with " then
     let (srcPart, anyTypeMana) : String × Bool :=
@@ -864,6 +872,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           else (parseNounPhrase predStr0).map (·.filter.pred)
         if let some pred := pred? then
           return some #[.ruleModifying none (.play (.rulebreaker (.anyColorIdentity pred anyBasic)))]
+  if selfLow == "if this permanent is your commander, choose a color before the game begins. this permanent is the chosen color" ||
+      selfLow == "if this creature is your commander, choose a color before the game begins. this creature is the chosen color" then
+    return some #[.ruleModifying none (.play (.rulebreaker .chooseCommanderColor))]
   if sl.startsWithLow "if " && selfLow.contains "is your commander, the color identity of " &&
       selfLow.contains "in your deck can include one color of your choice not in your commander's color identity" then
     if let some (_, afterOf) := splitFirstCI? cleaned "the color identity of " then
@@ -888,20 +899,29 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   if let some firstRest := sl.dropPrefixLow? "the first " then
     if let some (spellTurnPart0, kwStr) := splitFirstCI? firstRest " has " then
       if let some kw := parseKeywordAbility kwStr then
-        let (spellTurnPart, msp?) : String × Option ManaSpentPred :=
+        let (spellTurnPart1, msp?) : String × Option ManaSpentPred :=
           if let some pre := dropSuffixCI? spellTurnPart0 " that mana from a treasure was spent to cast" then
             (pre, some .fromTreasure)
           else if let some pre := dropSuffixCI? spellTurnPart0 " that mana produced by this permanent was spent to cast" then
             (pre, some .fromSource)
           else (spellTurnPart0, none)
+        let (spellTurnPart, trailingMvPred?) : String × Option ObjectPred :=
+          match splitFirstCI? spellTurnPart1 " with mana value " with
+          | some (pre, mvStr) =>
+            match parseCmpBound? mvStr with
+            | some (op, v) => (pre, some (.stat .manaValue op v false))
+            | none => (spellTurnPart1, none)
+          | none => (spellTurnPart1, none)
         let stSl := LowerSlice.of spellTurnPart
-        let (spellPart?, yourTurn) : Option String × Bool :=
-          if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true)
-          else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false)
-          else (none, false)
+        let (spellPart?, yourTurn, notFromZ?) : Option String × Bool × Option ZoneKind :=
+          if let some pre := stSl.dropSuffixLow? " you cast from anywhere other than your hand each turn" then (some pre, false, some .hand)
+          else if let some pre := stSl.dropSuffixLow? " you cast from anywhere other than your hand during each of your turns" then (some pre, true, some .hand)
+          else if let some pre := stSl.dropSuffixLow? " you cast during each of your turns" then (some pre, true, none)
+          else if let some pre := stSl.dropSuffixLow? " you cast each turn" then (some pre, false, none)
+          else (none, false, none)
         if let some spellPart := spellPart? then
           let spLow := lower spellPart
-          let pred? : Option ObjectPred :=
+          let pred0? : Option ObjectPred :=
             if spLow == "spell" then some .anyObject
             else if let some stem := dropSuffixCI? spellPart " spell" then
               (parseNounPhrase ("a " ++ stem)).map fun np =>
@@ -910,8 +930,22 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
                 | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
                 | other => other
             else none
+          let pred? : Option ObjectPred :=
+            pred0?.map fun p0 =>
+              match trailingMvPred? with
+              | some mvP => if p0 == .anyObject then mvP else ObjectPred.andAll (rankObjectPreds #[p0, mvP])
+              | none => p0
           if let some pred := pred? then
-            return some #[.ruleModifying none (.play (.grantKeywordToSpells .you pred kw false (some 1) yourTurn msp?))]
+            return some #[.ruleModifying none (.play (.grantKeywordToSpells .you pred kw false (some 1) yourTurn msp? (notFromZone? := notFromZ?)))]
+
+  -- As Foretold: `"Once each turn, you may pay {0} rather than pay the mana cost for a spell you cast with mana value X or less, where X is <val>."`
+  if let some mvRest := sl.dropPrefixLow? "once each turn, you may pay {0} rather than pay the mana cost for a spell you cast with mana value " then
+    if let some valStr := dropPrefixCI? mvRest "x or less, where x is " then
+      if let some v := parseValueExpr valStr then
+        return some #[.costModifier none (.spells .you (.stat .manaValue .le v false) (onceEachTurn := true)) .alternativeFree]
+    if let some valStr := dropSuffixCI? mvRest " or less" then
+      if let some v := parseValueExpr valStr then
+        return some #[.costModifier none (.spells .you (.stat .manaValue .le v false) (onceEachTurn := true)) .alternativeFree]
 
   -- Dragon's Smile / Warped Space: `"Once [during each of your turns / each turn], you may pay {0} rather than pay the mana cost for a spell you cast from exile."`
   if selfLow == "once during each of your turns, you may pay {0} rather than pay the mana cost for a spell you cast from exile" then

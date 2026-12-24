@@ -56,7 +56,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .bestowed v => { o with status := { o.status with bestowed := v } }
   | .faceDown v => { o with status := { o.status with faceDown := v } }
   | .clearFaceDownStatus =>
-    { o with status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownWard := false } }
+    { o with status := { o.status with faceDown := false, manifested := false, faceDownForest := false, faceDownCyberman := false, faceDownWard := false } }
   | .foretoldTurn v => { o with status := { o.status with foretoldTurn := v } }
   | .foretoldBy v => { o with status := { o.status with foretoldBy := v } }
   | .blocking attackers => { o with status := { o.status with blocking := attackers } }
@@ -82,6 +82,13 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
     if o.status.notedCreatureTypes.contains sub then o
     else { o with status := { o.status with notedCreatureTypes := o.status.notedCreatureTypes.push sub } }
   | .worldSupertypeSince v => { o with status := { o.status with worldSupertypeSince := v } }
+  | .faceDownCyberman v => { o with status := { o.status with faceDownCyberman := v } }
+  | .phasedOutUntilSourceLeaves src? => { o with status := { o.status with phasedOutUntilSourceLeaves := src? } }
+  | .addChosenName name =>
+    let names :=
+      if o.status.chosenNames.contains name then o.status.chosenNames
+      else o.status.chosenNames.push name
+    { o with status := { o.status with chosenName := some name, chosenNames := names } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
@@ -126,6 +133,7 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
     if pl.buddyList.contains sub then pl
     else { pl with buddyList := pl.buddyList.push sub }
   | .hasTheBall v => { pl with hasTheBall := v }
+  | .lastChosenAnchor v => { pl with lastChosenAnchor := v }
 
 theorem applyChange_id (pl : Player) (c : PlayerChange) :
     (pl.applyChange c).id = pl.id := by

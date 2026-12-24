@@ -110,6 +110,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .player => "a player"
   | .namedAnchors opts => String.intercalate " or " opts.toList
   | .anyNumber => "a number"
+  | .creatureNameAndType => "a creature card name and a creature type"
 
 def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :=
   let s0 := targets.announcedSlotNoun i
@@ -547,6 +548,7 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   else if mods.enterFaceDown then parts := parts ++ ["face down"]
   if mods.mayEnterFaceDown then parts := parts ++ ["face up or face down"]
   if mods.enterFaceDownAsForestLand then parts := parts ++ ["face down. It's a Forest land"]
+  if mods.enterFaceDownAsCyberman then parts := parts ++ ["face down. It's a 2/2 Cyberman artifact creature"]
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
   if mods.enterAsCloak then parts := parts ++ ["cloaked"]
   if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
@@ -602,6 +604,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [". If it doesn't have suspend, it gains suspend"]
   if mods.becomesPlotted then
     parts := parts ++ [". It becomes plotted"]
+  if mods.becomesForetold then
+    parts := parts ++ [". It becomes foretold"]
   if mods.exileIfWouldLeaveBattlefield then
     parts := parts ++ [". If it would leave the battlefield, exile it instead of putting it anywhere else"]
   if mods.linkToSource then
@@ -844,6 +848,23 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
   if objs == .inZones .stack (.all #[.isKind .spell, .otherThan .this]) && mods.choice?.isNone then
     s!"exile all other spells{sfx}"
   else
+  match objs, mods.choice? with
+  | .union xs, none =>
+    if xs.size >= 2 && xs.all (fun | .inZones { zones := #[.battlefield], .. } _ => true | _ => false) then
+      let parts := xs.toList.map fun
+        | .inZones _ (.all #[.hasType .creature, .not (.shares .creatureType .convokedByThis)]) =>
+          "all creatures except those that share a creature type with a creature that convoked this spell"
+        | x => s!"all {printObjRef { ctx with plural := true, capitalize := false } targets x anaphor0}"
+      let joined :=
+        match parts with
+        | [a, b] => s!"{a} and {b}"
+        | xs =>
+          match xs.reverse with
+          | last :: revInit => s!"{String.intercalate ", " revInit.reverse}, and {last}"
+          | [] => ""
+      s!"exile {joined}{sfx}"
+    else s!"exile {subj}{sfx}"
+  | _, _ =>
   match mods.choice? with
   | some ch =>
     match printRevealOppHand? ctx targets objs ch sfx "Exile that card" anaphor0 with
@@ -852,6 +873,10 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
       if objs == .inZones .battlefield (.all #[.hasType .creature, .any #[.combatRole (.blockingObject .attachedHost), .combatRole (.blockedByObject .attachedHost)]]) &&
           ch.chooser == .controller && ch.count == .exact (.const 1) && !ch.atRandom && mods.linkToSource then
         "exile one of those creatures"
+      else if objs == .inZones .battlefield (.all #[.otherThan .this, .hasType .artifact, .controlledBy .you]) &&
+          ch.chooser == .controller && ch.count == .exact (.const 1) && !ch.atRandom &&
+          mods.exileUntilSourceLeaves && mods.linkToSource then
+        s!"exile another artifact you control until {ctx.selfRef} leaves the battlefield"
       else
       match ch.chooser, objs with
       | .player w, .inZones { zones := #[.battlefield], .. } (.all ps) =>
@@ -1075,9 +1100,13 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         | none, _ => s!"return {subj} {destS}{sfx}"
   | .library whose pos opt =>
     let destS := printDestZone ctx targets (.library whose pos opt)
-    match mods.choice? with
-    | some ch => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
-    | none =>
+    match mods.choice?, objs with
+    | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+    | none, .linkedExile src =>
+      if whose == .owner && pos == .bottom && !opt then
+        s!"the owner of each card exiled with {printObjRef ctx targets src anaphor0} puts that card on the bottom of their library{sfx}"
+      else s!"put the cards exiled with {printObjRef ctx targets src anaphor0} {destS}{sfx}"
+    | none, _ =>
       if opt && pos == .top then s!"{subj}'s owner puts it on their choice of the top or bottom of their library{sfx}"
       else if opt then s!"{subj}'s owner puts it {destS}{sfx}"
       else s!"put {subj} {destS}{sfx}"
@@ -1218,6 +1247,15 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
     if joined.startsWith "." then joined else s!" {joined}"
 
 def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectLibrarySpec) : String :=
+  match spec.source, spec.action, spec.rest with
+  | .revealUntil w (.not (.hasType .land)) (.const 1) true,
+    .moveAll .exile { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, .. }, .. } .anyObject,
+    .leaveInPlace =>
+    if w != .you then
+      "they exile cards from the top of their library until they exile a nonland card, then you may cast that card without paying its mana cost"
+    else
+      "exile cards from the top of your library until you exile a nonland card. You may cast that card without paying its mana cost"
+  | _, _, _ =>
   let srcS :=
     match spec.source with
     | .topCards w cnt rev =>
@@ -1236,6 +1274,29 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         match pred, printCountInt cnt with
         | .all #[.hasType .creature, .shares .creatureType (.stepObjects _)], some 1 =>
           "a creature card that shares a creature type with the sacrificed creature"
+        | .any ps, some 1 =>
+          if ps.size >= 3 && ps.any (fun | .hasKeyword _ => true | .all qs => qs.any (fun | .hasKeyword _ => true | _ => false) | _ => false) then
+            let fmtBranch (p : ObjectPred) : String :=
+              let pCore := match p with
+                | .all qs => ObjectPred.andAll (qs.filter (· != ObjectPred.isKind .card))
+                | other => other
+              match pCore with
+              | .hasSubtype (.literal s) => s!"{indefinite s.englishName} {s.englishName} card"
+              | .hasType t => s!"{indefinite t.oracleWord} {t.oracleWord} card"
+              | .hasKeyword k => s!"a card with {k.oracleName}"
+              | other =>
+                let rawS := (toOracleStr (ObjectFilter.mk .exile other) { ctx with capitalize := false }).replace " in exile" "" |>.trimAscii.copy
+                let s := if rawS.endsWith " card" then rawS else s!"{rawS} card"
+                s!"{indefinite s} {s}"
+            let parts := ps.toList.map fmtBranch
+            match parts.reverse with
+            | last :: revInit => s!"{String.intercalate ", " revInit.reverse}, or {last}"
+            | [] => "a card"
+          else
+            let rawP := toOracleStr (ObjectFilter.mk .exile pred) { ctx with capitalize := false }
+            let rawP := (rawP.replace " in exile" "").trimAscii.copy
+            let pS := if rawP.endsWith " card" then (rawP.dropEnd 5).copy else rawP
+            s!"{indefinite pS} {pS} card"
         | _, _ =>
           let rawP := toOracleStr (ObjectFilter.mk .exile pred) { ctx with capitalize := false }
           let rawP := (rawP.replace " in exile" "").trimAscii.copy
@@ -1726,7 +1787,8 @@ end PrintOracle
 
 @[noinline] private def modalHeaderFallback (ctx : PrintCtx) (ms : ModalSpec) : String :=
   if ms.minModes == .const 0 && ms.maxModes == .chosenX then
-    "choose up to X —"
+    if ms.allowRepeat then "choose up to X. You may choose the same mode more than once."
+    else "choose up to X —"
   else if ms.unusedThisTurn then
     "choose one that hasn't been chosen this turn —"
   else if ms.unusedEver then
@@ -1745,6 +1807,7 @@ end PrintOracle
         else if n == 0 then s!"choose up to {englishNumber m.toNat}"
         else s!"choose {n.toNat} to {m.toNat}"
       | .const 0, .eventAmount => "choose up to that many"
+      | .chosenX, .chosenX => "choose X"
       | .const 0, maxV =>
         s!"choose up to X, where X is {PrintOracle.printVal { ctx with capitalize := false } maxV}"
       | _, _ =>

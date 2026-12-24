@@ -50,7 +50,7 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
     | .landYouControlEnters, .permanent (.modifyCounters (.put .plusOnePlusOne (.const n)) .this none) =>
       if n == 1 then some "Whenever a land you control enters, put a +1/+1 counter on this token."
       else some s!"Whenever a land you control enters, put {plusOnePlusOneCountersPhrase n.toNat} on this token."
-    | .stepBegins .end (.player .any) false, .moveZone .this .graveyard .sacrifice _ =>
+    | .stepBegins .end (.player .any) false false, .moveZone .this .graveyard .sacrifice _ =>
       match ab.interveningIf? with
       | some c => some s!"At the beginning of the end step, if {toOracleStr c { capitalize := false }}, sacrifice this token."
       | none => some "At the beginning of the end step, sacrifice this token."
@@ -345,7 +345,14 @@ def printTriggeredAbilityCore (h : PrintOracleHooks) (ab : TriggeredAbility) : S
                { targets := t1, body := .permanent (.modifyCounters (.put _ _) obj2 none) }] =>
               t0.isEmpty && t1.isEmpty && obj1 == obj2
             | _ => false
-        if isInlineCounterPutChoice then
+        let isInlineTokenChoice : Bool :=
+          spec.chooseAtResolution && spec.modes.size ≥ 2 && spec.chooser?.isNone &&
+            spec.modes.all fun m =>
+              m.targets.isEmpty &&
+              match m.body with
+              | .create (.tokens .you (.const 1) _ md) => md == {}
+              | _ => false
+        if isInlineCounterPutChoice || isInlineTokenChoice then
           let body := printEffectCore h { capitalize := false } ab.effect
           s!"{solvedPrefix}{TriggeredAbility.eventPrefix ab}{TriggeredAbility.interveningClause ab}, {body}.{once}"
         else if h2 : spec.chooseAtResolution ∧ spec.modes.size = 2 ∧ ab.effect.targets.isEmpty then
@@ -763,6 +770,13 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .game (.cantBeBeamedUp .self) => (["can't be beamed up"], [])
   | .combat (.goaded .self) => ([s!"{isVerb} goaded"], [])
   | .combat (.mustBeBlockedIfAble .self) => (["must be blocked if able"], [])
+  | .combat (.mustBeBlockedByMatching .self bp) =>
+    let bpS := toOracleStr bp { ctx with plural := false, capitalize := false }
+    ([s!"must be blocked by {indefinite bpS} {bpS} if able"], [])
+  | .combat (.cantBeBlockedUnlessAttackingOwner .self) =>
+    (["can't be blocked unless it's attacking its owner or a permanent its owner controls"], [])
+  | .game (.cantBecomeTappedExceptAttacking _) =>
+    (["can't become tapped unless they're being declared as attackers"], [])
   | .combat (.mustBlockIfAble .self) => (["blocks each combat if able"], [])
   | .combat (.mustAttackOrBlockIfAble .self) => (["attacks or blocks each combat if able"], [])
   | .combat (.attacksEachCombatIfAble .self none none none) => (["attacks each combat if able"], [])
@@ -847,6 +861,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .gainOtherAbilitiesOf src =>
     ([s!"{haveVerb} {toOracleStr src { ctx with plural := false, capitalize := false }}'s other abilities"], [])
   | .setName name => ([s!"{isVerb} named {name}"], [])
+  | .setChosenCardName => ([s!"{haveVerb} the last chosen name"], [])
   | .loseAllAbilities => ([s!"{loseVerb} all abilities"], [])
   | .gainControl p => ([s!"is controlled by {ToOracle.toOracle { ctx with capitalize := false } p}"], [])
   | .exchangeControl _ => (["exchanges control"], [])
@@ -883,7 +898,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   | .addChosenCreatureType =>
     ([s!"{isVerb} the chosen type in addition to its other types"], [])
   | .setChosenCreatureType =>
-    ([s!"{isVerb} the chosen type"], [])
+    ([s!"{isVerb} the chosen creature type"], [])
   | .setCreatureTypeFromStep _ =>
     ([s!"{isVerb} the chosen creature type"], [])
   | .grantEmbalmEqualManaCost =>

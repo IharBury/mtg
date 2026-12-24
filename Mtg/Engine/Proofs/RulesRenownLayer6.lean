@@ -1591,7 +1591,7 @@ theorem applyTurnEvent_preserves_renowned (g : Game) (e : TurnEvent) :
     apply PreservesRenowned.of_objects_eq
     unfold applyExtraTurnAddedEvent
     rfl
-  | turnEnded _ | departedTurnSkipped _ =>
+  | turnEnded _ | departedTurnSkipped _ | turnOrderReversed =>
     exact PreservesRenowned.refl g
   | stepBegan _ _ | stepEnded _ | phaseEnded _ =>
     apply PreservesRenowned.of_objects_eq

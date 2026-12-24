@@ -820,7 +820,8 @@ theorem applyPermanentTapPhaseEvent_phasedIn_indirect (g : Game) (eo : EventObje
           phasedOut := false
           phasedWith := none
           phasedOutController := none
-          phasedOutEventIdx := none } }
+          phasedOutEventIdx := none
+          phasedOutUntilSourceLeaves := none } }
         hi rfl rfl := by
   have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt eo.id i hidx
   have hnone : (g.objects[i]'hi).attachedTo.isNone = false := by
@@ -858,6 +859,7 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_missing_host (g : Game) (eo 
           phasedWith := none
           phasedOutController := none
           phasedOutEventIdx := none
+          phasedOutUntilSourceLeaves := none
           bestowed := false } }
         hi rfl rfl := by
   unfold applyPermanentTapPhaseEvent
@@ -894,6 +896,7 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_other_zone_host (g : Game) (
           phasedWith := none
           phasedOutController := none
           phasedOutEventIdx := none
+          phasedOutUntilSourceLeaves := none
           bestowed := false } }
         hi rfl rfl := by
   have hbeq : (host.zone == .battlefield) = false := by
@@ -928,7 +931,8 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_battlefield_host (g : Game) 
           phasedOut := false
           phasedWith := none
           phasedOutController := none
-          phasedOutEventIdx := none } }
+          phasedOutEventIdx := none
+          phasedOutUntilSourceLeaves := none } }
         hi rfl rfl := by
   have hbeq : (Zone.battlefield == Zone.battlefield) = true := rfl
   unfold applyPermanentTapPhaseEvent
@@ -963,7 +967,8 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_phasedOut_host (g : Game) (e
           phasedOut := false
           phasedWith := none
           phasedOutController := none
-          phasedOutEventIdx := none } }
+          phasedOutEventIdx := none
+          phasedOutUntilSourceLeaves := none } }
         hi rfl rfl :=
   applyPermanentTapPhaseEvent_phasedIn_direct_battlefield_host g eo i hidx hostId host hatt hpl hfind hbf
 
@@ -987,6 +992,7 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_departed_player (g : Game) (
           phasedWith := none
           phasedOutController := none
           phasedOutEventIdx := none
+          phasedOutUntilSourceLeaves := none
           bestowed := false } }
         hi rfl rfl := by
   unfold applyPermanentTapPhaseEvent

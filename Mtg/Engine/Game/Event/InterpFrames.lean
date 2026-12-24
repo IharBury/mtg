@@ -934,18 +934,22 @@ inductive InterpCont where
   (asking the controller whether to repeat when `optional` is true, e.g. Ad Nauseam). -/
   | repeatWhileCheck (v : VarId) (cond : Condition) (step : Instruction)
       (maxIter : Nat := 100) (optional : Bool := false)
-  /-- CR 701.38 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest, Seize the Spotlight, Elrond of the White Council when `secret := true`). -/
+  /-- CR 701.38 / Council's dilemma turn-order voting state (e.g. Expropriate, Fateful Tempest,
+  Seize the Spotlight, Elrond of the White Council when `secret := true`, and *Truth or
+  Consequences* when `deliverCounts := true`). Each entry in `remainingVoters` is
+  `(voter, isOptionalExtra)` (CR 701.38c–d). -/
   | councilsDilemmaVote (v : VarId) (optA optB : String) (onA onB : Instruction)
-      (currentVoter? : Option PlayerId) (remainingVoters : Array PlayerId)
+      (currentVoter? : Option PlayerId) (remainingVoters : Array (PlayerId × Bool))
       (votesA votesB : Array PlayerId) (deliveredChoice? : Option Nat := none)
       (batched : Bool := false) (isVote : Bool := true) (majorityChoice : Bool := false)
-      (secret : Bool := false)
-  /-- CR 701.38 / Will of the council permanent voting state (`Council's Judgment`, `Vault 11: Voter's Dilemma`). -/
+      (secret : Bool := false) (currentOptional : Bool := false) (deliverCounts : Bool := false)
+  /-- CR 701.38 / Will of the council permanent voting state (`Council's Judgment`, `Vault 11: Voter's Dilemma`).
+  Each entry in `remainingVoters` is `(voter, isOptionalExtra)` (CR 701.38c–d). -/
   | willOfTheCouncilVote (candidates : Array ObjectId) (currentVoter? : Option PlayerId)
-      (remainingVoters : Array PlayerId) (votes : Array (PlayerId × ObjectId))
+      (remainingVoters : Array (PlayerId × Bool)) (votes : Array (PlayerId × ObjectId))
       (cause : EventCause) (deliveredChoice? : Option ObjectId := none)
       (secret : Bool := false) (upToOne : Bool := false) (destroyInstead : Bool := false)
-      (deliveredDeclined : Bool := false)
+      (deliveredDeclined : Bool := false) (currentOptional : Bool := false)
   /-- CR 119.4 pay-any-amount-of-life choice continuation (e.g. Necrodominance). -/
   | payAnyLifeStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
       (chosenAmount? : Option Nat := none)

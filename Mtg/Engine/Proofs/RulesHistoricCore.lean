@@ -1180,7 +1180,8 @@ theorem storiedPermanentCount_le_permanentsOf_size (g : Game) (p : PlayerId) :
 whether a 2/2 Morph/Manifest/Disguise/Cloak creature or a face-down Forest land) has no
 artifact card type, no legendary supertype, and no Saga subtype in its Layer 1 copiable values. -/
 theorem copiableValues_faceDownMasked_not_historic (g : Game) (o : GameObject)
-    (hfd : isFaceDownMasked o = true) :
+    (hfd : isFaceDownMasked o = true)
+    (hnc : o.status.faceDownCyberman = false := by rfl) :
     (g.copiableValues o).types.contains .artifact = false ∧
     (g.copiableValues o).supertypes.contains .legendary = false ∧
     (g.copiableValues o).subtypes.contains .saga = false := by
@@ -1198,13 +1199,14 @@ theorem copiableValues_faceDownMasked_not_historic (g : Game) (o : GameObject)
     exact CardSubtype.saga_not_mem_basicLandSubtypes (by
       rw [hlist]; unfold CardSubtype.basicLandSubtypes; simp)
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
+    simp only [hnc, Bool.false_eq_true, ↓reduceIte]
     exact ⟨by simp, by simp, by simp⟩
 
-/-- CR 708.2a / CR 700.6: Any face-down masked permanent or spell has no artifact card type,
-no legendary supertype, and no Saga subtype in `Game.baseCard`. -/
+/-- CR 708.2a / CR 700.6: Any non-Cyberman face-down masked permanent or spell has no artifact
+card type, no legendary supertype, and no Saga subtype in `Game.baseCard`. -/
 theorem baseCard_faceDownMasked_not_historic (g : Game) (o : GameObject)
-    (hfd : isFaceDownMasked o = true) :
+    (hfd : isFaceDownMasked o = true)
+    (hnc : o.status.faceDownCyberman = false := by rfl) :
     (g.baseCard o).types.contains .artifact = false ∧
     (g.baseCard o).supertypes.contains .legendary = false ∧
     (g.baseCard o).subtypes.contains .saga = false := by
@@ -1213,14 +1215,15 @@ theorem baseCard_faceDownMasked_not_historic (g : Game) (o : GameObject)
     unfold isFaceDownMasked at hfd
     exact (Bool.and_eq_true _ _ |>.mp hfd).1
   simp only [hsd, Bool.not_true, Bool.and_false, Bool.false_and]
-  exact copiableValues_faceDownMasked_not_historic g o hfd
+  exact copiableValues_faceDownMasked_not_historic g o hfd hnc
 
 /-- CR 708.2a / CR 700.6: A face-down creature spell on the stack (`isFaceDownMasked o = true`,
-`o.status.faceDownForest = false`, `isBestowAura o = false`) evaluates in
-`evalLayer4NonBattlefield` with no artifact card type, no legendary supertype, and no Saga
-subtype, regardless of whether its hidden front face is legendary, an artifact, or a Saga. -/
+`o.status.faceDownForest = false`, `o.status.faceDownCyberman = false`, `isBestowAura o = false`)
+evaluates in `evalLayer4NonBattlefield` with no artifact card type, no legendary supertype, and
+no Saga subtype, regardless of whether its hidden front face is legendary, an artifact, or a Saga. -/
 theorem evalLayer4NonBattlefield_faceDownMasked_not_historic (g : Game) (o : GameObject)
     (hfd : isFaceDownMasked o = true) (hfor : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hnb : isBestowAura o = false) :
     (g.evalLayer4NonBattlefield o).types.contains .artifact = false ∧
     (g.evalLayer4NonBattlefield o).supertypes.contains .legendary = false ∧
@@ -1233,7 +1236,7 @@ theorem evalLayer4NonBattlefield_faceDownMasked_not_historic (g : Game) (o : Gam
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] } := by
     unfold baseCard copiableValues
-    simp only [hsd, Bool.not_true, Bool.and_false, Bool.false_and, ↓reduceIte, hfd, hfor,
+    simp only [hsd, Bool.not_true, Bool.and_false, Bool.false_and, ↓reduceIte, hfd, hfor, hnc,
       Bool.false_eq_true]
   simp only [hfd, ↓reduceIte, hnb, Bool.not_true, Bool.false_and, Bool.false_eq_true]
   rw [hbc]
@@ -1252,6 +1255,7 @@ front face is an artifact, legendary, or a Saga. -/
 theorem evalLayer4Full_battlefield_faceDown_clean_not_historic (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hbf : o.isOnBattlefield = true)
     (hsd : o.status.faceDown = true) (hfor : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hnb : isBestowAura o = false)
     (hnotRb : g.isLegendaryRingBearer o = false)
     (hpend : (g.evalLayer4Prepare o none).pending = #[]) :
@@ -1275,7 +1279,7 @@ theorem evalLayer4Full_battlefield_faceDown_clean_not_historic (g : Game) (o : G
       { name := "", types := #[.creature], power := some (.fixed 2), toughness := some (.fixed 2),
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] } := by
     unfold fastBaseCard baseCard copiableValues
-    simp [hsd, hfd, hfor]
+    simp [hsd, hfd, hfor, hnc]
   dsimp only
   simp only [hfbc, hsd, hnotRb, Bool.true_or, ↓reduceIte, hnb, Bool.not_true, Bool.false_and,
     Bool.false_eq_true, Array.foldl_empty]

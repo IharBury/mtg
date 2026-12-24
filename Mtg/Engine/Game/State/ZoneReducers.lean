@@ -76,6 +76,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
       { faceDown := faceDown
         manifested := faceDown && after.manifested
         faceDownForest := faceDown && after.faceDownForest
+        faceDownCyberman := faceDown && after.faceDownCyberman
         faceDownWard := faceDown && after.faceDownWard
         tapped := after.tapped
         summoningSick := sick

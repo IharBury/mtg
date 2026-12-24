@@ -1232,6 +1232,9 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
   have hbc : g.baseCard o' =
       if isFaceDownMasked o then
         if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
+        else if o.status.faceDownCyberman then
+          { name := "", types := #[.artifact, .creature], subtypes := #[CardSubtype.ofName "Cyberman"],
+            power := some (.fixed 2), toughness := some (.fixed 2) }
         else { name := "", types := #[.creature],
                keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
                power := some (.fixed 2), toughness := some (.fixed 2) }
@@ -1241,7 +1244,7 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
     cases hfd : isFaceDownMasked o with
     | true =>
       have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
-      cases o.status.faceDownForest <;> simp [hmask, hfd, hfd', o']
+      cases o.status.faceDownForest <;> cases o.status.faceDownCyberman <;> simp [hmask, hfd, hfd', o']
     | false =>
       cases hfe : isFaceDownExiled o with
       | true =>
@@ -1257,6 +1260,9 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
   have hbc0 : g.baseCard o =
       if isFaceDownMasked o then
         if o.status.faceDownForest then { name := "", types := #[.land], subtypes := #[.forest] }
+        else if o.status.faceDownCyberman then
+          { name := "", types := #[.artifact, .creature], subtypes := #[CardSubtype.ofName "Cyberman"],
+            power := some (.fixed 2), toughness := some (.fixed 2) }
         else { name := "", types := #[.creature],
                keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
                power := some (.fixed 2), toughness := some (.fixed 2) }
@@ -1266,7 +1272,7 @@ theorem evalLayer4NonBattlefield_livingMetal_independent (g : Game) (o : GameObj
     cases hfd : isFaceDownMasked o with
     | true =>
       have hfd' : o.status.faceDown = true := (Bool.and_eq_true _ _).mp hfd |>.1
-      cases o.status.faceDownForest <;> simp [hfd']
+      cases o.status.faceDownForest <;> cases o.status.faceDownCyberman <;> simp [hfd']
     | false =>
       cases hfe : isFaceDownExiled o with
       | true =>
@@ -1310,6 +1316,7 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
     (hbf : o.isOnBattlefield = true)
     (hfd : o.status.faceDown = true)
     (hnf : o.status.faceDownForest = false)
+    (hnc : o.status.faceDownCyberman = false := by rfl)
     (hnotBestow : isBestowAura o = false)
     (hnoType : g.layerSummary.hasType = false)
     (hbfNoStat : ∀ src ∈ g.battlefield,
@@ -1331,7 +1338,7 @@ theorem evalLayer4Full_battlefield_faceDown_livingMetal_masked (g : Game) (o : G
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
         power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
-    simp [hmask, hfd, hnf]
+    simp [hmask, hfd, hnf, hnc]
   have hfb : g.fastBaseCard g.layerSummary.hasCopy o =
       { name := "", types := #[.creature],
         keywords := if o.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],

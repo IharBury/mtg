@@ -1844,7 +1844,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               let spend := g.withSpendAsAnyColor p {}
               handObjs.any (fun o =>
                 isDiscardableCard o &&
-                  (g.currentKeywords o).any (fun | .foretell _ => true | _ => false)) &&
+                  ((g.currentKeywords o).any (fun | .foretell _ => true | _ => false) ||
+                    (g.grantedForetellCost? p o).isSome)) &&
                 g.canPayFromSources pool (ManaCost.ofGeneric 2) (g.manaSources p).toList (spend := spend)
           let canPlot : Bool :=
             g.asSorcery? p &&

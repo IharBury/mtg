@@ -287,26 +287,31 @@ theorem evalTriggerPred_prowess_faceDown_stack_false (g : Game) (src : GameObjec
     unfold isBestowAura
     simp [hnotBestow]
   have hbc : g.baseCard spell =
-      { name := "", types := #[.creature],
-        keywords := if spell.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
-        power := some (.fixed 2), toughness := some (.fixed 2) } := by
+      if spell.status.faceDownCyberman then
+        { name := "", types := #[.artifact, .creature], subtypes := #[CardSubtype.ofName "Cyberman"],
+          power := some (.fixed 2), toughness := some (.fixed 2) }
+      else
+        { name := "", types := #[.creature],
+          keywords := if spell.status.faceDownWard then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[],
+          power := some (.fixed 2), toughness := some (.fixed 2) } := by
     unfold baseCard copiableValues
-    simp [hmask, hfd, hnf]
+    cases spell.status.faceDownCyberman <;> simp [hmask, hfd, hnf]
+  have hbcHasCrea : (g.baseCard spell).types.contains .creature = true := by
+    rw [hbc]; cases spell.status.faceDownCyberman <;> (unfold Array.contains; rw [← Array.any_toList]; rfl)
   have hcrea : g.isCreature spell = true := by
     unfold isCreature hasType types
-    simp only [hnotLki, hnotBA, hnotBf, hmask, hbc, Bool.false_eq_true, Bool.not_true,
+    simp only [hnotLki, hnotBA, hnotBf, hmask, Bool.false_eq_true, Bool.not_true,
       Bool.false_and, Bool.not_false, Bool.false_or, ↓reduceIte]
     split
     · unfold evalLayer4 evalLayer4Full
       simp only [hnotLki, hnotBf, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
       unfold evalLayer4NonBattlefieldWithPeers
       dsimp only
-      have hnb : (g.evalLayer4NonBattlefield spell).types = #[.creature] := by
+      have hnb : (g.evalLayer4NonBattlefield spell).types.contains .creature = true := by
         unfold evalLayer4NonBattlefield
-        simp [hmask, hnotBA, hbc]
-      rw [hnb]
+        simp [hmask, hnotBA, hbcHasCrea]
       split
-      · unfold Array.contains; rw [← Array.any_toList]; rfl
+      · exact hnb
       · have hpres : ∀ (xs acc : Array CardType),
             acc.contains .creature = true →
             (xs.foldl (fun a x => if a.contains x then a else a.push x) acc).contains .creature = true := by
@@ -324,8 +329,8 @@ theorem evalTriggerPred_prowess_faceDown_stack_false (g : Game) (src : GameObjec
               rw [← Array.any_toList] at hacc
               rw [← Array.any_toList, Array.toList_push, List.any_append]
               simp [hacc]
-        exact hpres _ _ (by unfold Array.contains; rw [← Array.any_toList]; rfl)
-    · unfold Array.contains; rw [← Array.any_toList]; rfl
+        exact hpres _ _ hnb
+    · exact hbcHasCrea
   refine ⟨hcrea, ?_⟩
   rw [evalTriggerPred_prowess_noncreature (triggerSubject? := triggerSubject?) (matchCtx? := matchCtx?), hcrea]
   rfl

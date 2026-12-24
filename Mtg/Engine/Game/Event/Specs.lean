@@ -61,6 +61,9 @@ inductive ObjectChange where
   | enlistedThisCombat (v : Bool)
   | addNotedCreatureType (sub : CardSubtype)
   | worldSupertypeSince (v : Option (Nat × Nat))
+  | faceDownCyberman (v : Bool)
+  | phasedOutUntilSourceLeaves (src? : Option ObjectId)
+  | addChosenName (name : String)
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/
@@ -75,6 +78,7 @@ inductive PlayerChange where
   | skipAllCombatThisTurn (v : Bool)
   | addBuddyListType (sub : CardSubtype)
   | hasTheBall (v : Bool)
+  | lastChosenAnchor (v : Option String)
 deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
@@ -442,10 +446,15 @@ inductive ReplacementKind where
   | mayEnterTappedGetCounters (object : ObjectId) (kind : CounterKind) (count : Nat)
   /-- CR 614.1c (Mariposa Military Base): decline optional enters-tapped. -/
   | declineMayEnterTappedGetCounters (object : ObjectId)
-  /-- CR 614.1c (Master Biomancer): `object` enters with additional `subtypes` in addition to its
-  other types, optionally bundled with entering counters as a single replacement effect. -/
+  /-- CR 614.1c (Master Biomancer, Displaced Dinosaurs): `object` enters with additional `subtypes`
+  (and `addTypes`, with base P/T `basePT?`) in addition to its other types, optionally bundled with
+  entering counters as a single replacement effect. -/
   | entersWithAddedSubtypes (object : ObjectId) (subtypes : Array CardSubtype)
       (counters? : Option (CounterKind × Nat) := none)
+      (addTypes : Array CardType := #[])
+      (basePT? : Option (Int × Int) := none)
+  /-- CR 614.1c (Don't Blink): shuffle `object` into its owner's library instead of entering from exile. -/
+  | shuffleInsteadOfEnteringFromExile (object : ObjectId)
   /-- CR 614.1c (Rescuer Sphinx): bounce `bounceId` as `object` enters to enter with `count` `kind` counters. -/
   | asEntersBounceForCounters (object : ObjectId) (bounceId : ObjectId) (kind : CounterKind) (count : Nat)
   /-- CR 614.1c (Rescuer Sphinx): decline optional as-enters bounce for counters. -/
@@ -534,6 +543,8 @@ inductive PreventionKind where
   /-- CR 615: Prevent half the damage (rounded up when `roundUp`, down otherwise) that would be dealt
   to matching `recipient`. -/
   | preventHalfDamage (source : ObjectId) (recipient : RecipientFilter := .any) (roundUp : Bool := true)
+  /-- CR 615 (Weeping Angel): Prevent combat damage from `source` to creature `target` and shuffle `target` into its owner's library. -/
+  | preventCombatDamageToCreatureShuffle (source : ObjectId) (target : ObjectId)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -602,6 +613,8 @@ inductive EffectDuration where
   | whileSourceOnBattlefield (src : ObjectId)
   /-- Lasts for as long as `src` remains tapped on the battlefield (CR 611.2b). -/
   | whileTapped (src : ObjectId)
+  /-- Lasts for as long as `src` remains face up (CR 611.2b / The Doctor's Childhood Barn). -/
+  | whileFaceUp (src : ObjectId)
   /-- Lasts until `src` leaves the battlefield (CR 611.2a / 702.26d). Unlike
   `.whileSourceOnBattlefield`, phasing `src` out does not end or suppress it. -/
   | untilSourceLeaves (src : ObjectId)
@@ -633,7 +646,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _
-  | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .whileEncoded _ _ | .indefinite | .perpetual => false
+  | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .whileEncoded _ _ | .whileFaceUp _ | .indefinite | .perpetual => false
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
 @[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool
@@ -805,6 +818,20 @@ inductive PlayerRule where
   | cantSacrificeObjects (ids : Array ObjectId)
   /-- CR 500.11 / 614.10 / 702.26m: this player skips `step` (e.g., extra turn skipping its untap step). -/
   | skipStep (step : Step)
+  /-- River Song: this player draws cards from the bottom of their library rather than the top. -/
+  | drawFromBottom
+  /-- CR 701.38 / The Valeyard: while voting, this player may vote `extra` additional time(s). -/
+  | extraVote (extra : Nat := 1) (optional : Bool := true)
+  /-- The Master, Multiplied: triggered abilities this player controls can't cause them to sacrifice
+  or exile permanents matching `pred`. -/
+  | cantSacrificeOrExileFromOwnTriggers (pred : ObjectPred)
+  /-- The Second Doctor: this player can't attack `protectedPlayer` or permanents they control. -/
+  | cantAttackPlayerAndPermanents (protectedPlayer : PlayerId)
+  /-- CR 702.143 / Singing Towers of Darillium: matching cards in hand without foretell have foretell
+  for mana cost reduced by `reduceGeneric`. -/
+  | grantForetell (cardPred : ObjectPred) (reduceGeneric : Nat := 2)
+  /-- The Dining Car: activated abilities of matching permanents cost `{n}` less to activate. -/
+  | abilityCostLess (scope : ObjectFilter) (n : Nat)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -864,6 +891,18 @@ inductive GameRule where
   /-- CR 731.2a: `object` is a merged permanent whose under-components contribute their
   abilities in Layer 1a copiable values until it leaves the battlefield. -/
   | mergedPermanent (object : ObjectId)
+  /-- CR 702.26 / The Pandorica, The Doctor's Childhood Barn: `object` can't phase in. -/
+  | cantPhaseIn (object : ObjectId)
+  /-- Ood Sphere: `object` can't become tapped unless being declared as an attacker. -/
+  | cantBecomeTappedExceptAttacking (object : ObjectId)
+  /-- CR 509.1b / Become the Pilot: `object` can't be blocked unless attacking its owner or a permanent its owner controls. -/
+  | cantBeBlockedUnlessAttackingOwner (object : ObjectId)
+  /-- CR 509.1c / Ace's Baseball Bat: `object` must be blocked by a creature matching `blockerPred` if able. -/
+  | mustBeBlockedByMatching (object : ObjectId) (controller : PlayerId) (blockerPred : ObjectPred)
+  /-- CR 901 / Fixed Point in Time: if a player would planeswalk from rolling the planar die, chaos ensues instead. -/
+  | planeswalkBecomesChaos
+  /-- CR 614.1c / Don't Blink: permanents matching `scope` entering from exile or cast from exile are shuffled into owners' libraries instead. -/
+  | shuffleInsteadOfEnteringFromExile (controller : PlayerId) (scope : ObjectFilter)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/

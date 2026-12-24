@@ -859,7 +859,7 @@ theorem applyTurnEvent_preserves_harnessed (g : Game) (e : TurnEvent) :
     apply PreservesHarnessed.of_objects_eq
     unfold applyExtraTurnAddedEvent
     rfl
-  | turnEnded _ | departedTurnSkipped _ =>
+  | turnEnded _ | departedTurnSkipped _ | turnOrderReversed =>
     exact PreservesHarnessed.refl g
   | stepBegan _ _ | stepEnded _ | phaseEnded _ =>
     apply PreservesHarnessed.of_objects_eq
