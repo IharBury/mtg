@@ -773,12 +773,19 @@ private def testPingerLtc : CardDef :=
   let pumpActiveWhileP0 := g2Pump.power bear == 5
   let g3 := g2.record (GameEvent.becameMonarch g2.turnNumber ⟨2⟩)
   let g3Pump := g2Pump.record (GameEvent.becameMonarch g2Pump.turnNumber ⟨2⟩)
+  -- If P0 regains the crown after P2 briefly held it, durationActiveContinuouslySince must detect the interruption
+  let g3Back := g3.record (GameEvent.becameMonarch g3.turnNumber ⟨0⟩)
+  let continuousCheck :=
+    g2.durationActiveContinuouslySince (.whileControlledBy bear.id ⟨0⟩) evAtP0Monarch &&
+    g3Back.durationActive (.whileControlledBy bear.id ⟨0⟩) &&
+    !g3Back.durationActiveContinuouslySince (.whileControlledBy bear.id ⟨0⟩) evAtP0Monarch
   let p2MonarchCtrl := g3.controlledBy bear ⟨2⟩ &&
     g3.objectControllerAt? bear.id g3.events.size == some ⟨2⟩ &&
     g3.objectControllerAt? bear.id evAtP0Monarch == some ⟨0⟩ &&
     g3.durationActive (.whileControlledBy bear.id ⟨2⟩) &&
     !g3.durationActive (.whileControlledBy bear.id ⟨0⟩) &&
-    g3Pump.power bear == 2
+    g3Pump.power bear == 2 &&
+    continuousCheck
   -- Later control effect gives P1 control until end of turn
   let g4 := g3.createEffect (.layered (.objects #[bear.id]) (.control ⟨1⟩) .untilEndOfTurn)
   let g5 := g4.record (GameEvent.becameMonarch g4.turnNumber ⟨0⟩)
