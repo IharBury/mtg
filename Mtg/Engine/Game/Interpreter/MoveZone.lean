@@ -495,11 +495,18 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       let selfDied :=
         ctx.sourceId.isSome && ctx.triggerSubjectId == ctx.sourceId &&
           ctx.triggerSubjectSnapshot.any (·.zone == .battlefield)
-      if (dest == .exile && verb == .exile && !selfDied) || fromHand then #[]
+      let selfResolvedToGraveyard :=
+        ctx.sourceId.isSome && ctx.triggerSubjectId == ctx.sourceId &&
+          ctx.triggerSubjectSnapshot.any (·.zone == .stack)
+      if (dest == .exile && verb == .exile && !(selfDied || selfResolvedToGraveyard)) || fromHand then #[]
       else
         match ctx.sourceId with
         | some id =>
-          let directMoved := g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
+          let directMoved :=
+            if (selfResolvedToGraveyard || mods.hauntTarget?.isSome) && dest == .exile && verb == .exile then
+              g.followMovedAllToZone id (fun | .graveyard _ => true | _ => false)
+            else
+              g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
           if !directMoved.isEmpty then directMoved
           else if !ctx.costPaidObjects.isEmpty then
             -- CR 400.7h (Lamplight Phoenix): dies trigger (bf → gy) whose optional cost exiled the card (gy → exile).

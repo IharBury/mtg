@@ -701,6 +701,19 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   | some rest =>
     let (objRaw, untilLeaves, untilOppMonarch, linkedSrc, faceDown, exCounters) := peelExileLeadMods rest
     let oSl := LowerSlice.of objRaw
+    (match oSl.splitLastLow? " haunting " with
+     | some (lhsPart, hauntPart) =>
+       match parseObjWithCtx ctx lhsPart with
+       | some (lhsObj, ctx1) =>
+         match parseObjWithCtx ctx1 hauntPart with
+         | some (htObj, ctx2) =>
+           some (Instruction.moveZone lhsObj .exile .exile
+             { exileUntilSourceLeaves := untilLeaves, exileUntilOpponentBecomesMonarch := untilOppMonarch,
+               enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters,
+               hauntTarget? := some htObj }, true, ctx2)
+         | none => none
+       | none => none
+     | none => none).orElse fun _ =>
     (parseExileGraveyardOrTopLib? ctx oSl untilLeaves untilOppMonarch faceDown linkedSrc exCounters).orElse fun _ =>
     (parseExileSpecialForms? ctx oSl untilLeaves faceDown linkedSrc exCounters).orElse fun _ =>
       -- `"exile that card / it from your/a/their graveyard"`

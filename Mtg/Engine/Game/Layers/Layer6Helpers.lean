@@ -600,6 +600,7 @@ def keywordFunctionsInZone (zk : ZoneKind) (kw : KeywordAbility) : Bool :=
     | .sneak _ | .webSlinging _ | .morph _ | .megamorph _ | .disguise _ => isCastableZoneKind zk
     | .simple (.mechanic .storm) | .simple (.mechanic .gravestorm) | .simple .cascade | .simple .splitSecond
     | .simple (.mechanic .rebound) | .simple (.mechanic .paradigm) | .simple .ascend | .simple .storied
+    | .simple (.mechanic .haunt)
     | .demonstrate => zk == .stack
     | .cycling _ _ | .reinforce _ _ | .transmute _ | .ninjutsu _ => zk == .hand
     | .commanderNinjutsu _ => zk == .hand || zk == .command

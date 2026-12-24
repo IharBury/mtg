@@ -254,6 +254,7 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
 
 private def isSelfTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .this) .. => true
+  | .zoneChange (.all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]]) .. => true
   | .attacks (.sameAs .this) .. => true
   | .attacks _ _ _ _ _ true _ _ => true
   | .unlockThisDoor => true
@@ -320,7 +321,8 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
     if pf.pred == .matchesExpr (.controllerOf .attachedHost) then some (.controllerOf .attachedHost)
     else some .activePlayer
   | .zoneChange pred _ toZ .. =>
-    if pred == .sameAs .this then none
+    if pred == .sameAs .this ||
+        pred == .all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]] then none
     else
       match toZ with
       | .inZones { zones := #[.graveyard], owner := .matching .opponent } =>

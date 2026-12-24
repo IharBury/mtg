@@ -405,6 +405,10 @@ def hasSplitSecond (g : Game) (o : GameObject) : Bool :=
 def hasConvoke (g : Game) (o : GameObject) : Bool :=
   g.hasSimpleKeyword o .convoke
 
+/-- True when `o` currently has Haunt in Layer 6 (CR 702.55a / 613.1f). -/
+def hasHaunt (g : Game) (o : GameObject) : Bool :=
+  g.hasSimpleKeyword o (.mechanic .haunt)
+
 /-- True when summoning sickness currently prevents `o` from attacking or
 paying a `{T}` cost (CR 302.6), using Layer 4 `isCreature`, authoritative
 `o.status.summoningSick` maintained across Layer 2 control changes, and Layer 6 `hasHaste`. -/

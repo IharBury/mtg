@@ -881,12 +881,13 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
         if src.zone != .exile then none
         else
           match src.status.hauntingId, e with
-          | some hid, .rules _ (.zone (.moved before _ .battlefield (.graveyard _) ..)) _ _ =>
-            if !before.phasedOut && before.id == some hid then
+          | some hid, .rules _ (.zone (.moved before _ .battlefield (.graveyard _) _ _ _ _ meldSec)) _ _ =>
+            if !before.phasedOut && !meldSec && before.id == some hid then
               let beforeObj := findTriggerEventObj pre before
               some {
                 eventIdx := eIdx, cause := some beforeObj,
                 causeController := (before.controller.orElse (fun _ => pre.controllerOf beforeObj)),
+                lastKnownPower := some (pre.snapshotPower beforeObj),
                 groupSourceId? := some beforeObj.id }
             else none
           | _, _ => none

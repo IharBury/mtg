@@ -69,7 +69,9 @@ open Mtg.Engine.OracleNorm
               v
             else if let some np := parseNounPhrase eachPart then
               ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-            else (parseValueWithCtx ctx eachPart).getD (.const 1)
+            else if let some v := parseValueWithCtx ctx eachPart then
+              v
+            else (parseValueWithCtx ctx ("for each " ++ eachPart)).getD (.const 1)
           let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
           return some (.life (.gain .you amt), true, ctx)
       if let some nStr := lifeStr? then
@@ -283,7 +285,9 @@ open Mtg.Engine.OracleNorm
               | none => .const 1
           else if let some np := parseNounPhrase eachPart then
             ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-          else (parseValueWithCtx ctx eachPart).getD (.const 1)
+          else if let some v := parseValueWithCtx ctx eachPart then
+            v
+          else (parseValueWithCtx ctx ("for each " ++ eachPart)).getD (.const 1)
         let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
         return some (.life (.gain .you amt), true, ctx)
     if let some eqPart := dropPrefixCI? rest "life equal to " then
@@ -314,7 +318,9 @@ open Mtg.Engine.OracleNorm
               v
             else if let some np := parseNounPhrase eachPart then
               ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
-            else (parseValueWithCtx ctx eachPart).getD (.const 1)
+            else if let some v := parseValueWithCtx ctx eachPart then
+              v
+            else (parseValueWithCtx ctx ("for each " ++ eachPart)).getD (.const 1)
         let amt := if baseV == .const 1 then mult else .binary .mul baseV mult
         return some (.life (.lose .you amt), true, ctx)
     if let some eqPart := dropPrefixCI? rest "life equal to " then

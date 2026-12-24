@@ -111,6 +111,8 @@ import Mtg.Engine.Proofs.RulesHarnessCore
 import Mtg.Engine.Proofs.RulesHarness
 import Mtg.Engine.Proofs.RulesHasteCombat
 import Mtg.Engine.Proofs.RulesHaste
+import Mtg.Engine.Proofs.RulesHauntLayer6
+import Mtg.Engine.Proofs.RulesHaunt
 import Mtg.Engine.Proofs.RulesHexproofLayer6
 import Mtg.Engine.Proofs.RulesHexproof
 import Mtg.Engine.Proofs.RulesHistoricCore

@@ -406,7 +406,7 @@ inductive MechanicKeyword where
   | cipher
   /-- CR 702.154a: Enlist — as this creature attacks, you may tap a nonattacking creature you control without summoning sickness; when you do, add its power to this creature's until end of turn. -/
   | enlist
-  /-- CR 702.55a: Haunt — when this creature dies, exile it haunting target creature. -/
+  /-- CR 702.55a: Haunt — on a permanent, when this permanent is put into a graveyard from the battlefield, exile it haunting target creature; on an instant or sorcery spell, when this spell is put into a graveyard during its resolution, exile it haunting target creature. -/
   | haunt
   /-- CR 702.26a: Phasing — during your untap step before untapping, phased-in permanents with phasing you control phase out simultaneously as phased-out permanents phase in. -/
   | phasing
@@ -528,7 +528,7 @@ def ofName? : String → Option MechanicKeyword
   | _ => none
 
 def isCumulative : MechanicKeyword → Bool
-  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous | .soulbond | .exploit | .provoke | .enlist => true
+  | .battleCry | .melee | .undaunted | .storm | .evolve | .increment | .gravestorm | .riot | .conspire | .ingest | .mentor | .jobSelect | .forMirrodin | .dethrone | .flanking | .training | .bloodthirstX | .unleash | .ravenous | .soulbond | .exploit | .provoke | .enlist | .haunt => true
   | _ => false
 
 def displayOffset : MechanicKeyword → Nat
