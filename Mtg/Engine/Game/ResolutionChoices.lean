@@ -108,6 +108,13 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
               g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))
             else g) g
         return (g.change (.pendingFreeCopies none)).finishResolutionChoice
+      | .investigateOnDecline ctrl cause =>
+        let g := g.logMsg s!"{g.playerName p} declines to cast the chosen card"
+        let (g1, _) := g.createToken ctrl clueToken (cause := some cause)
+        let g1 := (g1.record (GameEvent.investigated g1.turnNumber ctrl (cause := cause)))
+          |>.logMsg s!"{g1.playerName ctrl} investigates"
+        let g2 := (g1.deliverStepOutcomeToInterp? { createdCount := 1, succeeded := true }).getD g1
+        return g2.finishResolutionChoice
       | .none =>
         let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
         let g :=

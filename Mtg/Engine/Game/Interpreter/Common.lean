@@ -240,6 +240,8 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         movedToGraveyardCount := max out.movedToGraveyardCount ov.movedToGraveyardCount
         putOnTopCount := max out.putOnTopCount ov.putOnTopCount
         headsCount := max out.headsCount ov.headsCount
+        optACount := max out.optACount ov.optACount
+        optBCount := max out.optBCount ov.optBCount
         succeeded := out.succeeded || ov.succeeded
         clashWon := out.clashWon || ov.clashWon
         controllerLifeLost := if ov.controllerLifeLost != 0 then ov.controllerLifeLost else out.controllerLifeLost }
@@ -803,6 +805,45 @@ def filterExtremeMetric (g : Game) (cands : Array GameObject)
   | some (_, v0) =>
     let best := scored.foldl (fun acc (_, v) => if wantMax then max acc v else min acc v) v0
     (scored.filter (·.2 == best)).map Prod.fst
+
+/-- Return `(mandatoryExtra, optionalExtra)` extra vote counts for `p` (CR 701.38c–d,
+e.g., *The Valeyard* grants one optional extra vote). -/
+def extraVotesCountFor (g : Game) (p : PlayerId) : Nat × Nat :=
+  let (effMand, effOpt) := g.activeEffects.foldl (fun (m, o) (_, s) =>
+    match s with
+    | .playerRule q (.extraVote n opt) d =>
+      if q == p && g.durationActive d then
+        if opt then (m, o + n) else (m + n, o)
+      else (m, o)
+    | _ => (m, o)) (0, 0)
+  let (statMand, statOpt) := g.battlefieldAndEmblems.foldl (fun acc src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    (g.staticAbilities src).foldl (fun a ab =>
+      match ab with
+      | .ruleModifying cond? rm =>
+        if cond?.all (EvalExpr.evalCondition g sEnv) then
+          rm.flatten.foldl (fun (m, o) r =>
+            match r with
+            | .player (.extraVote who n opt) =>
+              if EvalExpr.matchesPlayerFilter g sEnv who p then
+                if opt then (m, o + n) else (m + n, o)
+              else (m, o)
+            | _ => (m, o)) a
+        else a
+      | _ => a) acc) (0, 0)
+  (effMand + statMand, effOpt + statOpt)
+
+/-- Expand `baseVoters` into `(voter, isOptionalExtra)` entries honoring CR 701.38c–d
+mandatory and optional extra votes (leaving `baseVoters` unexpanded when `allowExtra = false`,
+such as non-vote choices like *Seize the Spotlight*). -/
+def expandVoterQueue (g : Game) (baseVoters : Array PlayerId) (allowExtra : Bool := true) :
+    Array (PlayerId × Bool) :=
+  baseVoters.foldl (fun acc q =>
+    if !allowExtra then acc.push (q, false)
+    else
+      let (mand, opt) := g.extraVotesCountFor q
+      acc ++ Array.replicate (1 + mand) (q, false) ++ Array.replicate opt (q, true)) #[]
 
 end Game
 end Mtg.Engine

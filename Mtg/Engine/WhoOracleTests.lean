@@ -587,16 +587,34 @@ private def testDoublerWho : CardDef :=
     g1.power relicPerm == 7 && g1.toughness relicPerm == 7 &&
     !(g1.activatedAbilitiesOf relicPerm).isEmpty
 
-/-! ### 8. Psychic Paper (13495): Layer 3 name & Layer 4 creature type + ward + unblockable -/
+/-! ### 8. Psychic Paper (13495): interactive creature card name & existing creature type choice + ward + unblockable -/
 
 #guard
   let g0 := addPermanent (addPermanent whoMain psychicPaper ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
   let paper := namedPermanent g0 "Psychic Paper"
   let bear := namedPermanent g0 "Grizzly Bears"
-  let g1 := g0.attachSourceTo paper bear
+  -- Attaching Psychic Paper prompts for a creature card name, then an existing creature type
+  let gPromptName := g0.attachSourceTo paper bear
+  let namePrompted := match gPromptName.pending with
+    | .resolutionChoice p (.chooseOption (.cardName _ _ false true false true)) => p == ⟨0⟩
+    | _ => false
+  -- Choose a creature card name DIFFERENT from the host ("Dalek Drone")
+  let gPromptType := mustApply gPromptName ⟨0⟩ (.chooseName "Dalek Drone")
+  let typePrompted := match gPromptType.pending with
+    | .resolutionChoice p (.chooseOption (.subtype _ false _ false none none (some _))) => p == ⟨0⟩
+    | _ => false
+  -- Non-creature type ("Equipment") must be rejected per Gatherer ruling 10/13/2023
+  let nonCreatureRejected := isErrWho (gPromptType.apply ⟨0⟩ (.chooseName "Equipment"))
+  -- Choose an existing creature type DIFFERENT from Bear ("Dalek")
+  let g1 := mustApply gPromptType ⟨0⟩ (.chooseName "Dalek")
   let bear1 := g1.object! bear.id
   let paper1 := g1.object! paper.id
-  paper1.status.chosenName.isSome && paper1.status.chosenCreatureType.isSome &&
+  namePrompted && typePrompted && nonCreatureRejected &&
+    paper1.status.chosenName == some "Dalek Drone" &&
+    paper1.status.chosenCreatureType == some (CardSubtype.ofName "Dalek") &&
+    g1.name bear1 == "Dalek Drone" &&
+    g1.hasSubtype bear1 (CardSubtype.ofName "Dalek") &&
+    !g1.hasSubtype bear1 .bear &&
     g1.hasCantBeBlocked bear1 &&
     (g1.currentKeywords bear1).any (fun | .ward _ => true | _ => false)
 

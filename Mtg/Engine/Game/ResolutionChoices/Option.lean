@@ -20,7 +20,10 @@ namespace Game
       match answer with
       | .mode i => some i
       | .accept => if isLibrary then some 0 else none
-      | .decline => if isLibrary then some 1 else if topLabel == "forage" then some 2 else none
+      | .decline =>
+        if isLibrary then some 1
+        else if topLabel == "forage" || topLabel == "optionalExtraVote" then some 2
+        else none
       | _ => none
     match idx? with
     | none =>
@@ -167,8 +170,16 @@ namespace Game
 @[noinline] private def answerChooseOptionBasic (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
-  | .subtype types mustBeInList _ writeToBuddyList secretOnSource? noteOnSource? =>
+  | .subtype types mustBeInList _ writeToBuddyList secretOnSource? noteOnSource? setChosenOnSource? =>
     let applySubtype (g : Game) (sub : CardSubtype) : Game :=
+      match setChosenOnSource? with
+      | some sid =>
+        let srcName := ((g.findObject? sid).map g.name).getD "source"
+        let g :=
+          if (g.findObject? sid).isSome then g.changeObject sid (.chosenCreatureType (some sub))
+          else g
+        (g.logMsg s!"{g.playerName p} chooses {sub.englishName} for {srcName}").finishResolutionChoice
+      | none =>
       match secretOnSource? with
       | some (sid, chooser) =>
         let g :=
@@ -2209,11 +2220,12 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
       if options.isEmpty then .ok g.finishResolutionChoice
       else .error "Choose one of the available card names"
     | _ => .error "Choose one of the available card names (mode)"
-  | .cardName sourceId? _ landsOnly =>
+  | .cardName sourceId? _ landsOnly creaturesOnly appendChosenName thenChooseCreatureType =>
     match answer with
     | .name nm =>
       let trimmed := nm.trimAscii.toString
-      if trimmed.isEmpty then .error (if landsOnly then "Choose a land card name" else "Choose a card name")
+      if trimmed.isEmpty then
+        .error (if landsOnly then "Choose a land card name" else if creaturesOnly then "Choose a creature card name" else "Choose a card name")
       else
         let invalidLandName : Bool :=
           if !landsOnly then false
@@ -2227,19 +2239,50 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
               "Elemental", "Soldier", "Goblin", "Zombie", "Saproling", "Beast", "Angel", "Human"
             ].contains trimmed
             (!knownLandInGame) && (knownNonlandInGame || obviousToken)
+        let invalidCreatureName : Bool :=
+          if !creaturesOnly then false
+          else
+            let knownCreatureInGame := g.objects.any fun o =>
+              !o.printed.isToken && o.printed.name == trimmed && o.printed.types.contains .creature
+            let knownNoncreatureInGame := g.objects.any fun o =>
+              !o.printed.isToken && o.printed.name == trimmed && !o.printed.types.contains .creature
+            let obviousNoncreatureToken := #[
+              "Treasure", "Food", "Clue", "Blood", "Map", "Powerstone", "Junk", "Lander"
+            ].contains trimmed
+            (!knownCreatureInGame) && (knownNoncreatureInGame || obviousNoncreatureToken)
         if invalidLandName then
           .error s!"\"{trimmed}\" is not a land card name (CR 201.4)"
+        else if invalidCreatureName then
+          .error s!"\"{trimmed}\" is not a creature card name (CR 201.4)"
         else
           let g :=
             match sourceId? with
             | some sid =>
-              if (g.findObject? sid).isSome then g.changeObject sid (.chosenName (some trimmed)) else g
+              if (g.findObject? sid).isSome then
+                if appendChosenName then g.changeObject sid (.addChosenName trimmed)
+                else g.changeObject sid (.chosenName (some trimmed))
+              else g
             | none => g
           let g := g.logMsg s!"{g.playerName p} chooses {trimmed}"
-          match g.deliverStepOutcomeToInterp? { chosenName? := some trimmed, succeeded := true } with
-          | some g' => .ok g'.finishResolutionChoice
-          | none => .ok g.finishResolutionChoice
-    | _ => .error (if landsOnly then "Choose a land card name" else "Choose a card name")
+          if thenChooseCreatureType then
+            match sourceId? with
+            | some sid =>
+              let srcName := ((g.findObject? sid).map g.name).getD "source"
+              let baseTypes := g.battlefieldCreatureTypes
+              let fallbacks : Array CardSubtype :=
+                #[.doctor, .human, CardSubtype.ofName "Dalek", CardSubtype.ofName "Cyberman", .wizard, .elf, .goblin]
+              let types := fallbacks.foldl (fun acc t => if acc.contains t then acc else acc.push t) baseTypes
+              .ok (g.beginResolutionChoice p
+                (.chooseOption (.subtype types (mustBeInList := false)
+                  s!"choose a creature type for {srcName}"
+                  (setChosenOnSource? := some sid)))
+                s!"{g.playerName p} chooses a creature type for {srcName}")
+            | none => .ok g.finishResolutionChoice
+          else
+            match g.deliverStepOutcomeToInterp? { chosenName? := some trimmed, succeeded := true } with
+            | some g' => .ok g'.finishResolutionChoice
+            | none => .ok g.finishResolutionChoice
+    | _ => .error (if landsOnly then "Choose a land card name" else if creaturesOnly then "Choose a creature card name" else "Choose a card name")
   | .tapOrUntap objectIds cause _ =>
     match answer with
     | .mode 0 =>
@@ -3293,26 +3336,200 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         let g2 := (g1.deliverStepOutcomeToInterp? { players := #[opp], succeeded := true }).getD g1
         .ok g2.finishResolutionChoice
     | _ => .error "Choose an opponent secretly (mode <n>)"
-  | .secretCouncilVoteOtherPlayer ctrl srcId? dmgPerOpp drawPerYour rem votes cause =>
+  | .secretCouncilVoteOtherPlayer ctrl srcId? dmgPerOpp drawPerYour rem votes cause isOptional =>
     let others := (g.apnapOrder.filter g.stillInGame).filter (· != p)
     match answer with
+    | .decline =>
+      if isOptional then
+        .ok ((g.logMsg s!"{g.playerName p} declines to vote an additional time").stepSecretCouncilVoteOtherPlayer
+          ctrl srcId? dmgPerOpp drawPerYour rem votes cause).finishResolutionChoice
+      else
+        .error "Vote for another player (mode <n>); you cannot abstain"
     | .mode idx =>
       match others[idx]? with
-      | none => .error "Vote for another player (mode <n>); you cannot abstain"
+      | none => .error (if isOptional then "Vote for another player (mode <n>), or decline" else "Vote for another player (mode <n>); you cannot abstain")
       | some nominee =>
         .ok (g.stepSecretCouncilVoteOtherPlayer ctrl srcId? dmgPerOpp drawPerYour rem
           (votes.push (p, nominee)) cause).finishResolutionChoice
-    | _ => .error "Vote for another player (mode <n>); you cannot abstain"
-  | .secretCouncilVotePlayer ctrl rem votes cause =>
+    | _ => .error (if isOptional then "Vote for another player (mode <n>), or decline" else "Vote for another player (mode <n>); you cannot abstain")
+  | .secretCouncilVotePlayer ctrl rem votes cause isOptional =>
     let living := g.apnapOrder.filter g.stillInGame
     match answer with
+    | .decline =>
+      if isOptional then
+        .ok ((g.logMsg s!"{g.playerName p} declines to vote an additional time").stepSecretCouncilVotePlayer
+          ctrl rem votes cause).finishResolutionChoice
+      else
+        .error "Vote for a player (mode <n>); you cannot abstain"
     | .mode idx =>
       match living[idx]? with
-      | none => .error "Vote for a player (mode <n>); you cannot abstain"
+      | none => .error (if isOptional then "Vote for a player (mode <n>), or decline" else "Vote for a player (mode <n>); you cannot abstain")
       | some nominee =>
         .ok (g.stepSecretCouncilVotePlayer ctrl rem
           (votes.push (p, nominee)) cause).finishResolutionChoice
-    | _ => .error "Vote for a player (mode <n>); you cannot abstain"
+    | _ => .error (if isOptional then "Vote for a player (mode <n>), or decline" else "Vote for a player (mode <n>); you cannot abstain")
+  | .seventhDoctorGuess ctrl cardId cause =>
+    let guessedGreater? : Option Bool :=
+      match answer with
+      | .mode 0 | .accept => some true
+      | .mode 1 | .decline => some false
+      | .name s =>
+        let sl := s.trimAscii.copy.toLower
+        if sl == "greater" || sl == "yes" then some true
+        else if sl == "not greater" || sl == "no" then some false
+        else none
+      | _ => none
+    match guessedGreater? with
+    | none => .error "Guess whether the chosen card's mana value is greater (mode 0 / accept) or not greater (mode 1 / decline)"
+    | some guessedGreater =>
+      let guessWord := if guessedGreater then "greater" else "not greater"
+      let g := g.logMsg s!"{g.playerName p} guesses {guessWord}"
+      let artCount := (g.battlefield.filter fun o => g.controlledBy o ctrl && g.isArtifact o).size
+      let doInvestigate (g0 : Game) : Except String Game :=
+        let (g1, _) := g0.createToken ctrl clueToken (cause := some cause)
+        let g1 := (g1.record (GameEvent.investigated g1.turnNumber ctrl (cause := cause)))
+          |>.logMsg s!"{g1.playerName ctrl} investigates"
+        let g2 := (g1.deliverStepOutcomeToInterp? { createdCount := 1, succeeded := true }).getD g1
+        .ok g2.finishResolutionChoice
+      match g.findObject? cardId with
+      | none => doInvestigate g
+      | some card =>
+        let mv := g.objectManaValue card
+        let isGreater := mv > artCount
+        let guessedWrong := guessedGreater != isGreater
+        if !guessedWrong then
+          let g := g.logMsg s!"{g.playerName p} guessed right!"
+          doInvestigate g
+        else
+          let g := g.logMsg s!"{g.playerName p} guessed wrong!"
+          let rawFace := g.playBaseCard card
+          let canOfferCast : Bool :=
+            card.zone == .hand ctrl && isCastableObject card && !g.isLand card &&
+              !g.cantCastSpellsThisTurn ctrl && !g.castSpellsOnlyAsSorcery ctrl &&
+              !g.cantCastCardFromZone ctrl card && !g.splitSecondOnStack &&
+              !g.opponentsCantCastOnActiveTurn ctrl &&
+              !g.spellNameForbidden rawFace.name &&
+              (g.spellCastRuleForbiddenError? ctrl card rawFace).isNone &&
+              (g.castRestrictionError? ctrl card.id rawFace).isNone
+          if !canOfferCast then
+            doInvestigate g
+          else
+            .ok (g.beginResolutionChoice ctrl
+              (.castDuringResolution {
+                eligible := #[card.id]
+                withoutPaying := true
+                acceptSingle := true
+                defaultTryCast := true
+                agentTryCast := true
+                cleanup := .investigateOnDecline ctrl cause
+                prompt := s!"may cast {rawFace.name} without paying its mana cost (accept/cast), or decline to investigate"
+              })
+              s!"{g.playerName ctrl} may cast {rawFace.name} without paying its mana cost")
+  | .toymakerChooseNumber sourceId? avail opps cause =>
+    let picked? : Option Nat :=
+      match answer with
+      | .mode idx => avail[idx]?
+      | .name s =>
+        match s.trimAscii.toString.toNat? with
+        | some n => if avail.contains n then some n else none
+        | none => none
+      | _ => none
+    match picked? with
+    | none =>
+      let opts := String.intercalate ", " (avail.toList.map toString)
+      .error s!"Secretly choose an unused number from [{opts}] (mode <idx> or name <n>)"
+    | some chosenNum =>
+      let g :=
+        match sourceId? with
+        | some sid =>
+          if (g.findObject? sid).isSome then g.changeObject sid (.addChosenName (toString chosenNum))
+          else g
+        | none => g
+      let g := g.logMsg s!"{g.playerName p} secretly chooses a number for The Toymaker's Trap"
+      let liveOpps := opps.filter g.stillInGame
+      match liveOpps.toList with
+      | [] =>
+        let g2 := (g.deliverStepOutcomeToInterp? { chosenNumber := Int.ofNat chosenNum, succeeded := true }).getD g
+        .ok g2.finishResolutionChoice
+      | [opp] =>
+        .ok (g.beginResolutionChoice opp
+          (.chooseOption (.toymakerOppGuess p sourceId? chosenNum cause))
+          s!"{g.playerName opp} guesses which number (1–5) {g.playerName p} chose for The Toymaker's Trap")
+      | _ =>
+        .ok (g.beginResolutionChoice p
+          (.chooseOption (.toymakerChooseOpponent p sourceId? chosenNum liveOpps cause))
+          s!"{g.playerName p} chooses an opponent to guess for The Toymaker's Trap")
+  | .toymakerChooseOpponent ctrl sourceId? chosenNum opps cause =>
+    let chosenOpp? : Option PlayerId :=
+      match answer with
+      | .mode idx => opps[idx]?
+      | .name s => opps.find? (fun o => (g.playerName o).toLower == s.trimAscii.copy.toLower)
+      | _ => none
+    match chosenOpp? with
+    | none => .error "Choose an opponent to guess for The Toymaker's Trap (mode <n>)"
+    | some opp =>
+      if !g.stillInGame opp then .error "That opponent is no longer in the game"
+      else
+        let g := g.logMsg s!"{g.playerName ctrl} chooses {g.playerName opp}"
+        .ok (g.beginResolutionChoice opp
+          (.chooseOption (.toymakerOppGuess ctrl sourceId? chosenNum cause))
+          s!"{g.playerName opp} guesses which number (1–5) {g.playerName ctrl} chose for The Toymaker's Trap")
+  | .toymakerOppGuess ctrl sourceId? chosenNum cause =>
+    let guessed? : Option Nat :=
+      match answer with
+      | .mode idx => if idx < 5 then some (idx + 1) else none
+      | .name s =>
+        match s.trimAscii.toString.toNat? with
+        | some n => if 1 ≤ n && n ≤ 5 then some n else none
+        | none => none
+      | _ => none
+    match guessed? with
+    | none => .error "Guess a number from 1 to 5 (mode 0..4 or name 1..5)"
+    | some guessedNum =>
+      let g := g.logMsg s!"{g.playerName p} guesses {guessedNum}; {g.playerName ctrl} reveals {chosenNum}"
+      if guessedNum == chosenNum then
+        let g := g.logMsg s!"{g.playerName p} guessed right!"
+        let g1 :=
+          match sourceId?.bind g.findObject? with
+          | some src =>
+            if src.isOnBattlefield && !g.cantSacrificeObject ctrl src then
+              (g.move src.id (.graveyard src.owner) none (verb := some .sacrifice)
+                (actor := some ctrl) (cause := some cause)).1
+            else g
+          | none => g
+        let g2 := (g1.deliverStepOutcomeToInterp? { chosenNumber := Int.ofNat chosenNum, players := #[p], succeeded := true }).getD g1
+        .ok g2.finishResolutionChoice
+      else
+        let g1 :=
+          if !g.lifeCantChange p then
+            (g.record (GameEvent.life g.turnNumber p guessedNum (gained := false)
+              (cause := cause))).logMsg
+              s!"{g.playerName p} guessed wrong and loses {guessedNum} life"
+          else
+            g.logMsg s!"{g.playerName p} guessed wrong"
+        let g2 := if g1.stillInGame ctrl then g1.draw ctrl 1 (cause := some cause) else g1
+        let g3 := (g2.deliverStepOutcomeToInterp? { chosenNumber := Int.ofNat chosenNum, players := #[p], succeeded := true }).getD g2
+        .ok g3.finishResolutionChoice
+  | .chooseNamedAnchor options rem cause =>
+    let picked? : Option String :=
+      match answer with
+      | .mode idx => options[idx]?
+      | .name s =>
+        let sl := s.trimAscii.copy.toLower
+        options.find? fun opt => opt.toLower == sl
+      | _ => none
+    match picked? with
+    | none =>
+      let labels := options.toList.mapIdx fun idx nm => s!"{nm} (mode {idx})"
+      .error s!"Choose {String.intercalate " or " labels}"
+    | some nm =>
+      let g1 := (g.change (.player p (.lastChosenAnchor (some nm)))).logMsg
+        s!"{g.playerName p} chooses {nm}"
+      let (g2, out?) := g1.stepChooseNamedAnchor options rem cause
+      let g3 := match out? with
+        | some ov => (g2.deliverStepOutcomeToInterp? ov).getD g2
+        | none => g2
+      .ok g3.finishResolutionChoice
   | .secretBinaryChoiceDamage ctrl srcId? optA optB dmgAllA dmgAllB dmgMixedA rem choices cause =>
     let choseA? : Option Bool :=
       match answer with

@@ -136,10 +136,11 @@ def isManaActivation (ab : ActivatedAbility) : Bool :=
 def hasPriority (g : Game) (p : PlayerId) : Bool :=
   !g.over && g.pending == .none && g.priority == p && g.playersReceivePriority
 
-/-- Extra land plays from permanents such as Thranduil's Company (CR 305.2). Each such
-permanent is cumulative with other extra-land effects (rulings 288 / 306). -/
+/-- Extra land plays from permanents, emblems, and active command-zone cards such as
+Thranduil's Company and Two Streams Facility (CR 305.2). Each such source is cumulative
+with other extra-land effects (rulings 288 / 306). -/
 def extraLandsFromPermanents (g : Game) (p : PlayerId) : Nat :=
-  g.battlefield.foldl (fun acc o =>
+  g.battlefieldAndEmblems.foldl (fun acc o =>
     let ctrl := (g.controllerOf o).getD o.owner
     let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
     (g.staticAbilities o).foldl (fun a ab =>

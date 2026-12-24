@@ -98,6 +98,10 @@ private def testFourFourWhoR : CardDef :=
     "4/4"
   ]
 
+private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) (faceDown : Bool) : Game :=
+  let (g1, obj) := g.allocObject card owner .command (controller := some owner)
+  g1.change (.object obj.id (.faceDown faceDown))
+
 /-! ### Davros, Dalek Creator + The Valeyard: Villainous Choice + Agent.choose + Replay + Concession -/
 
 #guard
@@ -129,40 +133,235 @@ private def testFourFourWhoR : CardDef :=
     !gConc.over && gConc.pending == .none &&
     replayMatchesWho g0 gConc
 
-/-! ### The Seventh Doctor: attack trigger (wrong guess grants free cast, empty hand investigates) & replay determinism -/
+/-! ### The Seventh Doctor (13467): interactive hand choice, defender guess, free cast / decline / right guess / land + replay -/
 
 #guard
   let g0 := readyBfWhoR (addPermanent whoReplayMain theSeventhDoctor ⟨0⟩ ⟨0⟩)
-  let g0 := addToHand g0 testFourFourWhoR ⟨0⟩
+  let g0 := addToHand (addToHand g0 testFourFourWhoR ⟨0⟩) mountain ⟨0⟩
   let doc := namedPermanent g0 "The Seventh Doctor"
+  let golem := handCardNamed g0 ⟨0⟩ "Golem WHOR"
+  let mtn := handCardNamed g0 ⟨0⟩ "Mountain"
   let gAtkStep := skipToPending g0 .declareAttackers 20
   let g1 := mustApply gAtkStep ⟨0⟩ (.declareAttackers #[doc.id])
-  let gDone := Idle.settle (passBoth g1) 25
-  -- Also verify attacking with empty hand investigates (creates Clue token)
+  let gPickHand := passBoth g1
+  -- Prompt 1: attacker chooses ANY card in hand (including lands!)
+  let handPromptOk := match gPickHand.pending with
+    | .resolutionChoice p (.chooseObjects spec) =>
+      p == ⟨0⟩ && spec.candidates.contains golem.id && spec.candidates.contains mtn.id
+    | _ => false
+  let agPick := agentCanActWho gPickHand ⟨0⟩
+  -- Branch A: P0 chooses Golem (MV 4 > 0 artifacts), P1 guesses "not greater" (mode 1 -> wrong!) -> P0 casts free
+  let gGuessA := mustApply gPickHand ⟨0⟩ (.choosePermanents #[golem.id])
+  let guessPromptOk := match gGuessA.pending with
+    | .resolutionChoice p (.chooseOption (.seventhDoctorGuess ..)) => p == ⟨1⟩
+    | _ => false
+  let agGuess := agentCanActWho gGuessA ⟨1⟩
+  let gOfferCast := mustApply gGuessA ⟨1⟩ (.chooseMode 1)
+  let offerPromptOk := match gOfferCast.pending with
+    | .resolutionChoice p (.castDuringResolution spec) =>
+      p == ⟨0⟩ && spec.eligible == #[golem.id] && spec.withoutPaying
+    | _ => false
+  let gCastDone := Idle.settle (mustApply gOfferCast ⟨0⟩ .accept) 25
+  let branchAOk := onBattlefield gCastDone "Golem WHOR" && !onBattlefield gCastDone "Clue" &&
+    replayMatchesWho g0 gCastDone
+  -- Branch B: Same wrong guess, but P0 declines to cast -> investigates instead (Clue token, Golem stays in hand)
+  let gDeclineDone := Idle.settle (mustApply gOfferCast ⟨0⟩ .decline) 25
+  let branchBOk := !onBattlefield gDeclineDone "Golem WHOR" && hasInHandWhoR gDeclineDone ⟨0⟩ "Golem WHOR" &&
+    onBattlefield gDeclineDone "Clue" && replayMatchesWho g0 gDeclineDone
+  -- Branch C: P1 guesses "greater" (mode 0 -> right!) -> no cast prompt, P0 investigates immediately
+  let gRightDone := Idle.settle (mustApply gGuessA ⟨1⟩ (.chooseMode 0)) 25
+  let branchCOk := !onBattlefield gRightDone "Golem WHOR" && hasInHandWhoR gRightDone ⟨0⟩ "Golem WHOR" &&
+    onBattlefield gRightDone "Clue" && replayMatchesWho g0 gRightDone
+  -- Branch D: P0 chooses Mountain (MV 0, land), P1 guesses "greater" (mode 0 -> wrong, but land can't be cast -> investigates!)
+  let gGuessLand := mustApply gPickHand ⟨0⟩ (.choosePermanents #[mtn.id])
+  let gLandDone := Idle.settle (mustApply gGuessLand ⟨1⟩ (.chooseMode 0)) 25
+  let branchDOk := hasInHandWhoR gLandDone ⟨0⟩ "Mountain" && onBattlefield gLandDone "Clue" &&
+    replayMatchesWho g0 gLandDone
+  -- Branch E: empty hand investigates immediately
   let gE0 := readyBfWhoR (addPermanent whoReplayMain theSeventhDoctor ⟨0⟩ ⟨0⟩)
   let docE := namedPermanent gE0 "The Seventh Doctor"
   let gEDone := Idle.settle (passBoth (mustApply (skipToPending gE0 .declareAttackers 20) ⟨0⟩ (.declareAttackers #[docE.id]))) 25
-  let golemCard := handCardNamed gDone ⟨0⟩ "Golem WHOR"
-  !(gDone.activePlayPermissions golemCard).isEmpty &&
-    onBattlefield gEDone "Clue" &&
-    replayMatchesWho g0 gDone && replayMatchesWho gE0 gEDone
+  handPromptOk && agPick && guessPromptOk && agGuess && offerPromptOk &&
+    branchAOk && branchBOk && branchCOk && branchDOk &&
+    onBattlefield gEDone "Clue" && replayMatchesWho gE0 gEDone
 
-/-! ### The Toymaker's Trap: upkeep trigger records chosen number, drains opponent, draws card & replay determinism -/
+/-! ### The Toymaker's Trap (13468): interactive secret number, opponent guess, guessed-number life loss, right-guess sacrifice -/
 
 #guard
   let g0 := addPermanent whoReplayMain theToymakersTrap ⟨0⟩ ⟨0⟩
-  -- Advance past P0's turn and P1's turn to P0's next upkeep
   let gEnd0 := skipTo g0 .end 40
   let gEnd1 := skipTo (passBoth gEnd0) .end 40
   let gUpk := skipTo (passBoth gEnd1) .upkeep 40
   let p1LifeBefore := (gUpk.player ⟨1⟩).life
   let p0HandBefore := (gUpk.player ⟨0⟩).hand.size
-  let gDone := Idle.settle gUpk 25
-  let trap := namedPermanent gDone "The Toymaker's Trap"
-  trap.status.chosenNames.contains "5" &&
-    (gDone.player ⟨1⟩).life == p1LifeBefore - 5 &&
-    (gDone.player ⟨0⟩).hand.size == p0HandBefore + 1 &&
-    replayMatchesWho g0 gDone
+  -- Pass priority so upkeep trigger resolves and prompts P0 to secretly choose 1..5
+  let gChooseNum := passBoth gUpk
+  let numPromptOk := match gChooseNum.pending with
+    | .resolutionChoice p (.chooseOption (.toymakerChooseNumber _ avail _ _)) =>
+      p == ⟨0⟩ && avail == #[1, 2, 3, 4, 5]
+    | _ => false
+  let agNum := agentCanActWho gChooseNum ⟨0⟩
+  -- P0 secretly chooses 4 (mode 3 in [1,2,3,4,5]) -> prompts P1 to guess 1..5
+  let gOppGuess := mustApply gChooseNum ⟨0⟩ (.chooseMode 3)
+  let oppPromptOk := match gOppGuess.pending with
+    | .resolutionChoice p (.chooseOption (.toymakerOppGuess _ _ 4 _)) => p == ⟨1⟩
+    | _ => false
+  let agOpp := agentCanActWho gOppGuess ⟨1⟩
+  -- Branch A (wrong guess): P1 guesses 2 (mode 1) -> P1 loses 2 life (GUESSED number, not 4!), P0 draws 1, Trap stays
+  let gWrong := Idle.settle (mustApply gOppGuess ⟨1⟩ (.chooseMode 1)) 20
+  let trapAfterWrong := namedPermanent gWrong "The Toymaker's Trap"
+  let wrongOk := trapAfterWrong.status.chosenNames.contains "4" &&
+    (gWrong.player ⟨1⟩).life == p1LifeBefore - 2 &&
+    (gWrong.player ⟨0⟩).hand.size == p0HandBefore + 1 &&
+    replayMatchesWho g0 gWrong
+  -- Branch B (right guess): P1 guesses 4 (mode 3) -> P1 loses 0 life, P0 draws 0, Trap is sacrificed!
+  let gRight := Idle.settle (mustApply gOppGuess ⟨1⟩ (.chooseMode 3)) 20
+  let rightOk := !onBattlefield gRight "The Toymaker's Trap" &&
+    hasInGyWhoR gRight ⟨0⟩ "The Toymaker's Trap" &&
+    (gRight.player ⟨1⟩).life == p1LifeBefore &&
+    (gRight.player ⟨0⟩).hand.size == p0HandBefore &&
+    replayMatchesWho g0 gRight
+  numPromptOk && agNum && oppPromptOk && agOpp && wrongOk && rightOk
+
+/-! ### The Valeyard + Truth or Consequences: optional extra vote (accept vs. decline, CR 701.38c–d) -/
+
+#guard
+  let g0 := addPermanent whoReplayMain theValeyard ⟨0⟩ ⟨0⟩
+  let g0 := withBlueMana (withRedMana (addToHand g0 truthOrConsequences ⟨0⟩) ⟨0⟩ 3) ⟨0⟩ 1
+  let toc := handCardNamed g0 ⟨0⟩ "Truth or Consequences"
+  let p0Hand0 := (g0.player ⟨0⟩).hand.size - 1
+  let p1Life0 := (g0.player ⟨1⟩).life
+  let gVote1 := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast toc.id)) ⟨0⟩ .pay)
+  -- P0 casts mandatory vote: truth (mode 0)
+  let gOptExtra := mustApply gVote1 ⟨0⟩ (.chooseMode 0)
+  -- P0 is now prompted for The Valeyard's OPTIONAL additional vote (accept mode 0/1 or decline!)
+  let optPromptOk := match gOptExtra.pending with
+    | .resolutionChoice p (.chooseOption (.mode _ avail _)) => p == ⟨0⟩ && avail == #[0, 1, 2]
+    | _ => false
+  let agOpt := agentCanActWho gOptExtra ⟨0⟩
+  -- Branch A: P0 accepts optional extra vote for truth (mode 0), P1 votes consequences (mode 1) -> P0 draws 2, P1 takes 3
+  let gP1A := mustApply gOptExtra ⟨0⟩ (.chooseMode 0)
+  let gAcceptDone := Idle.settle (mustApply gP1A ⟨1⟩ (.chooseMode 1)) 20
+  let acceptOk := (gAcceptDone.player ⟨0⟩).hand.size == p0Hand0 + 2 &&
+    (gAcceptDone.player ⟨1⟩).life == p1Life0 - 3 &&
+    replayMatchesWho g0 gAcceptDone
+  -- Branch B: P0 declines optional extra vote (.decline), P1 votes consequences (mode 1) -> P0 draws 1, P1 takes 3
+  let gP1B := mustApply gOptExtra ⟨0⟩ .decline
+  let gDeclineDone := Idle.settle (mustApply gP1B ⟨1⟩ (.chooseMode 1)) 20
+  let declineOk := (gDeclineDone.player ⟨0⟩).hand.size == p0Hand0 + 1 &&
+    (gDeclineDone.player ⟨1⟩).life == p1Life0 - 3 &&
+    replayMatchesWho g0 gDeclineDone
+  optPromptOk && agOpt && acceptOk && declineOk
+
+/-! ### Day of the Moon: interactive creature card name choice per chapter + cumulative goading -/
+
+#guard
+  let g0 := addPermanent (addPermanent whoReplayMain grizzlyBears ⟨1⟩ ⟨1⟩) testFourFourWhoR ⟨1⟩ ⟨1⟩
+  let g0 := withRedMana (addToHand g0 dayOfTheMoon ⟨0⟩) ⟨0⟩ 3
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let golem := namedPermanent g0 "Golem WHOR"
+  let dotm := handCardNamed g0 ⟨0⟩ "Day of the Moon"
+  -- Cast Day of the Moon -> enters with 1 lore counter -> Chapter I triggers and prompts for a creature card name!
+  let gCh1Prompt := passBoth (passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast dotm.id)) ⟨0⟩ .pay))
+  let ch1PromptOk := match gCh1Prompt.pending with
+    | .resolutionChoice p (.chooseOption (.cardName _ _ false true true false)) => p == ⟨0⟩
+    | _ => false
+  -- Chapter I: P0 explicitly chooses "Grizzly Bears" (goads Grizzly Bears only, NOT Golem WHOR)
+  let gCh1Done := Idle.settle (mustApply gCh1Prompt ⟨0⟩ (.chooseName "Grizzly Bears")) 20
+  let ch1Ok := (gCh1Done.object! bear.id).status.goaded && !(gCh1Done.object! golem.id).status.goaded
+  -- Advance to P1's combat: Grizzly Bears is goaded so P1 MUST attack with it!
+  let gEnd0 := skipTo gCh1Done .end 40
+  let gP1Atk := skipToPending (passBoth gEnd0) .declareAttackers 40
+  let noAtkRejected := !(gP1Atk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  let gP1DidAtk := mustApply gP1Atk ⟨1⟩ (.declareAttackers #[bear.id])
+  let gEnd1 := skipTo gP1DidAtk .end 40
+  let gMain2 := skipTo (passBoth gEnd1) .precombatMain 40
+  let gCh2Prompt := passBoth gMain2
+  let ch2PromptOk := match gCh2Prompt.pending with
+    | .resolutionChoice p (.chooseOption (.cardName _ _ false true true false)) => p == ⟨0⟩
+    | _ => false
+  -- Chapter II: P0 chooses "Golem WHOR" -> BOTH Grizzly Bears (from Ch I) AND Golem WHOR (from Ch II) are goaded!
+  let gCh2Done := Idle.settle (mustApply gCh2Prompt ⟨0⟩ (.chooseName "Golem WHOR")) 20
+  let ch2Ok := (gCh2Done.object! bear.id).status.goaded && (gCh2Done.object! golem.id).status.goaded &&
+    (namedPermanent gCh2Done "Day of the Moon").status.chosenNames.size == 2 &&
+    replayMatchesWho g0 gCh2Done
+  ch1PromptOk && ch1Ok && noAtkRejected && ch2PromptOk && ch2Ok
+
+/-! ### Planechase: real planeswalking (Start the TARDIS), Two Streams Facility, Caught in a Parallel Universe, Human–Time Lord Meta-Crisis -/
+
+#guard
+  -- 1. Two Streams Facility interactive choice ("red waterfall" vs "green anchor") + chaos swap
+  let gTS0 := addPermanent (addCommandPlanarWhoR whoReplayMain twoStreamsFacility ⟨0⟩ true) grizzlyBears ⟨0⟩ ⟨0⟩
+  let bearTS := namedPermanent gTS0 "Grizzly Bears"
+  let (gTS1, toId?) := gTS0.planeswalk ⟨0⟩
+  let gTSPrompt := passBoth (gTS1.receivePriority gTS1.activePlayer)
+  let tsPromptOk := match gTSPrompt.pending with
+    | .resolutionChoice p (.chooseOption (.chooseNamedAnchor ..)) => p == ⟨0⟩
+    | _ => false
+  -- P0 chooses "red waterfall" (mode 1 -> creatures get +2/+0 and haste), P1 chooses "green anchor" (mode 0)
+  let gTSAfterP0 := mustApply gTSPrompt ⟨0⟩ (.chooseMode 1)
+  let gTSDone := Idle.settle (mustApply gTSAfterP0 ⟨1⟩ (.chooseMode 0)) 20
+  let tsChoicesOk := (gTSDone.player ⟨0⟩).lastChosenAnchor == some "red waterfall" &&
+    (gTSDone.player ⟨1⟩).lastChosenAnchor == some "green anchor" &&
+    gTSDone.power (gTSDone.object! bearTS.id) == 4 &&
+    gTSDone.landPlaysAllowed ⟨1⟩ == 2
+  -- Chaos ensues via rollPlanarDie outcome 2 -> swaps P0 to "green anchor" and P1 to "red waterfall"
+  let gTSChaos0 := gTSDone.rollPlanarDie ⟨0⟩ 2
+  let gTSChaos := Idle.settle (gTSChaos0.receivePriority gTSChaos0.activePlayer) 20
+  let tsSwapOk := (gTSChaos.player ⟨0⟩).lastChosenAnchor == some "green anchor" &&
+    (gTSChaos.player ⟨1⟩).lastChosenAnchor == some "red waterfall" &&
+    gTSChaos.power (gTSChaos.object! bearTS.id) == 2 &&
+    gTSChaos.landPlaysAllowed ⟨0⟩ == 2 &&
+    gTSChaos.landPlaysAllowed ⟨1⟩ == 1
+
+  -- 2. Start the TARDIS planeswalks from Two Streams Facility to Caught in a Parallel Universe (interactive left-creature choice!)
+  let gCP0 := addCommandPlanarWhoR (addCommandPlanarWhoR whoReplayMain twoStreamsFacility ⟨0⟩ false)
+    caughtInAParallelUniverse ⟨0⟩ true
+  let gCP0 := addPermanent (addPermanent (addPermanent gCP0 grizzlyBears ⟨1⟩ ⟨1⟩) testFourFourWhoR ⟨1⟩ ⟨1⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gCP0 := withBlueMana (addToHand gCP0 startTheTardis ⟨0⟩) ⟨0⟩ 2
+  let bearP1 := (gCP0.permanentsOf ⟨1⟩).find? (fun o => gCP0.name o == "Grizzly Bears") |>.get!
+  let bearP0 := (gCP0.permanentsOf ⟨0⟩).find? (fun o => gCP0.name o == "Grizzly Bears") |>.get!
+  let stt := handCardNamed gCP0 ⟨0⟩ "Start the TARDIS"
+  -- Cast Start the TARDIS -> Surveil 2 (put all on top), draw, accept "may planeswalk"
+  let gCP1 := passBoth (mustApply (mustApply gCP0 ⟨0⟩ (.cast stt.id)) ⟨0⟩ .pay)
+  let gCP2 := match gCP1.pending with
+    | .surveil p n _ => mustApply gCP1 p (.surveil (gCP1.scryLookedIds p n) #[])
+    | _ => gCP1
+  let gCP3 := mustApply gCP2 ⟨0⟩ .accept -- accept "You may planeswalk"
+  let gCPPrompt := passBoth gCP3 -- Caught in a Parallel Universe encounter trigger resolves!
+  let cpPromptOk := match gCPPrompt.pending with
+    | .resolutionChoice p (.chooseObjects spec) => p == ⟨0⟩ && spec.candidates.size == 2
+    | _ => false
+  -- P0 chooses P1's LOWER-power creature (Grizzly Bears, NOT Golem WHOR!)
+  let gCPAfterP0 := mustApply gCPPrompt ⟨0⟩ (.choosePermanents #[bearP1.id])
+  let gCPDone := Idle.settle (mustApply gCPAfterP0 ⟨1⟩ (.choosePermanents #[bearP0.id])) 20
+  let p0CopiedBear := (gCPDone.permanentsOf ⟨0⟩).any fun o =>
+    o.printed.isToken && gCPDone.name o == "Grizzly Bears" && gCPDone.hasSimpleKeyword o .menace
+  let p0DidNotCopyGolem := !(gCPDone.permanentsOf ⟨0⟩).any fun o => gCPDone.name o == "Golem WHOR"
+
+  -- 3. Human–Time Lord Meta-Crisis: interactive 1-or-2 creature choice (choosing lower-power creature first, plus decline second)
+  let gMC0 := addCommandPlanarWhoR whoReplayMain humanTimeLordMetaCrisis ⟨0⟩ true
+  let gMC0 := addPermanent (addPermanent gMC0 grizzlyBears ⟨0⟩ ⟨0⟩) testFourFourWhoR ⟨0⟩ ⟨0⟩
+  let mcBear := namedPermanent gMC0 "Grizzly Bears"
+  let mcGolem := namedPermanent gMC0 "Golem WHOR"
+  let (gMC1, _) := gMC0.planeswalk ⟨0⟩
+  let gMCFirst := passBoth (gMC1.receivePriority gMC1.activePlayer)
+  -- P0 chooses Grizzly Bears (2/2) as FIRST creature (not the 4/4 Golem!)
+  let gMCSecond := mustApply gMCFirst ⟨0⟩ (.choosePermanents #[mcBear.id])
+  -- Branch A: P0 chooses Golem (power 4) as SECOND creature -> Grizzly Bears token with 4 +1/+1 counters (6/6)!
+  let gMCWith2 := Idle.settle (mustApply gMCSecond ⟨0⟩ (.choosePermanents #[mcGolem.id])) 20
+  let mc2Ok := (gMCWith2.permanentsOf ⟨0⟩).any fun o =>
+    o.printed.isToken && gMCWith2.name o == "Grizzly Bears" &&
+      o.status.counterCount .plusOnePlusOne == 4 && gMCWith2.power o == 6
+  -- Branch B: P0 declines second creature -> Grizzly Bears token with 0 +1/+1 counters (2/2)!
+  let gMCWith1 := Idle.settle (mustApply gMCSecond ⟨0⟩ .decline) 20
+  let mc1Ok := (gMCWith1.permanentsOf ⟨0⟩).any fun o =>
+    o.printed.isToken && gMCWith1.name o == "Grizzly Bears" &&
+      o.status.counterCount .plusOnePlusOne == 0 && gMCWith1.power o == 2
+
+  toId?.isSome && tsPromptOk && tsChoicesOk && tsSwapOk && replayMatchesWho gTS0 gTSChaos &&
+    cpPromptOk && p0CopiedBear && p0DidNotCopyGolem && replayMatchesWho gCP0 gCPDone &&
+    mc2Ok && mc1Ok && replayMatchesWho gMC0 gMCWith2 && replayMatchesWho gMC0 gMCWith1
 
 /-! ### Cyber Conversion: Layer 1b face-down 2/2 Cyberman & replay determinism -/
 

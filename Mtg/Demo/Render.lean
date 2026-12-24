@@ -982,14 +982,30 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .secretChooseOpponent _ _ opponents _ =>
     let names := opponents.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
     s!"secretly choose an opponent (mode <n>): {String.intercalate ", " names}"
-  | .secretCouncilVoteOtherPlayer .. =>
+  | .secretCouncilVoteOtherPlayer (isOptional := isOpt) .. =>
     let nominees := (g.apnapOrder.filter g.stillInGame).filter (· != p)
     let names := nominees.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
-    s!"secretly vote for another player (mode <n>): {String.intercalate ", " names}"
-  | .secretCouncilVotePlayer .. =>
+    let tail := if isOpt then ", or decline" else ""
+    s!"secretly vote{if isOpt then " an additional time" else ""} for another player (mode <n>): {String.intercalate ", " names}{tail}"
+  | .secretCouncilVotePlayer (isOptional := isOpt) .. =>
     let nominees := g.apnapOrder.filter g.stillInGame
     let names := nominees.toList.mapIdx fun i pl => s!"{i}={g.playerName pl}"
-    s!"secretly vote for a player (mode <n>): {String.intercalate ", " names}"
+    let tail := if isOpt then ", or decline" else ""
+    s!"secretly vote{if isOpt then " an additional time" else ""} for a player (mode <n>): {String.intercalate ", " names}{tail}"
+  | .seventhDoctorGuess ctrl _ _ =>
+    let artCount := (g.battlefield.filter fun o => g.controlledBy o ctrl && g.isArtifact o).size
+    s!"guess whether the chosen card's mana value is greater than {artCount}: 0 greater, 1 not greater"
+  | .toymakerChooseNumber _ avail _ _ =>
+    let opts := avail.toList.mapIdx fun i n => s!"{i}={n}"
+    s!"secretly choose an unused number (mode <idx> or name <n>): {String.intercalate ", " opts}"
+  | .toymakerChooseOpponent _ _ _ opponents _ =>
+    let names := renderIndexed opponents g.playerName
+    s!"choose an opponent to guess for The Toymaker's Trap: {String.intercalate ", " names}"
+  | .toymakerOppGuess ctrl _ _ _ =>
+    s!"guess which number (1–5) {g.playerName ctrl} chose for The Toymaker's Trap (mode 0=1..4=5 or name 1..5)"
+  | .chooseNamedAnchor options _ _ =>
+    let labels := options.toList.mapIdx fun i nm => s!"{i}={nm}"
+    s!"choose: {String.intercalate ", " labels}"
   | .secretBinaryChoiceDamage _ _ optA optB .. =>
     s!"secretly choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
   | .extraSurveil _ baseN rem chosenExtra =>
@@ -1034,7 +1050,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .chooseNamedCopyCard _ options =>
     let names := renderIndexed options (fun c => c.toCardDef.name)
     s!"choose a card name to copy: {String.intercalate ", " names}"
-  | .cardName _ prompt _ =>
+  | .cardName _ prompt _ _ _ _ =>
     s!"{prompt} (name <card>)"
   | .tapOrUntap _ _ prompt =>
     s!"{prompt} (mode 0 = tap, mode 1 = untap)"

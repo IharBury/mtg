@@ -876,7 +876,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return g.finishResolutionChoice
   | .eachMayPutPermanentFromHand rem cause =>
     return (g.stepEachMayPutPermanentFromHand rem cause).finishResolutionChoice
-  | .secretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause =>
+  | .secretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause _ =>
     return (g.stepSecretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause).finishResolutionChoice
   | .eachOpponentExilesGreatestPower ctrl srcId? dealDmg rem chosen cause =>
     return (g.stepEachOpponentExilesGreatestPower ctrl srcId? dealDmg rem chosen cause).finishResolutionChoice
@@ -884,6 +884,30 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return (g.stepEachPlayerReturnsFromGraveyard maxCount rem chosen cause).finishResolutionChoice
   | .eachOpponentChoosesPermanent ctrl pred rem chosen cause =>
     let (g1, out?) := g.stepEachOpponentChoosesPermanent ctrl pred rem chosen cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
+  | .seventhDoctorChooseCard ctrl _ cause =>
+    let (g1, _) := g.createToken ctrl clueToken (cause := some cause)
+    let g1 := (g1.record (GameEvent.investigated g1.turnNumber ctrl (cause := cause)))
+      |>.logMsg s!"{g1.playerName ctrl} investigates"
+    let g2 := (g1.deliverStepOutcomeToInterp? { createdCount := 1, succeeded := true }).getD g1
+    return g2.finishResolutionChoice
+  | .chooseLeftCreatureToCopy grantMenace rem chosen cause =>
+    let (g1, out?) := g.stepChooseLeftCreatureToCopy grantMenace rem chosen cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
+  | .metaCrisisChooseFirst rem chosen cause =>
+    let (g1, out?) := g.stepMetaCrisisChooseFirst rem chosen cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
+  | .metaCrisisChooseSecond firstId rem chosen cause =>
+    let (g1, out?) := g.stepMetaCrisisChooseFirst rem (chosen.push (p, firstId, none)) cause
     let g2 := match out? with
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1
@@ -1424,7 +1448,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
           g1.stepEachMayPutPermanentFromHand rem cause
       | none => g.stepEachMayPutPermanentFromHand rem cause
     return g.finishResolutionChoice
-  | .secretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause =>
+  | .secretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause _ =>
     let votes' := match ids[0]? with | some oid => votes.push (p, oid) | none => votes
     return (g.stepSecretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes' cause).finishResolutionChoice
   | .eachOpponentExilesGreatestPower ctrl srcId? dealDmg rem chosen cause =>
@@ -1436,6 +1460,55 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
   | .eachOpponentChoosesPermanent ctrl pred rem chosen cause =>
     let chosen' := match ids[0]? with | some cid => chosen.push cid | none => chosen
     let (g1, out?) := g.stepEachOpponentChoosesPermanent ctrl pred rem chosen' cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
+  | .seventhDoctorChooseCard ctrl defP cause =>
+    match ids[0]? with
+    | none =>
+      let (g1, _) := g.createToken ctrl clueToken (cause := some cause)
+      let g1 := (g1.record (GameEvent.investigated g1.turnNumber ctrl (cause := cause)))
+        |>.logMsg s!"{g1.playerName ctrl} investigates"
+      let g2 := (g1.deliverStepOutcomeToInterp? { createdCount := 1, succeeded := true }).getD g1
+      return g2.finishResolutionChoice
+    | some cardId =>
+      let g := g.logMsg s!"{g.playerName ctrl} secretly separates a card from their hand face down"
+      if !g.stillInGame defP then
+        let (g1, _) := g.createToken ctrl clueToken (cause := some cause)
+        let g1 := (g1.record (GameEvent.investigated g1.turnNumber ctrl (cause := cause)))
+          |>.logMsg s!"{g1.playerName ctrl} investigates"
+        let g2 := (g1.deliverStepOutcomeToInterp? { createdCount := 1, succeeded := true }).getD g1
+        return g2.finishResolutionChoice
+      else
+        let artCount := (g.battlefield.filter fun o => g.controlledBy o ctrl && g.isArtifact o).size
+        return g.beginResolutionChoice defP
+          (.chooseOption (.seventhDoctorGuess ctrl cardId cause))
+          s!"{g.playerName defP} guesses whether the chosen card's mana value is greater than {artCount} (0 greater, 1 not greater)"
+  | .chooseLeftCreatureToCopy grantMenace rem chosen cause =>
+    let chosen' := match ids[0]? with | some cid => chosen.push (p, cid) | none => chosen
+    let (g1, out?) := g.stepChooseLeftCreatureToCopy grantMenace rem chosen' cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
+  | .metaCrisisChooseFirst rem chosen cause =>
+    match ids[0]? with
+    | none =>
+      let (g1, out?) := g.stepMetaCrisisChooseFirst rem chosen cause
+      let g2 := match out? with
+        | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+        | none => g1
+      return g2.finishResolutionChoice
+    | some firstId =>
+      let (g1, out?) := g.stepMetaCrisisChooseSecond p firstId rem chosen cause
+      let g2 := match out? with
+        | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+        | none => g1
+      return g2.finishResolutionChoice
+  | .metaCrisisChooseSecond firstId rem chosen cause =>
+    let chosen' := chosen.push (p, firstId, ids[0]?)
+    let (g1, out?) := g.stepMetaCrisisChooseFirst rem chosen' cause
     let g2 := match out? with
       | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
       | none => g1

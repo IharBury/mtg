@@ -1100,6 +1100,7 @@ private inductive ForEachPlayerBatchKind where
           | .afterFaceDownFaceUpPileChoice .. | .afterInspectAttachEquipment ..
           | .afterDiscardHandBatch .. | .afterDiscardHandDrawLoop ..
           | .vexingDevilStep .. | .desecrationDemonStep .. | .killingWaveStep ..
+          | .councilsDilemmaVote .. | .willOfTheCouncilVote ..
           | .limDulsVaultLoop .. | .limDulsVaultTop .. | .ext _ => true
           | _ => false
         match stack.back? with
@@ -1195,72 +1196,30 @@ def stepInterpInstr (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       (g, { ctx, queue := #[step], pc := 0, stack }, false)
   | .councilsDilemma optA optB v onA onB batched votersFilter isVote secret =>
     let env := interpEnv g ctx
-    let extraVotesFor (p : PlayerId) : Nat :=
-      if !isVote then 0
-      else
-        let effExtra := g.activeEffects.foldl (fun acc (_, s) =>
-          match s with
-          | .playerRule q (.extraVote n _) d => if q == p && g.durationActive d then acc + n else acc
-          | _ => acc) 0
-        let statExtra := g.battlefieldAndEmblems.foldl (fun acc src =>
-          let srcCtrl := (g.controllerOf src).getD src.owner
-          let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-          (g.staticAbilities src).foldl (fun a ab =>
-            match ab with
-            | .ruleModifying cond? rm =>
-              if cond?.all (EvalExpr.evalCondition g sEnv) then
-                rm.flatten.foldl (fun b r =>
-                  match r with
-                  | .player (.extraVote who n _) =>
-                    if EvalExpr.matchesPlayerFilter g sEnv who p then b + n else b
-                  | _ => b) a
-              else a
-            | _ => a) acc) 0
-        effExtra + statExtra
     let n := g.players.size
     let baseVoters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
         if g.stillInGame q && EvalExpr.matchesPlayerFilter g env votersFilter q then some q else none
-    let voters : Array PlayerId := baseVoters.foldl (fun acc q => acc ++ Array.replicate (1 + extraVotesFor q) q) #[]
+    let voters : Array (PlayerId × Bool) := g.expandVoterQueue baseVoters isVote
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     if voters.isEmpty then
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false secret)
+      let stack := stack.push (.councilsDilemmaVote v optA optB onA onB none voters #[] #[] none batched isVote false secret false false)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | .willOfTheCouncilChoice optA optB onAMore onBOrTie =>
-    let extraVotesFor (p : PlayerId) : Nat :=
-      let effExtra := g.activeEffects.foldl (fun acc (_, s) =>
-        match s with
-        | .playerRule q (.extraVote n _) d => if q == p && g.durationActive d then acc + n else acc
-        | _ => acc) 0
-      let statExtra := g.battlefieldAndEmblems.foldl (fun acc src =>
-        let srcCtrl := (g.controllerOf src).getD src.owner
-        let sEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-        (g.staticAbilities src).foldl (fun a ab =>
-          match ab with
-          | .ruleModifying cond? rm =>
-            if cond?.all (EvalExpr.evalCondition g sEnv) then
-              rm.flatten.foldl (fun b r =>
-                match r with
-                | .player (.extraVote who n _) =>
-                  if EvalExpr.matchesPlayerFilter g sEnv who p then b + n else b
-                | _ => b) a
-            else a
-          | _ => a) acc) 0
-      effExtra + statExtra
     let n := g.players.size
     let baseVoters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
         if g.stillInGame q then some q else none
-    let voters : Array PlayerId := baseVoters.foldl (fun acc q => acc ++ Array.replicate (1 + extraVotesFor q) q) #[]
+    let voters : Array (PlayerId × Bool) := g.expandVoterQueue baseVoters true
     let stack := if pc < queue.size then stack.push (.seqRest queue pc) else stack
     if voters.isEmpty then
       (g, { ctx, queue := #[onBOrTie], pc := 0, stack }, false)
     else
-      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true false)
+      let stack := stack.push (.councilsDilemmaVote ⟨0⟩ optA optB onAMore onBOrTie none voters #[] #[] none false true true false false false)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
   | _ => stepInterpAtomic g ctx queue pc stack instr
 

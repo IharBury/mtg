@@ -79,13 +79,11 @@ def attachSourceTo (g : Game) (src host : GameObject)
             let eqCtrl := (g.controllerOf srcObj).getD srcObj.owner
             if !g.stillInGame eqCtrl then g
             else
-              let defName :=
-                if !(g.name hostObj).isEmpty then g.name hostObj else "Doctor"
-              let defType :=
-                (g.subtypes hostObj).find? (fun s => !s.isNoncreature) |>.getD (CardSubtype.ofName "Doctor")
-              let g := g.change (.object srcObj.id (.chosenName (some defName)))
-              let g := g.change (.object srcObj.id (.chosenCreatureType (some defType)))
-              g.logMsg s!"{g.playerName eqCtrl} chooses {defName} and {defType.englishName} for {g.name srcObj}"
+              g.beginResolutionChoice eqCtrl
+                (.chooseOption (.cardName (some srcObj.id)
+                  s!"choose a creature card name for {g.name srcObj}"
+                  (creaturesOnly := true) (thenChooseCreatureType := true)))
+                s!"{g.playerName eqCtrl} chooses a creature card name for {g.name srcObj}"
           | _ => g
         else g
       -- CR 702.167c (*Dinosaur Headdress*): "As this Equipment becomes attached to a creature,

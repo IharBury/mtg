@@ -502,10 +502,14 @@ namespace Game
   | .numberRange lo _ _ => .chooseMode lo
   | .chooseNamedCopyCard _ options =>
     if options.isEmpty then .decline else .chooseMode 0
-  | .cardName _ _ landsOnly =>
+  | .cardName _ _ landsOnly creaturesOnly _ _ =>
     let pick :=
       if landsOnly then
         (g.battlefield.find? g.isLand).map g.name |>.getD "Plains"
+      else if creaturesOnly then
+        (g.battlefield.find? fun o => g.isCreature o && (g.controllerOf o).any (· != p)).map g.name
+          |>.orElse (fun _ => (g.battlefield.find? g.isCreature).map g.name)
+          |>.getD "Grizzly Bears"
       else
         ((g.permanentsOf p).find? g.isCreature).map g.name
           |>.orElse (fun _ => (g.battlefield.find? g.isCreature).map g.name)
@@ -547,6 +551,11 @@ namespace Game
   | .secretChooseOpponent _ _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .secretCouncilVoteOtherPlayer .. => .chooseMode 0
   | .secretCouncilVotePlayer .. => .chooseMode 0
+  | .seventhDoctorGuess .. => .chooseMode 0
+  | .toymakerChooseNumber _ avail _ _ => if avail.isEmpty then .decline else .chooseMode 0
+  | .toymakerChooseOpponent _ _ _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
+  | .toymakerOppGuess .. => .chooseMode 0
+  | .chooseNamedAnchor opts _ _ => if opts.isEmpty then .decline else .chooseMode 0
   | .secretBinaryChoiceDamage .. => .chooseMode 0
   | .extraSurveil .. => .chooseMode 1
 

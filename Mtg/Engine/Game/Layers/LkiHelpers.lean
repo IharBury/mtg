@@ -157,6 +157,10 @@ theorem predMentionsKeyword_hasSubtype_literal (s : CardSubtype) :
     predMentionsKeyword (.hasSubtype (.literal s)) = false := by
   unfold predMentionsKeyword; rw [ExprFold.foldObjectPred.eq_def]; rfl
 
+theorem predMentionsKeyword_isKind (k : ObjectCategory) :
+    predMentionsKeyword (.isKind k) = false := by
+  unfold predMentionsKeyword; rw [ExprFold.foldObjectPred.eq_def]; rfl
+
 def playerPredMentionsKeyword (p : PlayerPred) : Bool :=
   mentionsKeywordFold.foldPlayerPred false p
 

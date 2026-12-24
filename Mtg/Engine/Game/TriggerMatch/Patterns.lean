@@ -642,7 +642,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
     board.matchTriggerPlayerFilter src srcCtrl pf ctrl (matchCtx? := matchCtx?)
   | _ => false
 
-@[noinline] private def matchZoneChangeOne (pre : GameSnapshot) (post : Game)
+@[noinline] def matchZoneChangeOne (pre : GameSnapshot) (post : Game)
     (board : Game) (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
     (pat : TriggerPattern) (subj : ObjectPred) (fromZ toZ : ZoneEndpointSpec)
     (verb? : Option ZoneVerb) (actor? : Option PlayerFilter) (causedBy? : Option PlayerFilter)
