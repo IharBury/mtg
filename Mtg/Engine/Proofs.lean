@@ -83,6 +83,7 @@ import Mtg.Engine.Proofs.RulesDevoid
 import Mtg.Engine.Proofs.RulesDoubleStrikeLayer6
 import Mtg.Engine.Proofs.RulesDoubleStrike
 import Mtg.Engine.Proofs.RulesEmerge
+import Mtg.Engine.Proofs.RulesEndingPhase
 import Mtg.Engine.Proofs.RulesEscalate
 import Mtg.Engine.Proofs.RulesExaltedLayer6
 import Mtg.Engine.Proofs.RulesExalted
