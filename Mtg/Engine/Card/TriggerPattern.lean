@@ -129,6 +129,7 @@ def ofOwnedZone (z : ZoneKind) (who : PlayerFilter) : ZoneEndpointSpec :=
   .inZones { zones := #[z], owner := .matching who }
 
 def battlefield : ZoneEndpointSpec := ofZone .battlefield
+def stack : ZoneEndpointSpec := ofZone .stack
 def graveyard : ZoneEndpointSpec := ofZone .graveyard
 def yourGraveyard : ZoneEndpointSpec := ofOwnedZone .graveyard .you
 def hand : ZoneEndpointSpec := ofZone .hand
@@ -138,6 +139,11 @@ def exile : ZoneEndpointSpec := ofZone .exile
 /-- True iff this endpoint matches exclusively `.battlefield`. -/
 def isBattlefieldOnly : ZoneEndpointSpec → Bool
   | .inZones zs => !zs.zones.isEmpty && zs.zones.all (· == .battlefield)
+  | _ => false
+
+/-- True iff this endpoint matches exclusively `.stack`. -/
+def isStackOnly : ZoneEndpointSpec → Bool
+  | .inZones zs => !zs.zones.isEmpty && zs.zones.all (· == .stack)
   | _ => false
 
 /-- True iff this endpoint matches exclusively `.graveyard`. -/
@@ -489,14 +495,17 @@ namespace TriggerPattern
 
 /-! ### Structural CR queries -/
 
-/-- Exact CR 603.10a–f look-back classification:
+/-- Exact CR 603.10a–f look-back classification plus stack-exit resolution triggers:
 - **603.10a**: leaves the battlefield (including `"dies"`), is sacrificed,
   leaves a graveyard, or a public object is put into a hand or library;
 - **603.10b**: phases out;
 - **603.10c**: becomes unattached;
 - **603.10d**: a player loses control of an object;
 - **603.10e**: a spell is countered;
-- **603.10f**: a player loses the game.
+- **603.10f**: a player loses the game;
+- **702.55a / 113.6**: an instant or sorcery spell is put into a graveyard during
+  its resolution (whose Haunt ability functions on the stack and therefore inspects
+  the departing spell's stack identity, types, abilities, and controller on `pre`).
 
 Becoming tapped/untapped (**CR 603.2e**), damage dealt, entering the battlefield,
 drawing/discarding cards, and casting spells are **not** look-back triggers and
@@ -512,7 +521,8 @@ def usesLookBack : TriggerPattern → Bool
       (fromZ.isBattlefieldOnly && !toZ.isBattlefieldOnly) ||
       (fromZ.isGraveyardOnly && !toZ.isGraveyardOnly && !toZ.isBattlefieldOnly) ||
       (fromBfOrGy && !toZ.isBattlefieldOnly && !toZ.isGraveyardOnly) ||
-      (fromZ.isPublicOnly && toZ.targetsHandOrLibrary)
+      (fromZ.isPublicOnly && toZ.targetsHandOrLibrary) ||
+      (fromZ.isStackOnly && toZ.isGraveyardOnly && verb? == some .resolve)
   | .sacrifice _ _ => true
   | .exploits _ _ => true
   | .phasesOut _ => true
@@ -581,6 +591,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .stepBegins _ _ _ _ => .at
   | .zoneChange (.sameAs .this) _ _ _ _ _ _
   | .zoneChange (.all #[.sameAs .this, .hasType .creature]) _ _ _ _ _ _
+  | .zoneChange (.all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]]) _ _ _ _ _ _
   | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _ _
   | .castSpell _ (.sameAs .this) ..
   | .spellCountered (.sameAs .this)
@@ -608,7 +619,7 @@ def defaultWord : TriggerPattern → TriggerWord
 
 /-- Human-readable stack log label for this trigger pattern. -/
 def label : TriggerPattern → String
-  | .zoneChange subj fromZ toZ _ _ _ _ =>
+  | .zoneChange subj fromZ toZ verb? _ _ _ =>
     if toZ.isBattlefieldOnly then
       match subj with
       | .sameAs .this => "enters trigger"
@@ -629,6 +640,7 @@ def label : TriggerPattern → String
       | .sameAs .this | .all #[.sameAs .this, .hasType .creature]
       | .sameAs .attachedHost => "dies trigger"
       | _ => "dies trigger"
+    else if fromZ.isStackOnly && toZ.isGraveyardOnly && verb? == some .resolve then "haunt trigger"
     else if fromZ.isBattlefieldOnly && toZ == .hand then "return trigger"
     else if fromZ.isBattlefieldOnly then "leaves trigger"
     else if fromZ.isGraveyardOnly then "leaves-graveyard trigger"
@@ -772,6 +784,10 @@ def permanentLeaves (subject : ObjectPred) : TriggerPattern :=
 
 def thisEnters : TriggerPattern := permanentEnters (.sameAs .this)
 def thisDies : TriggerPattern := permanentDies (.sameAs .this)
+/-- Instant or sorcery spell put into a graveyard during its resolution (CR 608.2n / 702.55a). -/
+def thisSpellResolvedToGraveyard : TriggerPattern :=
+  .zoneChange (.all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]])
+    .stack .graveyard (some .resolve)
 def thisAttacks : TriggerPattern := .attacks (.sameAs .this)
 def thisDealtDamage : TriggerPattern := .damageDealt .anyObject (.object (bfFilter (.sameAs .this)))
 def thisDealtNoncombatDamage : TriggerPattern :=

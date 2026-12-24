@@ -476,6 +476,21 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       else if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
       else subjPhrase ctx subj (plural := false)
     if batch then s!"{s} are milled" else s!"{s} is milled"
+  | .zoneChange subj fromZ toZ (some .resolve) none none none =>
+    if fromZ.isStackOnly && toZ.isGraveyardOnly then
+      match subj with
+      | .sameAs .this
+      | .all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]] =>
+        "this spell is put into a graveyard during its resolution"
+      | _ =>
+        let batch := grouping == .oncePerBatch
+        let s :=
+          if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
+          else subjPhrase ctx subj (plural := false)
+        if batch then s!"{s} are put into a graveyard during their resolution"
+        else s!"{s} is put into a graveyard during its resolution"
+    else
+      s!"{subjPhrase ctx subj (plural := false)} changes zones"
   | .zoneChange subj fromZ toZ _ _ none enteredTapped? =>
     let batch := grouping == .oncePerBatch
     let tapS :=

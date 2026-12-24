@@ -1640,7 +1640,8 @@ theorem matchZoneAndResourcePattern_entersOutlaw_singleton_nonOutlaw_empty
         | sacrifice => exact absurd hv' hverbNotSac
         | _ => rfl
     simp [hv, ZoneEndpointSpec.isBattlefieldOnly, ZoneEndpointSpec.isGraveyardOnly,
-      ZoneEndpointSpec.isPublicOnly, ZoneEndpointSpec.targetsHandOrLibrary]
+      ZoneEndpointSpec.isStackOnly, ZoneEndpointSpec.isPublicOnly,
+      ZoneEndpointSpec.targetsHandOrLibrary]
   have hfromBeq : (evFrom != .battlefield) = true := by
     cases evFrom with
     | battlefield => exact absurd rfl hfromNe

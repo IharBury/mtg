@@ -542,7 +542,8 @@ private def gYtPing : Game := mustApply (mustApply gYtStack me (.activate target
   let gMphCopyRes : Game := gMphCopied.resolveTop
   let mphCopyPerm := (gMphCopyRes.battlefield.filter (·.printed.isToken))[0]!
   -- CR 707.12 `createPreparedCopy`: `isCopy == true` in `.exile`, survives SBA while prepared (ruling 736),
-  -- casting emits `CastEvent.announced`, and copy ceases to exist after resolving!
+  -- casting emits `CastEvent.announced`, resolution moves the copy to its owner's graveyard (CR 608.2n),
+  -- and CR 704.5e SBA then makes it cease to exist!
   let prepFace21 : SubFace := { kind := .prepare, name := "Phase21 Prepared Bolt", manaCost := ManaCost.empty, types := #[.instant], spellAbility := some { effect := Effect.draw 1 } }
   let prepHostDef21 : CardDef := { bear with name := "Phase21 Prepared Host", subFaces := #[prepFace21] }
   let gPrep0 : Game := addPermanent miniAfterDraw prepHostDef21 me me
@@ -550,7 +551,8 @@ private def gYtPing : Game := mustApply (mustApply gYtStack me (.activate target
   let gPrep1 : Game := gPrep0.becomePrepared prepHost (cause := some testCause)
   let prepCopyObj := (gPrep1.objects.filter (fun o => o.name == "Phase21 Prepared Bolt" && o.zone == .exile))[0]!
   let gPrepSba : Game := gPrep1.checkSBA
-  let gPrepCast : Game := (mustApply gPrep1 me (.cast prepCopyObj.id)).resolveTop
+  let gPrepRes : Game := (mustApply gPrep1 me (.cast prepCopyObj.id)).resolveTop
+  let gPrepCast : Game := gPrepRes.checkSBA
   let copySemanticsOk : Bool :=
     !gImpCopied.wasCast copyImpStackId &&
     copyImpPerm.printed.isToken &&
@@ -564,10 +566,11 @@ private def gYtPing : Game := mustApply (mustApply gYtStack me (.activate target
     gMphCopyRes.toughness mphCopyPerm == 2 &&
     prepCopyObj.isCopy &&
     (gPrepSba.objects.filter (fun o => o.name == "Phase21 Prepared Bolt" && o.zone == .exile)).size == 1 &&
+    (gPrepRes.player me).graveyard.any (fun id => (gPrepRes.object! id).name == "Phase21 Prepared Bolt") &&
     !(gPrepCast.player me).graveyard.any (fun id => (gPrepCast.object! id).name == "Phase21 Prepared Bolt") &&
     gPrepCast.events.any (fun e => match e.change with | .rules (.cast (.spellCast ..)) => true | _ => false)
   mustHold "5c.copySemanticsOk" copySemanticsOk &&
-  mustHold "5.replay" ([gTwOne1, gTwBoth1, gYtGy, gYtStack, gYtPing, gImpCopied, gImpCopyRes, gMphCopied, gMphCopyRes, gPrep1, gPrepCast].all (fun g =>
+  mustHold "5.replay" ([gTwOne1, gTwBoth1, gYtGy, gYtStack, gYtPing, gImpCopied, gImpCopyRes, gMphCopied, gMphCopyRes, gPrep1, gPrepRes, gPrepCast].all (fun g =>
     Game.replayEvents g.events == g && allRulesEventsClassified g))
 
 end Part4G5

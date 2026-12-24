@@ -406,6 +406,28 @@ private def expandPlaytestKeyword : PlaytestParamKeyword → ExpandedKeyword
             .noop } }] }
   | _ => {}
 
+/-- CR 702.55a permanent Haunt triggered ability:
+`"When this permanent is put into a graveyard from the battlefield, exile it haunting target creature."` -/
+def hauntPermanentTrigger : TriggeredAbility :=
+  { word := .when
+    pattern := TriggerPattern.thisDies
+    activeZones := #[.battlefield]
+    effect := {
+      targets := TargetSpec.creature
+      body := .moveZone .this .exile .exile
+        { hauntTarget? := some (.target 0) } } }
+
+/-- CR 702.55a instant or sorcery spell Haunt triggered ability:
+`"When this spell is put into a graveyard during its resolution, exile it haunting target creature."` -/
+def hauntSpellTrigger : TriggeredAbility :=
+  { word := .when
+    pattern := TriggerPattern.thisSpellResolvedToGraveyard
+    activeZones := #[.stack]
+    effect := {
+      targets := TargetSpec.creature
+      body := .moveZone .this .exile .exile
+        { hauntTarget? := some (.target 0) } } }
+
 /-- Pure CR 702.1 expansion of one `KeywordAbility` into its exact intrinsic
 unified activated abilities, triggered abilities, static/replacement abilities,
 special actions, additional/alternative casting costs, and prepended spell
@@ -1558,15 +1580,10 @@ def expand : KeywordAbility → ExpandedKeyword
   -- exile this card." Functions only while the card is in a player's graveyard.)
   | .recover cost =>
     { triggeredAbilities := #[recoverTrigger cost] }
-  -- CR 702.55a: Haunt ("When this creature dies, exile it haunting target creature.")
+  -- CR 702.55a: Haunt on a permanent (battlefield → graveyard) and on an
+  -- instant or sorcery spell (stack → graveyard during resolution).
   | .simple (.mechanic .haunt) =>
-    { triggeredAbilities := #[{
-        word := .when
-        pattern := TriggerPattern.thisDies
-        effect := {
-          targets := TargetSpec.creature
-          body := .moveZone .this .exile .exile
-            { hauntTarget? := some (.target 0) } } }] }
+    { triggeredAbilities := #[hauntPermanentTrigger, hauntSpellTrigger] }
   -- CR 702.167a: Craft with [materials] [cost] ("[Cost], Exile this permanent, Exile [materials]
   -- from among permanents you control and/or cards in your graveyard: Return this card to the
   -- battlefield transformed under its owner's control. Activate only as a sorcery.")

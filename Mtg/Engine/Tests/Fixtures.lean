@@ -72,6 +72,7 @@ import Mtg.Engine.Tests.FaceDownReveal
 import Mtg.Engine.Tests.InstantSorceryNoBf
 import Mtg.Engine.Tests.Phasing
 import Mtg.Engine.Tests.WorldRule
+import Mtg.Engine.Tests.Haunt
 
 /-!
 # Engine Test Fixtures

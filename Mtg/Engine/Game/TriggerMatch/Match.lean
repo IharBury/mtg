@@ -883,7 +883,10 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
         out := o'; seen := s'
     | .stack =>
       if (board.triggeredAbilities o).any (·.activeZones.contains .stack) then
-        let ctrl := ((board.stackEntry? o.id).map (·.controller)).orElse (fun _ => o.controller) |>.getD o.owner
+        let ctrl :=
+          (board.controllerOf o).orElse (fun _ =>
+            (board.stackEntry? o.id).map (·.controller)) |>.orElse
+              (fun _ => o.controller) |>.getD o.owner
         let (o', s') := addCand o ctrl board false out seen
         out := o'; seen := s'
     | .graveyard p =>
@@ -910,13 +913,12 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
           let ctrl := (before.controller.orElse (fun _ => pre.controllerOf bObj)).getD before.owner
           let (o', s') := addCand bObj ctrl pre false out seen
           out := o'; seen := s'
-      | .rules (.zone (.moved before _ .stack toZ .counter _ _ _)) =>
-        if toZ != .stack then
+      | .rules (.zone (.moved before _ .stack toZ verb _ _ _ _)) =>
+        if toZ != .stack && (verb == .counter || verb == .resolve) then
           let bObj := findTriggerEventObj pre before
           let ctrl :=
-            (before.controller.orElse (fun _ =>
-              (pre.stackEntry? bObj.id).map (·.controller))).orElse
-              (fun _ => pre.controllerOf bObj) |>.getD before.owner
+            (before.controller.orElse (fun _ => pre.controllerOf bObj)).orElse
+              (fun _ => (pre.stackEntry? bObj.id).map (·.controller)) |>.getD before.owner
           if (pre.triggeredAbilities bObj).any (·.activeZones.contains .stack) then
             let (o', s') := addCand bObj ctrl pre false out seen
             out := o'; seen := s'

@@ -773,11 +773,19 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
           return some (.or p1 p2, combinedGrp, l1, z1)
 
   if sl.low == "this creature enters or the creature it haunts dies" ||
-      sl.low == "this permanent enters or the creature it haunts dies" then
+      sl.low == "this permanent enters or the creature it haunts dies" ||
+      sl.low == "this creature enters or the creature this creature haunts dies" ||
+      sl.low == "this permanent enters or the creature this permanent haunts dies" then
     return some (.or TriggerPattern.thisEnters .hauntedCreatureDies, .perOccurrence, .unlimited, #[.battlefield, .exile])
   if sl.low == "the creature it haunts dies" || sl.low == "the creature this creature haunts dies" ||
-      sl.low == "the creature this permanent haunts dies" then
+      sl.low == "the creature this permanent haunts dies" ||
+      sl.low == "the creature this card haunts dies" ||
+      sl.low == "the creature this spell haunts dies" then
     return some (.hauntedCreatureDies, .perOccurrence, .unlimited, #[.exile])
+  if sl.low == "this spell is put into a graveyard during its resolution" ||
+      sl.low == "this spell card is put into a graveyard during its resolution" ||
+      sl.low == "this spell card is put into a graveyard after resolving" then
+    return some (.thisSpellResolvedToGraveyard, .perOccurrence, .unlimited, #[.stack])
 
   if sl.low == "one or more of your opponents are attacked" || sl.low == "one or more opponents are attacked" then
     return some (.attacks (.hasType .creature) (.playerOrPlaneswalker .opponent), .oncePerBatch, .unlimited, #[.battlefield])

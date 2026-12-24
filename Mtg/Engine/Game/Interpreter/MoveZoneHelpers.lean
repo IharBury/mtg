@@ -230,11 +230,13 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let g :=
         match mods.hauntTarget? with
         | some htExpr =>
-          match (resolveLiveObjects g env htExpr).find? (·.isOnBattlefield) with
-          | some haunted =>
-            (g.changeObject moved.id (.hauntingId (some haunted.id))).logMsg
-              s!"{g.name moved} haunts {g.name haunted}"
-          | none => g
+          if !moved.printed.isToken && !moved.isCopy then
+            match (resolveLiveObjects g env htExpr).find? (·.isOnBattlefield) with
+            | some haunted =>
+              (g.changeObject moved.id (.hauntingId (some haunted.id))).logMsg
+                s!"{g.name moved} haunts {g.name haunted}"
+            | none => g
+          else g
         | none => g
       if mods.exileUntilOpponentBecomesMonarch && !moved.printed.isToken then
         g.createEffect
