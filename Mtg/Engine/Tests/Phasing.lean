@@ -55,10 +55,15 @@ tests covering every subrule of **CR 702.26 (Phasing)**, **CR 502.1**,
        **unattached** when its host left the battlefield (Aura goes to graveyard
        at upkeep SBAs via CR 704.5m; Equipment/Fortification stays on the
        battlefield; Bestowed Aura immediately ceases to be bestowed and becomes
-       a creature per CR 702.103g).
-     - Directly phased-out Bestowed Aura / non-bestowed Aura whose host has
-       phasing and phases out simultaneously during the same untap step phases
-       in unattached (CR 702.26b, i / 702.103g).
+       a creature per CR 702.103g, with zero attach/unattach events per
+       CR 702.26j).
+     - Directly phased-out Aura, Bestowed Aura, or Equipment whose host is still
+       on `.battlefield` but **phased out** (either from phasing out
+       simultaneously or from a prior turn / phase-out effect) phases in **still
+       attached** because phasing does not change zones (CR 702.26d, i); CR
+       704.5m / 704.5n / 702.103f SBAs then put the normal Aura into its owner's
+       graveyard and emit SBA `unattached` events for the Bestowed Aura and
+       Equipment.
      - Directly phased-out Aura AND directly phased-out host BOTH phasing in
        simultaneously (even when the Aura precedes the host in `g.objects`) stay
        attached because hosts phase in before attachments.
@@ -161,7 +166,8 @@ private def breezekeeper : CardDef :=
     "{3}{U}",
     "Creature — Djinn",
     "4/4",
-    "Flying, phasing"
+    "Flying",
+    "Phasing"
   ])
 
 private def teferisIsle : CardDef :=
@@ -169,7 +175,7 @@ private def teferisIsle : CardDef :=
     "Teferi's Isle",
     "Legendary Land",
     "Phasing",
-    "This land enters tapped.",
+    "Teferi's Isle enters tapped.",
     "{T}: Add {U}{U}."
   ])
 
@@ -188,7 +194,8 @@ private def teferisImp : CardDef :=
     "{2}{U}",
     "Creature — Imp",
     "1/1",
-    "Flying, phasing",
+    "Flying",
+    "Phasing",
     "Whenever this creature phases out, discard a card.",
     "Whenever this creature phases in, draw a card."
   ])
@@ -198,7 +205,8 @@ private def stasisCard : CardDef :=
     "Stasis",
     "{1}{U}",
     "Enchantment",
-    "Players skip their untap steps."
+    "Players skip their untap steps.",
+    "At the beginning of your upkeep, sacrifice this enchantment unless you pay {U}."
   ])
 
 private def skipOwnUntapCard : CardDef :=
@@ -735,19 +743,39 @@ private def maxSpeedPhasingCard : CardDef :=
     (g3.object! bestow1).isOnBattlefield &&
     g3.isCreature (g3.object! bestow1)
   -- (b) Directly phased-out Bestowed Aura whose host has phasing and phases OUT simultaneously
-  --     during the same untap step -> host is phased out (nonexistent per CR 702.26b), so
-  --     Bestowed Aura phases in unattached and ceases to be bestowed (CR 702.26i / 702.103g)!
+  --     during the same untap step -> phasing does not change zones (CR 702.26d), so `phHost` is
+  --     still on `.battlefield` and `bestow2` phases in STILL ATTACHED (CR 702.26i; CR 702.103g
+  --     does NOT apply). Then CR 704.5m / CR 702.103f SBA unattaches `bestow2` via a
+  --     `.stateBased .illegalAura` `unattached` event and turns it back into a 2/2 creature!
   let gS0 := phMain
   let (gS0, phHost) := phAddPerm gS0 sandbarCrocodile ⟨0⟩ ⟨0⟩
   let (gS0, bestow2) := phAddPerm gS0 bestowAuraCard ⟨0⟩ ⟨0⟩ (phasedOut := true)
     (attachedTo := some phHost) (bestowed := true)
+  let evBeforeSim := gS0.events.size
   let gS1 := gS0.untapStepPhasing ⟨0⟩
+  let evBeforeSimSba := gS1.events.size
+  let gS2 := gS1.checkSBA
   let simHostOutOk :=
     (gS1.object! phHost).status.phasedOut &&
+    (gS1.object! phHost).zone == .battlefield &&
     !(gS1.object! bestow2).status.phasedOut &&
-    (gS1.object! bestow2).attachedTo == none &&
-    !(gS1.object! bestow2).status.bestowed &&
-    gS1.isCreature (gS1.object! bestow2)
+    (gS1.object! bestow2).attachedTo == some phHost &&
+    (gS1.object! bestow2).status.bestowed &&
+    !(gS1.events.extract evBeforeSim gS1.events.size).any (fun e =>
+      match e.change with
+      | .rules (.permanent (.unattached ..)) => true
+      | _ => false) &&
+    Game.replayEvents gS1.events == gS1 &&
+    -- Post-SBA (CR 704.5m / 702.103f):
+    (gS2.events.extract evBeforeSimSba gS2.events.size).any (fun e =>
+      match e.change, e.cause? with
+      | .rules (.permanent (.unattached att fh)), some (.stateBased .illegalAura) =>
+        att.id == some bestow2 && fh == phHost
+      | _, _ => false) &&
+    (gS2.object! bestow2).attachedTo == none &&
+    !(gS2.object! bestow2).status.bestowed &&
+    gS2.isCreature (gS2.object! bestow2) &&
+    Game.replayEvents gS2.events == gS2
   -- (c) Directly phased-out Aura AND directly phased-out host BOTH phasing in simultaneously
   --     (even when Aura precedes host in `g.objects`!): host phases in BEFORE Aura, so Aura
   --     phases in STILL ATTACHED to host (CR 702.26i)!
@@ -787,20 +815,103 @@ private def maxSpeedPhasingCard : CardDef :=
     (gP2.object! pAura).attachedToPlayer == none &&
     (gP2.checkSBA.findObject? pAura).isNone &&
     Game.replayEvents gP2.events == gP2
-  unattachedImmediateOk && postSbaOk && simHostOutOk && bothPhaseInOk && playerAttOk
+  -- (e) Multi-turn reachable CR 702.26i + CR 704.5m / 704.5n / 702.103f scenario:
+  --     P0 controls non-phasing Grizzly Bears (`host3`) with P0's phasing Equipment, phasing Aura,
+  --     and phasing Bestowed Aura attached.
+  --     - Turn 3 (P0's untap): the three attachments phase out DIRECTLY while `host3` stays phased in.
+  --     - Turn 4 (P1's turn): P1 gains control of `host3` (Layer-2 `.control ⟨1⟩`) and phases `host3`
+  --       out under P1's control (CR 301.5d keeps Equipment attached on controller change).
+  --     - Turn 5 (P0's untap): `host3` stays phased out on `.battlefield` while all three attachments
+  --       phase in STILL ATTACHED to `host3` (CR 702.26d, i; zero `unattached` events in phasing batch).
+  --     - Subsequent SBA pass (`checkSBA`):
+  --       * normal Aura goes to P0's graveyard (CR 704.5m);
+  --       * Bestowed Aura emits SBA `unattached` (`.stateBased .illegalAura`) and ceases to be bestowed
+  --         (CR 702.103f / 704.5m);
+  --       * Equipment emits SBA `unattached` (`.stateBased .illegalEquipmentOrFortification`, NOT
+  --         suppressed by CR 702.26j) and stays on `.battlefield` unattached (CR 704.5n).
+  let gR0 := phMain
+  let (gR0, host3) := phAddPerm gR0 grizzlyBears ⟨0⟩ ⟨0⟩
+  let (gR0, eq3) := phAddPerm gR0 phasingEquip ⟨0⟩ ⟨0⟩ (attachedTo := some host3)
+  let (gR0, aura3) := phAddPerm gR0 phasingAura ⟨0⟩ ⟨0⟩ (attachedTo := some host3)
+  let (gR0, bestow3) := phAddPerm gR0 bestowAuraCard ⟨0⟩ ⟨0⟩ (attachedTo := some host3)
+    (bestowed := true)
+  let gR_T2 := advanceToNextUpkeep gR0
+  let gR_T3 := advanceToNextUpkeep gR_T2
+  let t3DirectOutOk :=
+    !(gR_T3.object! host3).status.phasedOut &&
+    (gR_T3.object! eq3).status.phasedOut &&
+    (gR_T3.object! eq3).status.phasedWith == none &&
+    (gR_T3.object! aura3).status.phasedOut &&
+    (gR_T3.object! aura3).status.phasedWith == none &&
+    (gR_T3.object! bestow3).status.phasedOut &&
+    (gR_T3.object! bestow3).status.phasedWith == none
+  -- P1 steals `host3` and phases it out under P1's control before P0's next untap
+  let gR_steal := gR_T3.createEffect (.layered (.objects #[host3]) (.control ⟨1⟩) .indefinite)
+  let gR_hostOut := gR_steal.phaseOut (gR_steal.object! host3)
+  let evBeforeRIn := gR_hostOut.events.size
+  let gR_in := gR_hostOut.untapStepPhasing ⟨0⟩
+  let phaseInAttachedOk :=
+    (gR_in.object! host3).status.phasedOut &&
+    (gR_in.object! host3).zone == .battlefield &&
+    !(gR_in.events.extract evBeforeRIn gR_in.events.size).any (fun e =>
+      match e.change with
+      | .rules (.permanent (.unattached ..)) => true
+      | _ => false) &&
+    !(gR_in.object! eq3).status.phasedOut &&
+    (gR_in.object! eq3).attachedTo == some host3 &&
+    !(gR_in.object! aura3).status.phasedOut &&
+    (gR_in.object! aura3).attachedTo == some host3 &&
+    !(gR_in.object! bestow3).status.phasedOut &&
+    (gR_in.object! bestow3).attachedTo == some host3 &&
+    (gR_in.object! bestow3).status.bestowed &&
+    Game.replayEvents gR_in.events == gR_in
+  let evBeforeRSba := gR_in.events.size
+  let gR_sba := gR_in.checkSBA
+  let sbaEvs := gR_sba.events.extract evBeforeRSba gR_sba.events.size
+  let postSbaPhasedHostOk :=
+    (gR_sba.findObject? aura3).isNone &&
+    (gR_sba.player ⟨0⟩).graveyard.any (fun id => (gR_sba.object! id).printed.name == "Phasing Mantle") &&
+    sbaEvs.any (fun e =>
+      match e.change, e.cause? with
+      | .rules (.permanent (.unattached att fh)), some (.stateBased .illegalAura) =>
+        att.id == some bestow3 && fh == host3
+      | _, _ => false) &&
+    sbaEvs.any (fun e =>
+      match e.change, e.cause? with
+      | .rules (.permanent (.unattached att fh)), some (.stateBased .illegalEquipmentOrFortification) =>
+        att.id == some eq3 && fh == host3
+      | _, _ => false) &&
+    (gR_sba.object! eq3).isOnBattlefield &&
+    (gR_sba.object! eq3).attachedTo == none &&
+    (gR_sba.object! bestow3).isOnBattlefield &&
+    (gR_sba.object! bestow3).attachedTo == none &&
+    !(gR_sba.object! bestow3).status.bestowed &&
+    gR_sba.isCreature (gR_sba.object! bestow3) &&
+    Game.replayEvents gR_sba.events == gR_sba
+  unattachedImmediateOk && postSbaOk && simHostOutOk && bothPhaseInOk && playerAttOk &&
+    t3DirectOutOk && phaseInAttachedOk && postSbaPhasedHostOk
 
 /-! ### 7. CR 702.26m — Skipping the Untap Step Skips Phasing (Static & Extra Turn) -/
 
 #guard
-  -- (a) Stasis ("Players skip their untap steps."): neither P0's phased-in Sandbar Crocodile
-  --     nor P0's phased-out Breezekeeper changes phase on Turn 3 (and tapped creatures don't untap)!
+  -- (a) Stasis (full Gatherer Oracle text: "Players skip their untap steps." + upkeep "{U}" cost):
+  --     P1 controls Stasis + an untapped Island. On Turn 2 (P1), P1 skips untap and pays {U} at
+  --     upkeep to keep Stasis. On Turn 3 (P0), P0's untap step is skipped so neither P0's phased-in
+  --     Sandbar Crocodile nor P0's phased-out Breezekeeper changes phase (and tapped permanents
+  --     remain tapped)!
   let g0 := phMain
-  let (g0, _) := phAddPerm g0 stasisCard ⟨1⟩ ⟨1⟩
+  let (g0, stasisId) := phAddPerm g0 stasisCard ⟨1⟩ ⟨1⟩
+  let (g0, islId) := phAddPerm g0 island ⟨1⟩ ⟨1⟩
   let (g0, crocId) := phAddPerm g0 sandbarCrocodile ⟨0⟩ ⟨0⟩ (tapped := true)
   let (g0, bkId) := phAddPerm g0 breezekeeper ⟨0⟩ ⟨0⟩ (phasedOut := true)
-  let gT2 := advanceToNextUpkeep g0
-  let gT3 := advanceToNextUpkeep gT2
+  let gT2_prompt := advanceToNextUpkeep g0
+  let gT2_paid := mustApply (mustApply gT2_prompt ⟨1⟩ (.tapForMana islId (.colored .blue))) ⟨1⟩ .payGeneric
+  let gT3 := advanceToNextUpkeep gT2_paid
   let stasisOk :=
+    gT2_prompt.step == .upkeep &&
+    gT2_prompt.pending != .none &&
+    (gT2_paid.findObject? stasisId).isSome &&
+    (gT2_paid.object! islId).status.tapped &&
     gT3.activePlayer == ⟨0⟩ &&
     !(gT3.object! crocId).status.phasedOut &&
     (gT3.object! crocId).status.tapped &&

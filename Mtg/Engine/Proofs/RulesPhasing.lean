@@ -1,15 +1,16 @@
 import Mtg.Engine.Deck
 import Mtg.Engine.Game.Layers.Snapshot
 import Mtg.Engine.Game.Phasing
+import Mtg.Engine.Game.StateBasedActions
 import Mtg.Engine.Game.Turns
 import Mtg.Engine.Proofs.RulesSimpleKeywordLayer6
 
 /-!
-# CR 702.26 / CR 502.1 / CR 703.4a / CR 702.103g Phasing Rule Proofs (`Mtg.Engine.Proofs.RulesPhasing`)
+# CR 702.26 / CR 502.1 / CR 703.4a / CR 702.103f–g Phasing Rule Proofs (`Mtg.Engine.Proofs.RulesPhasing`)
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering **CR 702.26
-(Phasing)**, **CR 502.1**, **CR 703.4a**, and **CR 702.103g**, alongside their
-interactions with CR 101.2, CR 113.6, CR 113.7a, CR 122.1b, CR 305.7,
+(Phasing)**, **CR 502.1**, **CR 703.4a**, **CR 702.103f–g**, and **CR 704.5m–n**,
+alongside their interactions with CR 101.2, CR 113.6, CR 113.7a, CR 122.1b, CR 305.7,
 CR 500.11 / 614.10, CR 612.2 / 613.1c, CR 613.1a,f, CR 702.178b, CR 708.2a,
 CR 805.4a–b / 810.2, and CR 903.4:
 
@@ -866,17 +867,16 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_missing_host (g : Game) (eo 
   · rename_i h'
     exact nomatch (h'.symm.trans hidx)
 
-/-- CR 702.26b, i, j & CR 702.103g: Direct phase-in (`indirectly = false`) when `o.attachedTo = some hostId`
-and `host` is currently phased out on the battlefield phases `o` in unattached and clears
-`Status.bestowed`. -/
-theorem applyPermanentTapPhaseEvent_phasedIn_direct_phasedOut_host (g : Game) (eo : EventObject)
+/-- CR 702.26i, j & CR 702.103g: Direct phase-in (`indirectly = false`) when `o.attachedTo = some hostId`
+and `host` is no longer in the same zone (`host.zone ≠ .battlefield`) phases `o` in unattached and
+clears `Status.bestowed`. -/
+theorem applyPermanentTapPhaseEvent_phasedIn_direct_other_zone_host (g : Game) (eo : EventObject)
     (i : Nat) (hidx : findEventObjectIdx? g eo.id = some i)
     (hostId : ObjectId) (host : GameObject)
     (hatt : (g.objects[i]'(g.option_bind_findObjectIdx?_lt eo.id i hidx)).attachedTo = some hostId)
     (hpl : (g.objects[i]'(g.option_bind_findObjectIdx?_lt eo.id i hidx)).attachedToPlayer = none)
     (hfind : g.findObject? hostId = some host)
-    (hbf : host.zone = .battlefield)
-    (hpo : host.status.phasedOut = true) :
+    (hzone : host.zone ≠ .battlefield) :
     have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt eo.id i hidx
     let o := g.objects[i]'hi
     applyPermanentTapPhaseEvent g (.phasedIn eo false) =
@@ -891,28 +891,30 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_phasedOut_host (g : Game) (e
           phasedOutEventIdx := none
           bestowed := false } }
         hi rfl rfl := by
+  have hbeq : (host.zone == .battlefield) = false := by
+    cases hz : host.zone <;> first | exact absurd hz hzone | rfl
   unfold applyPermanentTapPhaseEvent
   dsimp only
   split
   · rename_i i' h'
     have heq : i' = i := Option.some.inj (h'.symm.trans hidx)
     subst heq
-    simp only [Bool.false_or, hatt, hpl, hfind, hbf, hpo,
-      Bool.false_eq_true, ↓reduceIte, Option.isNone_none, Bool.and_true]
+    simp only [Bool.false_or, hatt, hpl, hfind, hbeq, Bool.false_eq_true, ↓reduceIte,
+      Option.isNone_none, Bool.and_true]
     cases (g.objects[i']'(g.option_bind_findObjectIdx?_lt eo.id i' hidx)).status.bestowed <;> rfl
   · rename_i h'
     exact nomatch (h'.symm.trans hidx)
 
-/-- CR 702.26i: Direct phase-in (`indirectly = false`) when `o.attachedTo = some hostId` and
-`host` is still on the battlefield and phased in preserves `attachedTo`, `attachedEventIdx`, and
-`bestowed`. -/
-theorem applyPermanentTapPhaseEvent_phasedIn_direct_live_host (g : Game) (eo : EventObject)
+/-- CR 702.26d, i: Direct phase-in (`indirectly = false`) when `o.attachedTo = some hostId` and
+`host` is still in the same zone (`host.zone = .battlefield`, regardless of whether `host` is
+currently phased in or phased out) preserves `attachedTo`, `attachedEventIdx`, and `bestowed`. -/
+theorem applyPermanentTapPhaseEvent_phasedIn_direct_battlefield_host (g : Game) (eo : EventObject)
     (i : Nat) (hidx : findEventObjectIdx? g eo.id = some i)
     (hostId : ObjectId) (host : GameObject)
     (hatt : (g.objects[i]'(g.option_bind_findObjectIdx?_lt eo.id i hidx)).attachedTo = some hostId)
     (hpl : (g.objects[i]'(g.option_bind_findObjectIdx?_lt eo.id i hidx)).attachedToPlayer = none)
     (hfind : g.findObject? hostId = some host)
-    (hpo : host.status.phasedOut = false) :
+    (hbf : host.zone = .battlefield) :
     have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt eo.id i hidx
     let o := g.objects[i]'hi
     applyPermanentTapPhaseEvent g (.phasedIn eo false) =
@@ -923,16 +925,42 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_live_host (g : Game) (eo : E
           phasedOutController := none
           phasedOutEventIdx := none } }
         hi rfl rfl := by
+  have hbeq : (Zone.battlefield == Zone.battlefield) = true := rfl
   unfold applyPermanentTapPhaseEvent
   dsimp only
   split
   · rename_i i' h'
     have heq : i' = i := Option.some.inj (h'.symm.trans hidx)
     subst heq
-    simp only [Bool.false_or, hatt, hpl, hfind, hpo, Bool.and_false, Bool.not_false, ↓reduceIte,
-      Bool.false_eq_true, Option.isNone_some, Bool.false_and]
+    simp only [Bool.false_or, hatt, hpl, hfind, hbf, hbeq, ↓reduceIte,
+      Bool.false_eq_true, Option.isNone_some, Bool.and_false, Bool.false_and]
   · rename_i h'
     exact nomatch (h'.symm.trans hidx)
+
+/-- CR 702.26d, i: Explicit phased-out host corollary — because phasing does not change zones
+(CR 702.26d), a directly phased-out Aura, Equipment, or Fortification whose host is still on
+`.battlefield` and phased out (`host.status.phasedOut = true`) phases in **still attached**
+(preserving `attachedTo`, `attachedEventIdx`, and `bestowed`); CR 704.5m / 704.5n / 702.103f
+state-based actions then handle it after phase-in. -/
+theorem applyPermanentTapPhaseEvent_phasedIn_direct_phasedOut_host (g : Game) (eo : EventObject)
+    (i : Nat) (hidx : findEventObjectIdx? g eo.id = some i)
+    (hostId : ObjectId) (host : GameObject)
+    (hatt : (g.objects[i]'(g.option_bind_findObjectIdx?_lt eo.id i hidx)).attachedTo = some hostId)
+    (hpl : (g.objects[i]'(g.option_bind_findObjectIdx?_lt eo.id i hidx)).attachedToPlayer = none)
+    (hfind : g.findObject? hostId = some host)
+    (hbf : host.zone = .battlefield)
+    (_hpo : host.status.phasedOut = true) :
+    have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt eo.id i hidx
+    let o := g.objects[i]'hi
+    applyPermanentTapPhaseEvent g (.phasedIn eo false) =
+      g.setObjectAt i { o with
+        status := { o.status with
+          phasedOut := false
+          phasedWith := none
+          phasedOutController := none
+          phasedOutEventIdx := none } }
+        hi rfl rfl :=
+  applyPermanentTapPhaseEvent_phasedIn_direct_battlefield_host g eo i hidx hostId host hatt hpl hfind hbf
 
 /-- CR 702.26i: Direct phase-in (`indirectly = false`) when `o.attachedToPlayer = some pid` and
 `pid` is no longer in the game (`g.stillInGame pid = false`) clears `attachedToPlayer`. -/
@@ -967,6 +995,151 @@ theorem applyPermanentTapPhaseEvent_phasedIn_direct_departed_player (g : Game) (
     cases (g.objects[i']'(g.option_bind_findObjectIdx?_lt eo.id i' hidx)).status.bestowed <;> rfl
   · rename_i h'
     exact nomatch (h'.symm.trans hidx)
+
+/-! ### 6b. CR 704.5m / CR 704.5n / CR 702.103f — Post-Phase-In SBAs for Phased-Out Hosts -/
+
+/-- CR 702.26b, i / CR 704.5m / CR 702.103f: When an Aura `o` phases in attached to a host that
+is still on `.battlefield` but phased out (`host.status.phasedOut = true`), `host.isOnBattlefield`
+is `false`, so `sbaAuraAttachmentLegal` returns `false` for any default or battlefield-object
+enchant restriction — causing CR 704.5m / 702.103f SBAs to classify `o` as illegally attached. -/
+theorem sbaAuraAttachmentLegal_phasedOut_host_false (g : Game) (o host : GameObject)
+    (hostId : ObjectId)
+    (hatt : o.attachedTo = some hostId)
+    (hfind : g.findObject? hostId = some host)
+    (hpo : host.status.phasedOut = true)
+    (hbfRestr : ∀ slot, g.effectiveEnchantRestriction? o = some slot →
+      ∃ zs pred, slot.domain = .object zs pred ∧ (zs.zones.isEmpty || zs.zones.contains .battlefield) = true) :
+    g.sbaAuraAttachmentLegal o = false := by
+  have hnotbf : host.isOnBattlefield = false := by
+    simp [GameObject.isOnBattlefield, hpo]
+  unfold sbaAuraAttachmentLegal
+  rw [hatt, Option.bind_some, hfind]
+  unfold auraObjCanEnchant
+  dsimp only
+  cases hslot : g.effectiveEnchantRestriction? o with
+  | none =>
+    simp [hnotbf]
+  | some slot =>
+    obtain ⟨zs, pred, hdom, hzs⟩ := hbfRestr slot hslot
+    dsimp only
+    rw [hdom]
+    simp [hzs, hnotbf]
+
+/-- CR 702.26b, i / CR 704.5n: When an Equipment or Fortification `o` phases in attached to a
+host that is still on `.battlefield` but phased out (`host.status.phasedOut = true`),
+`host.isOnBattlefield` is `false`, so `sbaEquipOrFortAttachmentLegal` returns `false` — causing
+CR 704.5n SBAs to classify `(o.id, hostId)` as illegally attached. -/
+theorem sbaEquipOrFortAttachmentLegal_phasedOut_host_false (g : Game) (o host : GameObject)
+    (isEquip isFort : Bool) (hostId : ObjectId)
+    (hfind : g.findObject? hostId = some host)
+    (hpo : host.status.phasedOut = true) :
+    g.sbaEquipOrFortAttachmentLegal o isEquip isFort hostId = false := by
+  have hnotbf : host.isOnBattlefield = false := by
+    simp [GameObject.isOnBattlefield, hpo]
+  unfold sbaEquipOrFortAttachmentLegal
+  rw [hfind]
+  simp [hnotbf]
+
+/-- CR 702.103f / CR 704.5m / CR 704.5n: Recording `PermanentEvent.unattached` (as emitted by
+CR 704.5m / 702.103f for an illegally attached bestowed Aura and by CR 704.5n for an illegally
+attached Equipment or Fortification) clears `attachedTo`, `attachedEventIdx`, and
+`Status.bestowed`. -/
+theorem applyPermanentAttachEvent_unattached_clears_bestowed (g : Game) (eo : EventObject)
+    (hostId : ObjectId) (evIdx? : Option Nat)
+    (i : Nat) (hidx : findEventObjectIdx? g eo.id = some i) :
+    have hi : i < g.objects.size := g.option_bind_findObjectIdx?_lt eo.id i hidx
+    let o := g.objects[i]'hi
+    applyPermanentAttachEvent g (.unattached eo hostId) evIdx? =
+      g.setObjectAt i { o with
+        status := { o.status with bestowed := false }
+        attachedTo := none
+        attachedEventIdx := none }
+        hi rfl rfl := by
+  unfold applyPermanentAttachEvent
+  dsimp only
+  split
+  · rename_i i' h'
+    have heq : i' = i := Option.some.inj (h'.symm.trans hidx)
+    subst heq
+    cases hb : (g.objects[i']'(g.option_bind_findObjectIdx?_lt eo.id i' hidx)).status.bestowed
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      have hst : { (g.objects[i']'(g.option_bind_findObjectIdx?_lt eo.id i' hidx)).status with bestowed := false } =
+          (g.objects[i']'(g.option_bind_findObjectIdx?_lt eo.id i' hidx)).status := by
+        cases hs : (g.objects[i']'(g.option_bind_findObjectIdx?_lt eo.id i' hidx)).status
+        simp_all
+      rw [hst]
+    · simp only [↓reduceIte]
+  · rename_i h'
+    exact nomatch (h'.symm.trans hidx)
+
+/-- CR 702.26i, j / CR 704.5n: After an Equipment or Fortification `eq` phases in still attached
+to a phased-out host `hostId`, `finishSbaSweep` at `.illegalAttachments` emits
+`GameEvent.unattached` with `cause := .stateBased .illegalEquipmentOrFortification` (so unattach
+triggers are NOT suppressed by CR 702.26j) and expires `whileAttached` effects. -/
+theorem finishSbaSweep_illegalEquip_phasedOut_host_unattaches (g : Game)
+    (preBf : Array GameObject) (eq : GameObject) (hostId : ObjectId)
+    (hfind : g.findObject? eq.id = some eq)
+    (hbf : eq.isOnBattlefield = true)
+    (hatt : eq.attachedTo = some hostId)
+    (hnotEnd :
+      let g1 := g.record (GameEvent.unattached g.turnNumber (g.snapshot eq) hostId
+        (cause := .stateBased .illegalEquipmentOrFortification))
+      let g2 := g1.expireWhileAttachedEffects eq.id none
+        (cause := some (.stateBased .illegalEquipmentOrFortification)) (preState? := some g)
+      let g3 := g2.logMsg s!"{g2.name eq} becomes unattached (CR 704.5n)"
+      g3.decideGameIfFinished = none) :
+    let g1 := g.record (GameEvent.unattached g.turnNumber (g.snapshot eq) hostId
+      (cause := .stateBased .illegalEquipmentOrFortification))
+    let g2 := g1.expireWhileAttachedEffects eq.id none
+      (cause := some (.stateBased .illegalEquipmentOrFortification)) (preState? := some g)
+    let g3 := g2.logMsg s!"{g2.name eq} becomes unattached (CR 704.5n)"
+    g.finishSbaSweep #[] preBf .illegalAttachments #[] #[] #[] #[] #[] #[(eq.id, hostId)] #[] #[] #[] =
+      (g3, (true, false)) := by
+  have h1 : (SbaSweepStage.illegalAttachments == .dyingCreatures) = false := rfl
+  have h2 : (SbaSweepStage.illegalAttachments == .planeswalkersAndLegend) = false := rfl
+  have h3 : (SbaSweepStage.illegalAttachments == .tokensOutside) = false := rfl
+  have h4 : (SbaSweepStage.illegalAttachments == .copiesOutside) = false := rfl
+  have h5 : (SbaSweepStage.illegalAttachments == .finalChapterSagas) = false := rfl
+  have h6 : (SbaSweepStage.illegalAttachments == .illegalAttachments) = true := rfl
+  have hid : (hostId == hostId) = true := by
+    cases hostId with
+    | mk r => exact Nat.beq_refl r
+  unfold finishSbaSweep
+  simp [h1, h2, h3, h4, h5, h6, hfind, hbf, hatt, hid, hnotEnd]
+
+/-- CR 702.26i / CR 702.103f / CR 704.5m: After a bestowed Aura `o` phases in still attached to a
+phased-out host `hostId`, `finishSbaSweep` at `.illegalAttachments` handles it via the CR 702.103f
+SBA path — emitting `GameEvent.unattached` with `cause := .stateBased .illegalAura` (which clears
+`attachedTo` and `Status.bestowed`) rather than putting `o` into its owner's graveyard. -/
+theorem finishSbaSweep_illegalBestowAura_phasedOut_host_unattaches (g : Game)
+    (preBf : Array GameObject) (o : GameObject) (hostId : ObjectId) (m : SbaGraveyardMove)
+    (hm : m.objectId = o.id)
+    (hfind : g.findObject? o.id = some o)
+    (hbf : o.isOnBattlefield = true)
+    (hbest : o.status.bestowed = true)
+    (hatt : o.attachedTo = some hostId)
+    (hnotEnd :
+      let g1 := g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId
+        (cause := .stateBased .illegalAura))
+      let g2 := g1.expireWhileAttachedEffects o.id none
+        (cause := some (.stateBased .illegalAura)) (preState? := some g)
+      let g3 := g2.logMsg s!"{g2.name o} becomes unattached and is a creature again (CR 702.103f)"
+      g3.decideGameIfFinished = none) :
+    let g1 := g.record (GameEvent.unattached g.turnNumber (g.snapshot o) hostId
+      (cause := .stateBased .illegalAura))
+    let g2 := g1.expireWhileAttachedEffects o.id none
+      (cause := some (.stateBased .illegalAura)) (preState? := some g)
+    let g3 := g2.logMsg s!"{g2.name o} becomes unattached and is a creature again (CR 702.103f)"
+    g.finishSbaSweep #[m] preBf .illegalAttachments #[] #[] #[] #[] #[] #[] #[] #[] #[] =
+      (g3, (true, false)) := by
+  have h1 : (SbaSweepStage.illegalAttachments == .dyingCreatures) = false := rfl
+  have h2 : (SbaSweepStage.illegalAttachments == .planeswalkersAndLegend) = false := rfl
+  have h3 : (SbaSweepStage.illegalAttachments == .tokensOutside) = false := rfl
+  have h4 : (SbaSweepStage.illegalAttachments == .copiesOutside) = false := rfl
+  have h5 : (SbaSweepStage.illegalAttachments == .finalChapterSagas) = false := rfl
+  have h6 : (SbaSweepStage.illegalAttachments == .illegalAttachments) = true := rfl
+  unfold finishSbaSweep
+  simp [h1, h2, h3, h4, h5, h6, hm, hfind, hbf, hbest, hatt, hnotEnd]
 
 /-! ### 7. CR 702.26m / CR 500.11 / CR 614.10 — Skipping the Untap Step Skips Phasing -/
 

@@ -65,18 +65,20 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
     | some i =>
       have hi : i < g.objects.size := findEventObjectIdx?_lt g object.id i h
       let o := g.objects[i]
-      -- CR 702.26i / 702.26j / 702.103g: an Aura, Equipment, or Fortification that phased out
+      -- CR 702.26d, i, j & CR 702.103g: an Aura, Equipment, or Fortification that phased out
       -- directly phases in attached to the object/player it was attached to iff that object is
-      -- still in the same zone (and not phased out, CR 702.26b) or that player is still in the
-      -- game; otherwise it phases in unattached without attach/unattach triggers, and a bestowed
-      -- Aura phasing in unattached ceases to be bestowed.
+      -- still in the same zone (`.battlefield`, including while phased out per CR 702.26d) or
+      -- that player is still in the game; otherwise it phases in unattached without attach/unattach
+      -- triggers, and a bestowed Aura phasing in unattached ceases to be bestowed (CR 702.103g).
+      -- If the host is still on `.battlefield` but phased out, the attachment phases in attached
+      -- and CR 704.5m / 704.5n / 702.103f state-based actions apply afterward (CR 702.26i).
       let keepObjAtt :=
         indirectly ||
           match o.attachedTo with
           | none => false
           | some hostId =>
             match g.findObject? hostId with
-            | some host => !(host.zone == .battlefield && host.status.phasedOut)
+            | some host => host.zone == .battlefield
             | none => false
       let keepPlayerAtt :=
         indirectly ||
