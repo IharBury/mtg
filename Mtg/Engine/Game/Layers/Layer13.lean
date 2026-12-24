@@ -373,12 +373,17 @@ def objectNames (g : Game) (o : GameObject) : Array String :=
 /-- Whether a command-zone object `o` with base card `bc` functions as an active static/trigger
 source in the command zone: an emblem (`bc.types.isEmpty`, CR 114.4), a face-up
 Archenemy scheme (`!o.status.faceDown && bc.types.contains .scheme`, CR 314.2 / 314.5),
-or a face-up Planechase plane (`!o.status.faceDown && bc.types.contains .plane`, CR 310.2 / 901.6). -/
+a face-up Planechase plane (`!o.status.faceDown && bc.types.contains .plane`, CR 311.2 / 901.6),
+or a face-up Planechase phenomenon (`!o.status.faceDown && bc.types.contains .phenomenon`,
+CR 312.5 / 901.6). -/
 @[inline] def isCommandActiveCard (o : GameObject) (bc : CardDef) : Bool :=
-  bc.types.isEmpty || (!o.status.faceDown && (bc.types.contains .scheme || bc.types.contains .plane))
+  bc.types.isEmpty ||
+    (!o.status.faceDown &&
+      (bc.types.contains .scheme || bc.types.contains .plane || bc.types.contains .phenomenon))
 
-/-- All phased-in battlefield permanents plus active command-zone emblems (CR 114.4)
-and face-up Archenemy schemes (CR 314.2 / 314.5). -/
+/-- All phased-in battlefield permanents plus active command-zone emblems (CR 114.4),
+face-up Archenemy schemes (CR 314.2 / 314.5), and face-up Planechase planes and
+phenomena (CR 311.2 / 312.5 / 901.6). -/
 def battlefieldAndEmblems (g : Game) : Array GameObject :=
   let bf := g.battlefield
   let cmds := g.zoneObjects .command

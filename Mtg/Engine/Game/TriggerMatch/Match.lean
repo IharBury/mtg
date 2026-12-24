@@ -1058,7 +1058,9 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
         if !abs.isEmpty then
           let srcBc := srcBoard.baseCard src
           let isEmblem := src.zone == .command && srcBc.types.isEmpty
-          let isFaceUpScheme := src.zone == .command && !src.status.faceDown && srcBc.types.contains .scheme
+          let isFaceUpCommandCard :=
+            src.zone == .command && !src.status.faceDown &&
+              (srcBc.types.contains .scheme || srcBc.types.contains .plane || srcBc.types.contains .phenomenon)
           let srcZoneKind : ZoneKind := if isEmblem then .battlefield else src.zone.kind
           let mut seenAbCounts : Array (TriggeredAbility × Nat) := #[]
           for (ab, boundEnv, grantorId?) in abs do
@@ -1077,7 +1079,7 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
             if !ab.isManaSpentCastScry then
               let zoneOk :=
                 if fromDisc then ab.activeZones.contains .hand
-                else if isFaceUpScheme then
+                else if isFaceUpCommandCard then
                   ab.activeZones.contains .command || ab.activeZones.contains .battlefield
                 else ab.activeZones.contains srcZoneKind
               if zoneOk then

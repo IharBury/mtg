@@ -4004,7 +4004,9 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     stepLimDulsVault g p lookCount lifeCost cause
   | .planeswalk =>
     let (g1, toId?) := g.planeswalk ctx.controller (cause := some cause)
-    (g1, some { objects := match toId? with | some id => #[id] | none => #[], succeeded := toId?.isSome }, #[])
+    if g1.pending != .none then (g1, none, #[])
+    else
+      (g1, some { objects := match toId? with | some id => #[id] | none => #[], succeeded := toId?.isSome }, #[])
   | .mergeTopTwoIntoMdfcToHand whoExpr =>
     let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
     match g.findPlayer? p with

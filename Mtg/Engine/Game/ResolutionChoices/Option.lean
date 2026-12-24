@@ -3398,10 +3398,10 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         let isGreater := mv > artCount
         let guessedWrong := guessedGreater != isGreater
         if !guessedWrong then
-          let g := g.logMsg s!"{g.playerName p} guessed right!"
+          -- Gatherer ruling 10/13/2023 (13467): do not reveal whether the defending player
+          -- guessed right or wrong unless casting the card.
           doInvestigate g
         else
-          let g := g.logMsg s!"{g.playerName p} guessed wrong!"
           let rawFace := g.playBaseCard card
           let canOfferCast : Bool :=
             card.zone == .hand ctrl && isCastableObject card && !g.isLand card &&
@@ -3414,6 +3414,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           if !canOfferCast then
             doInvestigate g
           else
+            -- Gatherer ruling 10/13/2023 (13467): keep the cast offer private (empty public
+            -- log message) so declining to cast reveals neither the card nor the guess result.
             .ok (g.beginResolutionChoice ctrl
               (.castDuringResolution {
                 eligible := #[card.id]
@@ -3422,9 +3424,9 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
                 defaultTryCast := true
                 agentTryCast := true
                 cleanup := .investigateOnDecline ctrl cause
-                prompt := s!"may cast {rawFace.name} without paying its mana cost (accept/cast), or decline to investigate"
+                prompt := "may cast the chosen card without paying its mana cost (accept/cast), or decline to investigate"
               })
-              s!"{g.playerName ctrl} may cast {rawFace.name} without paying its mana cost")
+              "")
   | .toymakerChooseNumber sourceId? avail opps cause =>
     let picked? : Option Nat :=
       match answer with
@@ -3530,6 +3532,40 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
         | some ov => (g2.deliverStepOutcomeToInterp? ov).getD g2
         | none => g2
       .ok g3.finishResolutionChoice
+  | .susanPlaneswalkOrder top0 top1 cause fromPlanarDie appliedSources =>
+    let nm0 := ((g.findObject? top0).map (fun o => (g.baseCard o).name)).getD ""
+    let nm1 := ((g.findObject? top1).map (fun o => (g.baseCard o).name)).getD ""
+    let keepFirst? : Option Bool :=
+      match answer with
+      | .mode 0 | .accept => some true
+      | .mode 1 | .decline => some false
+      | .name s =>
+        let sl := s.trimAscii.copy.toLower
+        if !nm0.isEmpty && sl == nm0.toLower then some true
+        else if !nm1.isEmpty && sl == nm1.toLower then some false
+        else none
+      | _ => none
+    match keepFirst? with
+    | none =>
+      .error "Choose which of the top two planar cards to put on top (mode 0 or mode 1)"
+    | some keepFirst =>
+      let bottomId := if keepFirst then top1 else top0
+      let g1 :=
+        if (g.findObject? bottomId).isSome then
+          g.change (.object bottomId (.faceDown true))
+        else g
+      let g1 := (g1.change (.pending .none)).logMsg
+        s!"{g1.playerName p} puts one card on the bottom of their planar deck and the other on top"
+      let (g2, toId?) := g1.planeswalk p (cause := some cause) (fromPlanarDie := fromPlanarDie)
+        (appliedLookTopTwo := appliedSources)
+      if g2.pending != .none then
+        .ok g2
+      else
+        let g3 := (g2.deliverStepOutcomeToInterp? {
+          objects := match toId? with | some id => #[id] | none => #[]
+          succeeded := toId?.isSome
+        }).getD g2
+        .ok g3.finishResolutionChoice
   | .secretBinaryChoiceDamage ctrl srcId? optA optB dmgAllA dmgAllB dmgMixedA rem choices cause =>
     let choseA? : Option Bool :=
       match answer with

@@ -390,7 +390,18 @@ def libraryLook? (g : Game) : Option LibraryLook :=
       some { player := p, ids := spec.eligible, boardTitle := "May cast", label := "may cast",
              detail := spec.maxManaValue?.map (fun mv => s!"mana value ≤ {mv}"),
              hiddenActivity := "is looking at cards" }
-    else none
+    else
+      match spec.cleanup with
+      | .investigateOnDecline .. =>
+        some { player := p, ids := spec.eligible, boardTitle := "Chosen card", label := "may cast",
+               detail := some "without paying its mana cost, or decline to investigate",
+               hiddenActivity := "is resolving The Seventh Doctor" }
+      | _ => none
+  | .resolutionChoice p (.chooseOption (.susanPlaneswalkOrder top0 top1 ..)) =>
+    some { player := p, ids := #[top0, top1], boardTitle := "Top two planar cards",
+           label := "order planar deck",
+           detail := some "mode 0 keeps first on top, mode 1 keeps second on top",
+           hiddenActivity := "is looking at the top two cards of their planar deck" }
   | _ => none
 
 /-- Cards currently being looked at from `p`'s library (last = current top).
@@ -1006,6 +1017,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .chooseNamedAnchor options _ _ =>
     let labels := options.toList.mapIdx fun i nm => s!"{i}={nm}"
     s!"choose: {String.intercalate ", " labels}"
+  | .susanPlaneswalkOrder .. =>
+    "choose which of the top two planar cards to put on top (mode 0 or mode 1; the other goes on the bottom)"
   | .secretBinaryChoiceDamage _ _ optA optB .. =>
     s!"secretly choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
   | .extraSurveil _ baseN rem chosenExtra =>

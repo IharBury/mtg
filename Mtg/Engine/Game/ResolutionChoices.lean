@@ -109,7 +109,6 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
             else g) g
         return (g.change (.pendingFreeCopies none)).finishResolutionChoice
       | .investigateOnDecline ctrl cause =>
-        let g := g.logMsg s!"{g.playerName p} declines to cast the chosen card"
         let (g1, _) := g.createToken ctrl clueToken (cause := some cause)
         let g1 := (g1.record (GameEvent.investigated g1.turnNumber ctrl (cause := cause)))
           |>.logMsg s!"{g1.playerName ctrl} investigates"

@@ -556,6 +556,7 @@ namespace Game
   | .toymakerChooseOpponent _ _ _ opps _ => if opps.isEmpty then .decline else .chooseMode 0
   | .toymakerOppGuess .. => .chooseMode 0
   | .chooseNamedAnchor opts _ _ => if opts.isEmpty then .decline else .chooseMode 0
+  | .susanPlaneswalkOrder .. => .chooseMode 0
   | .secretBinaryChoiceDamage .. => .chooseMode 0
   | .extraSurveil .. => .chooseMode 1
 

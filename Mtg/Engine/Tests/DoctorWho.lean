@@ -82,6 +82,12 @@ private def hasInHandWhoR (g : Game) (p : PlayerId) (nm : String) : Bool :=
 private def hasInGyWhoR (g : Game) (p : PlayerId) (nm : String) : Bool :=
   (g.player p).graveyard.any fun oid => (g.findObject? oid).any (fun o => g.name o == nm)
 
+private def hasSubstrWhoR (s sub : String) : Bool :=
+  (s.splitOn sub).length > 1
+
+private def commandCardNamedWhoR? (g : Game) (nm : String) : Option GameObject :=
+  (g.zoneObjects .command).find? fun o => (g.baseCard o).name == nm
+
 private def testBolt3WhoR : CardDef :=
   fromOracle [
     "Tri-Bolt WHOR",
@@ -162,21 +168,32 @@ private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) 
       p == ⟨0⟩ && spec.eligible == #[golem.id] && spec.withoutPaying
     | _ => false
   let gCastDone := Idle.settle (mustApply gOfferCast ⟨0⟩ .accept) 25
+  let logDelta (g : Game) : Array String :=
+    g.log.extract gPickHand.log.size g.log.size
+  let logLeaksPrivate (g : Game) : Bool :=
+    (logDelta g).any fun s =>
+      hasSubstrWhoR s "guessed right" || hasSubstrWhoR s "guessed wrong" ||
+        hasSubstrWhoR s "declines to cast" || hasSubstrWhoR s "Golem WHOR" ||
+        hasSubstrWhoR s "Mountain"
   let branchAOk := onBattlefield gCastDone "Golem WHOR" && !onBattlefield gCastDone "Clue" &&
+    (logDelta gCastDone).any (fun s => hasSubstrWhoR s "Golem WHOR") &&
+    !(logDelta gCastDone).any (fun s => hasSubstrWhoR s "guessed right" || hasSubstrWhoR s "guessed wrong") &&
     replayMatchesWho g0 gCastDone
-  -- Branch B: Same wrong guess, but P0 declines to cast -> investigates instead (Clue token, Golem stays in hand)
+  -- Branch B: Same wrong guess, but P0 declines to cast -> investigates instead (Clue token, Golem stays in hand, private log!)
   let gDeclineDone := Idle.settle (mustApply gOfferCast ⟨0⟩ .decline) 25
   let branchBOk := !onBattlefield gDeclineDone "Golem WHOR" && hasInHandWhoR gDeclineDone ⟨0⟩ "Golem WHOR" &&
-    onBattlefield gDeclineDone "Clue" && replayMatchesWho g0 gDeclineDone
-  -- Branch C: P1 guesses "greater" (mode 0 -> right!) -> no cast prompt, P0 investigates immediately
+    onBattlefield gDeclineDone "Clue" && !logLeaksPrivate gDeclineDone &&
+    replayMatchesWho g0 gDeclineDone
+  -- Branch C: P1 guesses "greater" (mode 0 -> right!) -> no cast prompt, P0 investigates immediately (private log!)
   let gRightDone := Idle.settle (mustApply gGuessA ⟨1⟩ (.chooseMode 0)) 25
   let branchCOk := !onBattlefield gRightDone "Golem WHOR" && hasInHandWhoR gRightDone ⟨0⟩ "Golem WHOR" &&
-    onBattlefield gRightDone "Clue" && replayMatchesWho g0 gRightDone
-  -- Branch D: P0 chooses Mountain (MV 0, land), P1 guesses "greater" (mode 0 -> wrong, but land can't be cast -> investigates!)
+    onBattlefield gRightDone "Clue" && !logLeaksPrivate gRightDone &&
+    replayMatchesWho g0 gRightDone
+  -- Branch D: P0 chooses Mountain (MV 0, land), P1 guesses "greater" (mode 0 -> wrong, but land can't be cast -> investigates, private log!)
   let gGuessLand := mustApply gPickHand ⟨0⟩ (.choosePermanents #[mtn.id])
   let gLandDone := Idle.settle (mustApply gGuessLand ⟨1⟩ (.chooseMode 0)) 25
   let branchDOk := hasInHandWhoR gLandDone ⟨0⟩ "Mountain" && onBattlefield gLandDone "Clue" &&
-    replayMatchesWho g0 gLandDone
+    !logLeaksPrivate gLandDone && replayMatchesWho g0 gLandDone
   -- Branch E: empty hand investigates immediately
   let gE0 := readyBfWhoR (addPermanent whoReplayMain theSeventhDoctor ⟨0⟩ ⟨0⟩)
   let docE := namedPermanent gE0 "The Seventh Doctor"
@@ -315,8 +332,11 @@ private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) 
     gTSChaos.landPlaysAllowed ⟨1⟩ == 1
 
   -- 2. Start the TARDIS planeswalks from Two Streams Facility to Caught in a Parallel Universe (interactive left-creature choice!)
-  let gCP0 := addCommandPlanarWhoR (addCommandPlanarWhoR whoReplayMain twoStreamsFacility ⟨0⟩ false)
-    caughtInAParallelUniverse ⟨0⟩ true
+  --    After Caught in a Parallel Universe's encounter trigger resolves, CR 704.6f automatically planeswalks away to Ood Sphere!
+  let gCP0 := addCommandPlanarWhoR
+    (addCommandPlanarWhoR (addCommandPlanarWhoR whoReplayMain twoStreamsFacility ⟨0⟩ false)
+      caughtInAParallelUniverse ⟨0⟩ true)
+    oodSphere ⟨0⟩ true
   let gCP0 := addPermanent (addPermanent (addPermanent gCP0 grizzlyBears ⟨1⟩ ⟨1⟩) testFourFourWhoR ⟨1⟩ ⟨1⟩) grizzlyBears ⟨0⟩ ⟨0⟩
   let gCP0 := withBlueMana (addToHand gCP0 startTheTardis ⟨0⟩) ⟨0⟩ 2
   let bearP1 := (gCP0.permanentsOf ⟨1⟩).find? (fun o => gCP0.name o == "Grizzly Bears") |>.get!
@@ -329,6 +349,9 @@ private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) 
     | _ => gCP1
   let gCP3 := mustApply gCP2 ⟨0⟩ .accept -- accept "You may planeswalk"
   let gCPPrompt := passBoth gCP3 -- Caught in a Parallel Universe encounter trigger resolves!
+  let cpActiveWhileResolving :=
+    (commandCardNamedWhoR? gCPPrompt "Caught in a Parallel Universe").any fun o =>
+      !o.status.faceDown && Game.isCommandActiveCard o (gCPPrompt.baseCard o)
   let cpPromptOk := match gCPPrompt.pending with
     | .resolutionChoice p (.chooseObjects spec) => p == ⟨0⟩ && spec.candidates.size == 2
     | _ => false
@@ -338,9 +361,18 @@ private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) 
   let p0CopiedBear := (gCPDone.permanentsOf ⟨0⟩).any fun o =>
     o.printed.isToken && gCPDone.name o == "Grizzly Bears" && gCPDone.hasSimpleKeyword o .menace
   let p0DidNotCopyGolem := !(gCPDone.permanentsOf ⟨0⟩).any fun o => gCPDone.name o == "Golem WHOR"
+  -- CR 704.6f / 901.15: Caught in a Parallel Universe is turned face down and Ood Sphere turns face up!
+  let cpDepartedOk :=
+    (commandCardNamedWhoR? gCPDone "Caught in a Parallel Universe").any (fun o =>
+      o.status.faceDown && !Game.isCommandActiveCard o (gCPDone.baseCard o)) &&
+    (commandCardNamedWhoR? gCPDone "Ood Sphere").any (fun o =>
+      !o.status.faceDown && Game.isCommandActiveCard o (gCPDone.baseCard o)) &&
+    (commandCardNamedWhoR? gCPDone "Two Streams Facility").any (·.status.faceDown)
 
-  -- 3. Human–Time Lord Meta-Crisis: interactive 1-or-2 creature choice (choosing lower-power creature first, plus decline second)
-  let gMC0 := addCommandPlanarWhoR whoReplayMain humanTimeLordMetaCrisis ⟨0⟩ true
+  -- 3. Human–Time Lord Meta-Crisis: interactive 1-or-2 creature choice + CR 704.6f departure to Singing Towers of Darillium
+  let gMC0 := addCommandPlanarWhoR
+    (addCommandPlanarWhoR whoReplayMain humanTimeLordMetaCrisis ⟨0⟩ true)
+    singingTowersOfDarillium ⟨0⟩ true
   let gMC0 := addPermanent (addPermanent gMC0 grizzlyBears ⟨0⟩ ⟨0⟩) testFourFourWhoR ⟨0⟩ ⟨0⟩
   let mcBear := namedPermanent gMC0 "Grizzly Bears"
   let mcGolem := namedPermanent gMC0 "Golem WHOR"
@@ -350,18 +382,94 @@ private def addCommandPlanarWhoR (g : Game) (card : CardDef) (owner : PlayerId) 
   let gMCSecond := mustApply gMCFirst ⟨0⟩ (.choosePermanents #[mcBear.id])
   -- Branch A: P0 chooses Golem (power 4) as SECOND creature -> Grizzly Bears token with 4 +1/+1 counters (6/6)!
   let gMCWith2 := Idle.settle (mustApply gMCSecond ⟨0⟩ (.choosePermanents #[mcGolem.id])) 20
-  let mc2Ok := (gMCWith2.permanentsOf ⟨0⟩).any fun o =>
-    o.printed.isToken && gMCWith2.name o == "Grizzly Bears" &&
-      o.status.counterCount .plusOnePlusOne == 4 && gMCWith2.power o == 6
+  let mc2Ok := (gMCWith2.permanentsOf ⟨0⟩).any (fun o =>
+      o.printed.isToken && gMCWith2.name o == "Grizzly Bears" &&
+        o.status.counterCount .plusOnePlusOne == 4 && gMCWith2.power o == 6) &&
+    (commandCardNamedWhoR? gMCWith2 "Human–Time Lord Meta-Crisis").any (·.status.faceDown) &&
+    (commandCardNamedWhoR? gMCWith2 "Singing Towers of Darillium").any (!·.status.faceDown)
   -- Branch B: P0 declines second creature -> Grizzly Bears token with 0 +1/+1 counters (2/2)!
   let gMCWith1 := Idle.settle (mustApply gMCSecond ⟨0⟩ .decline) 20
-  let mc1Ok := (gMCWith1.permanentsOf ⟨0⟩).any fun o =>
-    o.printed.isToken && gMCWith1.name o == "Grizzly Bears" &&
-      o.status.counterCount .plusOnePlusOne == 0 && gMCWith1.power o == 2
+  let mc1Ok := (gMCWith1.permanentsOf ⟨0⟩).any (fun o =>
+      o.printed.isToken && gMCWith1.name o == "Grizzly Bears" &&
+        o.status.counterCount .plusOnePlusOne == 0 && gMCWith1.power o == 2) &&
+    (commandCardNamedWhoR? gMCWith1 "Human–Time Lord Meta-Crisis").any (·.status.faceDown) &&
+    (commandCardNamedWhoR? gMCWith1 "Singing Towers of Darillium").any (!·.status.faceDown)
 
   toId?.isSome && tsPromptOk && tsChoicesOk && tsSwapOk && replayMatchesWho gTS0 gTSChaos &&
-    cpPromptOk && p0CopiedBear && p0DidNotCopyGolem && replayMatchesWho gCP0 gCPDone &&
+    cpActiveWhileResolving && cpPromptOk && p0CopiedBear && p0DidNotCopyGolem && cpDepartedOk &&
+    replayMatchesWho gCP0 gCPDone &&
     mc2Ok && mc1Ok && replayMatchesWho gMC0 gMCWith2 && replayMatchesWho gMC0 gMCWith1
+
+/-! ### Susan Foreman (`.planeswalkLookTopTwo`): look at top 2 planar cards, top-or-bottom choice, spell/die/CR 704.6f + replay -/
+
+#guard
+  -- Setup: Two Streams Facility (face up), planar deck = [Antarctic Research Base, Ood Sphere, Singing Towers of Darillium]
+  let g0 := addPermanent whoReplayMain susanForeman ⟨0⟩ ⟨0⟩
+  let g0 := addCommandPlanarWhoR g0 twoStreamsFacility ⟨0⟩ false
+  let g0 := addCommandPlanarWhoR g0 antarcticResearchBase ⟨0⟩ true
+  let g0 := addCommandPlanarWhoR g0 oodSphere ⟨0⟩ true
+  let g0 := addCommandPlanarWhoR g0 singingTowersOfDarillium ⟨0⟩ true
+  let g0 := withBlueMana (addToHand g0 startTheTardis ⟨0⟩) ⟨0⟩ 2
+  let arbId := (commandCardNamedWhoR? g0 "Antarctic Research Base").get!.id
+  let oodId := (commandCardNamedWhoR? g0 "Ood Sphere").get!.id
+  let stId := (commandCardNamedWhoR? g0 "Singing Towers of Darillium").get!.id
+  let stt := handCardNamed g0 ⟨0⟩ "Start the TARDIS"
+  -- 1) Cast Start the TARDIS -> Surveil 2, draw, accept "You may planeswalk" -> Susan Foreman prompts!
+  let g1 := passBoth (mustApply (mustApply g0 ⟨0⟩ (.cast stt.id)) ⟨0⟩ .pay)
+  let g2 := match g1.pending with
+    | .surveil p n _ => mustApply g1 p (.surveil (g1.scryLookedIds p n) #[])
+    | _ => g1
+  let gSusan1 := mustApply g2 ⟨0⟩ .accept
+  let susan1PromptOk := match gSusan1.pending with
+    | .resolutionChoice p (.chooseOption (.susanPlaneswalkOrder t0 t1 ..)) =>
+      p == ⟨0⟩ && t0 == arbId && t1 == oodId
+    | _ => false
+  let agSusan1 := agentCanActWho gSusan1 ⟨0⟩
+  -- Choose mode 1: put Ood Sphere on top, put Antarctic Research Base on the BOTTOM of the planar deck!
+  let gAfter1 := Idle.settle (mustApply gSusan1 ⟨0⟩ (.chooseMode 1)) 20
+  let after1Ok :=
+    (commandCardNamedWhoR? gAfter1 "Ood Sphere").any (!·.status.faceDown) &&
+    (commandCardNamedWhoR? gAfter1 "Two Streams Facility").any (·.status.faceDown) &&
+    (commandCardNamedWhoR? gAfter1 "Antarctic Research Base").any (·.status.faceDown) &&
+    replayMatchesWho g0 gAfter1
+  -- 2) Roll planar die outcome 1 (planeswalk): remaining deck order MUST be [Singing Towers, Antarctic Research Base, Two Streams]!
+  let gSusan2 := gAfter1.rollPlanarDie ⟨0⟩ 1
+  let susan2PromptOk := match gSusan2.pending with
+    | .resolutionChoice p (.chooseOption (.susanPlaneswalkOrder t0 t1 ..)) =>
+      p == ⟨0⟩ && t0 == stId && t1 == arbId
+    | _ => false
+  -- Choose mode 0: keep Singing Towers on top, put Antarctic Research Base on bottom again -> Singing Towers turns face up!
+  let gAfter2 := Idle.settle (mustApply gSusan2 ⟨0⟩ (.chooseMode 0)) 20
+  let after2Ok :=
+    (commandCardNamedWhoR? gAfter2 "Singing Towers of Darillium").any (!·.status.faceDown) &&
+    (commandCardNamedWhoR? gAfter2 "Ood Sphere").any (·.status.faceDown) &&
+    replayMatchesWho g0 gAfter2
+  -- 3) Susan Foreman composes with CR 704.6f post-encounter phenomenon departure!
+  let gP0 := addPermanent (addPermanent whoReplayMain susanForeman ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gP0 := addCommandPlanarWhoR gP0 humanTimeLordMetaCrisis ⟨0⟩ true
+  let gP0 := addCommandPlanarWhoR gP0 oodSphere ⟨0⟩ true
+  let gP0 := addCommandPlanarWhoR gP0 singingTowersOfDarillium ⟨0⟩ true
+  let pOodId := (commandCardNamedWhoR? gP0 "Ood Sphere").get!.id
+  let pStId := (commandCardNamedWhoR? gP0 "Singing Towers of Darillium").get!.id
+  let pBear := namedPermanent gP0 "Grizzly Bears"
+  let (gP1, _) := gP0.planeswalk ⟨0⟩ -- Susan looks at [Meta-Crisis, Ood Sphere]
+  let gP2 := mustApply gP1 ⟨0⟩ (.chooseMode 0) -- Keep Meta-Crisis on top, put Ood Sphere on bottom -> encounters Meta-Crisis!
+  let gP3 := passBoth (gP2.receivePriority gP2.activePlayer) -- Encounter trigger resolves -> prompts for first creature
+  let gP3b := mustApply gP3 ⟨0⟩ (.choosePermanents #[pBear.id]) -- Choose Grizzly Bears first
+  let gP4 := mustApply gP3b ⟨0⟩ .decline -- Decline second creature (Susan Foreman) -> finishes trigger!
+  -- Encounter trigger finishes -> CR 704.6f planeswalks away -> Susan Foreman looks at [Singing Towers, Ood Sphere]!
+  let susanSbaPromptOk := match gP4.pending with
+    | .resolutionChoice p (.chooseOption (.susanPlaneswalkOrder t0 t1 ..)) =>
+      p == ⟨0⟩ && t0 == pStId && t1 == pOodId
+    | _ => false
+  -- Choose mode 1: put Ood Sphere on top -> Meta-Crisis leaves face-up slot and Ood Sphere turns face up!
+  let gPDone := Idle.settle (mustApply gP4 ⟨0⟩ (.chooseMode 1)) 20
+  let sbaComposeOk :=
+    (commandCardNamedWhoR? gPDone "Human–Time Lord Meta-Crisis").any (·.status.faceDown) &&
+    (commandCardNamedWhoR? gPDone "Ood Sphere").any (!·.status.faceDown) &&
+    replayMatchesWho gP0 gPDone
+  susan1PromptOk && agSusan1 && after1Ok && susan2PromptOk && after2Ok &&
+    susanSbaPromptOk && sbaComposeOk
 
 /-! ### Cyber Conversion: Layer 1b face-down 2/2 Cyberman & replay determinism -/
 

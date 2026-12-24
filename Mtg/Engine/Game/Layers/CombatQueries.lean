@@ -1443,6 +1443,19 @@ def siegeTriggeredAbilityPending (g : Game) (id : ObjectId) : Bool :=
       | none => false)
   waiting || stacked
 
+/-- True when phenomenon `id` has a triggered ability waiting to be put on the stack
+or currently on the stack (CR 704.6f / 901.15). -/
+def phenomenonTriggerPending (g : Game) (id : ObjectId) : Bool :=
+  let waiting :=
+    g.waitingTriggers.any fun wt =>
+      wt.source.id == id
+  let stacked :=
+    g.stack.any fun e =>
+      match g.findObject? e.objectId with
+      | some o => o.sourceId == some id && o.triggeredAbility.isSome
+      | none => false
+  waiting || stacked
+
 /-- True when at least one attacking creature on the battlefield is currently attacking
 battle `id` (CR 704.5x). -/
 def battleIsBeingAttacked (g : Game) (id : ObjectId) : Bool :=

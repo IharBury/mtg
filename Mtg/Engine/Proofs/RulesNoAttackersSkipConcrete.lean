@@ -272,6 +272,7 @@ private theorem finishSbaSweep_empty_noop (g : Game) (preBf : Array GameObject)
       dsimp only
       refine bind_id_step (array_forIn_id_empty (g.change .sbaChecked, false) _) ?_
       dsimp only
+      simp only [Array.isEmpty_empty, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       rw [hnotFin]
 
 private theorem findObject?_mem_objects_aux {g : Game} {id : ObjectId} {o : GameObject}
@@ -363,6 +364,7 @@ private theorem sbaApplyPlayerLosses_noop (g : Game)
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hnotle, Bool.false_and, h.1.2, hnotPoi]
 
 private def cleanZeroSbaObjectsBool (g : Game) : Bool :=
+  (g.zoneObjects .command).isEmpty &&
   g.objects.all (fun o =>
     !o.printed.isToken && !o.isCopy && !o.isLkiSnapshot &&
     !o.status.faceDown && !isBestowAura o && o.status.chosenCardType.isNone &&
@@ -384,6 +386,10 @@ private def cleanZeroSbaObjectsBool (g : Game) : Bool :=
 private def CleanZeroSbaObjects (g : Game) : Prop :=
   cleanZeroSbaObjectsBool g = true
 
+private theorem cleanZeroSbaObjects_cmd_empty {g : Game} (hnoObjSba : CleanZeroSbaObjects g) :
+    (g.zoneObjects .command).isEmpty = true :=
+  (Bool.and_eq_true _ _ |>.mp hnoObjSba).1
+
 private theorem cleanZeroSbaObjects_proj {g : Game} (hnoObjSba : CleanZeroSbaObjects g) :
     ∀ o ∈ g.objects,
       o.printed.isToken = false ∧ o.isCopy = false ∧ o.isLkiSnapshot = false ∧
@@ -404,7 +410,8 @@ private theorem cleanZeroSbaObjects_proj {g : Game} (hnoObjSba : CleanZeroSbaObj
         (g.toughness o > 0 ∧ g.deathtouchDealtSinceLastSba o.id = false)) := by
   intro o ho
   rcases Array.mem_iff_getElem.mp ho with ⟨i, hi, rfl⟩
-  have h := Array.all_eq_true.mp hnoObjSba i hi
+  have hall := (Bool.and_eq_true _ _ |>.mp hnoObjSba).2
+  have h := Array.all_eq_true.mp hall i hi
   simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, Bool.or_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1,
     h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2,
@@ -772,7 +779,8 @@ theorem runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (g : Game)
         Array.any_empty, Bool.false_and, Bool.and_false, Bool.or_self, Bool.not_false, Bool.and_true, ↓reduceIte, hap])]
     dsimp only [Id.run, Bind.bind, Pure.pure, Id.instMonad]
     rw [array_forIn_id_empty #[] _]
-    simp only [Array.append_empty, hg0Pend, show (Pending.none != Pending.none) = false from rfl,
+    have hcmdEmpty := cleanZeroSbaObjects_cmd_empty hg0Obj
+    simp only [Array.append_empty, hg0Pend, hcmdEmpty, show (Pending.none != Pending.none) = false from rfl,
       Bool.false_eq_true, ↓reduceIte]
     exact finishSbaSweep_empty_noop g0 g0.battlefield hg0Ctrs hfin1
 

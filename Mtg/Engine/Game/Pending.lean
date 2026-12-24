@@ -1229,6 +1229,11 @@ inductive OptionChoiceKind where
   /-- *Two Streams Facility*: in APNAP order each player chooses one of `options`
   (e.g. `"green anchor"` or `"red waterfall"`), updating `Player.lastChosenAnchor`. -/
   | chooseNamedAnchor (options : Array String) (remaining : Array PlayerId) (cause : EventCause)
+  /-- *Susan Foreman* (CR 614.1a / 901): look at the top two cards (`top0`, `top1`) of the planar
+  deck, choose which goes on top (mode 0 = `top0`, mode 1 = `top1`) while putting the other on the
+  bottom of the planar deck, then planeswalk (with `appliedSources` already applied per CR 614.5). -/
+  | susanPlaneswalkOrder (top0 : ObjectId) (top1 : ObjectId) (cause : EventCause)
+      (fromPlanarDie : Bool := false) (appliedSources : Array ObjectId := #[])
   /-- Secret binary choice by each opponent (e.g. silence vs. snitch): reveal all choices simultaneously
   and deal `dmgAllA` (all A), `dmgAllB` (all B), or `dmgMixedA` (to A choosers in mixed case). -/
   | secretBinaryChoiceDamage (controller : PlayerId) (sourceId? : Option ObjectId)

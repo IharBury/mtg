@@ -1762,6 +1762,11 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if rem' != rem then
       (g, .resolutionChoice q (.chooseOption (.chooseNamedAnchor opts rem' cause)))
     else (g, pending)
+  | .susanPlaneswalkOrder top0 top1 _ _ _ =>
+    if q == p || !(g.findObject? top0).any (·.zone == .command) ||
+        !(g.findObject? top1).any (·.zone == .command) then
+      (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
   | .secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem choices cause =>
     let rem' := rem.filter fun o => o != p && g.stillInGame o
     let choices' := choices.filter fun (opp, _) => opp != p && g.stillInGame opp
@@ -1826,7 +1831,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .mutateCost .. | .mutateOverOrUnder ..
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer .. | .secretCouncilVotePlayer ..
   | .seventhDoctorGuess .. | .toymakerChooseNumber .. | .toymakerChooseOpponent .. | .toymakerOppGuess ..
-  | .chooseNamedAnchor ..
+  | .chooseNamedAnchor .. | .susanPlaneswalkOrder ..
   | .secretBinaryChoiceDamage .. | .extraSurveil ..
   | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. | .equipFreeAlt .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind

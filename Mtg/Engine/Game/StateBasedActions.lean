@@ -108,7 +108,8 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
     (illegalCreatureAtts : Array (ObjectId × ObjectId) := #[])
     (illegalPlayerAtts : Array (ObjectId × PlayerId × StateBasedAction) := #[])
     (legendGroups : Array (PlayerId × String × Array ObjectId) := #[])
-    (changedIn : Bool := false) :
+    (changedIn : Bool := false)
+    (phenomenonMoves : Array ObjectId := #[]) :
     Game × (Bool × Bool) := Id.run do
   let mut g := g
   let mut changed := changedIn
@@ -395,6 +396,28 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
         g := g.logMsg s!"{g.name o} becomes unattached ({crLabel})"
         changed := true
     | none => pure ()
+  -- CR 704.6f / 901.15: If a phenomenon card is face up in the command zone and its
+  -- encounter triggered ability has already triggered and isn't on the stack (and isn't
+  -- waiting to be put on the stack), the planar controller planeswalks away from it.
+  if !phenomenonMoves.isEmpty && g.pending == .none then
+    let stillFaceUpPhen? := phenomenonMoves.findSome? fun pid =>
+      match g.findObject? pid with
+      | some o =>
+        if o.zone == .command && !o.status.faceDown &&
+            (g.baseCard o).types.contains .phenomenon &&
+            !g.phenomenonTriggerPending o.id then
+          some o
+        else none
+      | none => none
+    if let some phen := stillFaceUpPhen? then
+      let planarCtrl :=
+        if g.stillInGame g.activePlayer then g.activePlayer
+        else (g.controllerOf phen).getD phen.owner
+      let (g', _) := g.planeswalk planarCtrl (cause := some (.stateBased .phenomenonDeparture))
+      g := g'
+      changed := true
+      if g.pending != .none then
+        return (g, (true, true))
   match g.decideGameIfFinished with
   | some finished => return (finished, (true, true))
   | none => return (g, (changed, false))
@@ -889,9 +912,19 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
     (fun g => if g.currentBatch.isSome || g.queuedLinkedExile.isEmpty then g else g.flushQueuedLinkedExile)
     (fun g victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
         illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =>
+      let cmds := g.zoneObjects .command
+      let phenomenonMoves : Array ObjectId :=
+        if cmds.isEmpty then #[]
+        else
+          cmds.filterMap fun o =>
+            if !o.status.faceDown && (g.baseCard o).types.contains .phenomenon &&
+                !g.phenomenonTriggerPending o.id then
+              some o.id
+            else none
       g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves
         tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts
-        illegalPlayerAtts legendGroups (changedIn := changed))
+        illegalPlayerAtts legendGroups (changedIn := changed)
+        (phenomenonMoves := phenomenonMoves))
 
 private def chainSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
   match g.currentBatch with
