@@ -2428,10 +2428,14 @@ theorem stepTurnMachineWith_extraBeginning_after_draw_chains_untap_then_upkeep
   rfl
 
 /-- CR 502.4: Stage 1 of the untap step (`.beginStep .untap`) clears proposal
-scopes, resets step flags, records `phaseBegan .beginning`, and chains ONLY
+scopes, resets step flags, records `phaseBegan .beginning`, and (when the untap
+step is not skipped per CR 614.10 / 702.26m) chains ONLY
 `.beginStepAfterPhaseBegan .untap` — never `.receivePriority` or `.finishResolution`. -/
 theorem stepTurnMachineWith_beginStep_untap_eq (g : Game) (drain : TrampolineDrain)
-    (hover : g.over = false) :
+    (hover : g.over = false)
+    (hnoSkip :
+      ((g.clearProposalScopesFuel g.tasks.size).changes #[
+        .pending .none, .consecutivePasses 0, .cleanupGivesPriority false, .proposedSpell none]).skipsStepByRule .untap = false) :
     let g0 := (g.clearProposalScopesFuel g.tasks.size).changes #[
       .pending .none, .consecutivePasses 0, .cleanupGivesPriority false, .proposedSpell none]
     let g1 := g0.recordPhaseBegan .beginning
@@ -2439,7 +2443,8 @@ theorem stepTurnMachineWith_beginStep_untap_eq (g : Game) (drain : TrampolineDra
       if g1.over then g1
       else g1.chainTask (.driver (.turnStep (.beginStepAfterPhaseBegan .untap))) := by
   unfold stepTurnMachineWith
-  simp only [hover, Bool.false_eq_true, ↓reduceIte]
+  have hne : (Step.untap == Step.beginningOfCombat) = false := rfl
+  simp only [hover, Bool.false_eq_true, ↓reduceIte, hne, Bool.false_and, hnoSkip, Bool.and_false]
   rfl
 
 /-- CR 502.4: Stage 2 of the untap step (`.beginStepAfterPhaseBegan .untap`)
@@ -2455,13 +2460,13 @@ theorem stepTurnMachineWith_beginStepAfterPhaseBegan_untap_eq (g : Game)
   have hne : (Step.untap == Step.draw) = false := rfl
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hne, Bool.false_and]
 
-/-- CR 502.4: Stage 3 of the untap step (`.beginStepBody .untap`) runs phasing
-in (CR 502.1) and chains ONLY `.untapStepAfterPhaseIn` — never `.receivePriority`
-or `.finishResolution`. -/
+/-- CR 502.4: Stage 3 of the untap step (`.beginStepBody .untap`) runs simultaneous
+untap-step phasing (CR 502.1 / 702.26a / 703.4a) and chains ONLY
+`.untapStepAfterPhaseIn` — never `.receivePriority` or `.finishResolution`. -/
 theorem stepTurnMachineWith_beginStepBody_untap_eq (g : Game) (drain : TrampolineDrain)
     (hover : g.over = false) :
     let g0 := g.logMsg s!"— Turn {g.turnNumber}, {g.playerName g.activePlayer}: {Step.untap} —"
-    let g1 := if g0.isSharedTurnFirstSeat then g0.phaseInControlled g0.activePlayer (includeTeammates := true) else g0
+    let g1 := if g0.isSharedTurnFirstSeat then g0.untapStepPhasing g0.activePlayer (includeTeammates := true) else g0
     g.stepTurnMachineWith drain (.beginStepBody .untap) =
       if g1.over then g1
       else g1.chainTask (.driver (.turnStep .untapStepAfterPhaseIn)) := by

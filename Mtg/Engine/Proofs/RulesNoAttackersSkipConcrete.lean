@@ -362,7 +362,7 @@ private theorem sbaApplyPlayerLosses_noop (g : Game)
         of_decide_eq_false h.2
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hnotle, Bool.false_and, h.1.2, hnotPoi]
 
-private def CleanZeroSbaObjects (g : Game) : Prop :=
+private def cleanZeroSbaObjectsBool (g : Game) : Bool :=
   g.objects.all (fun o =>
     !o.printed.isToken && !o.isCopy && !o.isLkiSnapshot &&
     !o.status.faceDown && !isBestowAura o && o.status.chosenCardType.isNone &&
@@ -379,7 +379,10 @@ private def CleanZeroSbaObjects (g : Game) : Prop :=
     o.status.plusOnePlusOne == 0 && o.status.minusOneMinusOne == 0 &&
     o.status.damage == 0 &&
     (!o.isOnBattlefield || !g.isCreature o ||
-      (g.toughness o > 0 && !g.deathtouchDealtSinceLastSba o.id))) = true
+      (g.toughness o > 0 && !g.deathtouchDealtSinceLastSba o.id)))
+
+private def CleanZeroSbaObjects (g : Game) : Prop :=
+  cleanZeroSbaObjectsBool g = true
 
 private theorem cleanZeroSbaObjects_proj {g : Game} (hnoObjSba : CleanZeroSbaObjects g) :
     ∀ o ∈ g.objects,
@@ -1219,6 +1222,19 @@ private theorem putTriggerBatch_singleton_clean (g : Game) (wt : WaitingTrigger)
   simp only [hget0, hrem, hpend, show (Pending.none != Pending.none) = false from rfl,
     Bool.false_eq_true, ↓reduceIte]
 
+private theorem departedPlayers_foldl_empty (s g : Game)
+    (hnoLeft : g.players.all (!·.leftTheGame) = true) :
+    g.players.foldl (fun acc pl =>
+      if pl.leftTheGame && !(s.findPlayer? pl.id).any (·.leftTheGame) && !acc.contains pl.id then
+        acc.push pl.id
+      else acc) #[] = #[] := by
+  apply array_foldl_const
+  intro pl hpl
+  rcases Array.mem_iff_getElem.mp hpl with ⟨i, hi, rfl⟩
+  have hnl := Array.all_eq_true.mp hnoLeft i hi
+  simp only [Bool.not_eq_true'] at hnl
+  simp [hnl]
+
 private theorem stepTrampolineOnceWith_afterSba_singleton_eq (s : Game) (p q : PlayerId) (wt : WaitingTrigger)
     (hover : s.over = false)
     (hpend : s.pending = .none)
@@ -1245,20 +1261,16 @@ private theorem stepTrampolineOnceWith_afterSba_singleton_eq (s : Game) (p q : P
        let p' := gPut.priorityInstead (sc.priorityInstead p)
        ({ gPut.chainTask (.driver (.receivePriority p' .stackingTriggers)) with taskInsertBase := s.taskInsertBase }, false)) := by
   let sc := scopedTaskState s
-  let gPut := ((sc.change (.waitingTriggers #[])).putWaitingTrigger wt wt.pattern).promptTriggerTargetsIfNeeded
   have hqst' : sc.queueStateTriggers = sc := hqst
   have htnt' : sc.triggerNeedingTargets = none := htnt
   have hnext' : sc.nextTriggerStackingPlayer? = some q := hnext
-  have hwt' : sc.waitingTriggers = #[wt] := hwt
   have hmine' : sc.waitingTriggersOf q = #[wt] := hmine
-  have hputPend' : ((sc.change (.waitingTriggers #[])).putWaitingTrigger wt wt.pattern).pending = .none := hputPend
-  have hputOver' : gPut.over = false := hputOver
-  have hnoLeft' : (gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (sc.priorityInstead p)) .stackingTriggers))).players.all (!·.leftTheGame) = true := hnoLeft
   have hscOver : sc.over = false := hover
   have hscPend : sc.pending = .none := hpend
   have hscRand : sc.afterRandom = .none := hrand
-  have hstepRp : sc.stepReceivePriority p .afterSba =
-      gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (sc.priorityInstead p)) .stackingTriggers)) := by
+  let gPut := ((sc.change (.waitingTriggers #[])).putWaitingTrigger wt wt.pattern).promptTriggerTargetsIfNeeded
+  let gCh := gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (sc.priorityInstead p)) .stackingTriggers))
+  have hstepRp : sc.stepReceivePriority p .afterSba = gCh := by
     unfold stepReceivePriority
     simp only [hscOver, Bool.false_eq_true, ↓reduceIte, hscPend, hscRand,
       show (Pending.none != Pending.none) = false from rfl,
@@ -1267,21 +1279,15 @@ private theorem stepTrampolineOnceWith_afterSba_singleton_eq (s : Game) (p q : P
     have hget0 : (#[wt] : Array WaitingTrigger)[0]? = some wt := rfl
     have hle1 : decide ((#[wt] : Array WaitingTrigger).size ≤ 1) = true := rfl
     simp only [hget0, hle1, Bool.true_or, ↓reduceIte]
-    rw [putTriggerBatch_singleton_clean sc wt hwt' hsame hputPend']
+    rw [putTriggerBatch_singleton_clean sc wt hwt hsame hputPend]
     change (if gPut.over = true then _ else _) = _
-    simp only [hputOver', Bool.false_eq_true, ↓reduceIte]
+    simp only [show gPut.over = false from hputOver, Bool.false_eq_true, ↓reduceIte]
     rfl
-  have hnoDep : ({ gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (sc.priorityInstead p)) .stackingTriggers)) with
-      taskInsertBase := s.taskInsertBase } : Game).players.foldl (fun acc pl =>
+  have hnoDep : ({ gCh with taskInsertBase := s.taskInsertBase } : Game).players.foldl (fun acc pl =>
       if pl.leftTheGame && !(s.findPlayer? pl.id).any (·.leftTheGame) && !acc.contains pl.id then
         acc.push pl.id
-      else acc) #[] = #[] := by
-    apply array_foldl_const
-    intro pl hpl
-    rcases Array.mem_iff_getElem.mp hpl with ⟨i, hi, rfl⟩
-    have hnl := Array.all_eq_true.mp hnoLeft' i hi
-    simp only [Bool.not_eq_true'] at hnl
-    simp [hnl]
+      else acc) #[] = #[] :=
+    departedPlayers_foldl_empty s { gCh with taskInsertBase := s.taskInsertBase } hnoLeft
   have hpopTib : (s.change .popTask).taskInsertBase = none := by
     change s.taskInsertBase.map _ = none; rw [htib]; rfl
   have hle : ¬(s.tasks.size ≤ s.activeStopDepth) := by omega
@@ -1293,7 +1299,7 @@ private theorem stepTrampolineOnceWith_afterSba_singleton_eq (s : Game) (p q : P
   rw [popEmptyTopContinuationFrames_empty_aux s hcont]
   simp only [withFreshTaskScope, stepTaskFrameWith, hpopTib, Option.map_none]
   rw [← htib]
-  rw [show ({ s.change .popTask with taskInsertBase := some (s.change .popTask).tasks.size } : Game).stepReceivePriority p .afterSba = gPut.chainTask (.driver (.receivePriority (gPut.priorityInstead (sc.priorityInstead p)) .stackingTriggers)) from hstepRp]
+  rw [show ({ s.change .popTask with taskInsertBase := some (s.change .popTask).tasks.size } : Game).stepReceivePriority p .afterSba = gCh from hstepRp]
   rw [hnoDep]
   simp only [Array.isEmpty_empty, ↓reduceIte]
   rfl
@@ -1385,6 +1391,423 @@ private theorem trampolineStateAt_step_stop {g0 s s' : Game} {k : Nat}
     | inr hlt' =>
       simp only [trampolineStateAt, ih hlt']
 
+private theorem bool_not_eq_true {b : Bool} (h : (!b) = true) : b = false := by
+  cases b
+  · rfl
+  · cases h
+
+private def checkSbaFixpointStep (s : Game) : Bool :=
+  let sc := scopedTaskState s
+  let sb := sbaPassBatchState sc
+  (!s.over) &&
+  (match s.pending with | .none => true | _ => false) &&
+  (match s.afterRandom with | .none => true | _ => false) &&
+  s.continuations.isEmpty &&
+  s.taskInsertBase.isNone &&
+  decide (s.activeStopDepth < s.tasks.size) &&
+  (match s.tasks.back? with | some (.sbaFixpoint ⟨false, none, dep, false, false, false⟩) => dep.isEmpty | _ => false) &&
+  (!sc.over) &&
+  (match sc.pending with | .none => true | _ => false) &&
+  sc.currentBatch.isNone &&
+  sc.queuedLinkedExile.isEmpty &&
+  sc.pendingPfeCheck.isEmpty &&
+  sc.activeEffects.isEmpty &&
+  cleanZeroSbaObjectsBool sb &&
+  (sb.legendRuleGroups (some (sb.battlefield.map (·.id)))).isEmpty &&
+  sb.battlefield.all (fun o =>
+    match sb.findObject? o.id with
+    | some cur => !cur.isOnBattlefield ||
+        (Nat.min cur.status.plusOnePlusOne cur.status.minusOneMinusOne == 0 &&
+          (sb.counterLimitRemovalsOf cur).isEmpty)
+    | none => true) &&
+  sb.players.all (fun pl =>
+    pl.graveyard.isEmpty &&
+    match sb.findPlayer? pl.id with
+    | none => true
+    | some curPl =>
+      !sb.stillInGame pl.id ||
+        (curPl.life > 0 && !sb.drewFromEmpty pl.id &&
+          !(sb.teamPoison pl.id ≥
+            (let team := sb.teamMembers pl.id; if team.size ≤ 1 then 10 else 10 + 5 * (team.size - 1))))) &&
+  sb.decideGameIfFinished.isNone &&
+  (!sc.players.any (·.lost)) &&
+  sc.players.all (!·.leftTheGame)
+
+private abbrev SbaFixpointStepResult (s : Game) : Prop :=
+  (scopedTaskState s).runSingleSbaPass = (sbaCheckedNoopState (scopedTaskState s), false) ∧
+  s.stepTrampolineOnceWith idDrain =
+    ({ sbaCheckedNoopState (scopedTaskState s) with taskInsertBase := s.taskInsertBase }, false) ∧
+  s.tasks.back? = some (.sbaFixpoint {})
+
+private theorem sbaFixpointStep_bundle (s : Game) (h : checkSbaFixpointStep s = true) :
+    SbaFixpointStepResult s := by
+  unfold checkSbaFixpointStep at h
+  dsimp only at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h20⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h19⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h18⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h17⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h16⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h15⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h14⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h13⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h12⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h11⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h10⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h9⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h8⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h7⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h6⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h5⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h4⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h3⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hback := eq_taskBack_sbaFixpoint _ h7
+  have hsba := runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (scopedTaskState s)
+    (bool_not_eq_true h8) (eq_pending_none _ h9) (eq_option_none _ h10)
+    (eq_array_empty _ h11) (eq_array_empty _ h12) (eq_array_empty _ h13)
+    h14 h15 h16 h17 h18
+  have hstep := stepTrampolineOnceWith_sbaFixpoint_eq s
+    (bool_not_eq_true h1) (eq_pending_none _ h2) (eq_afterRandom_none _ h3)
+    (eq_array_empty _ h4) (eq_option_none _ h5) (of_decide_eq_true h6) hback
+    (eq_option_none _ h10) (eq_array_empty _ h12) (bool_not_eq_true h19) h20 hsba
+  exact ⟨hsba, hstep, hback⟩
+
+private def checkAfterSbaEmptyStep (s : Game) (p : PlayerId) : Bool :=
+  let sc := scopedTaskState s
+  (!s.over) &&
+  (match s.pending with | .none => true | _ => false) &&
+  (match s.afterRandom with | .none => true | _ => false) &&
+  s.continuations.isEmpty &&
+  s.taskInsertBase.isNone &&
+  decide (s.activeStopDepth < s.tasks.size) &&
+  (match s.tasks.back? with | some (.driver (.receivePriority q st)) => q == p && st == .afterSba | _ => false) &&
+  sc.battlefield.all (fun o => (sc.triggeredAbilities o).isEmpty) &&
+  sc.triggerNeedingTargets.isNone &&
+  sc.nextTriggerStackingPlayer?.isNone &&
+  sc.waitingTriggers.isEmpty &&
+  (sc.changes #[.priority (sc.priorityInstead p), .consecutivePasses 0]).players.all (!·.leftTheGame)
+
+private abbrev AfterSbaEmptyStepResult (s : Game) (p : PlayerId) : Prop :=
+  (scopedTaskState s).queueStateTriggers = scopedTaskState s ∧
+  s.stepTrampolineOnceWith idDrain =
+    ({ (scopedTaskState s).changes #[.priority ((scopedTaskState s).priorityInstead p), .consecutivePasses 0] with
+        taskInsertBase := s.taskInsertBase }, false) ∧
+  s.tasks.back? = some (.driver (.receivePriority p .afterSba))
+
+private theorem afterSbaEmptyStep_bundle (s : Game) (p : PlayerId) (h : checkAfterSbaEmptyStep s p = true) :
+    AfterSbaEmptyStepResult s p := by
+  unfold checkAfterSbaEmptyStep at h
+  dsimp only at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h12⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h11⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h10⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h9⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h8⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h7⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h6⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h5⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h4⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h3⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hback := eq_taskBack_receivePriority _ p .afterSba h7
+  have hqst := queueStateTriggers_of_no_bf_triggers (scopedTaskState s) h8
+  have hstep := stepTrampolineOnceWith_afterSba_empty_eq s p
+    (bool_not_eq_true h1) (eq_pending_none _ h2) (eq_afterRandom_none _ h3)
+    (eq_array_empty _ h4) (eq_option_none _ h5) (of_decide_eq_true h6) hback
+    hqst (eq_option_none _ h9) (eq_option_none _ h10) (eq_array_empty _ h11) h12
+  exact ⟨hqst, hstep, hback⟩
+
+private def checkStackingTriggersEmptyStep (s : Game) (p : PlayerId) : Bool :=
+  let sc := scopedTaskState s
+  (!s.over) &&
+  (match s.pending with | .none => true | _ => false) &&
+  (match s.afterRandom with | .none => true | _ => false) &&
+  s.continuations.isEmpty &&
+  s.taskInsertBase.isNone &&
+  decide (s.activeStopDepth < s.tasks.size) &&
+  (match s.tasks.back? with | some (.driver (.receivePriority q st)) => q == p && st == .stackingTriggers | _ => false) &&
+  sc.battlefield.all (fun o => (sc.triggeredAbilities o).isEmpty) &&
+  sc.triggerNeedingTargets.isNone &&
+  sc.nextTriggerStackingPlayer?.isNone &&
+  sc.waitingTriggers.isEmpty &&
+  (sc.chainTask (.driver (.receivePriority (sc.priorityInstead p) .full))).players.all (!·.leftTheGame)
+
+private abbrev StackingTriggersEmptyStepResult (s : Game) (p : PlayerId) : Prop :=
+  (scopedTaskState s).queueStateTriggers = scopedTaskState s ∧
+  s.stepTrampolineOnceWith idDrain =
+    ({ (scopedTaskState s).chainTask (.driver (.receivePriority ((scopedTaskState s).priorityInstead p) .full)) with
+        taskInsertBase := s.taskInsertBase }, false) ∧
+  s.tasks.back? = some (.driver (.receivePriority p .stackingTriggers))
+
+private theorem stackingTriggersEmptyStep_bundle (s : Game) (p : PlayerId)
+    (h : checkStackingTriggersEmptyStep s p = true) :
+    StackingTriggersEmptyStepResult s p := by
+  unfold checkStackingTriggersEmptyStep at h
+  dsimp only at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h12⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h11⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h10⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h9⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h8⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h7⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h6⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h5⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h4⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h3⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hback := eq_taskBack_receivePriority _ p .stackingTriggers h7
+  have hqst := queueStateTriggers_of_no_bf_triggers (scopedTaskState s) h8
+  have hstep := stepTrampolineOnceWith_stackingTriggers_empty_eq s p
+    (bool_not_eq_true h1) (eq_pending_none _ h2) (eq_afterRandom_none _ h3)
+    (eq_array_empty _ h4) (eq_option_none _ h5) (of_decide_eq_true h6) hback
+    hqst (eq_option_none _ h9) (eq_option_none _ h10) (eq_array_empty _ h11) h12
+  exact ⟨hqst, hstep, hback⟩
+
+private def checkAfterSbaSingletonStep (s : Game) (p q : PlayerId) (wt : WaitingTrigger) : Bool :=
+  let sc := scopedTaskState s
+  let gPut0 := (sc.change (.waitingTriggers #[])).putWaitingTrigger wt wt.pattern
+  let gPut := gPut0.promptTriggerTargetsIfNeeded
+  let p' := gPut.priorityInstead (sc.priorityInstead p)
+  (!s.over) &&
+  (match s.pending with | .none => true | _ => false) &&
+  (match s.afterRandom with | .none => true | _ => false) &&
+  s.continuations.isEmpty &&
+  s.taskInsertBase.isNone &&
+  decide (s.activeStopDepth < s.tasks.size) &&
+  (match s.tasks.back? with | some (.driver (.receivePriority r st)) => r == p && st == .afterSba | _ => false) &&
+  sc.battlefield.all (fun o => (sc.triggeredAbilities o).isEmpty) &&
+  sc.triggerNeedingTargets.isNone &&
+  (sc.nextTriggerStackingPlayer? == some q) &&
+  (match gPut0.pending with | .none => true | _ => false) &&
+  (!gPut.over) &&
+  (gPut.chainTask (.driver (.receivePriority p' .stackingTriggers))).players.all (!·.leftTheGame)
+
+private abbrev AfterSbaSingletonStepResult (s : Game) (p : PlayerId) (wt : WaitingTrigger) : Prop :=
+  (scopedTaskState s).queueStateTriggers = scopedTaskState s ∧
+  s.stepTrampolineOnceWith idDrain =
+    (let sc := scopedTaskState s
+     let gPut := ((sc.change (.waitingTriggers #[])).putWaitingTrigger wt wt.pattern).promptTriggerTargetsIfNeeded
+     let p' := gPut.priorityInstead (sc.priorityInstead p)
+     ({ gPut.chainTask (.driver (.receivePriority p' .stackingTriggers)) with taskInsertBase := s.taskInsertBase }, false)) ∧
+  s.tasks.back? = some (.driver (.receivePriority p .afterSba))
+
+private theorem afterSbaSingletonStep_bundle (s : Game) (p q : PlayerId) (wt : WaitingTrigger)
+    (h : checkAfterSbaSingletonStep s p q wt = true)
+    (hwt : (scopedTaskState s).waitingTriggers = #[wt])
+    (hmine : (scopedTaskState s).waitingTriggersOf q = #[wt])
+    (hsame : waitingTriggerSame wt wt = true) :
+    AfterSbaSingletonStepResult s p wt := by
+  unfold checkAfterSbaSingletonStep at h
+  dsimp only at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h13⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h12⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h11⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h10⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h9⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h8⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h7⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h6⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h5⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h4⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h3⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hback := eq_taskBack_receivePriority _ p .afterSba h7
+  have hqst := queueStateTriggers_of_no_bf_triggers (scopedTaskState s) h8
+  have hnext : (scopedTaskState s).nextTriggerStackingPlayer? = some q := by
+    cases hn : (scopedTaskState s).nextTriggerStackingPlayer? with
+    | none => rw [hn] at h10; cases h10
+    | some r =>
+      rw [hn] at h10
+      have hr : r = q := by
+        cases r; cases q
+        exact congrArg PlayerId.mk (Nat.eq_of_beq_eq_true h10)
+      rw [hr]
+  have hstep := stepTrampolineOnceWith_afterSba_singleton_eq s p q wt
+    (bool_not_eq_true h1) (eq_pending_none _ h2) (eq_afterRandom_none _ h3)
+    (eq_array_empty _ h4) (eq_option_none _ h5) (of_decide_eq_true h6) hback
+    hqst (eq_option_none _ h9) hnext hwt hmine hsame
+    (eq_pending_none _ h11) (bool_not_eq_true h12) h13
+  exact ⟨hqst, hstep, hback⟩
+
+private abbrev IdleStepResult (s : Game) : Prop :=
+  s.stepTrampolineOnceWith idDrain = (s, true) ∧ s.tasks.back? = none
+
+private theorem idleStep_bundle (s : Game) (h : ((!s.over) && s.tasks.isEmpty) = true) :
+    IdleStepResult s := by
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hts := eq_array_empty _ h2
+  exact ⟨stepTrampolineOnceWith_idle_eq s (bool_not_eq_true h1) hts, by rw [hts]; rfl⟩
+
+private def checkTwoPlayersAligned (g : Game) : Bool :=
+  (g.players.size == 2) &&
+  (match g.players[0]? with | some pl => pl.id.idx == 0 | none => false) &&
+  (match g.players[1]? with | some pl => pl.id.idx == 1 | none => false)
+
+private theorem playerSeatsAligned_of_two (g : Game) (h : checkTwoPlayersAligned g = true) :
+    PlayerSeatsAligned g.players := by
+  unfold checkTwoPlayersAligned at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h1⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨hsz, h0⟩
+  have hsz2 : g.players.size = 2 := Nat.eq_of_beq_eq_true hsz
+  intro i hi
+  match i with
+  | 0 =>
+    have hg0 : g.players[0]? = some (g.players[0]'hi) := Array.getElem?_eq_getElem hi
+    rw [hg0] at h0; exact Nat.eq_of_beq_eq_true h0
+  | 1 =>
+    have hg1 : g.players[1]? = some (g.players[1]'hi) := Array.getElem?_eq_getElem hi
+    rw [hg1] at h1; exact Nat.eq_of_beq_eq_true h1
+  | _ + 2 => omega
+
+private def checkEmptyPreState (g : Game) (p : PlayerId) : Bool :=
+  checkTwoPlayersAligned g &&
+  (!g.over) &&
+  (match g.pending with | .none => true | _ => false) &&
+  (match g.afterRandom with | .none => true | _ => false) &&
+  g.currentBatch.isNone &&
+  g.stack.isEmpty &&
+  g.continuations.isEmpty &&
+  g.waitingTriggers.isEmpty &&
+  g.proposedSpell.isNone &&
+  (!g.players.any (·.lost)) &&
+  g.taskStopDepths.isEmpty &&
+  (g.tasks.size == 1) &&
+  (match g.tasks.back? with | some (.driver (.receivePriority q st)) => q == p && st == .full | _ => false)
+
+private theorem emptyPreState_props (g : Game) (p : PlayerId)
+    (h : checkEmptyPreState g p = true) :
+    PlayerSeatsAligned g.players ∧
+    g.over = false ∧
+    g.pending = .none ∧
+    g.afterRandom = .none ∧
+    g.currentBatch = none ∧
+    g.stack = #[] ∧
+    g.continuations = #[] ∧
+    g.waitingTriggers = #[] ∧
+    g.proposedSpell = none ∧
+    g.players.any (·.lost) = false ∧
+    g.taskStopDepths = #[] ∧
+    g.tasks = #[.driver (.receivePriority p .full)] := by
+  unfold checkEmptyPreState at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h13⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h12⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h11⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h10⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h9⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h8⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h7⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h6⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h5⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h4⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h3⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hback := eq_taskBack_receivePriority _ p .full h13
+  exact ⟨playerSeatsAligned_of_two g h1, bool_not_eq_true h2, eq_pending_none _ h3,
+    eq_afterRandom_none _ h4, eq_option_none _ h5, eq_array_empty _ h6, eq_array_empty _ h7,
+    eq_array_empty _ h8, eq_option_none _ h9, bool_not_eq_true h10, eq_array_empty _ h11,
+    eq_tasks_singleton_receivePriority _ p .full (Nat.eq_of_beq_eq_true h12) hback⟩
+
+private def checkPostDeclPreState (g : Game) (p : PlayerId) : Bool :=
+  (!g.over) &&
+  (match g.pending with | .none => true | _ => false) &&
+  g.currentBatch.isNone &&
+  g.stack.isEmpty &&
+  g.proposedSpell.isNone &&
+  g.players.all (fun pl => !pl.lost && !pl.leftTheGame) &&
+  g.activeEffects.isEmpty &&
+  g.objects.all (fun o => decide (o.id.raw < g.nextObjectId)) &&
+  g.taskStopDepths.isEmpty &&
+  (g.tasks.size == 1) &&
+  (match g.tasks.back? with | some (.driver (.receivePriority q st)) => q == p && st == .full | _ => false)
+
+private theorem noWhileControlledBy_of_empty (g : Game) (h : g.activeEffects = #[]) :
+    g.NoWhileControlledByEffects := by
+  unfold NoWhileControlledByEffects; simp [h]
+
+private theorem activeEffectIdsBelow_of_empty (g : Game) (b : Nat) (h : g.activeEffects = #[]) :
+    g.ActiveEffectIdsBelow b := by
+  unfold ActiveEffectIdsBelow; simp [h]
+
+private theorem postDeclPreState_props (g : Game) (p : PlayerId) (h : checkPostDeclPreState g p = true) :
+    g.over = false ∧
+    g.pending = .none ∧
+    g.currentBatch = none ∧
+    g.stack = #[] ∧
+    g.proposedSpell = none ∧
+    g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+    g.NoWhileControlledByEffects ∧
+    g.ActiveEffectIdsBelow g.nextObjectId ∧
+    g.AllObjectIdsBelow g.nextObjectId ∧
+    g.taskStopDepths = #[] ∧
+    g.tasks = #[.driver (.receivePriority p .full)] := by
+  unfold checkPostDeclPreState at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h11⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h10⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h9⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h8⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h7⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h6⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h5⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h4⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h3⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hae := eq_array_empty _ h7
+  have hback := eq_taskBack_receivePriority _ p .full h11
+  exact ⟨bool_not_eq_true h1, eq_pending_none _ h2, eq_option_none _ h3, eq_array_empty _ h4,
+    eq_option_none _ h5, h6, noWhileControlledBy_of_empty g hae,
+    activeEffectIdsBelow_of_empty g g.nextObjectId hae, allObjectIdsBelow_of_all g g.nextObjectId h8,
+    eq_array_empty _ h9, eq_tasks_singleton_receivePriority _ p .full (Nat.eq_of_beq_eq_true h10) hback⟩
+
+private def checkCleanCommitStart (g : Game) : Bool :=
+  (!g.over) &&
+  g.currentBatch.isNone &&
+  g.queuedLinkedExile.isEmpty &&
+  g.stack.isEmpty &&
+  g.proposedSpell.isNone &&
+  g.players.all (fun pl => !pl.lost && !pl.leftTheGame) &&
+  g.activeEffects.isEmpty &&
+  g.objects.all (fun o => decide (o.id.raw < g.nextObjectId)) &&
+  g.taskStopDepths.isEmpty &&
+  g.tasks.isEmpty
+
+private theorem cleanCommitStart_props (g : Game) (h : checkCleanCommitStart g = true) :
+    g.over = false ∧
+    g.currentBatch = none ∧
+    g.queuedLinkedExile = #[] ∧
+    g.stack = #[] ∧
+    g.proposedSpell = none ∧
+    g.players.all (fun pl => !pl.lost && !pl.leftTheGame) = true ∧
+    g.NoWhileControlledByEffects ∧
+    g.ActiveEffectIdsBelow g.nextObjectId ∧
+    g.AllObjectIdsBelow g.nextObjectId ∧
+    g.taskStopDepths = #[] ∧
+    g.tasks = #[] := by
+  unfold checkCleanCommitStart at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h10⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h9⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h8⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h7⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h6⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h5⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h4⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h, h3⟩
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  have hae := eq_array_empty _ h7
+  exact ⟨bool_not_eq_true h1, eq_option_none _ h2, eq_array_empty _ h3, eq_array_empty _ h4,
+    eq_option_none _ h5, h6, noWhileControlledBy_of_empty g hae,
+    activeEffectIdsBelow_of_empty g g.nextObjectId hae, allObjectIdsBelow_of_all g g.nextObjectId h8,
+    eq_array_empty _ h9, eq_array_empty _ h10⟩
+
+private def checkGOutClean (g : Game) : Bool :=
+  (!g.over) && !g.players.any (fun pl => g.stillInGame pl.id && !pl.manaPool.isEmpty)
+
+private theorem gOutClean_props (g : Game) (h : checkGOutClean g = true) :
+    g.over = false ∧ g.players.any (fun pl => g.stillInGame pl.id && !pl.manaPool.isEmpty) = false := by
+  unfold checkGOutClean at h
+  rcases Bool.and_eq_true _ _ |>.mp h with ⟨h1, h2⟩
+  exact ⟨bool_not_eq_true h1, bool_not_eq_true h2⟩
+
 private def concreteAlice : Player :=
   { id := ⟨0⟩, name := "Alice", life := 20 }
 
@@ -1431,52 +1854,40 @@ private def concreteEmptyS3 : Game :=
 private theorem concreteEmpty_s0_step : concreteEmptyS0.stepTrampolineOnceWith idDrain = (concreteEmptyS1, false) :=
   Prod.ext rfl (by decide +kernel)
 
+private theorem concreteEmpty_s1_bundle : SbaFixpointStepResult concreteEmptyS1 :=
+  sbaFixpointStep_bundle concreteEmptyS1 (by decide +kernel)
+
 private theorem concreteEmpty_s1_sba :
     (scopedTaskState concreteEmptyS1).runSingleSbaPass = (sbaCheckedNoopState (scopedTaskState concreteEmptyS1), false) :=
-  runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (scopedTaskState concreteEmptyS1)
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by unfold CleanZeroSbaObjects; decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  concreteEmpty_s1_bundle.1
 
 private theorem concreteEmpty_s1_step : concreteEmptyS1.stepTrampolineOnceWith idDrain = (concreteEmptyS2, false) :=
-  stepTrampolineOnceWith_sbaFixpoint_eq concreteEmptyS1
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_sbaFixpoint _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel) (by decide +kernel) concreteEmpty_s1_sba
+  concreteEmpty_s1_bundle.2.1
+
+private theorem concreteEmpty_s2_bundle : AfterSbaEmptyStepResult concreteEmptyS2 ⟨0⟩ :=
+  afterSbaEmptyStep_bundle concreteEmptyS2 ⟨0⟩ (by decide +kernel)
 
 private theorem concreteEmpty_s2_qst :
     (scopedTaskState concreteEmptyS2).queueStateTriggers = scopedTaskState concreteEmptyS2 :=
-  queueStateTriggers_of_no_bf_triggers (scopedTaskState concreteEmptyS2) (by decide +kernel)
+  concreteEmpty_s2_bundle.1
 
 private theorem concreteEmpty_s2_step : concreteEmptyS2.stepTrampolineOnceWith idDrain = (concreteEmptyS3, false) :=
-  stepTrampolineOnceWith_afterSba_empty_eq concreteEmptyS2 ⟨0⟩
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel))
-    concreteEmpty_s2_qst
-    (eq_option_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel)
+  concreteEmpty_s2_bundle.2.1
+
+private theorem concreteEmpty_s3_bundle : IdleStepResult concreteEmptyS3 :=
+  idleStep_bundle concreteEmptyS3 (by decide +kernel)
 
 private theorem concreteEmpty_s3_step : concreteEmptyS3.stepTrampolineOnceWith idDrain = (concreteEmptyS3, true) :=
-  stepTrampolineOnceWith_idle_eq concreteEmptyS3 (by decide +kernel) (eq_array_empty _ (by decide +kernel))
+  concreteEmpty_s3_bundle.1
+
+private theorem concreteEmptyPre_check : checkEmptyPreState concreteEmptyPre ⟨0⟩ = true := by
+  decide +kernel
+
+private theorem concreteEmpty_s0_back :
+    concreteEmptyS0.tasks.back? = some (.driver (.receivePriority ⟨0⟩ .full)) := by
+  change concreteEmptyPre.tasks.back? = _
+  rw [(emptyPreState_props concreteEmptyPre ⟨0⟩ concreteEmptyPre_check).2.2.2.2.2.2.2.2.2.2.2]
+  rfl
 
 private theorem concreteEmpty_noSba : DrainHasNoSba concreteEmptyS0 4 := by
   intro k st hk hAt hback
@@ -1486,19 +1897,16 @@ private theorem concreteEmpty_noSba : DrainHasNoSba concreteEmptyS0 4 := by
   match k with
   | 0 =>
     have hst : st = concreteEmptyS0 := (Option.some.inj hAt).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteEmptyS0.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteEmpty_s0_back] at hback; cases hback
   | 1 =>
     have hst : st = concreteEmptyS1 := (Option.some.inj (h1.symm.trans hAt)).symm; subst hst
     exact concreteEmpty_s1_sba
   | 2 =>
     have hst : st = concreteEmptyS2 := (Option.some.inj (h2.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel : (match concreteEmptyS2.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .afterSba | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteEmpty_s2_bundle.2.2] at hback; cases hback
   | 3 =>
     have hst : st = concreteEmptyS3 := (Option.some.inj (h3.symm.trans hAt)).symm; subst hst
-    have h0 : concreteEmptyS3.tasks.back? = none := eq_option_none _ (by decide +kernel)
-    rw [h0] at hback; cases hback
+    rw [concreteEmpty_s3_bundle.2] at hback; cases hback
   | _ + 4 => omega
 
 private theorem concreteEmpty_noStateTrig : DrainHasNoStateTriggers concreteEmptyS0 4 := by
@@ -1509,45 +1917,25 @@ private theorem concreteEmpty_noStateTrig : DrainHasNoStateTriggers concreteEmpt
   match k with
   | 0 =>
     have hst : st = concreteEmptyS0 := (Option.some.inj hAt).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteEmptyS0.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [h0] at hb; cases hb)
+    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [concreteEmpty_s0_back] at hb; cases hb)
   | 1 =>
     have hst : st = concreteEmptyS1 := (Option.some.inj (h1.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_sbaFixpoint _ (by decide +kernel : (match concreteEmptyS1.tasks.back? with | some (.sbaFixpoint ⟨false, none, dep, false, false, false⟩) => dep.isEmpty | _ => false) = true)
-    rcases hback with ⟨p, stage, _, hb⟩; rw [h0] at hb; cases hb
+    rcases hback with ⟨p, stage, _, hb⟩; rw [concreteEmpty_s1_bundle.2.2] at hb; cases hb
   | 2 =>
     have hst : st = concreteEmptyS2 := (Option.some.inj (h2.symm.trans hAt)).symm; subst hst
     exact concreteEmpty_s2_qst
   | 3 =>
     have hst : st = concreteEmptyS3 := (Option.some.inj (h3.symm.trans hAt)).symm; subst hst
-    have h0 : concreteEmptyS3.tasks.back? = none := eq_option_none _ (by decide +kernel)
-    rcases hback with ⟨p, stage, _, hb⟩; rw [h0] at hb; cases hb
+    rcases hback with ⟨p, stage, _, hb⟩; rw [concreteEmpty_s3_bundle.2] at hb; cases hb
   | _ + 4 => omega
 
 private theorem concreteEmpty_trampoline_eq :
-    trampolineDrain concreteEmptyPre 0 = (concreteEmptyPre.runUntilIdleOrPromptFuelWith idDrain 0 4).1 :=
-  trampolineDrain_receivePriority_clean_eq_fuelDrain concreteEmptyPre ⟨0⟩
-    (by
-      intro i hi
-      have hsz : concreteEmptyPre.players.size = 2 := by decide +kernel
-      have h0 : (concreteEmptyPre.players[0]'(by decide +kernel)).id.idx = 0 := by decide +kernel
-      have h1 : (concreteEmptyPre.players[1]'(by decide +kernel)).id.idx = 1 := by decide +kernel
-      match i with
-      | 0 => exact h0
-      | 1 => exact h1
-      | _ + 2 => omega)
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_array_empty _ (by decide +kernel))
-    (eq_tasks_singleton_receivePriority _ ⟨0⟩ .full (by decide +kernel)
-      (eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel)))
+    trampolineDrain concreteEmptyPre 0 = (concreteEmptyPre.runUntilIdleOrPromptFuelWith idDrain 0 4).1 := by
+  have hp := emptyPreState_props concreteEmptyPre ⟨0⟩ concreteEmptyPre_check
+  exact trampolineDrain_receivePriority_clean_eq_fuelDrain concreteEmptyPre ⟨0⟩
+    hp.1 hp.2.1 hp.2.2.1 hp.2.2.2.1 hp.2.2.2.2.1 hp.2.2.2.2.2.1 hp.2.2.2.2.2.2.1
+    hp.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.2.1
+    hp.2.2.2.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.2.2.2
     concreteEmpty_noSba concreteEmpty_noStateTrig
 
 private theorem concreteEmpty_loop4 :
@@ -1566,32 +1954,22 @@ theorem concrete_empty_declareAttackers_skips (stepDrain : TrampolineDrain) :
         if g2.over then g2
         else g2.chainTask (.driver (.turnStep (.beginStepCont .endOfCombat))) := by
   let gOut : Game := concreteEmptyS3.finishRunUntilIdleOrPromptWith idDrain concreteEmptyPre.taskInsertBase concreteEmptyPre.tasks
+  have hp := emptyPreState_props concreteEmptyPre ⟨0⟩ concreteEmptyPre_check
   have hok : concreteEmptyDeclGame.declareAttackers ⟨0⟩ #[] = Except.ok gOut := by
     unfold declareAttackers
     rw [declareAttackersWith_empty_eq_commit]
     have hcommit := commitDeclaredAttackersWith_eq_of_preDrain concreteEmptyDeclGame trampolineDrain
-      ⟨0⟩ #[] none #[] #[] #[] #[] concreteEmptyPre concreteEmptyPre_eq (eq_pending_none _ (by decide +kernel))
+      ⟨0⟩ #[] none #[] #[] #[] #[] concreteEmptyPre concreteEmptyPre_eq hp.2.2.1
     rw [hcommit, concreteEmpty_trampoline_eq]
     unfold runUntilIdleOrPromptFuelWith
     change Except.ok (let (g, _) := concreteEmptyS0.runTrampolineLoopFuelWith idDrain 4; g.finishRunUntilIdleOrPromptWith idDrain concreteEmptyPre.taskInsertBase concreteEmptyPre.tasks) = _
     rw [concreteEmpty_loop4]
-  have hover : gOut.over = false := by decide +kernel
-  have hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false := by
-    decide +kernel
+  have hclean := gOutClean_props gOut (by decide +kernel)
+  have hover : gOut.over = false := hclean.1
+  have hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false := hclean.2
   have hskip := declareAttackers_empty_ok_advanceStep_skips concreteEmptyDeclGame stepDrain ⟨0⟩ none #[] #[] gOut
     (by intro i hi; match i with | 0 => rfl | 1 => rfl | _ + 2 => simp [concreteEmptyDeclGame, concreteBaseDeclareAttackersGame] at hi; omega)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel)
+    rfl rfl (by decide +kernel) rfl rfl rfl rfl rfl rfl rfl (by decide +kernel) rfl rfl (by decide +kernel)
     (fun gPre hPre => by rw [concreteEmptyPre_eq] at hPre; injection hPre with h; subst h; exact concreteEmpty_noSba)
     (fun gPre hPre => by rw [concreteEmptyPre_eq] at hPre; injection hPre with h; subst h; exact concreteEmpty_noStateTrig)
     hok hover hmana
@@ -1639,52 +2017,42 @@ private def concreteNonemptyS3 : Game :=
 private theorem concreteNonempty_s0_step : concreteNonemptyS0.stepTrampolineOnceWith idDrain = (concreteNonemptyS1, false) :=
   Prod.ext rfl (by decide +kernel)
 
+private theorem concreteNonempty_s1_bundle : SbaFixpointStepResult concreteNonemptyS1 :=
+  sbaFixpointStep_bundle concreteNonemptyS1 (by decide +kernel)
+
 private theorem concreteNonempty_s1_sba :
     (scopedTaskState concreteNonemptyS1).runSingleSbaPass = (sbaCheckedNoopState (scopedTaskState concreteNonemptyS1), false) :=
-  runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (scopedTaskState concreteNonemptyS1)
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by unfold CleanZeroSbaObjects; decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  concreteNonempty_s1_bundle.1
 
 private theorem concreteNonempty_s1_step : concreteNonemptyS1.stepTrampolineOnceWith idDrain = (concreteNonemptyS2, false) :=
-  stepTrampolineOnceWith_sbaFixpoint_eq concreteNonemptyS1
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_sbaFixpoint _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel) (by decide +kernel) concreteNonempty_s1_sba
+  concreteNonempty_s1_bundle.2.1
+
+private theorem concreteNonempty_s2_bundle : AfterSbaEmptyStepResult concreteNonemptyS2 ⟨0⟩ :=
+  afterSbaEmptyStep_bundle concreteNonemptyS2 ⟨0⟩ (by decide +kernel)
 
 private theorem concreteNonempty_s2_qst :
     (scopedTaskState concreteNonemptyS2).queueStateTriggers = scopedTaskState concreteNonemptyS2 :=
-  queueStateTriggers_of_no_bf_triggers (scopedTaskState concreteNonemptyS2) (by decide +kernel)
+  concreteNonempty_s2_bundle.1
 
 private theorem concreteNonempty_s2_step : concreteNonemptyS2.stepTrampolineOnceWith idDrain = (concreteNonemptyS3, false) :=
-  stepTrampolineOnceWith_afterSba_empty_eq concreteNonemptyS2 ⟨0⟩
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel))
-    concreteNonempty_s2_qst
-    (eq_option_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel)
+  concreteNonempty_s2_bundle.2.1
+
+private theorem concreteNonempty_s3_bundle : IdleStepResult concreteNonemptyS3 :=
+  idleStep_bundle concreteNonemptyS3 (by decide +kernel)
 
 private theorem concreteNonempty_s3_step : concreteNonemptyS3.stepTrampolineOnceWith idDrain = (concreteNonemptyS3, true) :=
-  stepTrampolineOnceWith_idle_eq concreteNonemptyS3 (by decide +kernel) (eq_array_empty _ (by decide +kernel))
+  concreteNonempty_s3_bundle.1
+
+private theorem concreteNonemptyPre_check :
+    (checkPostDeclPreState concreteNonemptyPre ⟨0⟩ && concreteNonemptyPre.continuations.isEmpty) = true := by
+  decide +kernel
+
+private theorem concreteNonempty_s0_back :
+    concreteNonemptyS0.tasks.back? = some (.driver (.receivePriority ⟨0⟩ .full)) := by
+  have hp := postDeclPreState_props concreteNonemptyPre ⟨0⟩ (Bool.and_eq_true _ _ |>.mp concreteNonemptyPre_check).1
+  change concreteNonemptyPre.tasks.back? = _
+  rw [hp.2.2.2.2.2.2.2.2.2.2]
+  rfl
 
 private theorem concreteNonempty_noSba : DrainHasNoSba concreteNonemptyS0 24 := by
   intro k st hk hAt hback
@@ -1695,19 +2063,16 @@ private theorem concreteNonempty_noSba : DrainHasNoSba concreteNonemptyS0 24 := 
   match k with
   | 0 =>
     have hst : st = concreteNonemptyS0 := (Option.some.inj hAt).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteNonemptyS0.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteNonempty_s0_back] at hback; cases hback
   | 1 =>
     have hst : st = concreteNonemptyS1 := (Option.some.inj (h1.symm.trans hAt)).symm; subst hst
     exact concreteNonempty_s1_sba
   | 2 =>
     have hst : st = concreteNonemptyS2 := (Option.some.inj (h2.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel : (match concreteNonemptyS2.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .afterSba | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteNonempty_s2_bundle.2.2] at hback; cases hback
   | 3 =>
     have hst : st = concreteNonemptyS3 := (Option.some.inj (h3.symm.trans hAt)).symm; subst hst
-    have h0 : concreteNonemptyS3.tasks.back? = none := eq_option_none _ (by decide +kernel)
-    rw [h0] at hback; cases hback
+    rw [concreteNonempty_s3_bundle.2] at hback; cases hback
   | n + 4 => rw [hge4 (n + 4) (by omega)] at hAt; cases hAt
 
 private theorem concreteNonempty_noStateTrig : DrainHasNoStateTriggers concreteNonemptyS0 24 := by
@@ -1719,19 +2084,16 @@ private theorem concreteNonempty_noStateTrig : DrainHasNoStateTriggers concreteN
   match k with
   | 0 =>
     have hst : st = concreteNonemptyS0 := (Option.some.inj hAt).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteNonemptyS0.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [h0] at hb; cases hb)
+    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [concreteNonempty_s0_back] at hb; cases hb)
   | 1 =>
     have hst : st = concreteNonemptyS1 := (Option.some.inj (h1.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_sbaFixpoint _ (by decide +kernel : (match concreteNonemptyS1.tasks.back? with | some (.sbaFixpoint ⟨false, none, dep, false, false, false⟩) => dep.isEmpty | _ => false) = true)
-    rcases hback with ⟨p, stage, _, hb⟩; rw [h0] at hb; cases hb
+    rcases hback with ⟨p, stage, _, hb⟩; rw [concreteNonempty_s1_bundle.2.2] at hb; cases hb
   | 2 =>
     have hst : st = concreteNonemptyS2 := (Option.some.inj (h2.symm.trans hAt)).symm; subst hst
     exact concreteNonempty_s2_qst
   | 3 =>
     have hst : st = concreteNonemptyS3 := (Option.some.inj (h3.symm.trans hAt)).symm; subst hst
-    have h0 : concreteNonemptyS3.tasks.back? = none := eq_option_none _ (by decide +kernel)
-    rcases hback with ⟨p, stage, _, hb⟩; rw [h0] at hb; cases hb
+    rcases hback with ⟨p, stage, _, hb⟩; rw [concreteNonempty_s3_bundle.2] at hb; cases hb
   | n + 4 => rw [hge4 (n + 4) (by omega)] at hAt; cases hAt
 
 private theorem concreteNonempty_loop24 :
@@ -1742,21 +2104,13 @@ private theorem concreteNonempty_loop24 :
   unfold runTrampolineLoopFuelWith; rw [concreteNonempty_s3_step]; rfl
 
 private theorem concreteNonempty_trampoline_eq :
-    trampolineDrain concreteNonemptyPre 0 = (concreteNonemptyPre.runUntilIdleOrPromptFuelWith idDrain 0 24).1 :=
-  trampolineDrain_postDeclDrain_eq_fuelDrain concreteNonemptyPre ⟨0⟩
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (Or.inl (eq_array_empty _ (by decide +kernel)))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (by unfold NoWhileControlledByEffects; decide +kernel)
-    (by unfold ActiveEffectIdsBelow; decide +kernel)
-    (allObjectIdsBelow_of_all _ _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_tasks_singleton_receivePriority _ ⟨0⟩ .full (by decide +kernel)
-      (eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel)))
+    trampolineDrain concreteNonemptyPre 0 = (concreteNonemptyPre.runUntilIdleOrPromptFuelWith idDrain 0 24).1 := by
+  rcases Bool.and_eq_true _ _ |>.mp concreteNonemptyPre_check with ⟨hchk, hcont⟩
+  have hp := postDeclPreState_props concreteNonemptyPre ⟨0⟩ hchk
+  exact trampolineDrain_postDeclDrain_eq_fuelDrain concreteNonemptyPre ⟨0⟩
+    hp.1 hp.2.1 hp.2.2.1 hp.2.2.2.1 (Or.inl (eq_array_empty _ hcont)) hp.2.2.2.2.1
+    hp.2.2.2.2.2.1 hp.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.1
+    hp.2.2.2.2.2.2.2.2.2.1 hp.2.2.2.2.2.2.2.2.2.2
     concreteNonempty_noSba concreteNonempty_noStateTrig
     (by change (concreteNonemptyS0.runTrampolineLoopFuelWith idDrain 24).2 = true; rw [concreteNonempty_loop24])
 
@@ -1769,6 +2123,7 @@ theorem concrete_nonempty_declareAttackers_noSkip (stepDrain : TrampolineDrain) 
         if g2.over then g2
         else g2.chainTask (.driver (.turnStep (.beginStepCont .declareBlockers))) := by
   let gOut : Game := concreteNonemptyS3.finishRunUntilIdleOrPromptWith idDrain concreteNonemptyPre.taskInsertBase concreteNonemptyPre.tasks
+  have hp := postDeclPreState_props concreteNonemptyPre ⟨0⟩ (Bool.and_eq_true _ _ |>.mp concreteNonemptyPre_check).1
   have hok : concreteNonemptyDeclGame.declareAttackers ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) = Except.ok gOut := by
     unfold declareAttackers declareAttackersWith
     let slots := (#[⟨1⟩] : Array ObjectId).foldl (fun acc id =>
@@ -1802,29 +2157,22 @@ theorem concrete_nonempty_declareAttackers_noSkip (stepDrain : TrampolineDrain) 
       concreteNonemptyDeclGame.commitDeclaredAttackersWith trampolineDrain ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] #[]) = Except.ok gOut
     simp only [hnoSlots, Bool.false_eq_true, ↓reduceIte]
     have hcommit := commitDeclaredAttackersWith_eq_of_preDrain concreteNonemptyDeclGame trampolineDrain
-      ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] #[] concreteNonemptyPre concreteNonemptyPre_eq (eq_pending_none _ (by decide +kernel))
+      ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] #[] concreteNonemptyPre concreteNonemptyPre_eq hp.2.1
     rw [hcommit, concreteNonempty_trampoline_eq]
     unfold runUntilIdleOrPromptFuelWith
     change Except.ok (let (g, _) := concreteNonemptyS0.runTrampolineLoopFuelWith idDrain 24; g.finishRunUntilIdleOrPromptWith idDrain concreteNonemptyPre.taskInsertBase concreteNonemptyPre.tasks) = _
     rw [concreteNonempty_loop24]
-  have hover : gOut.over = false := by decide +kernel
-  have hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false := by
-    decide +kernel
+  have hclean := gOutClean_props gOut (by decide +kernel)
+  have hover : gOut.over = false := hclean.1
+  have hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false := hclean.2
+  have hstart := cleanCommitStart_props concreteNonemptyDeclGame (by decide +kernel)
   have hnoSkip := declareAttackers_nonempty_ok_noEnlist_advanceStep_noSkip concreteNonemptyDeclGame stepDrain
     ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] gOut
-    (by decide +kernel) (by decide +kernel) (eq_array_empty _ (by decide +kernel)) (by decide +kernel)
+    hstart.1 rfl rfl rfl
     (Or.inl (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (Or.inl (eq_array_empty _ (by decide +kernel)))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (by unfold NoWhileControlledByEffects; decide +kernel)
-    (by unfold ActiveEffectIdsBelow; decide +kernel)
-    (allObjectIdsBelow_of_all _ _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
+    hstart.2.1 hstart.2.2.1 hstart.2.2.2.1 (Or.inl rfl) hstart.2.2.2.2.1 hstart.2.2.2.2.2.1
+    hstart.2.2.2.2.2.2.1 hstart.2.2.2.2.2.2.2.1 hstart.2.2.2.2.2.2.2.2.1
+    hstart.2.2.2.2.2.2.2.2.2.1 hstart.2.2.2.2.2.2.2.2.2.2
     (fun gPre hPre => by rw [concreteNonemptyPre_eq] at hPre; injection hPre with h; subst h; exact concreteNonempty_noSba)
     (fun gPre hPre => by rw [concreteNonemptyPre_eq] at hPre; injection hPre with h; subst h; exact concreteNonempty_noStateTrig)
     (fun gPre hPre => by rw [concreteNonemptyPre_eq] at hPre; injection hPre with h; subst h; change (concreteNonemptyS0.runTrampolineLoopFuelWith idDrain 24).2 = true; rw [concreteNonempty_loop24])
@@ -1946,9 +2294,16 @@ private theorem concreteSoleEnlistPre_eq :
       Except.ok concreteSoleEnlistPre :=
   except_eq_ok_get _ concreteSoleEnlistPre_isOk
 
-private theorem concreteSoleEnlistPre_wt_size :
-    concreteSoleEnlistPre.waitingTriggers.size = 1 := by
+private theorem concreteSoleEnlistPre_check :
+    (checkPostDeclPreState concreteSoleEnlistPre ⟨0⟩ &&
+      (match concreteSoleEnlistPre.afterRandom with | .none => true | _ => false) &&
+      (concreteSoleEnlistPre.waitingTriggers.size == 1) &&
+      (concreteSoleEnlistPre.nextTriggerStackingPlayer? == some ⟨0⟩)) = true := by
   decide +kernel
+
+private theorem concreteSoleEnlistPre_wt_size :
+    concreteSoleEnlistPre.waitingTriggers.size = 1 :=
+  Nat.eq_of_beq_eq_true (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp concreteSoleEnlistPre_check).1).2
 
 private def concreteSoleEnlistWt : WaitingTrigger :=
   concreteSoleEnlistPre.waitingTriggers[0]'(by rw [concreteSoleEnlistPre_wt_size]; omega)
@@ -1963,12 +2318,20 @@ private theorem concreteSoleEnlistPre_wt_eq :
 
 private theorem concreteSoleEnlist_isSoleWt :
     IsSoleEnlistReflexiveTrigger concreteSoleEnlistPre ⟨0⟩ concreteSoleEnlistWt := by
-  refine ⟨concreteSoleEnlistPre_wt_eq, ?_, ?_, ?_, ?_, ?_⟩
-  · decide +kernel
-  · decide +kernel
-  · exact eq_enlistReflexiveAbility _ (by decide +kernel)
-  · exact eq_option_none _ (by decide +kernel)
-  · decide +kernel
+  have hcheck :
+      ((concreteSoleEnlistWt.controller == ⟨0⟩) &&
+        concreteSoleEnlistWt.checked &&
+        isEnlistReflexiveAbility concreteSoleEnlistWt.ability &&
+        concreteSoleEnlistWt.abilityEffect.isNone &&
+        concreteSoleEnlistWt.queueId?.isSome) = true := by
+    decide +kernel
+  rcases Bool.and_eq_true _ _ |>.mp hcheck with ⟨hcheck, hq⟩
+  rcases Bool.and_eq_true _ _ |>.mp hcheck with ⟨hcheck, heff⟩
+  rcases Bool.and_eq_true _ _ |>.mp hcheck with ⟨hcheck, hab⟩
+  rcases Bool.and_eq_true _ _ |>.mp hcheck with ⟨hctrl, hchk⟩
+  refine ⟨concreteSoleEnlistPre_wt_eq, ?_, hchk, eq_enlistReflexiveAbility _ hab, eq_option_none _ heff, hq⟩
+  cases hc : concreteSoleEnlistWt.controller with
+  | mk idx => rw [hc] at hctrl; exact congrArg PlayerId.mk (Nat.eq_of_beq_eq_true hctrl)
 
 private def concreteEnlistS0 : Game := trampolineEntryState concreteSoleEnlistPre
 private def concreteEnlistS1 : Game := (concreteEnlistS0.stepTrampolineOnceWith idDrain).1
@@ -1990,34 +2353,15 @@ private def concreteEnlistS7 : Game :=
 private theorem concreteEnlist_s0_step : concreteEnlistS0.stepTrampolineOnceWith idDrain = (concreteEnlistS1, false) :=
   Prod.ext rfl (by decide +kernel)
 
+private theorem concreteEnlist_s1_bundle : SbaFixpointStepResult concreteEnlistS1 :=
+  sbaFixpointStep_bundle concreteEnlistS1 (by decide +kernel)
+
 private theorem concreteEnlist_s1_sba :
     (scopedTaskState concreteEnlistS1).runSingleSbaPass = (sbaCheckedNoopState (scopedTaskState concreteEnlistS1), false) :=
-  runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (scopedTaskState concreteEnlistS1)
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by unfold CleanZeroSbaObjects; decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  concreteEnlist_s1_bundle.1
 
 private theorem concreteEnlist_s1_step : concreteEnlistS1.stepTrampolineOnceWith idDrain = (concreteEnlistS2, false) :=
-  stepTrampolineOnceWith_sbaFixpoint_eq concreteEnlistS1
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_sbaFixpoint _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel) (by decide +kernel) concreteEnlist_s1_sba
-
-private theorem concreteEnlist_s2_qst :
-    (scopedTaskState concreteEnlistS2).queueStateTriggers = scopedTaskState concreteEnlistS2 :=
-  queueStateTriggers_of_no_bf_triggers (scopedTaskState concreteEnlistS2) (by decide +kernel)
+  concreteEnlist_s1_bundle.2.1
 
 private theorem concreteEnlist_s2_noPutTrig :
     NoPutOnStackBatchTriggers (scopedTaskState concreteEnlistS2) concreteSoleEnlistWt := by
@@ -2158,31 +2502,26 @@ private theorem stepTrampolineOnceWith_full_waitingTriggers (s : Game) (p : Play
   simp only [Array.isEmpty_empty, ↓reduceIte]
   rw [hchainWt, hchainWt, scopedTaskState_waitingTriggers, hs1Wt]
 
+private theorem concreteSoleEnlistCommitStart_check :
+    checkCleanCommitStart concreteSoleEnlistCommitStart = true := by
+  decide +kernel
+
 private theorem concreteSoleEnlistPre_hasNoActiveCont :
     concreteSoleEnlistPre.HasNoActiveContinuations := by
+  have hs := cleanCommitStart_props concreteSoleEnlistCommitStart concreteSoleEnlistCommitStart_check
   have h := commitDeclaredAttackersWith_nonempty_ok_derives_preDrain
     concreteSoleEnlistCommitStart idDrain ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] #[(⟨1⟩, ⟨2⟩)]
     concreteSoleEnlistPre
-    (by decide +kernel)
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (Or.inr rfl)
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (by unfold NoWhileControlledByEffects; decide +kernel)
-    (by unfold ActiveEffectIdsBelow; decide +kernel)
-    (allObjectIdsBelow_of_all _ _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel)
-    concreteSoleEnlistPre_eq
+    hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 (Or.inr rfl) hs.2.2.2.2.1 hs.2.2.2.2.2.1
+    hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
+    hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2
+    rfl concreteSoleEnlistPre_eq
   rcases h with ⟨gPre, hEq, _, _, _, _, _, _, _, _, _, hContPre, _⟩
   change concreteSoleEnlistPre = gPre at hEq
   rw [hEq]; exact hContPre
 
-private theorem concreteEnlist_s2_step :
-    concreteEnlistS2.stepTrampolineOnceWith idDrain = (concreteEnlistS3, false) := by
+private theorem concreteEnlist_s2_bundle :
+    AfterSbaSingletonStepResult concreteEnlistS2 ⟨0⟩ concreteSoleEnlistWt := by
   have hsole := concreteSoleEnlist_isSoleWt
   have hsame : waitingTriggerSame concreteSoleEnlistWt concreteSoleEnlistWt = true :=
     waitingTriggerSame_self_of_queueId concreteSoleEnlistWt hsole.2.2.2.2.2
@@ -2200,19 +2539,21 @@ private theorem concreteEnlist_s2_step :
       rw [hnoopEq, change_sbaChecked_eq_pushEvent]; rfl
     have hwt10 : (scopedTaskState concreteEnlistS1).waitingTriggers = concreteSoleEnlistPre.waitingTriggers := by
       rw [scopedTaskState_waitingTriggers]
-      have hts0 : concreteEnlistS0.tasks = #[.driver (.receivePriority ⟨0⟩ .full)] :=
-        eq_tasks_singleton_receivePriority _ ⟨0⟩ .full (by decide +kernel)
-          (eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel))
+      rcases Bool.and_eq_true _ _ |>.mp concreteSoleEnlistPre_check with ⟨hchk, _⟩
+      rcases Bool.and_eq_true _ _ |>.mp hchk with ⟨hchk, _⟩
+      rcases Bool.and_eq_true _ _ |>.mp hchk with ⟨hpost, hrand⟩
+      have hp := postDeclPreState_props concreteSoleEnlistPre ⟨0⟩ hpost
+      have hts0 : concreteEnlistS0.tasks = #[.driver (.receivePriority ⟨0⟩ .full)] := hp.2.2.2.2.2.2.2.2.2.2
+      have hback0 : concreteEnlistS0.tasks.back? = some (.driver (.receivePriority ⟨0⟩ .full)) := by
+        rw [hts0]; rfl
+      have hstop0 : concreteEnlistS0.activeStopDepth < concreteEnlistS0.tasks.size := by
+        have hsd : concreteEnlistS0.taskStopDepths = #[0] := by
+          unfold concreteEnlistS0 trampolineEntryState pushStopDepth activeStopDepth
+          rw [hp.2.2.2.2.2.2.2.2.2.1]; rfl
+        unfold activeStopDepth; rw [hsd, hts0]; decide
       exact stepTrampolineOnceWith_full_waitingTriggers concreteEnlistS0 ⟨0⟩
-        (by decide +kernel)
-        (eq_pending_none _ (by decide +kernel))
-        (eq_afterRandom_none _ (by decide +kernel))
-        concreteSoleEnlistPre_hasNoActiveCont
-        (eq_option_none _ (by decide +kernel))
-        (eq_array_empty _ (by decide +kernel))
-        (eq_option_none _ (by decide +kernel))
-        (by decide +kernel)
-        (eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel))
+        hp.1 hp.2.1 (eq_afterRandom_none _ hrand) concreteSoleEnlistPre_hasNoActiveCont
+        hp.2.2.2.2.1 hp.2.2.2.1 rfl hstop0 hback0
         (by rw [hts0]; intro t ht st heq; simp at ht; rw [ht] at heq; cases heq)
         (by decide +kernel)
     rw [hwtSc2, hwt21, hwt10, concreteSoleEnlistPre_wt_eq]
@@ -2222,89 +2563,67 @@ private theorem concreteEnlist_s2_step :
     have hctrl : concreteSoleEnlistWt.controller = ⟨0⟩ := hsole.2.1
     have his : concreteSoleEnlistWt.pattern.isAnotherAbilityTriggering = false := by decide +kernel
     simp [hctrl, his, show ((⟨0⟩ : PlayerId) == ⟨0⟩) = true from rfl]
-  exact stepTrampolineOnceWith_afterSba_singleton_eq concreteEnlistS2 ⟨0⟩ ⟨0⟩ concreteSoleEnlistWt
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel))
-    concreteEnlist_s2_qst
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    hwt2 hmine2 hsame
-    (eq_pending_none _ (by decide +kernel))
-    (by decide +kernel) (by decide +kernel)
+  exact afterSbaSingletonStep_bundle concreteEnlistS2 ⟨0⟩ ⟨0⟩ concreteSoleEnlistWt
+    (by decide +kernel) hwt2 hmine2 hsame
+
+private theorem concreteEnlist_s2_qst :
+    (scopedTaskState concreteEnlistS2).queueStateTriggers = scopedTaskState concreteEnlistS2 :=
+  concreteEnlist_s2_bundle.1
+
+private theorem concreteEnlist_s2_step :
+    concreteEnlistS2.stepTrampolineOnceWith idDrain = (concreteEnlistS3, false) :=
+  concreteEnlist_s2_bundle.2.1
+
+private theorem concreteEnlist_s3_bundle : StackingTriggersEmptyStepResult concreteEnlistS3 ⟨0⟩ :=
+  stackingTriggersEmptyStep_bundle concreteEnlistS3 ⟨0⟩ (by decide +kernel)
 
 private theorem concreteEnlist_s3_qst :
     (scopedTaskState concreteEnlistS3).queueStateTriggers = scopedTaskState concreteEnlistS3 :=
-  queueStateTriggers_of_no_bf_triggers (scopedTaskState concreteEnlistS3) (by decide +kernel)
+  concreteEnlist_s3_bundle.1
 
 private theorem concreteEnlist_s3_step : concreteEnlistS3.stepTrampolineOnceWith idDrain = (concreteEnlistS4, false) :=
-  stepTrampolineOnceWith_stackingTriggers_empty_eq concreteEnlistS3 ⟨0⟩
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_receivePriority _ ⟨0⟩ .stackingTriggers (by decide +kernel))
-    concreteEnlist_s3_qst
-    (eq_option_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel)
+  concreteEnlist_s3_bundle.2.1
 
 private theorem concreteEnlist_s4_step : concreteEnlistS4.stepTrampolineOnceWith idDrain = (concreteEnlistS5, false) :=
   Prod.ext rfl (by decide +kernel)
 
+private theorem concreteEnlist_s5_bundle : SbaFixpointStepResult concreteEnlistS5 :=
+  sbaFixpointStep_bundle concreteEnlistS5 (by decide +kernel)
+
 private theorem concreteEnlist_s5_sba :
     (scopedTaskState concreteEnlistS5).runSingleSbaPass = (sbaCheckedNoopState (scopedTaskState concreteEnlistS5), false) :=
-  runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (scopedTaskState concreteEnlistS5)
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by unfold CleanZeroSbaObjects; decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  concreteEnlist_s5_bundle.1
 
 private theorem concreteEnlist_s5_step : concreteEnlistS5.stepTrampolineOnceWith idDrain = (concreteEnlistS6, false) :=
-  stepTrampolineOnceWith_sbaFixpoint_eq concreteEnlistS5
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_sbaFixpoint _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel) (by decide +kernel) concreteEnlist_s5_sba
+  concreteEnlist_s5_bundle.2.1
+
+private theorem concreteEnlist_s6_bundle : AfterSbaEmptyStepResult concreteEnlistS6 ⟨0⟩ :=
+  afterSbaEmptyStep_bundle concreteEnlistS6 ⟨0⟩ (by decide +kernel)
 
 private theorem concreteEnlist_s6_qst :
     (scopedTaskState concreteEnlistS6).queueStateTriggers = scopedTaskState concreteEnlistS6 :=
-  queueStateTriggers_of_no_bf_triggers (scopedTaskState concreteEnlistS6) (by decide +kernel)
+  concreteEnlist_s6_bundle.1
 
 private theorem concreteEnlist_s6_step : concreteEnlistS6.stepTrampolineOnceWith idDrain = (concreteEnlistS7, false) :=
-  stepTrampolineOnceWith_afterSba_empty_eq concreteEnlistS6 ⟨0⟩
-    (by decide +kernel)
-    (eq_pending_none _ (by decide +kernel))
-    (eq_afterRandom_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel))
-    concreteEnlist_s6_qst
-    (eq_option_none _ (by decide +kernel))
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (by decide +kernel)
+  concreteEnlist_s6_bundle.2.1
+
+private theorem concreteEnlist_s7_bundle : IdleStepResult concreteEnlistS7 :=
+  idleStep_bundle concreteEnlistS7 (by decide +kernel)
 
 private theorem concreteEnlist_s7_step : concreteEnlistS7.stepTrampolineOnceWith idDrain = (concreteEnlistS7, true) :=
-  stepTrampolineOnceWith_idle_eq concreteEnlistS7 (by decide +kernel) (eq_array_empty _ (by decide +kernel))
+  concreteEnlist_s7_bundle.1
+
+private theorem concreteEnlist_s0_back :
+    concreteEnlistS0.tasks.back? = some (.driver (.receivePriority ⟨0⟩ .full)) := by
+  have hpost := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp concreteSoleEnlistPre_check).1).1).1
+  have hp := postDeclPreState_props concreteSoleEnlistPre ⟨0⟩ hpost
+  change concreteSoleEnlistPre.tasks.back? = _
+  rw [hp.2.2.2.2.2.2.2.2.2.2]
+  rfl
+
+private theorem concreteEnlist_s4_back :
+    concreteEnlistS4.tasks.back? = some (.driver (.receivePriority ⟨0⟩ .full)) :=
+  eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel)
 
 private theorem concreteEnlist_noSba :
     DrainHasNoSba concreteEnlistS0 8 := by
@@ -2319,34 +2638,28 @@ private theorem concreteEnlist_noSba :
   match k with
   | 0 =>
     have hst : st = concreteEnlistS0 := (Option.some.inj hAt).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteEnlistS0.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteEnlist_s0_back] at hback; cases hback
   | 1 =>
     have hst : st = concreteEnlistS1 := (Option.some.inj (h1.symm.trans hAt)).symm; subst hst
     exact concreteEnlist_s1_sba
   | 2 =>
     have hst : st = concreteEnlistS2 := (Option.some.inj (h2.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel : (match concreteEnlistS2.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .afterSba | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteEnlist_s2_bundle.2.2] at hback; cases hback
   | 3 =>
     have hst : st = concreteEnlistS3 := (Option.some.inj (h3.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .stackingTriggers (by decide +kernel : (match concreteEnlistS3.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .stackingTriggers | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteEnlist_s3_bundle.2.2] at hback; cases hback
   | 4 =>
     have hst : st = concreteEnlistS4 := (Option.some.inj (h4.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteEnlistS4.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteEnlist_s4_back] at hback; cases hback
   | 5 =>
     have hst : st = concreteEnlistS5 := (Option.some.inj (h5.symm.trans hAt)).symm; subst hst
     exact concreteEnlist_s5_sba
   | 6 =>
     have hst : st = concreteEnlistS6 := (Option.some.inj (h6.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .afterSba (by decide +kernel : (match concreteEnlistS6.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .afterSba | _ => false) = true)
-    rw [h0] at hback; cases hback
+    rw [concreteEnlist_s6_bundle.2.2] at hback; cases hback
   | 7 =>
     have hst : st = concreteEnlistS7 := (Option.some.inj (h7.symm.trans hAt)).symm; subst hst
-    have h0 : concreteEnlistS7.tasks.back? = none := eq_option_none _ (by decide +kernel)
-    rw [h0] at hback; cases hback
+    rw [concreteEnlist_s7_bundle.2] at hback; cases hback
   | _ + 8 => omega
 
 private theorem concreteEnlist_noStateTrig :
@@ -2362,12 +2675,10 @@ private theorem concreteEnlist_noStateTrig :
   match k with
   | 0 =>
     have hst : st = concreteEnlistS0 := (Option.some.inj hAt).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteEnlistS0.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [h0] at hb; cases hb)
+    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [concreteEnlist_s0_back] at hb; cases hb)
   | 1 =>
     have hst : st = concreteEnlistS1 := (Option.some.inj (h1.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_sbaFixpoint _ (by decide +kernel : (match concreteEnlistS1.tasks.back? with | some (.sbaFixpoint ⟨false, none, dep, false, false, false⟩) => dep.isEmpty | _ => false) = true)
-    rcases hback with ⟨p, stage, _, hb⟩; rw [h0] at hb; cases hb
+    rcases hback with ⟨p, stage, _, hb⟩; rw [concreteEnlist_s1_bundle.2.2] at hb; cases hb
   | 2 =>
     have hst : st = concreteEnlistS2 := (Option.some.inj (h2.symm.trans hAt)).symm; subst hst
     exact concreteEnlist_s2_qst
@@ -2376,19 +2687,16 @@ private theorem concreteEnlist_noStateTrig :
     exact concreteEnlist_s3_qst
   | 4 =>
     have hst : st = concreteEnlistS4 := (Option.some.inj (h4.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel : (match concreteEnlistS4.tasks.back? with | some (.driver (.receivePriority q s)) => q == ⟨0⟩ && s == .full | _ => false) = true)
-    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [h0] at hb; cases hb)
+    rcases hback with ⟨p, stage, hst' | hst', hb⟩ <;> subst hst' <;> (rw [concreteEnlist_s4_back] at hb; cases hb)
   | 5 =>
     have hst : st = concreteEnlistS5 := (Option.some.inj (h5.symm.trans hAt)).symm; subst hst
-    have h0 := eq_taskBack_sbaFixpoint _ (by decide +kernel : (match concreteEnlistS5.tasks.back? with | some (.sbaFixpoint ⟨false, none, dep, false, false, false⟩) => dep.isEmpty | _ => false) = true)
-    rcases hback with ⟨p, stage, _, hb⟩; rw [h0] at hb; cases hb
+    rcases hback with ⟨p, stage, _, hb⟩; rw [concreteEnlist_s5_bundle.2.2] at hb; cases hb
   | 6 =>
     have hst : st = concreteEnlistS6 := (Option.some.inj (h6.symm.trans hAt)).symm; subst hst
     exact concreteEnlist_s6_qst
   | 7 =>
     have hst : st = concreteEnlistS7 := (Option.some.inj (h7.symm.trans hAt)).symm; subst hst
-    have h0 : concreteEnlistS7.tasks.back? = none := eq_option_none _ (by decide +kernel)
-    rcases hback with ⟨p, stage, _, hb⟩; rw [h0] at hb; cases hb
+    rcases hback with ⟨p, stage, _, hb⟩; rw [concreteEnlist_s7_bundle.2] at hb; cases hb
   | _ + 8 => omega
 
 private theorem concreteEnlist_loop24 :
@@ -2423,22 +2731,24 @@ theorem concrete_soleEnlist_declareAttackers_noSkip (stepDrain : TrampolineDrain
   have hsole := concreteSoleEnlist_isSoleWt
   have hAt2 : trampolineStateAt concreteEnlistS0 2 = some concreteEnlistS2 :=
     trampolineStateAt_step_succ (trampolineStateAt_step_succ rfl concreteEnlist_s0_step) concreteEnlist_s1_step
+  rcases Bool.and_eq_true _ _ |>.mp concreteSoleEnlistPre_check with ⟨hchkPre, hnextPre⟩
+  have hpostPre := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp hchkPre).1).1
+  have hpPre := postDeclPreState_props concreteSoleEnlistPre ⟨0⟩ hpostPre
+  have hnextEq : concreteSoleEnlistPre.nextTriggerStackingPlayer? = some concreteSoleEnlistWt.controller := by
+    rw [hsole.2.1]
+    cases hn : concreteSoleEnlistPre.nextTriggerStackingPlayer? with
+    | none => rw [hn] at hnextPre; cases hnextPre
+    | some r =>
+      rw [hn] at hnextPre
+      cases r with
+      | mk idx => exact congrArg (fun k => some (PlayerId.mk k)) (Nat.eq_of_beq_eq_true hnextPre)
   have htrEq : trampolineDrain concreteSoleEnlistPre 0 = (concreteSoleEnlistPre.runUntilIdleOrPromptFuelWith idDrain 0 24).1 :=
     trampolineDrain_enlistReflexive_sole_eq_fuelDrain concreteSoleEnlistPre ⟨0⟩ concreteSoleEnlistWt
-      (by decide +kernel)
-      (eq_pending_none _ (by decide +kernel))
-      (eq_option_none _ (by decide +kernel))
-      (eq_array_empty _ (by decide +kernel))
+      hpPre.1 hpPre.2.1 hpPre.2.2.1 hpPre.2.2.2.1
       concreteSoleEnlistPre_hasNoActiveCont
-      (eq_option_none _ (by decide +kernel))
-      (by decide +kernel)
-      (by unfold NoWhileControlledByEffects; decide +kernel)
-      (by unfold ActiveEffectIdsBelow; decide +kernel)
-      (allObjectIdsBelow_of_all _ _ (by decide +kernel))
-      (eq_array_empty _ (by decide +kernel))
-      (eq_tasks_singleton_receivePriority _ ⟨0⟩ .full (by decide +kernel)
-        (eq_taskBack_receivePriority _ ⟨0⟩ .full (by decide +kernel)))
-      hsole.1 (by decide +kernel)
+      hpPre.2.2.2.2.1 hpPre.2.2.2.2.2.1 hpPre.2.2.2.2.2.2.1 hpPre.2.2.2.2.2.2.2.1
+      hpPre.2.2.2.2.2.2.2.2.1 hpPre.2.2.2.2.2.2.2.2.2.1 hpPre.2.2.2.2.2.2.2.2.2.2
+      hsole.1 hnextEq
       (waitingTriggerSame_self_of_queueId concreteSoleEnlistWt hsole.2.2.2.2.2)
       hsole.2.2.1 hsole.2.2.2.2.1 hsole.2.2.2.1
       (fun st hAt => by
@@ -2448,8 +2758,9 @@ theorem concrete_soleEnlist_declareAttackers_noSkip (stepDrain : TrampolineDrain
   let enlObj : GameObject := concreteSoleEnlistHelperObj
   have henlFind : concreteSoleEnlistPromptGame.findObject? ⟨2⟩ = some enlObj :=
     (Option.some_get concreteSoleEnlistHelper_isSome).symm
-  have henlBf : enlObj.isOnBattlefield = true := by decide +kernel
-  have henlTap : enlObj.status.tapped = false := by decide +kernel
+  have henlCheck : (enlObj.isOnBattlefield && !enlObj.status.tapped) = true := by decide +kernel
+  have henlBf : enlObj.isOnBattlefield = true := (Bool.and_eq_true _ _ |>.mp henlCheck).1
+  have henlTap : enlObj.status.tapped = false := bool_not_eq_true (Bool.and_eq_true _ _ |>.mp henlCheck).2
   have hokAns : concreteSoleEnlistPromptGame.answerChooseObjects ⟨0⟩ none concreteSoleEnlistSpec (.objects #[⟨2⟩]) =
       Except.ok gOut := by
     rw [answerChooseObjects_enlistCreature_final_pick concreteSoleEnlistPromptGame ⟨0⟩ none concreteSoleEnlistSpec
@@ -2459,34 +2770,46 @@ theorem concrete_soleEnlist_declareAttackers_noSkip (stepDrain : TrampolineDrain
     rw [hpush]
     have hcommit := commitDeclaredAttackersWith_eq_of_preDrain concreteSoleEnlistCommitStart trampolineDrain
       ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] #[(⟨1⟩, ⟨2⟩)] concreteSoleEnlistPre concreteSoleEnlistPre_eq
-      (eq_pending_none _ (by decide +kernel))
+      hpPre.2.1
     change concreteSoleEnlistCommitStart.commitDeclaredAttackersWith trampolineDrain ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] #[(⟨1⟩, ⟨2⟩)] = _
     rw [hcommit, htrEq]
     unfold runUntilIdleOrPromptFuelWith
     change Except.ok (let (g, _) := concreteEnlistS0.runTrampolineLoopFuelWith idDrain 24; g.finishRunUntilIdleOrPromptWith idDrain concreteSoleEnlistPre.taskInsertBase concreteSoleEnlistPre.tasks) = _
     rw [concreteEnlist_loop24]
-  have hover : gOut.over = false := by decide +kernel
-  have hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false := by
+  have hclean := gOutClean_props gOut (by decide +kernel)
+  have hover : gOut.over = false := hclean.1
+  have hmana : gOut.players.any (fun pl => gOut.stillInGame pl.id && !pl.manaPool.isEmpty) = false := hclean.2
+  have hpromptStart := cleanCommitStart_props concreteSoleEnlistPromptGame (by decide +kernel)
+  have hpromptExtra :
+      ((concreteSoleEnlistPromptGame.step == .declareAttackers) &&
+        concreteSoleEnlistPromptGame.pendingExtraSteps.isEmpty &&
+        (concreteSoleEnlistPromptGame.apnapPlayers.size == 2 &&
+          (match concreteSoleEnlistPromptGame.apnapPlayers[0]? with | some r => r == ⟨0⟩ | none => false))) = true := by
     decide +kernel
-  have hapnap : ⟨0⟩ ∈ concreteSoleEnlistPromptGame.apnapPlayers :=
-    Array.mem_iff_getElem.mpr ⟨0, by decide +kernel, by decide +kernel⟩
+  rcases Bool.and_eq_true _ _ |>.mp hpromptExtra with ⟨hpe1, hapPrompt⟩
+  rcases Bool.and_eq_true _ _ |>.mp hpe1 with ⟨hstepPrompt, hextraPrompt⟩
+  have hstepEq : concreteSoleEnlistPromptGame.step = .declareAttackers := by
+    cases hs : concreteSoleEnlistPromptGame.step <;> rw [hs] at hstepPrompt <;> first | rfl | cases hstepPrompt
+  have hapnap : ⟨0⟩ ∈ concreteSoleEnlistPromptGame.apnapPlayers := by
+    rcases Bool.and_eq_true _ _ |>.mp hapPrompt with ⟨hsz, h0⟩
+    have hsz2 : concreteSoleEnlistPromptGame.apnapPlayers.size = 2 := Nat.eq_of_beq_eq_true hsz
+    have hlt : 0 < concreteSoleEnlistPromptGame.apnapPlayers.size := by omega
+    have hg0 : concreteSoleEnlistPromptGame.apnapPlayers[0]? = some (concreteSoleEnlistPromptGame.apnapPlayers[0]'hlt) :=
+      Array.getElem?_eq_getElem hlt
+    rw [hg0] at h0
+    refine Array.mem_iff_getElem.mpr ⟨0, hlt, ?_⟩
+    cases hr : concreteSoleEnlistPromptGame.apnapPlayers[0]'hlt with
+    | mk idx => rw [hr] at h0; exact congrArg PlayerId.mk (Nat.eq_of_beq_eq_true h0)
   have hnoSkip := answerChooseObjects_enlistCreature_final_pick_soleEnlist_advanceStep_noSkip
     concreteSoleEnlistPromptGame stepDrain ⟨0⟩ none concreteSoleEnlistSpec
     ⟨1⟩ #[] ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] ⟨2⟩ enlObj gOut
-    (by decide +kernel) (by decide +kernel) (eq_array_empty _ (by decide +kernel))
+    hpromptStart.1 hstepEq (eq_array_empty _ hextraPrompt)
     rfl rfl rfl rfl rfl rfl rfl rfl (by decide +kernel) henlFind henlBf henlTap (Or.inl rfl)
-    (by decide +kernel)
-    (eq_option_none _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
+    hpromptStart.1 hpromptStart.2.1 hpromptStart.2.2.1 hpromptStart.2.2.2.1
     (Or.inr rfl)
-    (eq_option_none _ (by decide +kernel))
-    (by decide +kernel)
-    (by unfold NoWhileControlledByEffects; decide +kernel)
-    (by unfold ActiveEffectIdsBelow; decide +kernel)
-    (allObjectIdsBelow_of_all _ _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
-    (eq_array_empty _ (by decide +kernel))
+    hpromptStart.2.2.2.2.1 hpromptStart.2.2.2.2.2.1 hpromptStart.2.2.2.2.2.2.1
+    hpromptStart.2.2.2.2.2.2.2.1 hpromptStart.2.2.2.2.2.2.2.2.1
+    hpromptStart.2.2.2.2.2.2.2.2.2.1 hpromptStart.2.2.2.2.2.2.2.2.2.2
     hapnap
     (fun gPre hPre => by
       change concreteSoleEnlistCommitStart.commitDeclaredAttackersPreDrain ⟨0⟩ #[⟨1⟩] (some ⟨1⟩) #[] #[] #[] #[(⟨1⟩, ⟨2⟩)] = Except.ok gPre at hPre
