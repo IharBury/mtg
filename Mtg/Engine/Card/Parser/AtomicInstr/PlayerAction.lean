@@ -61,6 +61,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("shuffle", (.player (.shuffle .you), false)),
     ("shuffle your library", (.player (.shuffle .you), false)),
     ("choose a creature type", (.player (.choose .you .creatureType), true)),
+    ("choose a card type", (.player (.choose .you (.cardType #[])), true)),
     ("choose a color", (.player (.choose .you .color), true)),
     ("choose a card name", (.player (.choose .you .cardName), true)),
     ("choose a land card name", (.player (.choose .you .landCardName), true)),

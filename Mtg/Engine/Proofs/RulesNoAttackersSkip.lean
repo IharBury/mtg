@@ -12416,7 +12416,8 @@ private theorem putTriggerOrFizzle_triggerStackInv (bound : Nat) (g : Game)
         grantorId? causedByAttack causeAttachmentId?) := by
   unfold putTriggerOrFizzle
   extract_lets srcMonX?
-  by_cases hno : g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX? = true
+  by_cases hno : g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX?
+      delayedStepEnv triggerLkiObjects = true
   · simp only [hno, ↓reduceIte]
     split <;> exact logMsg_triggerStackInv bound g _
   · simp only [hno, Bool.false_eq_true, ↓reduceIte]

@@ -356,8 +356,9 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 addActivated := acc.addActivated ++ abs
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
-          | .copyActivatedFrom filter includeTriggered loyaltyOnly =>
-            if (skipLoyaltyCopy && loyaltyOnly) || (loyaltyOnly && !isFull) ||
+          | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana =>
+            let usePeerLayered := loyaltyOnly || (excludeMana && !includeTriggered)
+            if (skipLoyaltyCopy && usePeerLayered) || (usePeerLayered && !isFull) ||
                 !target.isOnBattlefield || (!isFull && !trackKw) then acc
             else
               let objs := g.evalStaticObjsL5 src srcCtrl filter.toExpr (fun _ => true) none peerKwOf? none peerHasKwExtra?
@@ -373,16 +374,31 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                       | some peerFn => (peerFn card).filter (·.isLoyaltyAbility)
                       | none => (g.baseCard card).allActivatedAbilities.filter (·.isLoyaltyAbility)
                     (aAct ++ acts, aMana, aTrig, aKw)
+                  else if excludeMana && !includeTriggered then
+                    -- CR 613.1f / 613.8 (*Sharkey, Tyrant of the Shire*): Copy the nonmana
+                    -- activated abilities each matching battlefield permanent actually has in
+                    -- Layer 6 (respecting Layer 4 overrides such as Blood Moon, Layer 6 ability
+                    -- removal, and abilities granted to the land), skipping recursive copy
+                    -- evaluation via `skipLoyaltyCopy`.
+                    let acts :=
+                      match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
+                      | some peerFn => (peerFn card).filter (!·.isManaAbility)
+                      | none => (g.baseCard card).allActivatedAbilities.filter (!·.isManaAbility)
+                    (aAct ++ acts, aMana, aTrig, aKw)
                   else
                     let bc := g.baseCard card
-                    let baseActs := bc.allActivatedAbilities
+                    let baseActs0 := bc.allActivatedAbilities
+                    let baseActs :=
+                      if excludeMana then baseActs0.filter (!·.isManaAbility) else baseActs0
                     let intrinsicLandMana : Array ActivatedAbility :=
-                      bc.subtypes.filterMap fun sub =>
-                        sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+                      if excludeMana then #[]
+                      else
+                        bc.subtypes.filterMap fun sub =>
+                          sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
                     let acts := baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
                     let aAct' := aAct ++ (if isFull then acts else acts.filter (·.isEquip))
                     let aMana' :=
-                      if !isFull then aMana
+                      if !isFull || excludeMana then aMana
                       else
                         acts.foldl (fun ms act =>
                           if act.cost.items != #[.tapSelf] then ms
@@ -497,7 +513,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
-      | .copyActivatedFrom _ _ _ | .copyActivatedFromExpr _ _ => true
+      | .copyActivatedFrom _ _ _ _ | .copyActivatedFromExpr _ _ => true
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod
   | .ruleModifying _ rule =>
@@ -518,7 +534,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
-      | .copyActivatedFrom _ _ _ | .copyActivatedFromExpr _ _ => true
+      | .copyActivatedFrom _ _ _ _ | .copyActivatedFromExpr _ _ => true
       | .setEnchantRestriction _ => true
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod

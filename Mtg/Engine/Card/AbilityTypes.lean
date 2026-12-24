@@ -393,6 +393,8 @@ inductive StaticPlayRule where
   | mayRevealOpeningHandUpkeepLook (lookCount : Nat := 4) (keepTopCount : Nat := 1)
   /-- Matching players may look at face-down creatures their opponents control any time (CR 708.5, e.g. Found Footage). -/
   | lookAtOpponentsFaceDown (who : PlayerFilter := .you)
+  /-- Matching players may activate equip abilities any time they could cast an instant (CR 702.6, e.g. Forge Anew; does not apply to reconfigure). -/
+  | activateEquipAsInstant (who : PlayerFilter := .you)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
@@ -958,6 +960,9 @@ structure GrantPlayPermSpec where
   /-- Whenever the beneficiary plays a land or casts a spell via this permission, that card's
   owner draws a card (CR 603.7, e.g. Apple of Eden, Isu Relic). -/
   ownerDrawsOnPlay : Bool := false
+  /-- Whenever the beneficiary plays a land or casts a spell via this permission, the source deals
+  `dealDamageToEachPlayerOnPlay` damage to each player (CR 603.7, e.g. Fires of Mount Doom). -/
+  dealDamageToEachPlayerOnPlay : Nat := 0
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -1109,6 +1114,7 @@ inductive DelayedTokenAction where
   | exileAtEndOfCombat
   | sacrificeAtEndOfCombat
   | sacrificeAtEndStepUnless (cond : Condition)
+  | exileAtEndStepUnless (cond : Condition)
   /-- Exile these tokens when the creating source permanent leaves the battlefield (Mysterio, Master of Illusion). -/
   | exileWhenSourceLeaves
 deriving Inhabited, BEq, HasTextChange
@@ -1224,14 +1230,21 @@ inductive CounterModifyMode where
   | removeAnyAmong (kind? : Option CounterKind := none) (maxCount? : Option ValueExpr := none)
       (exactCount : Bool := false)
   | moveCount (fromObj : ObjectExpr) (kind : CounterKind) (count : ValueExpr)
-  /-- Controller may move any number of counters (of `kind`, or of any kind(s) when `kind? := none`)
+  /-- Controller may move any number of counters (or one or more when `minOne := true`,
+  Goldberry, River-Daughter; of `kind`, or of any kind(s) when `kind? := none`)
   from `fromObj` onto targets/other permanents (Forgotten Ancient, Resourceful Defense). -/
-  | moveAnyNumber (fromObj : ObjectExpr) (kind? : Option CounterKind := none)
+  | moveAnyNumber (fromObj : ObjectExpr) (kind? : Option CounterKind := none) (minOne : Bool := false)
+  /-- Move one counter of each kind present on `fromObj` that is not on the recipient onto the
+  recipient (Goldberry, River-Daughter). -/
+  | moveOneOfEachMissingKind (fromObj : ObjectExpr)
   | copyFromLki (fromObj : ObjectExpr)
   | copyMissingKeywords (fromObj : ObjectExpr)
   | double (kind? : Option CounterKind := none)
   | putAnotherOfChosen
-  | putEventCounters
+  /-- Put counters matching the triggering counter-placement event onto recipients.
+  When `onePerKind := false` (default), puts the same number and kind of counters;
+  when `onePerKind := true` (Aragorn, Company Leader), puts one counter of each of those kinds. -/
+  | putEventCounters (onePerKind : Bool := false)
   /-- Controller chooses one counter kind from `kinds` and puts one counter of that kind on each recipient (e.g. Reluctant Role Model). -/
   | putChoiceOf (kinds : Array CounterKind)
 deriving Inhabited, BEq, HasTextChange
@@ -1778,6 +1791,13 @@ inductive PlayerOp where
   (Nicol Bolas, Dragon-God `+1`). -/
   | eachExilesCardOrPermanent (who : PlayerFilter := .opponent)
       (cardPred : ObjectPred := .anyObject) (permPred : ObjectPred := .anyObject)
+  /-- Note a creature type that hasn't been noted for `source` yet (Long List of the Ents);
+  records the chosen type on `source.status.notedCreatureTypes` and binds it into `stepEnv`. -/
+  | noteUnusedCreatureType (source : ObjectExpr := .this)
+  /-- Controller chooses land or nonland, an opponent guesses whether the top card of `owner`'s
+  library is the chosen kind, then reveal that top card (Gollum, Scheming Guide; binds
+  `stepSucceeded := guessedRight`; if library is empty, guess is wrong per ruling 12919). -/
+  | opponentGuessesTopCardKind (owner : PlayerExpr := .you)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

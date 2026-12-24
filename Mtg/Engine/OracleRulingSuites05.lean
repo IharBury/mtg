@@ -2278,7 +2278,7 @@ Runtime gameplay checks for TMC rulings live in `Mtg.Engine.TmcOracleTests2`,
 namespace Mtg.Engine.TmcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12823
+#guard uniqueOracleRulingCount == 13027
 #guard uniqueTmcOracleRulingCount == 155
 #guard uniqueTmcOracleRulings.all (fun r => (tmcRuling r.id).id == r.id)
 #guard uniqueTmcOracleRulings.all (fun r => r.sets.any (· == "tmc"))
@@ -3511,7 +3511,7 @@ official rulings:
 namespace Mtg.Engine.DrcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12823
+#guard uniqueOracleRulingCount == 13027
 #guard uniqueDrcOracleRulingCount == 301
 #guard uniqueDrcOracleRulings.all (fun r => (drcRuling r.id).id == r.id)
 #guard uniqueDrcOracleRulings.all (fun r => r.sets.any (· == "drc"))

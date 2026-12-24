@@ -242,7 +242,8 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
 
   -- Library (top / bottom / bottom random / offset / shuffle)
   if low.contains "library" || low.contains "libraries" || low == "on top" ||
-      sl.startsWithLow "second from the top" || sl.startsWithLow "third from the top" then
+      sl.startsWithLow "second from the top" || sl.startsWithLow "third from the top" ||
+      sl.startsWithLow "fourth from the top" || sl.startsWithLow "fifth from the top" then
     if low == "on top" then
       return some (.library .owner .top false, mods, ctx')
     let whose : DestOwnerSpec :=
@@ -255,6 +256,10 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
       return some (.library whose (.fromTop (.const 1)) orBot, mods, ctx')
     if low.contains "third from the top" then
       return some (.library whose (.fromTop (.const 2)) orBot, mods, ctx')
+    if low.contains "fourth from the top" then
+      return some (.library whose (.fromTop (.const 3)) orBot, mods, ctx')
+    if low.contains "fifth from the top" then
+      return some (.library whose (.fromTop (.const 4)) orBot, mods, ctx')
     if low.contains "top or bottom" || (low.contains "on top" && orBot) then
       return some (.library whose .top true, mods, ctx')
     if sl.startsWithLow "on top of " || sl.startsWithLow "to the top of " then
@@ -706,6 +711,14 @@ private structure GrantPlayPeelState where
       let tr : ExprTransform := {
         onObjectPred := fun
           | .shares ch .this => .shares ch .triggerSubject
+          | other => other
+      }
+      tr.mapObjectExpr obj1
+    else if !ctxWork.isTrigger && ctxWork.slots.size > 0 then
+      let refObj := ctxWork.lastSubject?.getD (.target (ctxWork.lastTargetSlot?.getD 0))
+      let tr : ExprTransform := {
+        onObjectExpr := fun
+          | .triggerSubject => refObj
           | other => other
       }
       tr.mapObjectExpr obj1

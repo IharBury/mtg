@@ -176,6 +176,9 @@ private structure PredPartAcc where
   | .landsEnteredThisTurn =>
     if isYou then "the number of lands that entered the battlefield under your control this turn"
     else s!"the number of lands that entered the battlefield under {poss} control this turn"
+  | .timesRingTemptedThisGame =>
+    if isYou then "the number of times the Ring has tempted you this game"
+    else s!"the number of times the Ring has tempted {subj} this game"
   | .spellsCastThisTurn =>
     if isYou then "the number of spells you've cast this turn"
     else s!"the number of spells {subj} cast this turn"
@@ -381,6 +384,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .graveyardSize => "number of cards in graveyard"
       | .landsPlayedThisTurn => "number of lands played this turn"
       | .landsEnteredThisTurn => "number of lands that entered the battlefield under their control this turn"
+      | .timesRingTemptedThisGame => "number of times the Ring has tempted them this game"
       | .spellsCastThisTurn => "number of spells cast this turn"
       | .cardsDrawnThisTurn => "number of cards drawn this turn"
       | .cardsDiscardedThisTurn => "number of cards discarded this turn"
@@ -436,6 +440,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
     s!"controls the most {noun}"
   | .beingAttacked => "is being attacked"
   | .attackedYouOrPlaneswalkerThisTurn => "attacked you or a planeswalker you control this turn"
+  | .attackedYouThisTurn => "attacked you this turn"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .you => "you"
@@ -706,6 +711,12 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .enlistedThisCombat => "that enlisted a creature this combat"
     | .turnedFaceUpThisTurn => "that was turned face up this turn"
     | .surveilledIntoGraveyardThisTurn => "you've surveilled this turn"
+    | .wasDealtDamageByMatchingThisTurn sp =>
+      let pS := printObjectPredParts { ctx with plural := false, capitalize := false } sp .battlefield
+      s!"dealt damage this turn by {indefinite pS} {pS}"
+    | .blockedOrBlockedByMatchingThisTurn p =>
+      let pS := printObjectPredParts { ctx with plural := false, capitalize := false } p .battlefield
+      s!"that blocked or was blocked by {indefinite pS} {pS} this turn"
   { acc with thatClauses := acc.thatClauses ++ [clause] }
 
 @[noinline] private partial def addObjectPredNotAtom (ctx : PrintCtx) (zones : ZoneSetSpec)
@@ -746,6 +757,13 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .inZones .. => s!"{indefinite oS} {oS}"
       | _ => oS
     { acc with thatClauses := acc.thatClauses ++ [s!"that doesn't have the same name as {oWithArt}"] }
+  | .shares .creatureType o =>
+    let oS := printObjectExpr { ctx with capitalize := false } o
+    let oWithArt :=
+      match o with
+      | .inZones .. => s!"{indefinite oS} {oS}"
+      | _ => oS
+    { acc with thatClauses := acc.thatClauses ++ [s!"that doesn't share a creature type with {oWithArt}"] }
   | _ => { acc with thatClauses := acc.thatClauses ++ [s!"that isn't {printObjectPredParts ctx inner zones}"] }
 
 @[noinline] private partial def addObjectPredAtomRelStat (ctx : PrintCtx)
@@ -1424,6 +1442,8 @@ instance : ToOracle LibraryPosSpec where
     | .bottomRandom => applyCap ctx "on the bottom of its owner's library in a random order"
     | .fromTop (.const 1) => applyCap ctx "into its owner's library second from the top"
     | .fromTop (.const 2) => applyCap ctx "into its owner's library third from the top"
+    | .fromTop (.const 3) => applyCap ctx "into its owner's library fourth from the top"
+    | .fromTop (.const 4) => applyCap ctx "into its owner's library fifth from the top"
     | .fromTop v =>
       applyCap ctx s!"{printValueExpr { ctx with capitalize := false } v} from the top of its owner's library"
     | .shuffledIn => applyCap ctx "shuffled into its owner's library"
@@ -1625,6 +1645,9 @@ where
     | .permanentDealtDamage pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"{indefinite noun} {noun} was dealt damage {whenS}"
+    | .permanentEnteredOrLeft pred =>
+      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+      s!"{indefinite noun} {noun} entered or left the battlefield {whenS}"
 
 private def printCastPred : CastContextPred → String
   | .wasKicked _ => "this spell was kicked"
@@ -1765,6 +1788,17 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       "a creature card is put into a graveyard this way"
     else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
       "you control your commander"
+    else if zs == .battlefield && pred == .all #[.controlledBy .you, .hasDesignation .ringBearer] then
+      "you control a Ring-bearer"
+    else if zs == .battlefield &&
+        (match pred with
+         | .all #[_, .any #[.combatRole (.blockingObject .attachedHost), .combatRole (.blockedByObject .attachedHost)]] => true
+         | _ => false) then
+      match pred with
+      | .all #[p, _] =>
+        let noun := printObjectPredParts { ctx with plural := false, capitalize := false } p .battlefield
+        s!"equipped creature is blocking or blocked by {indefinite noun} {noun}"
+      | _ => ""
     else if zs == .battlefield && pred == .all #[.not (.hasType .land), .couldBeTargetedByTriggerSpell true] then
       "another opponent controls one or more nonland permanents that spell could target"
     else
@@ -1821,6 +1855,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} has an odd number of counters on it"
   | .exists (.filter .this (.hasType t)) =>
     s!"{ctx.selfRef} is {indefinite t.oracleWord} {t.oracleWord}"
+  | .exists (.filter .this (.all #[.controlledBy { relation := .you, pred := .any }, .hasDesignation .ringBearer])) =>
+    s!"{ctx.selfRef} is your Ring-bearer"
   | .exists (.filter (.extremum .max .power (.inZones { zones := #[.battlefield], owner := .any } (.hasType .creature))) (.controlledBy { relation := .you, pred := .any })) =>
     "you control a creature with the greatest power among creatures on the battlefield"
   | .exists (.filter .this (.combatRole (.attackingPlayer (.matching .anyPlayer .mostLife)))) =>

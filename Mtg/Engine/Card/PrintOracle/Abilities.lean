@@ -106,6 +106,11 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
   | .addSubtypes subs =>
     if subs.isEmpty then none
     else some s!"it's a {String.intercalate " " (subs.toList.map CardSubtype.englishName)} in addition to its other types"
+  | .setSubtypes subs =>
+    if subs.isEmpty then none
+    else
+      let w := String.intercalate " " (subs.toList.map CardSubtype.englishName)
+      some s!"its subtypes are {w}"
   | .replaceCreatureSubtypes subs =>
     if subs.isEmpty then none
     else some s!"its creature types are {String.intercalate " " (subs.toList.map CardSubtype.englishName)}"
@@ -820,20 +825,21 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         let qDot := if q.endsWith "." then q else q ++ "."
         s!"{haveVerb} \"{qDot.replace "\"" "'"}\""
     (xs, [])
-  | .copyActivatedFrom src includeTriggered loyaltyOnly =>
+  | .copyActivatedFrom src includeTriggered loyaltyOnly excludeMana =>
     let kindS :=
       if loyaltyOnly then "all loyalty abilities"
       else if includeTriggered then "all activated and triggered abilities"
       else "all activated abilities"
+    let exclS := if excludeMana then " except mana abilities" else ""
     match src.pred with
     | .all #[.isCard, .hasSubtype (.literal sub)] =>
-      ([s!"{haveVerb} {kindS} of all {sub} cards in your graveyard"], [])
+      ([s!"{haveVerb} {kindS} of all {sub} cards in your graveyard{exclS}"], [])
     | .isKind .lastChosenBySource =>
-      ([s!"{haveVerb} {kindS} of the last chosen card"], [])
+      ([s!"{haveVerb} {kindS} of the last chosen card{exclS}"], [])
     | .isKind .exiledWithSource =>
-      ([s!"{haveVerb} {kindS} of the exiled card"], [])
+      ([s!"{haveVerb} {kindS} of the exiled card{exclS}"], [])
     | _ =>
-      ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}"], [])
+      ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}{exclS}"], [])
   | .copyActivatedFromExpr src onceEachTurn =>
     let srcS := toOracleStr src { ctx with plural := true, capitalize := false }
     let extra := if onceEachTurn then ["You may activate each of those abilities only once each turn."] else []

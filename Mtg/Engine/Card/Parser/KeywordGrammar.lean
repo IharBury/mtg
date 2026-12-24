@@ -47,6 +47,9 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
     return some .notInCommanderIdentity
   if lowS == "colorless" then return some .colorless
   if lowS == "the chosen card type" then return some .chosenCardType
+  if lowS == "each of that creature's colors" || lowS == "each of that permanent's colors" ||
+      lowS == "each of that object's colors" || lowS == "each of target's colors" then
+    return some (.eachColorOf (.target 0))
   if lowS == "the chosen color or colorless" || lowS == "colorless or the chosen color" then
     return some (.colorOrColorlessFromStep ⟨0⟩)
   if lowS == "the chosen color" then return some (.color .chosenOnSource)

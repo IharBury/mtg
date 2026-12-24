@@ -177,6 +177,8 @@ def mapProtectionQuality (tr : AstTransform) : ProtectionQuality → ProtectionQ
   | .notInCommanderIdentity => .notInCommanderIdentity
   | .opponents => .opponents
   | .colorOrColorlessFromStep v => .colorOrColorlessFromStep (tr.expr.onVar v)
+  | .cardTypeFromStep v => .cardTypeFromStep (tr.expr.onVar v)
+  | .eachColorOf o => .eachColorOf (tr.expr.mapObjectExpr o)
   | .spellsAndPermanentsCastThisTurn => .spellsAndPermanentsCastThisTurn
   | .any => .any
 
@@ -373,6 +375,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .becomesTapped subj yt ft ck => .becomesTapped (tr.expr.mapObjectPred subj) yt ft ck
   | .becomesUntapped subj dyu => .becomesUntapped (tr.expr.mapObjectPred subj) dyu
   | .phasesOut subj => .phasesOut (tr.expr.mapObjectPred subj)
+  | .phasesIn subj => .phasesIn (tr.expr.mapObjectPred subj)
   | .becomesUnattached att host =>
     .becomesUnattached (tr.expr.mapObjectPred att) (tr.expr.mapObjectPred host)
   | .becomesAttached att host mvLe =>
@@ -608,6 +611,7 @@ def mapStaticPlayRule (tr : AstTransform) : StaticPlayRule → StaticPlayRule
   | .mulliganAction k => .mulliganAction k
   | .mayRevealOpeningHandUpkeepLook l k => .mayRevealOpeningHandUpkeepLook l k
   | .lookAtOpponentsFaceDown w => .lookAtOpponentsFaceDown (tr.expr.mapPlayerFilter w)
+  | .activateEquipAsInstant w => .activateEquipAsInstant (tr.expr.mapPlayerFilter w)
 
 def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatRule
   | .cantAttack s => .cantAttack (tr.mapStaticSubject s)
@@ -833,6 +837,7 @@ def mapDelayedTokenAction (tr : AstTransform) : DelayedTokenAction → DelayedTo
   | .exileAtEndOfCombat => .exileAtEndOfCombat
   | .sacrificeAtEndOfCombat => .sacrificeAtEndOfCombat
   | .sacrificeAtEndStepUnless c => .sacrificeAtEndStepUnless (tr.expr.mapCondition c)
+  | .exileAtEndStepUnless c => .exileAtEndStepUnless (tr.expr.mapCondition c)
   | .exileWhenSourceLeaves => .exileWhenSourceLeaves
 
 def mapEnterMods (tr : AstTransform) (m : EnterMods) : EnterMods :=
@@ -890,12 +895,13 @@ def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModi
   | .moveAnyOne src => .moveAnyOne (tr.expr.mapObjectExpr src)
   | .removeAnyAmong k? maxC? ex => .removeAnyAmong k? (maxC?.map tr.expr.mapValueExpr) ex
   | .moveCount src k c => .moveCount (tr.expr.mapObjectExpr src) k (tr.expr.mapValueExpr c)
-  | .moveAnyNumber src k => .moveAnyNumber (tr.expr.mapObjectExpr src) k
+  | .moveAnyNumber src k minOne => .moveAnyNumber (tr.expr.mapObjectExpr src) k minOne
+  | .moveOneOfEachMissingKind src => .moveOneOfEachMissingKind (tr.expr.mapObjectExpr src)
   | .copyFromLki src => .copyFromLki (tr.expr.mapObjectExpr src)
   | .copyMissingKeywords src => .copyMissingKeywords (tr.expr.mapObjectExpr src)
   | .double k? => .double k?
   | .putAnotherOfChosen => .putAnotherOfChosen
-  | .putEventCounters => .putEventCounters
+  | .putEventCounters onePerKind => .putEventCounters onePerKind
   | .putChoiceOf ks => .putChoiceOf ks
 
 def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
@@ -1146,6 +1152,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .secretBinaryChoiceDamage a b da db dm => .secretBinaryChoiceDamage a b da db dm
   | .eachExilesCardOrPermanent pf cp pp =>
     .eachExilesCardOrPermanent (tr.expr.mapPlayerFilter pf) (tr.expr.mapObjectPred cp) (tr.expr.mapObjectPred pp)
+  | .noteUnusedCreatureType src => .noteUnusedCreatureType (tr.expr.mapObjectExpr src)
+  | .opponentGuessesTopCardKind who => .opponentGuessesTopCardKind (tr.expr.mapPlayerExpr who)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae cnt =>
@@ -1284,6 +1292,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .replaceExploreDouble subj => .replaceExploreDouble (tr.mapStaticSubject subj)
   | .replaceExploreScry subj sc => .replaceExploreScry (tr.mapStaticSubject subj) sc
   | .asAttachedChooseCraftCard pred => .asAttachedChooseCraftCard (tr.expr.mapObjectPred pred)
+  | .untapStepRemoveCounterInstead subj k => .untapStepRemoveCounterInstead (tr.mapStaticSubject subj) k
   | other => other
 
 def mapInstructionLeaf (tr : AstTransform) : Instruction → Instruction
@@ -1301,7 +1310,7 @@ def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification �
   | .grantKeywords ks keepAura => .grantKeywords (ks.map tr.mapKeywordAbility) keepAura
   | .grantEscapeEqualManaCost ec => .grantEscapeEqualManaCost (tr.mapCostSpec ec)
   | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
-  | .copyActivatedFrom src it lo => .copyActivatedFrom (tr.expr.mapObjectFilter src) it lo
+  | .copyActivatedFrom src it lo em => .copyActivatedFrom (tr.expr.mapObjectFilter src) it lo em
   | .copyActivatedFromExpr src oet => .copyActivatedFromExpr (tr.expr.mapObjectExpr src) oet
   | .gainOtherAbilitiesOf src => .gainOtherAbilitiesOf (tr.expr.mapObjectExpr src)
   | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)

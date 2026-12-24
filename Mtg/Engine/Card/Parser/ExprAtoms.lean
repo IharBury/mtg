@@ -379,6 +379,8 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
     some (.stepObjects ⟨0⟩)
   | "the other creatures in that band" | "each creature in that band" | "creatures in that band" =>
     some .triggerBand
+  | "your ring-bearer" =>
+    some (.inZones .battlefield (.all #[.controlledBy .you, .hasDesignation .ringBearer]))
   | _ =>
     if let some nStr := dropPrefixCI? s "the objects from step " then
       if !nStr.isEmpty && nStr.all Char.isDigit then

@@ -166,6 +166,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     changeling := KeywordAbility.hasSimple curKw .changeling
     chosenOdd := o.status.chosenOdd
     chosenCreatureType := o.status.chosenCreatureType
+    notedCreatureTypes := o.status.notedCreatureTypes
     chosenColor := o.status.chosenColor
     chosenColors := o.status.chosenColors
     hauntingId := o.status.hauntingId

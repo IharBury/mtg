@@ -170,6 +170,20 @@ open Mtg.Engine.OracleNorm
       | none =>
         (parseNP recCore).map fun np => .history (.dealtDamageThisTurn false (some (.object np.filter)))
     else none
+  else if let some rhs := (sl.dropPrefixLow? "blocked or was blocked by ").orElse
+      (fun _ => sl.dropPrefixLow? "blocked or were blocked by ") then
+    if let some predCore := dropSuffixCI? rhs " this turn" then
+      (parseNP predCore).map fun np => .history (.blockedOrBlockedByMatchingThisTurn np.filter.pred)
+    else none
+  else if let some rhs := (sl.dropPrefixLow? "was dealt damage this turn by ").orElse
+      (fun _ => (sl.dropPrefixLow? "were dealt damage this turn by ").orElse
+      (fun _ => sl.dropPrefixLow? "dealt damage this turn by ")) then
+    (parseNP rhs).map fun np => .history (.wasDealtDamageByMatchingThisTurn np.filter.pred)
+  else if let some rhs := (sl.dropPrefixLow? "was dealt damage by ").orElse
+      (fun _ => sl.dropPrefixLow? "were dealt damage by ") then
+    if let some predCore := dropSuffixCI? rhs " this turn" then
+      (parseNP predCore).map fun np => .history (.wasDealtDamageByMatchingThisTurn np.filter.pred)
+    else none
   else if low == "'s a copy" || low == "is a copy" || low == "are copies" then some (.isCopy true)
   else if low == "'s one or more colors" || low == "is one or more colors" || low == "are one or more colors" then
     some (.colorCount .ge 1)
@@ -212,6 +226,12 @@ open Mtg.Engine.OracleNorm
     let ol := lower (cleanClause objStr)
     if ol == "that object" || ol == "that spell" || ol == "that permanent" then some (.shares .permanentType .triggerSubject)
     else (parseObj objStr).map (.shares .permanentType)
+  else if let some objStr := (sl.dropPrefixLow? "doesn't share a creature type with ").orElse
+      (fun _ => sl.dropPrefixLow? "don't share a creature type with ") then
+    let ol := lower (cleanClause objStr)
+    if ol == "that object" || ol == "that spell" then some (.not (.shares .creatureType .triggerSubject))
+    else if ol == "it" then some (.not (.shares .creatureType .candidate))
+    else (parseObj objStr).map fun o => .not (.shares .creatureType o)
   else if let some objStr := (sl.dropPrefixLow? "shares at least one creature type with ").orElse
       (fun _ => (sl.dropPrefixLow? "share at least one creature type with ").orElse
       (fun _ => (sl.dropPrefixLow? "shares a creature type with ").orElse
@@ -441,6 +461,9 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
     let hasSameNameTail := rhsLow.contains " and all other " || rhsLow.contains " with the same name"
     if !rhs.isEmpty && !hasCtrlTail && !hasZoneTail && !hasSameNameTail then
       return some (lhs, zones, explicitZone, ctrlPreds, #[.named (.literal rhs)] ++ extraPreds)
+  if let some (lhs, rhs) := sl.splitLastLow? " dealt damage this turn by " false then
+    if let some np := parseNP rhs then
+      return some (lhs, zones, explicitZone, ctrlPreds, #[.history (.wasDealtDamageByMatchingThisTurn np.filter.pred)] ++ extraPreds)
   for (sfx, p) in fixedNounPredSuffixes do
     if let some pre := sl.dropSuffixLow? sfx then
       return some (pre, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
@@ -700,7 +723,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   else if low == "greater power" || low == "power greater than this creature's power" ||
       low == "power greater than this permanent's power" then
     some (.stat .power .gt (.objectStat .power .this))
-  else if low == "power less than this creature's power" ||
+  else if low == "lesser power" ||
+      low == "power less than this creature's power" ||
       low == "power less than this permanent's power" ||
       low == "power less than this creature's" ||
       low == "power less than this permanent's" then
@@ -745,7 +769,10 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       low == "mana value less than that spell's mana value" then
     some (.stat .manaValue .lt (.objectStat .manaValue .triggerSubject))
   else if let some rest := sl.dropPrefixLow? "mana value " then
-    let items := splitTopLevelList rest
+    let items0 := splitTopLevelList rest
+    let items :=
+      if items0.size ≥ 2 then items0
+      else ((rest.splitOn " or ").map cleanClause |>.filter (!·.isEmpty)).toArray
     if items.size ≥ 2 then
       let ns := items.filterMap fun p =>
         let pc := cleanClause p

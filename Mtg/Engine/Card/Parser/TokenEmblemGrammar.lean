@@ -245,7 +245,15 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
         else rawN
       mods := mods.push (.setName fixedName)
       continue
-    -- `"its creature types are <Subtypes>"`
+    -- `"its creature types are <Subtypes>"` / `"its subtypes are <Subtypes>"`
+    if let some subStr := sl.dropPrefixLow? "its subtypes are " then
+      let mut subs : Array CardSubtype := #[]
+      for w in splitWordsRaw subStr do
+        let some sub := CardSubtype.ofOracle? w | return none
+        subs := subs.push sub
+      if subs.isEmpty then return none
+      mods := mods.push (.setSubtypes subs)
+      continue
     if let some subStr := sl.dropPrefixLow? "its creature types are " then
       let mut subs : Array CardSubtype := #[]
       for w in splitWordsRaw subStr do
@@ -302,16 +310,23 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if keepSelf then mods := mods.push .keepSelfAbility
       if keepOther then mods := mods.push .keepOtherAbilities
       continue
-    -- `"it loses all other card types"` / `"loses all other card types"` (CR 707.9b, e.g. Espers to Magicite)
+    -- `"it loses all other card types"` / `"loses all other card types"` (CR 707.9b, e.g. Espers to Magicite, Shelob)
     if low == "it loses all other card types" || low == "loses all other card types" ||
         low == "they lose all other card types" || low == "lose all other card types" then
-      if hpos : 0 < mods.size then
-        match mods[mods.size - 1] with
-        | .addTypes tys =>
-          mods := mods.set (mods.size - 1) (.setTypes tys) (by omega)
-          continue
-        | .setTypes _ => continue
-        | _ => pure ()
+      let mut handled := false
+      for k in [0 : mods.size] do
+        let j := mods.size - 1 - k
+        if hj : j < mods.size then
+          match mods[j] with
+          | .addTypes tys =>
+            mods := mods.set j (.setTypes tys) hj
+            handled := true
+            break
+          | .setTypes _ =>
+            handled := true
+            break
+          | _ => pure ()
+      if handled then continue
       return none
     -- `"it's / he's / she's / they're / the token is ... [in addition to its/his/her other types/colors]"`
     if let some isRest := (sl.dropPrefixLow? "it's ").orElse
@@ -356,13 +371,21 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       let core3 :=
         (dropPrefixCI? core2 "an ").orElse (fun _ => dropPrefixCI? core2 "a ")
           |>.getD core2
-      let (core4, extraKws) : String × Array KeywordAbility :=
+      let (core4, extraKws, extraAbs) : String × Array KeywordAbility × Array GrantedAbility :=
         match splitFirstUnquotedCI? core3 " with " with
-        | some (beforeW, kwsStr) =>
-          match parseKeywordList? kwsStr with
-          | some kws => (beforeW, kws)
-          | none => (core3, #[])
-        | none => (core3, #[])
+        | some (beforeW, withStr) =>
+          match parseKeywordList? withStr with
+          | some kws => (beforeW, kws, #[])
+          | none =>
+            let trimmed := withStr.trimAscii.copy
+            if trimmed.startsWith "\"" && trimmed.endsWith "\"" then
+              let inner0 := ((trimmed.drop 1).dropEnd 1).trimAscii.copy
+              let inner := if inner0.endsWith "," then (inner0.dropEnd 1).trimAscii.copy else inner0
+              match parseGrantedAbility? qp s!"\"{inner}\"" cardName with
+              | some ga => (beforeW, #[], #[ga])
+              | none => (core3, #[], #[])
+            else (core3, #[], #[])
+        | none => (core3, #[], #[])
       let ws := splitWordsRaw core4
       if ws.isEmpty then return none
       let mut sups : Array Supertype := #[]
@@ -396,8 +419,10 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
         mods := mods.push (if losesOtherTypes || (!inAddTypes && !isCr205_1bArtifactCreature) then .setTypes tys else .addTypes tys)
       if !subs.isEmpty then
         if inAddTypes then mods := mods.push (.addSubtypes subs)
+        else if losesOtherTypes || subs.any (fun s => s.kind != .creature) then mods := mods.push (.setSubtypes subs)
         else mods := mods.push (.replaceCreatureSubtypes subs)
       if !extraKws.isEmpty then mods := mods.push (.addKeywords extraKws)
+      if !extraAbs.isEmpty then mods := mods.push (.addAbilities extraAbs)
       if inAddColors && cols.isColorless then return none
       continue
     if low == "it has no mana cost" || low == "they have no mana cost" || low == "has no mana cost" then

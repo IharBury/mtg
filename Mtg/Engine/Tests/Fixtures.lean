@@ -45,6 +45,7 @@ import Mtg.Engine.Tests.RavnicaRemastered
 import Mtg.Engine.Tests.LostCavernsOfIxalanCommander
 import Mtg.Engine.Tests.LostCavernsOfIxalan
 import Mtg.Engine.Tests.JurassicWorldCollection
+import Mtg.Engine.Tests.LordOfTheRingsTalesOfMiddleEarth
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

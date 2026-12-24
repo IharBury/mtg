@@ -1883,15 +1883,17 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 for h : idx in [0:abs.size] do
                   let ab := abs[idx]'h.upper
                   let isTurnFaceUp := o.status.faceDown && ab.isTurnFaceUp
+                  let freeEquipAlt := !isTurnFaceUp && g.hasFirstEquipFree p ab (some o)
+                  let effAb := if freeEquipAlt then { ab with cost := CostSpec.ofMana ManaCost.zero } else ab
                   let candidateCosts := g.abilityCandidateManaCosts p o ab isTurnFaceUp
-                  let excludeIds := if !isTurnFaceUp && ab.cost.tap then #[o.id] else #[]
+                  let excludeIds := if !isTurnFaceUp && effAb.cost.tap then #[o.id] else #[]
                   if g.canActivate p o ab (idx? := some idx) &&
                       candidateCosts.any (fun manaCost =>
                         if !g.costHasLifePayableSymbol p manaCost then
-                          g.canPayAbilityCostFromSources p o ab manaCost
+                          g.canPayAbilityCostFromSources p o effAb manaCost
                             (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)
                         else
-                          let baseLife := ab.cost.payLife
+                          let baseLife := effAb.cost.payLife
                           let maxLife :=
                             match pl? with
                             | some pl =>
@@ -1899,7 +1901,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                             | none => 0
                           (g.manaCostLifeVariants p manaCost maxLife).any fun (lifePaid, mc) =>
                             (lifePaid == 0 || g.canPayLife p (baseLife + lifePaid)) &&
-                              g.canPayAbilityCostFromSources p o ab mc
+                              g.canPayAbilityCostFromSources p o effAb mc
                                 (isTurnFaceUp := isTurnFaceUp) (excludeIds := excludeIds)) then
                     return true
                 return false)

@@ -112,26 +112,32 @@ def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := 
                 EvalExpr.evalObjectPred g env (.live o) sc.pred
         | _ => false)
 
+/-- Whether `p` currently has an active optional `{0}` alternative-cost permission for the
+first equip ability they activate this turn (e.g. *Forge Anew*, *Kíli the Resourceful*). -/
+def hasFirstEquipFree (g : Game) (p : PlayerId) (ab : ActivatedAbility)
+    (source : Option GameObject := none) : Bool :=
+  ab.isEquip && !ab.isReconfigure && g.loggedEquipActivations p == 0 &&
+    g.battlefieldAndEmblems.any (fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+      (g.staticAbilities o).any fun sab =>
+        match sab with
+        | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1) yourTurnOnly) .alternativeFree =>
+          EvalExpr.matchesPlayerFilter g env act p &&
+            (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+            cond?.all (EvalExpr.evalCondition g env) &&
+            source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
+        | _ => false)
+
 def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (source : Option GameObject := none) (chosenX : Option Nat := none)
-    (targets : Array Target := #[]) (extraIncrease : Nat := 0) : ManaCost :=
+    (targets : Array Target := #[]) (extraIncrease : Nat := 0)
+    (useFirstEquipFree : Bool := true) : ManaCost :=
   let withX (cost : ManaCost) : ManaCost :=
     match chosenX with
     | some x => cost.substituteX x
     | none => cost
-  let firstEquipFree :=
-    ab.isEquip && g.loggedEquipActivations p == 0 &&
-      g.battlefieldAndEmblems.any (fun o =>
-        let srcCtrl := (g.controllerOf o).getD o.owner
-        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-        (g.staticAbilities o).any fun sab =>
-          match sab with
-          | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1) yourTurnOnly) .alternativeFree =>
-            EvalExpr.matchesPlayerFilter g env act p &&
-              (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
-              cond?.all (EvalExpr.evalCondition g env) &&
-              source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
-          | _ => false)
+  let firstEquipFree := useFirstEquipFree && g.hasFirstEquipFree p ab source
   let firstPowerUpFree :=
     ab.isPowerUp && g.powerUpActivationsThisTurn p == 0 &&
       g.battlefieldAndEmblems.any (fun o =>
@@ -158,7 +164,7 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
               | none => true
               | some t => ab.tag? == some t ||
                   (match t with
-                    | .equip _ => ab.isEquip
+                    | .equip _ => ab.isEquip && !ab.isReconfigure
                     | .reinforce _ => ab.isReinforce
                     | .exhaust => ab.isExhaust
                     | _ => false)
@@ -820,7 +826,18 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
         throw s!"{oname}'s ability can be activated only once"
   match ab.timing with
   | .sorcery =>
-    if !g.asSorcery? p then
+    let equipAsInstant :=
+      ab.isEquip && !ab.isReconfigure &&
+        g.battlefieldAndEmblems.any fun src =>
+          let srcCtrl := g.you src
+          (g.staticAbilities src).any fun sa =>
+            sa.anyRule fun cond? r =>
+              cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+                match r with
+                | .play (.activateEquipAsInstant who) =>
+                  (EvalExpr.evalPlayerFilter g { controller := srcCtrl, sourceId := some src.id } who).contains p
+                | _ => false
+    if !g.asSorcery? p && !equipAsInstant then
       throw s!"{oname}'s ability can be activated only as a sorcery"
   | .loyalty =>
     if isMana && !g.asSorcery? p then

@@ -177,8 +177,11 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
           return some { targets := .none, body := .chooseModes { baseSpec with modes } }
       let some baseSpec0 := parseModalHeader? modalHdr modeTexts.length | return none
       let baseSpec : ModalSpec :=
-        match splitFirstUnquotedCI? (cleanClause modalHdr) "choose one that hasn't been chosen and " with
-        | some (_, alwaysRaw0) =>
+        let alwaysTail? : Option String :=
+          (splitFirstUnquotedCI? (cleanClause modalHdr) "choose one that hasn't been chosen and ").map Prod.snd
+          |>.orElse fun _ => (splitFirstUnquotedCI? (cleanClause modalHdr) "choose one and ").map Prod.snd
+        match alwaysTail? with
+        | some alwaysRaw0 =>
           let alwaysRaw := (alwaysRaw0.replace "—" "").trimAscii.copy
           if alwaysRaw.isEmpty then baseSpec0
           else
@@ -209,7 +212,12 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
       let pref := cleanClause prefRaw
       let prefSl := LowerSlice.of pref
       if let some mayBody0 := prefSl.dropPrefixLow? "you may " then
-        let (mayBody, maxTimes, parsedCost?) := parseMayUpToCost opts.cardName mayBody0
+        let mb0Low := lower (cleanClause mayBody0)
+        let isTriggerSubjectSac := opts.isTrigger && !opts.isSelfTrigger &&
+          (mb0Low == "sacrifice it" || mb0Low == "sacrifice that creature" || mb0Low == "sacrifice that permanent")
+        let (mayBody, maxTimes, parsedCost?) :=
+          if isTriggerSubjectSac then (mayBody0, 1, none)
+          else parseMayUpToCost opts.cardName mayBody0
         if let some cost0 := parsedCost? then
           return some { targets := .none, body := .optional .you (some cost0) (mkReflexiveWhenYouDo modalEff) .noop maxTimes }
         let baseCtx : DiscourseCtx := {

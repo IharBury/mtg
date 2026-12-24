@@ -266,6 +266,8 @@ inductive TriggerPattern where
   | becomesUntapped (subject : ObjectPred) (duringYourUntapStep : Bool := false)
   /-- A matching permanent phases out (CR 603.10b / 702.26). -/
   | phasesOut (subject : ObjectPred)
+  /-- A matching permanent phases in (CR 702.26, e.g. King of the Oathbreakers). -/
+  | phasesIn (subject : ObjectPred)
   /-- An attachment becomes unattached (CR 603.10c). -/
   | becomesUnattached (attachment : ObjectPred) (fromHost : ObjectPred := .anyObject)
   /-- An attachment becomes attached to a matching permanent (CR 701.3 / 303.4, e.g. Assimilation Aegis,
@@ -629,6 +631,7 @@ def label : TriggerPattern → String
   | .mentors _ _ => "mentor trigger"
   | .mutates _ => "mutate trigger"
   | .phasesOut _ => "phases-out trigger"
+  | .phasesIn _ => "phases-in trigger"
   | .becomesDesignation _ (.classLevel n) _ => s!"level-{n} trigger"
   | .becomesDesignation _ .monstrous _ => "becomes-monstrous trigger"
   | .becomesDesignation _ .renowned _ => "becomes-renowned trigger"

@@ -44,6 +44,7 @@ def remapProposalPlayPerm (ro : ObjectId → ObjectId) (p : PlayPermission) : Pl
   { p with
     prepareSource := p.prepareSource.map ro
     onceSourceId? := p.onceSourceId?.map ro
+    dealDamageSourceId? := p.dealDamageSourceId?.map ro
     requireCondition? := p.requireCondition?.map fun (c, sid?) => (c, sid?.map ro) }
 
 def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
@@ -143,6 +144,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
   | .stunCounterUntap oid => .stunCounterUntap (ro oid)
+  | .untapStepRemoveCounterInstead oid srcTs occ k => .untapStepRemoveCounterInstead (ro oid) srcTs occ k
   | .dredgeDraw p cid n => .dredgeDraw p (ro cid) n
   | .redirectDamageToPermanent fr oid p fo? rem? => .redirectDamageToPermanent fr (ro oid) p (fo?.map ro) rem?
   | .replaceDamageWithCounters oid k => .replaceDamageWithCounters (ro oid) k
@@ -297,6 +299,7 @@ def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
   | .endStepSacrifice oid => .endStepSacrifice (ro oid)
   | .cleanupSacrifice oid => .cleanupSacrifice (ro oid)
   | .endStepSacrificeUnless oid cond => .endStepSacrificeUnless (ro oid) cond
+  | .endStepExileUnless oid cond srcId? => .endStepExileUnless (ro oid) cond (srcId?.map ro)
   | .endOfCombatExile oid => .endOfCombatExile (ro oid)
   | .endOfCombatSacrifice oid => .endOfCombatSacrifice (ro oid)
   | .endStepGraveReturn oid c => .endStepGraveReturn (ro oid) c

@@ -2111,9 +2111,13 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
         | none => (srcStr0, false)
       if let some srcObj := parseObjectExpr? srcStr then
         return some #[.continuous cond? scope (.copyActivatedFromExpr srcObj onceEachTurn)]
-  if let some (subjStr, srcStr) := (normSl.splitFirstLow? " has all activated abilities of ").orElse
+  if let some (subjStr, srcStr0) := (normSl.splitFirstLow? " has all activated abilities of ").orElse
       (fun _ => normSl.splitFirstLow? " have all activated abilities of ") then
     if let some scope := parseStaticScope? subjStr cardName then
+      let (srcStr, exclMana) :=
+        match dropSuffixCI? srcStr0 " except mana abilities" with
+        | some pre => (pre, true)
+        | none => (srcStr0, false)
       let srcClean := (dropPrefixCI? srcStr "all ").getD srcStr
       let srcLow := lower srcClean
       if srcLow == "the exiled card" || srcLow == "the exiled cards" ||
@@ -2121,9 +2125,9 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
           srcLow == "card exiled with this permanent" || srcLow == "card exiled with this artifact" ||
           srcLow == "cards exiled with it" || srcLow == "the card exiled with this permanent" ||
           srcLow == "the card exiled with this artifact" then
-        return some #[.continuous cond? scope (.copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource })]
+        return some #[.continuous cond? scope (.copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } false false exclMana)]
       if let some np := parseNounPhrase srcClean then
-        return some #[.continuous none scope (.copyActivatedFrom np.filter)]
+        return some #[.continuous none scope (.copyActivatedFrom np.filter false false exclMana)]
 
   -- 3h5. Graveyard encore-equal-mana-value grant (`"Each outlaw creature card in your graveyard has encore {X}, where X is its mana value."`, `Graywater's Fixer`)
   if let some (scopeStr, afterEnc) := (b1Sl.splitFirstLow? " has encore {x}" false).orElse
@@ -2526,8 +2530,10 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       return some #[.continuous (some dupCond) StaticAbility.scopeSelf (.copyLinkedCreatureStatsAndTypes keepSubs)]
   if let some extraRest := normSl.dropPrefixLow? "if one or more tokens would be created under your control, those tokens plus " then
     if let some tokStr0 := dropSuffixCI? extraRest " are created instead" then
-      let tokStr := ((dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0
-      if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr (fun c _ => some (.this, c)) then
+      let tokStr1 := ((dropPrefixCI? tokStr0 "an additional ").orElse fun _ =>
+        (dropPrefixCI? tokStr0 "a additional ").orElse fun _ =>
+        (dropPrefixCI? tokStr0 "an ").orElse fun _ => dropPrefixCI? tokStr0 "a ") |>.getD tokStr0
+      if let some (tokSpec, _, _) := parseTokenDesc? qp { cardName } tokStr1 (fun c _ => some (.this, c)) then
         return some #[.replacement none (.extraTokenWith .you .anyObject tokSpec 1 (perEvent := true))]
   if let some oneMoreRest := normSl.dropPrefixLow? "if one or more " then
     if let some (fromStr, afterPlus) := splitFirstUnquotedCI? oneMoreRest " tokens would be created under your control, those tokens plus an additional " then

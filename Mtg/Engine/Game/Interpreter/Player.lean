@@ -3675,7 +3675,8 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       if learnQueue.isEmpty then (g, some { succeeded := false }, #[])
       else (g, none, #[.ext (.learnStep learnQueue 0 0 0 false cause none)])
   | .temptWithRing whoExpr =>
-    ((EvalExpr.evalPlayer g env whoExpr).foldl (fun g p => g.temptWithTheRing p) g, none, #[])
+    let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    (g.stepTemptWithRingPlayers pids, none, #[])
   | .explore objsExpr timesExpr =>
     execPlayerExplore g env ctx objsExpr timesExpr cause
   | .amass whoExpr subtype amtExpr =>
@@ -4422,6 +4423,55 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
     (g.stepSecretBinaryChoiceDamage ctx.controller ctx.sourceId
       optA optB dmgAllA dmgAllB dmgMixedA opps #[] cause, none, #[])
+  | .noteUnusedCreatureType srcExpr =>
+    if !g.stillInGame ctx.controller then
+      (g, some { succeeded := false }, #[])
+    else
+      -- Read noted types from the live permanent on the battlefield, falling back to LKI
+      -- (`lastKnownBefore?` / `sourceSnapshot`) plus any types noted on `noteSourceId?`
+      -- in `g.events` after the Saga already left the battlefield.
+      let liveSrc? :=
+        ((resolveLiveObjects g env srcExpr).filter GameObject.isOnBattlefield)[0]?.orElse
+          (fun _ => ctx.sourceId.bind g.findLiveSourceObject?)
+      let noteSourceId? : Option ObjectId :=
+        (liveSrc?.map (·.id)).orElse (fun _ => ctx.sourceId)
+      let baseNoted : Array CardSubtype :=
+        match liveSrc? with
+        | some src => src.status.notedCreatureTypes
+        | none =>
+          match (ctx.sourceId.bind g.lastKnownBefore?).orElse (fun _ => env.sourceSnapshot) with
+          | some eo => eo.notedCreatureTypes
+          | none => #[]
+      let noted : Array CardSubtype :=
+        match noteSourceId? with
+        | none => baseNoted
+        | some sid =>
+          if liveSrc?.isSome then baseNoted
+          else
+            (g.departedNotedCreatureTypes sid).foldl (fun acc sub =>
+              if acc.contains sub then acc else acc.push sub) baseNoted
+      let avail := CardSubtype.allCreatureSubtypes.filter (!noted.contains ·)
+      if avail.isEmpty then
+        (g, some { succeeded := false }, #[])
+      else
+        (g.beginResolutionChoice ctx.controller
+          (.chooseOption (.subtype avail true
+            "note a creature type that hasn't been noted for this Saga" false none noteSourceId?))
+          s!"{g.playerName ctx.controller} notes an unnoted creature type",
+         none, #[])
+  | .opponentGuessesTopCardKind whoExpr =>
+    let owner := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    if !g.stillInGame owner then
+      (g, some { succeeded := false }, #[])
+    else
+      let opps := g.apnapOrder.filter (g.isLivingOpponentOf owner)
+      if opps.isEmpty then
+        (g, some { succeeded := false }, #[])
+      else
+        (g.beginResolutionChoice owner
+          (.chooseOption (.gollumChooseKind owner opps))
+          s!"{g.playerName owner} chooses land (0) or nonland (1)",
+         none, #[])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .flipCoinForEach .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

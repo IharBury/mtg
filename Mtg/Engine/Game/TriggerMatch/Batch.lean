@@ -757,7 +757,9 @@ def markBlocked (g : Game) (id : ObjectId) (blockers : Array ObjectId := #[])
   match g.findObject? id with
   | some o =>
     let snap := { g.snapshot o with blocked := true }
-    g.record (GameEvent.becameBlocked g.turnNumber snap blockers (cause := cause))
+    let blkSnaps := blockers.filterMap fun bid => (g.findObject? bid).map g.snapshot
+    g.record (GameEvent.becameBlocked g.turnNumber snap blockers (cause := cause)
+      (blockerSnapshots := blkSnaps))
   | none => g
 
 /-- Record that combat damage was dealt to `p`. -/

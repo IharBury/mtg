@@ -240,7 +240,7 @@ private theorem forIn_list_foldl_id_af {α β : Type} (xs : List α) (init : β)
 iff `batch` contains at least one `.rules (.combat (.becameBlocked _ _))` event. -/
 theorem batchEventMask_ofBatch_hasBecameBlocked_iff_af (batch : Array GameEvent) (hcl : Bool) :
     (BatchEventMask.ofBatch batch hcl).hasBecameBlocked = true ↔
-      ∃ e ∈ batch, ∃ eo blks, e.change = .rules (.combat (.becameBlocked eo blks)) :=
+      ∃ e ∈ batch, ∃ eo blks blkSnaps, e.change = .rules (.combat (.becameBlocked eo blks blkSnaps)) :=
   TriggerCombatShared.batchEventMask_ofBatch_hasBecameBlocked_iff batch hcl
 
 private theorem array_singleton_contains_objId_af (a b : ObjectId) :
@@ -293,7 +293,7 @@ theorem matchAtomicPattern_afflict_eq_matchCombatPattern (pre : GameSnapshot) (p
 private def afflictBecomesBlockedHitAt (post : Game) (src : GameObject) (eIdx : Nat) (e : GameEvent) :
     Option TriggerMatchPayload :=
   match e.change with
-  | .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
+  | .rules (.combat (.becameBlocked attackerSnap blockerIds _)) =>
     if blockerIds.size ≥ 1 then
       let a := findTriggerEventObj post attackerSnap
       if src.id == a.id then
@@ -338,14 +338,14 @@ private theorem matchCombatPattern_afflict_eq_foldl (post : Game)
         cases r with
         | combat c =>
           cases c with
-          | becameBlocked attackerSnap blockerIds =>
+          | becameBlocked attackerSnap blockerIds _ =>
             dsimp only
             by_cases hsz : blockerIds.size ≥ 1
             · simp only [hsz, ↓reduceIte,
                 evalTriggerPred_afflict_sameAs_this (triggerSubject? := none) (matchCtx? := matchCtx?)]
               cases (src.id == (findTriggerEventObj post attackerSnap).id) <;> rfl
             · simp only [hsz, ↓reduceIte]
-          | addedBlockers _ _ _ _ => rfl
+          | addedBlockers _ _ _ _ _ => rfl
           | _ => rfl
         | _ => rfl
 
@@ -450,7 +450,7 @@ batch whose event is NOT `.rules (.combat (.becameBlocked _ _))` (including `att
 theorem matchCombatPattern_afflict_singleton_non_becameBlocked (post : Game)
     (e : GameEvent) (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
     (countIntoLk : Bool := false) (matchCtx? : Option TriggerMatchCtx := none)
-    (hnot : ∀ eo blks, e.change ≠ .rules (.combat (.becameBlocked eo blks))) :
+    (hnot : ∀ eo blks blkSnaps, e.change ≠ .rules (.combat (.becameBlocked eo blks blkSnaps))) :
     matchCombatPattern post #[e] src srcCtrl grouping
         (.becomesBlocked (.sameAs .this)) countIntoLk matchCtx? = #[] := by
   rw [matchCombatPattern_afflict_eq_foldl]
@@ -464,7 +464,7 @@ theorem matchCombatPattern_afflict_singleton_non_becameBlocked (post : Game)
     cases r with
     | combat c =>
       cases c with
-      | becameBlocked eo blks => exact absurd hch (hnot eo blks)
+      | becameBlocked eo blks blkSnaps => exact absurd hch (hnot eo blks blkSnaps)
       | _ => rfl
     | _ => rfl
 
@@ -479,7 +479,7 @@ theorem matchCombatPattern_afflict_batch_size (post : Game) (batch : Array GameE
         (.becomesBlocked (.sameAs .this)) countIntoLk matchCtx?).size =
       (batch.filter fun e =>
         match e.change with
-        | .rules (.combat (.becameBlocked eo blks)) =>
+        | .rules (.combat (.becameBlocked eo blks _)) =>
           decide (blks.size ≥ 1) && (src.id == (findTriggerEventObj post eo).id)
         | _ => false).size := by
   rw [matchCombatPattern_afflict_eq_foldl]
@@ -491,7 +491,7 @@ theorem matchCombatPattern_afflict_batch_size (post : Game) (batch : Array GameE
           | none => hits) acc).size =
         acc.size + ((batch.toList.drop start).filter fun e =>
           match e.change with
-          | .rules (.combat (.becameBlocked eo blks)) =>
+          | .rules (.combat (.becameBlocked eo blks _)) =>
             decide (blks.size ≥ 1) && (src.id == (findTriggerEventObj post eo).id)
           | _ => false).length := by
     intro k
@@ -522,7 +522,7 @@ theorem matchCombatPattern_afflict_batch_size (post : Game) (batch : Array GameE
         cases r with
         | combat c =>
           cases c with
-          | becameBlocked eo blks =>
+          | becameBlocked eo blks _ =>
             dsimp only
             by_cases hsz : blks.size ≥ 1
             · by_cases hb : (src.id == (findTriggerEventObj post eo).id) = true

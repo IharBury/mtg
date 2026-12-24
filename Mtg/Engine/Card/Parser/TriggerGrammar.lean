@@ -442,6 +442,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" explore", fun p => TriggerPattern.explores p none),
       (" phases out", fun p => TriggerPattern.phasesOut p),
       (" phase out", fun p => TriggerPattern.phasesOut p),
+      (" phases in", fun p => TriggerPattern.phasesIn p),
+      (" phase in", fun p => TriggerPattern.phasesIn p),
       (" becomes unattached", fun p => TriggerPattern.becomesUnattached p)
     ] do
     if let some subjStr := sl.dropSuffixLow? sfx then

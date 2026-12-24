@@ -1569,6 +1569,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .lookAtOpponentsFaceDown w =>
     if w == .you then fin "you may look at face-down creatures your opponents control any time"
     else fin s!"{ruleModPlayerRef ctx targets anaphor0 w} may look at face-down creatures their opponents control any time"
+  | .activateEquipAsInstant w =>
+    if w == .you then fin "you may activate equip abilities any time you could cast an instant"
+    else fin s!"{ruleModPlayerRef ctx targets anaphor0 w} may activate equip abilities any time they could cast an instant"
   | .mayRevealOpeningHandUpkeepLook lookCount keepTopCount =>
     let keepS := if keepTopCount == 1 then "one" else englishNumber keepTopCount
     fin s!"you may reveal this card from your opening hand. If you do, at the beginning of your first upkeep, look at the top {englishNumber lookCount} cards of your library. You may put {keepS} of those cards back on top of your library. Exile the rest"
@@ -1858,6 +1861,15 @@ def activationTagWord : ActivationMechanicTag → String
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let dS := toOracleStr pred { ctx with plural := false, capitalize := false }
         fin s!"if {indefinite dS} {dS} being dealt damage causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
+      | some (.permanentEnteredOrLeft pred) =>
+        let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
+        let pPhrase :=
+          match pred with
+          | .any #[.hasSupertype .legendary, .hasType .artifact] => "a legendary permanent or an artifact"
+          | _ =>
+            let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+            s!"{indefinite pS} {pS}"
+        fin s!"if {pPhrase} entering or leaving the battlefield causes a triggered ability of {indefinite noun} {noun}{embS} to trigger, that ability triggers an additional time"
       | some ev =>
         let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
         let evS := toOracleStr (Condition.turnHistory (.eventOccurredThisTurn .you ev)) { ctx with capitalize := false }
@@ -2678,6 +2690,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       wrapCostModCond ctx cond? s!"Equip abilities you activate cost \{{n.toNat}} less to activate."
   | some (.equip _), none, some 1, false, .alternativeFree =>
     wrapCostModCond ctx cond? "You may pay {0} rather than pay the equip cost of the first equip ability you activate each turn."
+  | some (.equip _), none, some 1, true, .alternativeFree =>
+    wrapCostModCond ctx cond? "You may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns."
   | some .powerUp, none, some 1, true, .alternativeFree =>
     wrapCostModCond ctx cond? "You may pay {0} rather than pay the power-up cost of the first power-up ability you activate during each of your turns."
   | some .powerUp, none, none, false, .reduceGeneric (.const n) =>

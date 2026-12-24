@@ -927,6 +927,26 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           candidates := liveCands
           action := .chooseNextExplorer livePool cause }))
       else (g, pending)
+  | .chooseRingBearer rem =>
+    let liveRem := rem.filter fun pl => pl != p && g.stillInGame pl
+    if q == p || !g.stillInGame q then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      let g := g.withFreshScope fun g =>
+        (clearPendingLocal g).stepTemptWithRingPlayers liveRem
+      (g, g.pending)
+    else
+      let liveCands := (g.ringBearerChoices q).map (·.id)
+      if liveCands.size ≤ 1 then
+        let g := if clearProp.isEmpty then g else g.changes clearProp
+        let g := g.withFreshScope fun g =>
+          ((clearPendingLocal g).temptWithTheRing q liveCands[0]?).stepTemptWithRingPlayers liveRem
+        (g, g.pending)
+      else if liveCands != spec.candidates || liveRem != rem then
+        (g, .resolutionChoice q (.chooseObjects {
+          spec with
+          candidates := liveCands
+          action := .chooseRingBearer liveRem }))
+      else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseObjectsDefault (g : Game) (p q : PlayerId)
@@ -1001,7 +1021,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .amassArmy .. | .keepDestroyRest | .attachEquipment ..
   | .sacrificeOne .. | .chooseBolsterTarget .. | .chooseParty ..
   | .eachPlayerMayPutCounters .. | .eachPlayerChooseExile .. | .eachExilesCardOrPermanent .. | .finishSearch ..
-  | .chooseNextExplorer .. =>
+  | .chooseNextExplorer .. | .chooseRingBearer .. =>
     redirectChooseObjectsSpecialB g p q pending clearProp spec
   | _ =>
     redirectChooseObjectsDefault g p q pending clearProp spec
@@ -1102,7 +1122,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
               kinds.filter fun k => o.status.counterCount k > 0
             | .putChoice _ =>
               kinds
-            | .moveCountersTo destId kind _ _ _ _ _ =>
+            | .moveCountersTo destId kind _ _ _ _ _ _ _ =>
               if (g.findObject? destId).any (·.isOnBattlefield) && o.status.counterCount kind > 0 then
                 kinds.filter (· == kind)
               else #[]
@@ -1485,7 +1505,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     else if liveOpps != opps then
       (g, .resolutionChoice q (.chooseOption (.siegeProtector battleId liveOpps cause)))
     else (g, pending)
-  | .mutateCost .. =>
+  | .mutateCost .. | .equipFreeAlt .. =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
@@ -1536,6 +1556,29 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .extraSurveil player _ _ _ =>
     if q == p || player == p then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
+  | .gollumChooseKind owner opps =>
+    if q == p || owner == p then declineAndClearLocal g p q clearProp none
+    else
+      let opps' := opps.filter (· != p)
+      if opps'.isEmpty then declineAndClearLocal g p q clearProp none
+      else if opps' != opps then
+        (g, .resolutionChoice q (.chooseOption (.gollumChooseKind owner opps')))
+      else (g, pending)
+  | .gollumChooseOpponent owner chosenIsLand opps =>
+    if q == p || owner == p then declineAndClearLocal g p q clearProp none
+    else
+      let opps' := opps.filter (fun o => o != p && g.stillInGame o)
+      match opps'.toList with
+      | [] => declineAndClearLocal g p q clearProp none
+      | [opp] =>
+        (g, .resolutionChoice opp (.chooseOption (.gollumOppGuess owner chosenIsLand)))
+      | _ =>
+        if opps' != opps then
+          (g, .resolutionChoice q (.chooseOption (.gollumChooseOpponent owner chosenIsLand opps')))
+        else (g, pending)
+  | .gollumOppGuess owner _ =>
+    if q == p || owner == p then declineAndClearLocal g p q clearProp none
+    else (g, pending)
   | _ => (g, pending)
 
 @[noinline] private def redirectChooseOptionAfterLeave (g : Game) (p q : PlayerId)
@@ -1560,7 +1603,8 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .emergeCost .. | .madnessCost .. | .spliceCards .. | .siegeProtector ..
   | .mutateCost .. | .mutateOverOrUnder ..
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer ..
-  | .secretBinaryChoiceDamage .. | .extraSurveil .. =>
+  | .secretBinaryChoiceDamage .. | .extraSurveil ..
+  | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. | .equipFreeAlt .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
 @[noinline] private def redirectCastDuringResolutionAfterLeave (g : Game) (p q : PlayerId)

@@ -401,6 +401,8 @@ inductive WorkStep where
   | untapPermanent (targetId : ObjectId) (duringUntapStep : Bool := false)
       (logUntap : Bool := true) (cause : Option EventCause := none)
   | untapStepPermanents (ids : Array ObjectId)
+  | untapStepContinueObject (targetId : ObjectId) (applied : Array ReplacementId)
+      (cause : EventCause) (restIds : Array ObjectId)
   | addLoreAfterDrawStep (sagaIds : Array ObjectId)
   | copyNontokenCreatures (controller : PlayerId) (snapshots : Array CardDef)
       (cause : Option EventCause)

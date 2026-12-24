@@ -712,8 +712,9 @@ def commitDeclaredBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     for attackerId in blockedAttackers do
       if let some a := g.findObject? attackerId then
         let bs := (liveAssignments.filter (·.2 == attackerId)).map (·.1)
+        let blkSnaps := bs.filterMap fun bid => (g.findObject? bid).map g.snapshot
         g := g.record (GameEvent.becameBlocked g.turnNumber { (g.snapshot a) with blocked := true } bs
-          (cause := some (.turnBased .declareBlockers)))
+          (cause := some (.turnBased .declareBlockers)) (blockerSnapshots := blkSnaps))
     if rest.isEmpty then
       for o in g.battlefield do
         if o.status.attacking && !o.status.blocked then
@@ -773,8 +774,9 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     for attackerId in blockedAttackers do
       let some a := g.findObject? attackerId | throw "no such object"
       let bs := (assignments.filter (·.2 == attackerId)).map (·.1)
+      let blkSnaps := bs.filterMap fun bid => (g.findObject? bid).map g.snapshot
       g := g.record (GameEvent.becameBlocked g.turnNumber { (g.snapshot a) with blocked := true } bs
-        (cause := some (.turnBased .declareBlockers)))
+        (cause := some (.turnBased .declareBlockers)) (blockerSnapshots := blkSnaps))
     -- CR 509.1b / 702.111 / 805.10d / 810.7: enforce both `minBlockersRequired`
     -- and `maxBlockersAllowed` (`g.legalBlockerCount`) on the combined declaration.
     for o in g.battlefield do

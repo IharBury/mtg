@@ -548,7 +548,9 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
             let _ := c2
             return some (.takeMatching (stripCardKindPred rawPred) cnt d2 m2 true false none (some (stripCardKindPred spPred, sd, sm)), c3)
           | _, _ => pure ()
-    if let some (whatPart, putPart) := pSplitFirstCI? r " from among them and put " then
+    if let some (whatPart, putPart) :=
+        (pSplitFirstCI? r " from among them and put ").orElse
+          (fun _ => pSplitFirstCI? r " from among those cards and put ") then
       revTaken := true
       let destPart :=
         (pDropPrefixCI? putPart "the revealed cards ").orElse

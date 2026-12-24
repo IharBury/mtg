@@ -506,10 +506,153 @@ def clearProposalScopesFuel (g : Game) : Nat → Game
       clearProposalScopesFuel (g.change .clearProposalScope) fuel
     else g
 
+/-- Collect all CR 616.1 replacement effects applicable to untapping `o` during the active
+player's untap step: stun counters (CR 122.1d) and each separate instance of
+`.untapStepRemoveCounterInstead .self k` (*Bewitching Leechcraft*, CR 614.1a) when `isOwn`. -/
+def untapStepReplacementSpecs (g : Game) (o : GameObject) (isOwn : Bool) : Array ReplacementSpec := Id.run do
+  let ap := g.activePlayer
+  let ctrl := g.controllerOf o
+  let affected := ctrl.getD o.owner
+  let mut s : Array ReplacementSpec := #[]
+  if o.status.stun > 0 then
+    s := s.push {
+      id := { kind := .stunCounterUntap, object := some o.id }
+      source := some o.id
+      controller := ctrl
+      affectedPlayer := affected
+      kind := .stunCounterUntap o.id
+    }
+    for (_, eff) in g.activeEffects do
+      match eff with
+      | .replacement spec d =>
+        if g.durationActive d then
+          match spec.kind with
+          | .stunCounterUntap tid =>
+            if tid == o.id then
+              s := s.push { spec with affectedPlayer := affected }
+          | _ => pure ()
+      | _ => pure ()
+  if isOwn then
+    for (ab, abTs) in g.staticAbilitiesWithTs o do
+      match ab with
+      | .replacement cond? sp =>
+        if cond?.all (fun c => g.evalStaticCondFull o ap c) then
+          for r in sp.flatten do
+            match r with
+            | .untapStepRemoveCounterInstead .self k =>
+              let occ := s.foldl (fun n prev =>
+                match prev.kind with
+                | .untapStepRemoveCounterInstead _ ts' _ k' =>
+                  if ts' == abTs && k' == k then n + 1 else n
+                | _ => n) 0
+              s := s.push {
+                id := { kind := .untapStepRemoveCounterInstead abTs occ k, object := some o.id }
+                source := some o.id
+                controller := ctrl
+                affectedPlayer := affected
+                kind := .untapStepRemoveCounterInstead o.id abTs occ k
+              }
+            | _ => pure ()
+      | _ => pure ()
+  return s
+
+/-- Run the CR 616.1 untap-step replacement loop for a single permanent `targetId`
+(handling competing stun-counter and *Bewitching Leechcraft* replacements and preserving
+`applied` instance IDs across `Pending.chooseReplacement` and `sbaPaused` pauses).
+Returns `(g', true)` when processing `targetId` is complete so the caller should proceed
+to `restIds`, or `(g', false)` when paused (resume work has already been chained). -/
+def untapStepContinueObjectStep (g : Game) (targetId : ObjectId)
+    (applied : Array ReplacementId) (cause : EventCause) (restIds : Array ObjectId) :
+    Nat → Game × Bool
+  | 0 =>
+    -- Never drop the remaining untap / replacements on fuel exhaustion: resume on the
+    -- trampoline with `applied` preserved and a freshly computed candidate-derived bound.
+    (g.chainWork (.untapStepContinueObject targetId applied cause restIds), false)
+  | fuel + 1 =>
+    if g.sbaPaused then
+      (g.chainWork (.untapStepContinueObject targetId applied cause restIds), false)
+    else
+      let ap := g.activePlayer
+      match g.findObject? targetId with
+      | none => (g, true)
+      | some o =>
+        if !o.isOnBattlefield || !o.status.tapped || g.hostCantBecomeUntapped o then
+          (g, true)
+        else
+          let untapEv := GameEvent.untapped g.turnNumber (g.snapshot o) (cause := cause)
+          if !untapEv.watches .wouldUntap then
+            (g, true)
+          else
+            let isOwn := g.controlledBy o ap
+            let ctrl := g.controllerOf o
+            let specs := g.untapStepReplacementSpecs o isOwn
+            let pairs := specs.map fun s => ((ReplacementOrPrevention.replacement s).toCandidate, s)
+            let res :=
+              g.runReplacementLoopPure (none, cause)
+                (fun _ => pairs)
+                (fun _ chosen spec =>
+                  (some spec,
+                    (g.wrapReplacedCause chosen.id (some cause) ctrl
+                      (defaultCause := .turnBased .untapAll)).getD cause))
+                (applied := applied)
+                (maxSteps := 1)
+            match res.choice? with
+            | some (chooser, choices) =>
+              (g.promptChooseReplacement chooser choices
+                (.untapStepContinueObject targetId applied cause restIds), false)
+            | none =>
+              let newApplied := res.applied.extract applied.size res.applied.size
+              let g := g.consumeReplacementOrder newApplied
+              match res.state.1 with
+              | some chosenSpec =>
+                let cause' := res.state.2
+                match chosenSpec.kind with
+                | .stunCounterUntap _ =>
+                  let oName := g.name o
+                  if g.cantRemoveCounterFrom o .stun then
+                    (g.logMsg s!"{oName}'s stun counter can't be removed; it remains tapped", true)
+                  else
+                    let g := g.logMsg s!"A stun counter is removed from {oName} instead of untapping it"
+                    let g := g.recordRemoveCounters o.id .stun 1 (byPlayer := some ap)
+                      (cause := some cause')
+                    if g.sbaPaused then
+                      (g.chainWork (.untapStepPermanents restIds), false)
+                    else
+                      (g, true)
+                | .untapStepRemoveCounterInstead _ _ _ rk =>
+                  if o.status.counterCount rk > 0 && !g.cantRemoveCounterFrom o rk then
+                    let g := g.logMsg s!"A {rk.oracleName} counter is removed from {g.name o} during untap step"
+                    let g := g.recordRemoveCounters o.id rk 1 (byPlayer := some ap)
+                      (cause := some cause')
+                    -- CR 614.1a / 614.5: "If you do, untap it" produces a modified untap event
+                    -- that remaining unapplied untap replacements (e.g. a second Bewitching
+                    -- Leechcraft or a stun counter) can still replace, while `res.applied`
+                    -- prevents this instance from applying again.
+                    if g.sbaPaused then
+                      (g.chainWork (.untapStepContinueObject targetId res.applied cause' restIds), false)
+                    else
+                      untapStepContinueObjectStep g targetId res.applied cause' restIds fuel
+                  else
+                    -- No removable counter: the untap event is replaced with nothing and ceases
+                    -- to exist, so any remaining stun counter or second Leechcraft has no untap
+                    -- event left to replace.
+                    (g.logMsg s!"{g.name o} has no removable {rk.oracleName} counter and does not untap", true)
+                | _ => (g, true)
+              | none =>
+                let ctrlName := g.playerName ((g.controllerOf o).getD ap)
+                let g := g.logMsg s!"{ctrlName} untaps {g.name o}"
+                let preUntap := g
+                let g := g.record untapEv
+                let g := g.expireWhileTappedEffects o.id (cause := some cause) (preState? := some preUntap)
+                if g.sbaPaused then
+                  (g.chainWork (.untapStepPermanents restIds), false)
+                else
+                  (g, true)
+
 /-- Untap each remaining permanent in `ids` during the active player's untap step
-(CR 502.3), pausing on `Pending.chooseReplacement` (`WorkStep.untapStepPermanents`)
-when competing `.stunCounterUntap` replacement effects tie (CR 122.1d / 616.1) or
-when removing a stun counter opens a CR 800.4c pause. -/
+(CR 502.3), pausing on `Pending.chooseReplacement` (`WorkStep.untapStepContinueObject`)
+when competing untap-step replacement effects (stun counters, *Bewitching Leechcraft*)
+tie (CR 122.1d / 614.1a / 616.1) or when removing a counter opens a CR 800.4c pause. -/
 def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
   if g.sbaPaused then
     g.chainWork (.untapStepPermanents ids)
@@ -535,39 +678,24 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
           exertedForAp ||
           g.hostCantBecomeUntapped o
         if o.status.tapped && !skipUntap then
-          let untap := GameEvent.untapped g.turnNumber (g.snapshot o) (cause := baseCause)
-          -- CR 122.1d: a stun counter is removed instead of untapping via the CR 616.1 loop.
-          let (stunned, applied, cause', choice?) := g.replaceUntap o (cause := some baseCause)
-          match choice? with
-          | some (chooser, choices) =>
-            let rest := ids.extract i ids.size
-            g := g.promptChooseReplacement chooser choices (.untapStepPermanents rest)
-            return g
-          | none =>
-            g := g.consumeReplacementOrder applied
-            if stunned then
-              let oName := g.name o
-              if g.cantRemoveCounterFrom o .stun then
-                g := g.logMsg s!"{oName}'s stun counter can't be removed; it remains tapped"
-              else
-                g := g.logMsg s!"A stun counter is removed from {oName} instead of untapping it"
-                g := g.recordRemoveCounters o.id .stun 1 (byPlayer := some ap)
-                  (cause := some (cause'.getD baseCause))
-                if g.sbaPaused then
-                  let rest := ids.extract (i + 1) ids.size
-                  g := g.chainWork (.untapStepPermanents rest)
-                  return g
-            else
-              let ctrlName := (g.playerName ((g.controllerOf o).getD ap))
-              g := g.logMsg s!"{ctrlName} untaps {g.name o}"
-              if untap.watches .wouldUntap then
-                let preUntap := g
-                g := g.record untap
-                g := g.expireWhileTappedEffects o.id (cause := some baseCause) (preState? := some preUntap)
-                if g.sbaPaused then
-                  let rest := ids.extract (i + 1) ids.size
-                  g := g.chainWork (.untapStepPermanents rest)
-                  return g
+          let specs := g.untapStepReplacementSpecs o isOwn
+          if !specs.isEmpty then
+            let rest := ids.extract (i + 1) ids.size
+            let (g', done) := untapStepContinueObjectStep g o.id #[] baseCause rest (specs.size + 1)
+            g := g'
+            if !done then return g
+          else
+            let untapCur := GameEvent.untapped g.turnNumber (g.snapshot o) (cause := baseCause)
+            let ctrlName := g.playerName ((g.controllerOf o).getD ap)
+            g := g.logMsg s!"{ctrlName} untaps {g.name o}"
+            if untapCur.watches .wouldUntap then
+              let preUntap := g
+              g := g.record untapCur
+              g := g.expireWhileTappedEffects o.id (cause := some baseCause) (preState? := some preUntap)
+              if g.sbaPaused then
+                let rest := ids.extract (i + 1) ids.size
+                g := g.chainWork (.untapStepPermanents rest)
+                return g
     -- CR 701.43a: exert's skip-next-untap effect for `ap` expires at the end of `ap`'s untap step
     -- (even for creatures that were already untapped or changed controllers).
     for o in g.battlefield do
@@ -580,6 +708,18 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
         (g.findObject? oid).any (fun o => o.isOnBattlefield && g.controlledBy o ap)
       | _ => false) (some baseCause)
     return g
+
+/-- Resume the CR 616.1 untap-step replacement loop for `targetId` (e.g. after a
+`Pending.chooseReplacement` choice or an `sbaPaused` pause during counter removal),
+preserving `applied` instance IDs and continuing `untapStepPermanents restIds`. -/
+def untapStepContinueObject (g : Game) (targetId : ObjectId)
+    (applied : Array ReplacementId) (cause : EventCause) (restIds : Array ObjectId) : Game :=
+  let fuel :=
+    match g.findObject? targetId with
+    | some o => (g.untapStepReplacementSpecs o (g.controlledBy o g.activePlayer)).size + 1
+    | none => 1
+  let (g', done) := untapStepContinueObjectStep g targetId applied cause restIds fuel
+  if done then g'.untapStepPermanents restIds else g'
 
 def expireFinishedNextTurnPlayerControl (g : Game) : Game :=
   let cause := some (EventCause.turnBased .expireAtStepBegin)

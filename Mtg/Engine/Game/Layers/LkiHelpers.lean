@@ -268,6 +268,22 @@ def allLinkedObjectsOf (g : Game) (sid : ObjectId) : Array ObjectId :=
   | some src => src.linkedObjects
   | none => g.departedLinkedObjects sid
 
+/-- Reconstruct `notedCreatureTypes` recorded on source `sid` from `g.events`
+(CR 400.7 / 607), including types noted by resolving chapter abilities after the
+Saga has already left the battlefield (e.g. *Long List of the Ents*). -/
+def departedNotedCreatureTypes (g : Game) (sid : ObjectId) : Array CardSubtype :=
+  g.events.foldl (fun acc ev =>
+    match ev.change with
+    | .rules (.zone (.moved _ after ..)) =>
+      if after.id == some sid then #[] else acc
+    | .rules (.zone (.created after _)) =>
+      if after.id == some sid then #[] else acc
+    | .engine (.materializeObject obj _ _) =>
+      if obj.id == sid then obj.status.notedCreatureTypes else acc
+    | .engine (.object id (.addNotedCreatureType sub)) =>
+      if id == sid && !acc.contains sub then acc.push sub else acc
+    | _ => acc) #[]
+
 /-- Distinct opponents (including ones who later left the game) that `p` declared
 at least one attacker directly against this turn (Battlefront / CR 508.1 / 800.4i).
 Does not count opponents whose planeswalkers or battles were attacked instead of the player. -/
@@ -645,6 +661,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       goadedUntilNextTurnOf := eo.goadedUntilNextTurnOf
       chosenOdd := eo.chosenOdd
       chosenCreatureType := eo.chosenCreatureType
+      notedCreatureTypes := eo.notedCreatureTypes
       chosenColor := eo.chosenColor
       chosenName := eo.chosenName
       chosenCardType := eo.chosenCardType
@@ -850,6 +867,8 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
     let merged := subtypes.foldl (fun acc s =>
       if acc.contains s then acc else acc.push s) c.subtypes
     { c with subtypes := merged }
+  | .setSubtypes subtypes =>
+    { c with subtypes }
   | .replaceCreatureSubtypes subtypes =>
     let kept := c.subtypes.filter (!·.isCreatureType)
     let merged := subtypes.foldl (fun acc s =>

@@ -1243,14 +1243,17 @@ theorem evalLayer4NonBattlefield_faceDownMasked_not_historic (g : Game) (o : Gam
   simp only [hsubsEmpty]
   exact ⟨by simp, by simp, by simp⟩
 
-/-- CR 708.2a / CR 700.6: A face-down permanent on the battlefield (`o.isOnBattlefield = true`,
-`o.status.faceDown = true`, `o.status.faceDownForest = false`, `o.isLkiSnapshot = false`,
-`isBestowAura o = false`) with no pending Layer-4 continuous effects (`(g.evalLayer4Prepare o).pending = #[]`)
-is not historic, regardless of whether its printed front face is an artifact, legendary, or a Saga. -/
+/-- CR 708.2a / CR 700.6 / CR 701.54c: A face-down permanent on the battlefield
+(`o.isOnBattlefield = true`, `o.status.faceDown = true`, `o.status.faceDownForest = false`,
+`o.isLkiSnapshot = false`, `isBestowAura o = false`) that is not a legendary Ring-bearer
+(`g.isLegendaryRingBearer o = false`) and has no pending Layer-4 continuous effects
+(`(g.evalLayer4Prepare o).pending = #[]`) is not historic, regardless of whether its printed
+front face is an artifact, legendary, or a Saga. -/
 theorem evalLayer4Full_battlefield_faceDown_clean_not_historic (g : Game) (o : GameObject)
     (hlki : o.isLkiSnapshot = false) (hbf : o.isOnBattlefield = true)
     (hsd : o.status.faceDown = true) (hfor : o.status.faceDownForest = false)
     (hnb : isBestowAura o = false)
+    (hnotRb : g.isLegendaryRingBearer o = false)
     (hpend : (g.evalLayer4Prepare o none).pending = #[]) :
     (g.evalLayer4Full o).types.contains .artifact = false ∧
     (g.evalLayer4Full o).supertypes.contains .legendary = false ∧
@@ -1274,7 +1277,7 @@ theorem evalLayer4Full_battlefield_faceDown_clean_not_historic (g : Game) (o : G
     unfold fastBaseCard baseCard copiableValues
     simp [hsd, hfd, hfor]
   dsimp only
-  simp only [hfbc, hsd, Bool.true_or, ↓reduceIte, hnb, Bool.not_true, Bool.false_and,
+  simp only [hfbc, hsd, hnotRb, Bool.true_or, ↓reduceIte, hnb, Bool.not_true, Bool.false_and,
     Bool.false_eq_true, Array.foldl_empty]
   have hsubsEmpty :
       (if (if (none.getD g.layerSummary).hasText then g.evalLayer3 o else #[]).isEmpty

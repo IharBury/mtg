@@ -18,6 +18,22 @@ continuation helpers (`finishLibraryLook`, `surveilMoveLoop`,
 -/
 
 namespace Mtg.Engine
+
+/-- Format the non-free equip option of `OptionChoiceKind.equipFreeAlt`, combining the
+adjusted mana cost `normalCost` (incorporating any cost increases or reductions such as
+*Skyseer's Chariot* or *Éowyn, Lady of Rohan*) with any nonmana items from `printedCost`. -/
+def OptionChoiceKind.formatEquipCost (normalCost : ManaCost) (printedCost : CostSpec) : String :=
+  let nonManaItems := printedCost.items.filter fun | .mana _ => false | _ => true
+  if nonManaItems.isEmpty then
+    let displayMana := if normalCost.symbols.isEmpty then ManaCost.zero else normalCost
+    s!"{displayMana}"
+  else
+    let items :=
+      if normalCost.includesManaPayment || normalCost.containsX then
+        #[CostItem.mana normalCost] ++ nonManaItems
+      else nonManaItems
+    ({ items } : CostSpec).toNotation
+
 namespace Game
 
 /-- Exile each remaining graveyard card in `remainingIds` to pay Baron Helmut
@@ -2669,7 +2685,29 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
               else none
             | none => none
           | _, _ => none
-      if r ≤ 1 && needsX then
+      let equipFreeAltCosts? : Option (ManaCost × ManaCost × CostSpec) :=
+        if r == 0 && !prop.altCostAnnounced then
+          match prop.activation with
+          | some ab =>
+            let src := prop.sourceId.bind g.findObject?
+            if g.hasFirstEquipFree p ab src then
+              let normalCostRaw := g.activationManaCost p ab src (useFirstEquipFree := false)
+              let normalCost := if normalCostRaw.symbols.isEmpty then ManaCost.zero else normalCostRaw
+              let freeCostRaw := g.activationManaCost p ab src (useFirstEquipFree := true)
+              let freeCost := if freeCostRaw.symbols.isEmpty then ManaCost.zero else freeCostRaw
+              let hasNonManaCost := ab.cost.items.any fun | .mana _ => false | _ => true
+              if freeCost != normalCost || hasNonManaCost then
+                some (normalCost, freeCost, ab.cost)
+              else none
+            else none
+          | none => none
+        else none
+      if let some (normalCost, freeCost, printedCost) := equipFreeAltCosts? then
+        let printedStr := OptionChoiceKind.formatEquipCost normalCost printedCost
+        openProposalWindowPrompt g prop? beginCastingLog?
+          (.resolutionChoice p (.chooseOption (.equipFreeAlt normalCost freeCost printedCost)))
+          s!"{pName} may pay {freeCost} (mode 0) rather than pay the equip cost {printedStr} (mode 1) (CR 118.9 / 601.2b)"
+      else if r ≤ 1 && needsX then
         openProposalWindowPrompt g prop? beginCastingLog? (.chooseX p)
           s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
       else if r ≤ 2 && needsMode then

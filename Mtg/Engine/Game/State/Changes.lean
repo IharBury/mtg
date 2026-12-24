@@ -78,11 +78,17 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .hauntingId v => { o with status := { o.status with hauntingId := v } }
   | .mergedUnder v => { o with mergedUnder := v }
   | .enlistedThisCombat v => { o with status := { o.status with enlistedThisCombat := v } }
+  | .addNotedCreatureType sub =>
+    if o.status.notedCreatureTypes.contains sub then o
+    else { o with status := { o.status with notedCreatureTypes := o.status.notedCreatureTypes.push sub } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by
   cases c with
   | pushLinkedObject id =>
+    simp only [applyChange]
+    split <;> rfl
+  | addNotedCreatureType sub =>
     simp only [applyChange]
     split <;> rfl
   | _ => rfl
@@ -91,6 +97,9 @@ theorem applyChange_zone (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).zone = o.zone := by
   cases c with
   | pushLinkedObject id =>
+    simp only [applyChange]
+    split <;> rfl
+  | addNotedCreatureType sub =>
     simp only [applyChange]
     split <;> rfl
   | _ => rfl
@@ -362,6 +371,19 @@ namespace ProposedSpell
   | .mutateCost v => { p with mutateCost? := v }
   | .mutateCostOptions opts => { p with mutateCostOptions := opts }
   | .staticAltCostOptions opts => { p with staticAltCostOptions := opts }
+  | .clearActivationNonManaCosts =>
+    { p with
+      activation := p.activation.map fun ab => { ab with cost := CostSpec.ofMana ManaCost.zero }
+      tapSource := false
+      untapSource := false
+      sacrificeSource := false
+      needsSacrificeOther := false
+      payLife := 0
+      discardSource := false
+      removePlusOneX := false
+      waterbendActive := false
+      waterbendGenericCap := 0
+      announcedUnattachId := none }
   | _ => p
 
 @[noinline] private def applyChangeDelveAndMisc (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
@@ -453,7 +475,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .buybackAnnounced _ | .buybackPaid _ | .buybackNextIdx _
   | .buybackCostSpecs _ | .buybackPendingCostSpec _ | .buybackPayLife _
   | .mutateAnnounced _ | .mutateCost _ | .mutateCostOptions _
-  | .staticAltCostOptions _ =>
+  | .staticAltCostOptions _ | .clearActivationNonManaCosts =>
     applyChangeTeamworkAndAssist p c
 
 theorem applyChange_caster (p : ProposedSpell) (c : ProposalChange) :

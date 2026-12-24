@@ -311,6 +311,20 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
               | .permanent eo => evalObjectPredWith ops g { env with eventIdx? := some i } (.lki eo) pred
               | _ => false
         | _ => false
+    | .permanentEnteredOrLeft pred =>
+      anyEventOnTurn fun i e =>
+        let eEnv : EvalEnv := { env with eventIdx? := some i }
+        match e.change with
+        | .rules (.zone (.moved _ after fromZ .battlefield ..)) =>
+          fromZ != .battlefield && !after.phasedOut &&
+            evalObjectPredWith ops g eEnv (.lki after) pred
+        | .rules (.zone (.created obj _)) =>
+          obj.zone == .battlefield && !obj.phasedOut &&
+            evalObjectPredWith ops g eEnv (.lki obj) pred
+        | .rules (.zone (.moved before _ .battlefield toZ ..)) =>
+          toZ != .battlefield && !before.phasedOut &&
+            evalObjectPredWith ops g eEnv (.lki before) pred
+        | _ => false
     | .permanentEntered pred minCount =>
       let count : Nat := Id.run do
         let mut n := 0

@@ -1090,8 +1090,6 @@ def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) 
   | .rules (.permanent (.trained eo _))
   | .rules (.permanent (.protectorChanged eo _))
   | .rules (.combat (.becameAttacking eo _))
-  | .rules (.combat (.becameBlocked eo _))
-  | .rules (.combat (.addedBlockers eo _ _ _))
   | .rules (.combat (.remainedUnblocked eo))
   | .rules (.combat (.removedFromCombat eo))
   | .rules (.cast (.spellCast eo ..))
@@ -1102,6 +1100,9 @@ def effectCreatedInfo? (g : Game) (eid : EffectId) : Option (Nat × EventCause) 
   | .rules (.stackObject (.removedOnResolution eo))
   | .rules (.zone (.ceasedToExist eo)) =>
     if eo.id == some oid then some eo else none
+  | .rules (.combat (.becameBlocked eo _ blkSnaps))
+  | .rules (.combat (.addedBlockers eo _ _ _ blkSnaps)) =>
+    if eo.id == some oid then some eo else blkSnaps.find? (·.id == some oid)
   | .rules (.zone (.moved before _ ..)) =>
     if before.id == some oid then some before else none
   | .rules (.permanent (.exploited expSnap sacSnap _)) =>

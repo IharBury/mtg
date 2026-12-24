@@ -158,7 +158,8 @@ def foldProtectionQuality {α : Type} (f : AstFold α) (acc : α) : ProtectionQu
   | .color c => f.expr.foldColorRef acc c
   | .subtype s => f.expr.foldSubtypeRef acc s
   | .quality p => f.expr.foldObjectPred acc p
-  | .colorOrColorlessFromStep v => f.expr.onVar v acc
+  | .colorOrColorlessFromStep v | .cardTypeFromStep v => f.expr.onVar v acc
+  | .eachColorOf o => f.expr.foldObjectExpr acc o
   | .cardType _ | .chosenCardType | .everything | .allColors | .colorless
   | .notInCommanderIdentity | .opponents | .spellsAndPermanentsCastThisTurn | .any => acc
 
@@ -297,7 +298,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .loseLife who _ fromCtrl? _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     f.foldOption f.expr.foldPlayerFilter acc fromCtrl?
-  | .becomesTapped subj _ _ _ | .becomesUntapped subj _ | .phasesOut subj
+  | .becomesTapped subj _ _ _ | .becomesUntapped subj _ | .phasesOut subj | .phasesIn subj
   | .blocks subj | .becomesBlocked subj _ | .exerts subj
   | .connives subj | .evolves subj | .trains subj | .mutates subj | .attacksWithGreaterPower subj
   | .becomesDesignation subj _ _ | .becomesPlotted subj
@@ -440,7 +441,7 @@ def foldRulebreakerSpec {α : Type} (f : AstFold α) (acc : α) : RulebreakerSpe
 
 def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule → α
   | .lookAtTopOfLibrary w _ | .cascadeMayPutLandTapped w | .lookAtOpponentsFaceDown w
-  | .grantPlotTopOfLibrary w =>
+  | .activateEquipAsInstant w | .grantPlotTopOfLibrary w =>
     f.expr.foldPlayerFilter acc w
   | .mayPlotFrom w _ p =>
     let acc := f.expr.foldPlayerFilter acc w
@@ -692,7 +693,7 @@ def foldMoveMods {α : Type} (f : AstFold α) (acc : α) (m : MoveMods) : α :=
 def foldDelayedTokenAction {α : Type} (f : AstFold α) (acc : α) : DelayedTokenAction → α
   | .sacrificeAtEndStep | .sacrificeAtNextUpkeep | .destroyAtEndStep | .exileAtEndStep | .exileAtEndOfCombat | .sacrificeAtEndOfCombat
   | .exileWhenSourceLeaves => acc
-  | .sacrificeAtEndStepUnless c => f.expr.foldCondition acc c
+  | .sacrificeAtEndStepUnless c | .exileAtEndStepUnless c => f.expr.foldCondition acc c
 
 def foldEnterMods {α : Type} (f : AstFold α) (acc : α) (m : EnterMods) : α :=
   let acc := f.foldOption f.expr.foldPlayerExpr acc m.attackingPlayer?
@@ -751,13 +752,14 @@ def foldLifeOp {α : Type} (f : AstFold α) (acc : α) : LifeOp → α
 def foldCounterModifyMode {α : Type} (f : AstFold α) (acc : α) : CounterModifyMode → α
   | .put _ c _ | .distribute _ c => f.expr.foldValueExpr acc c
   | .remove _ c _ _ => f.foldExprCountRange acc c
-  | .moveAll src _ | .moveOne src _ | .moveAnyOne src | .moveAnyNumber src _ | .copyFromLki src | .copyMissingKeywords src =>
+  | .moveAll src _ | .moveOne src _ | .moveAnyOne src | .moveAnyNumber src _ _
+  | .moveOneOfEachMissingKind src | .copyFromLki src | .copyMissingKeywords src =>
     f.expr.foldObjectExpr acc src
   | .moveCount src _ cnt =>
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldValueExpr acc cnt
   | .removeAnyAmong _ maxC? _ => f.foldOption f.expr.foldValueExpr acc maxC?
-  | .double _ | .putAnotherOfChosen | .putEventCounters | .putChoiceOf _ => acc
+  | .double _ | .putAnotherOfChosen | .putEventCounters _ | .putChoiceOf _ => acc
 
 def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
   | .setTapped o _ ch? =>
@@ -1037,6 +1039,8 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     let acc := f.expr.foldPlayerFilter acc pf
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc cp
     if f.sc acc then acc else f.expr.foldObjectPred acc pp
+  | .noteUnusedCreatureType src => f.expr.foldObjectExpr acc src
+  | .opponentGuessesTopCardKind who => f.expr.foldPlayerExpr acc who
 
 def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? _ c =>
@@ -1182,6 +1186,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .asTurnedFaceUpWithCounters _ cnt _ => f.expr.foldValueExpr acc cnt
   | .replaceExploreDouble subj | .replaceExploreScry subj _ => f.foldStaticSubject acc subj
   | .asAttachedChooseCraftCard pred => f.expr.foldObjectPred acc pred
+  | .untapStepRemoveCounterInstead subj _ => f.foldStaticSubject acc subj
   | _ => acc
 
 def foldInstructionLeaf {α : Type} (f : AstFold α) (acc : α) : Instruction → α
@@ -1200,7 +1205,7 @@ def foldInstructionLeaf {α : Type} (f : AstFold α) (acc : α) : Instruction �
 def foldContinuousModificationLeaf {α : Type} (f : AstFold α) (acc : α) : ContinuousModification → α
   | .grantKeywords ks _ | .loseKeywords ks => f.foldArray f.foldKeywordAbility acc ks
   | .grantEscapeEqualManaCost ec => f.foldCostSpec acc ec
-  | .copyActivatedFrom src _ _ => f.expr.foldObjectFilter acc src
+  | .copyActivatedFrom src _ _ _ => f.expr.foldObjectFilter acc src
   | .copyActivatedFromExpr src _ => f.expr.foldObjectExpr acc src
   | .gainOtherAbilitiesOf src => f.expr.foldObjectExpr acc src
   | .setBasePT p? t? =>

@@ -883,6 +883,10 @@ def rulebreaker? (c : CardDef) : Option RulebreakerSpec :=
 def isLegendarySorcery (c : CardDef) : Bool :=
   c.hasSupertype .legendary && c.isSorcery
 
+/-- True when `c` is a legendary instant (CR 205.4e, e.g., Isildur's Fateful Strike). -/
+def isLegendaryInstant (c : CardDef) : Bool :=
+  c.hasSupertype .legendary && c.isInstant
+
 /-- True when this card has an opening-hand battlefield placement static ability (CR 103.6). -/
 def mayBeginOnBattlefield (c : CardDef) : Bool :=
   c.staticAbilities.any fun ab =>

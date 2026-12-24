@@ -159,6 +159,8 @@ inductive PlayerMetric where
   /-- Number of lands that entered the battlefield under this player's control this turn
   (Smuggler's Share; counts both played lands and lands put onto the battlefield). -/
   | landsEnteredThisTurn
+  /-- Number of times the Ring has tempted this player this game (CR 701.54, e.g. Frodo, Sauron's Bane). -/
+  | timesRingTemptedThisGame
 deriving DecidableEq, Inhabited, BEq
 
 /-- Kind of turn event counted by `ValueExpr.countTurnEvents`. -/

@@ -793,7 +793,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                       ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id bag cause] })
                   else
                     g := putMovedCountersStep g ctx cur.id bag cause
-          | .moveAnyNumber fromExpr kind? =>
+          | .moveAnyNumber fromExpr kind? minOne =>
             let srcs := (resolveLiveObjects g env fromExpr).filter fun s =>
               s.id != cur.id && s.isOnBattlefield
             let rec pickFirstSrc (i : Nat) :
@@ -821,11 +821,36 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
                   | none => pickFirstSrc (i + 1)
               else none
             termination_by srcs.size - i
+            let minTot := if minOne then 1 else 0
             if let some (src, k0, avail0, restKinds, restSrcIds) := pickFirstSrc 0 then
+              let loPrompt := if minOne && restKinds.isEmpty && restSrcIds.isEmpty then 1 else 0
               g := g.beginResolutionChoice ctx.controller
                 (.chooseOption (.counterModify src.id #[k0]
-                  (.moveCountersTo cur.id k0 avail0 cause restKinds restSrcIds kind?)))
-                s!"{g.playerName ctx.controller} may move 0 to {avail0} {k0.oracleName} counter(s) from {g.name src} onto {g.name cur}"
+                  (.moveCountersTo cur.id k0 avail0 cause restKinds restSrcIds kind? minTot 0)))
+                s!"{g.playerName ctx.controller} may move {loPrompt} to {avail0} {k0.oracleName} counter(s) from {g.name src} onto {g.name cur}"
+          | .moveOneOfEachMissingKind fromExpr =>
+            let srcs := (resolveLiveObjects g env fromExpr).filter fun s =>
+              s.id != cur.id && s.isOnBattlefield
+            for src in srcs do
+              if let (some sCur, some dCur) := (g.findObject? src.id, g.findObject? cur.id) then
+                if sCur.isOnBattlefield && dCur.isOnBattlefield then
+                  let missingKinds := (movableCounterBag g sCur dCur none).filterMap fun (k, av) =>
+                    if av > 0 && dCur.status.counterCount k == 0 then some k else none
+                  let mut movedBag : CounterBag := #[]
+                  for k in missingKinds do
+                    let beforeCnt := (g.findObject? src.id).map (·.status.counterCount k) |>.getD 0
+                    if beforeCnt > 0 then
+                      g := g.recordRemoveCounters src.id k 1 (byPlayer := some ctx.controller) (cause := some cause)
+                      let afterCnt := (g.findObject? src.id).map (·.status.counterCount k) |>.getD beforeCnt
+                      let rem := beforeCnt - afterCnt
+                      if rem > 0 then
+                        movedBag := movedBag.add k rem
+                  if !movedBag.isEmpty then
+                    if g.sbaPaused then
+                      g := g.chainTask (.interp {
+                        ctx, queue := #[], stack := #[.afterMoveCountersPut cur.id movedBag cause] })
+                    else
+                      g := putMovedCountersStep g ctx cur.id movedBag cause
           | .copyFromLki fromExpr =>
             let bag? : Option CounterBag :=
               if fromExpr == .triggerSubject then
@@ -842,8 +867,9 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
               let dstBefore := cur.status.toCounterBag
               let msg := s!"Counters are put on {g.name cur}"
               g := copyCountersFromBagStep g ctx cur.id bag dstBefore msg cause
-          | .putEventCounters =>
-            let bag := (g.resolvingAbilityObject?.map (·.triggerCauseCounters)).getD #[]
+          | .putEventCounters onePerKind =>
+            let rawBag := (g.resolvingAbilityObject?.map (·.triggerCauseCounters)).getD #[]
+            let bag := if onePerKind then rawBag.map (fun (k, _) => (k, 1)) else rawBag
             if !bag.isEmpty then
               g := putMovedCountersStep g ctx cur.id bag cause
           | .copyMissingKeywords fromExpr =>

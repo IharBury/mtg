@@ -137,6 +137,15 @@ def targetingTriggerEnv (g : Game) (caster : PlayerId)
     (priorTargetSlots : Array (Array Target) := #[]) (chosenX : Nat := 0) : EvalEnv :=
   let effStackId? := stackObjId?.orElse fun _ => g.resolvingAbility
   let stackObj? := effStackId?.bind g.findObject?
+  let stackEntry? := effStackId?.bind fun sid => g.stack.find? (·.objectId == sid)
+  let stepEnv :=
+    match stackEntry? with
+    | some se => if !se.delayedStepEnv.isEmpty then se.delayedStepEnv else g.currentStepEnv
+    | none => g.currentStepEnv
+  let lkiObjects :=
+    match stackEntry? with
+    | some se => if !se.triggerLkiObjects.isEmpty then se.triggerLkiObjects else g.currentTriggerLkiObjects
+    | none => g.currentTriggerLkiObjects
   let trigSubj? := stackObj?.bind (·.triggerCauseId)
   let trigSubjs := (stackObj?.map (·.triggerCauseIds)).getD #[]
   let trigAtt? := stackObj?.bind (·.triggerCauseAttachmentId?)
@@ -159,6 +168,8 @@ def targetingTriggerEnv (g : Game) (caster : PlayerId)
     triggerSubjectSnapshot := trigSubj?.bind g.lastKnownBefore?
     triggerAttachmentId? := trigAtt?
     triggerPlayers := trigPlayers
+    stepEnv
+    lkiObjects
     chosenX }
 
 @[noinline] def legalTargetsForDomainLeaf (g : Game) (caster : PlayerId)

@@ -61,6 +61,7 @@ import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
 import Mtg.Engine.Catalog.LostCavernsOfIxalan
 import Mtg.Engine.Catalog.JurassicWorldCollection
+import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
 
 /-!
 # Catalog helper and single-card parse guards
@@ -1977,7 +1978,38 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (savageOrder, "Savage Order"),
   (spittingDilophosaurus, "Spitting Dilophosaurus"),
   (swoopingPteranodon, "Swooping Pteranodon"),
-  (welcomeTo, "Welcome to . . .")
+  (welcomeTo, "Welcome to . . ."),
+  (aragornCompanyLeader, "Aragorn, Company Leader"),
+  (bewitchingLeechcraft, "Bewitching Leechcraft"),
+  (callOfTheRing, "Call of the Ring"),
+  (castIntoTheFire, "Cast into the Fire"),
+  (delightedHalfling, "Delighted Halfling"),
+  (eowynFearlessKnight, "Éowyn, Fearless Knight"),
+  (faramirPrinceOfIthilien, "Faramir, Prince of Ithilien"),
+  (firesOfMountDoom, "Fires of Mount Doom"),
+  (forgeAnew, "Forge Anew"),
+  (frodoDeterminedHero, "Frodo, Determined Hero"),
+  (frodoSauronsBane, "Frodo, Sauron's Bane"),
+  (gandalfTheWhite, "Gandalf the White"),
+  (goldberryRiverDaughter, "Goldberry, River-Daughter"),
+  (gollumSchemingGuide, "Gollum, Scheming Guide"),
+  (grishnakhBrashInstigator, "Grishnákh, Brash Instigator"),
+  (hewTheEntwood, "Hew the Entwood"),
+  (isildursFatefulStrike, "Isildur's Fateful Strike"),
+  (kingOfTheOathbreakers, "King of the Oathbreakers"),
+  (longListOfTheEnts, "Long List of the Ents"),
+  (merryEsquireOfRohan, "Merry, Esquire of Rohan"),
+  (mountDoom, "Mount Doom"),
+  (orcishBowmasters, "Orcish Bowmasters"),
+  (phialOfGaladriel, "Phial of Galadriel"),
+  (pippinGuardOfTheCitadel, "Pippin, Guard of the Citadel"),
+  (riseOfTheWitchKing, "Rise of the Witch-king"),
+  (sauronTheNecromancer, "Sauron, the Necromancer"),
+  (sharkeyTyrantOfTheShire, "Sharkey, Tyrant of the Shire"),
+  (shelobChildOfUngoliant, "Shelob, Child of Ungoliant"),
+  (smeagolHelpfulGuide, "Sméagol, Helpful Guide"),
+  (theOneRing, "The One Ring"),
+  (youCannotPass, "You Cannot Pass!")
 ].all (fun (c, n) => spotOk c n)
 
 #guard
@@ -2000,6 +2032,18 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := ianMalcolmChaotician; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := henryWuInGenGeneticist; c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := crestingMosasaurus; c.keywords.any (fun | .emerge .. => true | _ => false) && c.modellingError?.isNone) &&
-  (let c := indoraptorThePerfectHybrid; KeywordAbility.hasBloodthirstX c.keywords && c.modellingError?.isNone)
+  (let c := indoraptorThePerfectHybrid; KeywordAbility.hasBloodthirstX c.keywords && c.modellingError?.isNone) &&
+  (let c := isildursFatefulStrike; c.isLegendaryInstant && c.modellingError?.isNone) &&
+  (let c := theOneRing; c.hasSimpleKeyword .indestructible && c.triggeredAbilities.size == 2 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := gandalfTheWhite; c.hasSimpleKeyword .flash && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := forgeAnew; c.triggeredAbilities.size == 1 && !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := sauronTheNecromancer; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := shelobChildOfUngoliant; !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := kingOfTheOathbreakers; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := sharkeyTyrantOfTheShire; !c.staticAbilities.isEmpty && c.modellingError?.isNone) &&
+  (let c := goldberryRiverDaughter; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := gollumSchemingGuide; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := longListOfTheEnts; c.hasSubtype .saga && c.modellingError?.isNone) &&
+  (let c := castIntoTheFire; c.isModal && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -786,6 +786,11 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .timesDescendedThisTurn => Int.ofNat (GameEvent.timesDescended st.events st.turnNumber p lo hi)
   | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame st.events p)
   | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame st.events p)
+  | .timesRingTemptedThisGame =>
+    Int.ofNat (st.events.foldl (fun n e =>
+      match e.change with
+      | .rules (.player (.ringTempted q _ _)) => if q == p then n + 1 else n
+      | _ => n) 0)
   | .turnsTakenThisGame =>
     let sameTeam (a b : PlayerId) : Bool := a == b || st.areTeammates a b
     let logged := GameEvent.turnsBegunThisGame st.events p sameTeam

@@ -201,6 +201,9 @@ private partial def renderDomainBody (ctx : PrintCtx) : TargetDomain → String
         orJoin parts.toList
     else if ds == #[.player .opponent, .object .battlefield (.all #[.any #[.hasType .creature, .hasType .planeswalker], .controlledBy .opponent])] then
       "opponent, creature an opponent controls, or planeswalker an opponent controls"
+    else if ds == #[.object .stack (.all #[.isSpell, .controlledBy .opponent]), .object .battlefield (.all #[.not (.hasType .land), .controlledBy .opponent])] then
+      if ctx.plural then "spells or nonland permanents an opponent controls"
+      else "spell or nonland permanent an opponent controls"
     else
       let parts := ds.map (renderDomainBody ctx)
       -- Special `"creature card in a graveyard"` phrasing for multi-zone union.
@@ -696,6 +699,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let kindS := match ck with | .craft => "a craft ability" | _ => "an ability"
     s!"{subjPhrase ctx subj} is exiled{fromS} while you're activating {kindS}"
   | .phasesOut subj => s!"{subjPhrase ctx subj} phases out"
+  | .phasesIn subj => s!"{subjPhrase ctx subj} phases in"
   | .becomesUnattached att _ => s!"{subjPhrase ctx att} becomes unattached"
   | .becomesAttached att host mvLe =>
     let attS := subjPhrase ctx att
@@ -785,9 +789,20 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       else s!"you attack with creatures with total power {p} or greater{ftS}"
     | none, none =>
       if mustIncludeSelf && minAtt ≥ 2 then
-        let restN := minAtt - 1
-        let restWord := if restN == 1 then "one other creature" else s!"{englishNumber restN} other creatures"
-        s!"{ctx.selfRef} and at least {restWord} attack{ftS}"
+        if minAtt == 2 && att != .all #[.hasType .creature, .controlledBy .you] && att != .hasType .creature then
+          let innerPred := match att with
+            | .all ps => ObjectPred.andAll (ps.filter (· != .controlledBy .you))
+            | p => p
+          let noun0 := subjPhrase ctx innerPred (plural := false)
+          let noun :=
+            if noun0.startsWith "an " then (noun0.drop 3).copy
+            else if noun0.startsWith "a " then (noun0.drop 2).copy
+            else noun0
+          s!"you attack with {ctx.selfRef} and another {noun}{ftS}"
+        else
+          let restN := minAtt - 1
+          let restWord := if restN == 1 then "one other creature" else s!"{englishNumber restN} other creatures"
+          s!"{ctx.selfRef} and at least {restWord} attack{ftS}"
       else if minAtt ≥ 2 then
         let nWord :=
           match minAtt with
@@ -1354,6 +1369,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .end, .player pf =>
       if pf == .you then "the beginning of your end step"
       else if pf == .opponent then "the beginning of each opponent's end step"
+      else if (match pf.pred with | .matchesExpr (.stepPlayers _) => true | _ => false) then
+        "the beginning of that player's end step"
       else "the beginning of each end step"
     | .endOfCombat, .player pf =>
       if pf == .you then "the beginning of your end of combat step"
@@ -1442,7 +1459,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     (limit : TriggerLimit := .unlimited) : TriggerPattern → String
   | pat@(.zoneChange ..) | pat@(.createTokens ..) | pat@(.sacrifice ..)
   | pat@(.drawCard ..) | pat@(.discard ..) | pat@(.becomesTapped ..)
-  | pat@(.becomesUntapped ..) | pat@(.phasesOut ..) | pat@(.becomesUnattached ..)
+  | pat@(.becomesUntapped ..) | pat@(.phasesOut ..) | pat@(.phasesIn ..) | pat@(.becomesUnattached ..)
   | pat@(.becomesAttached ..) | pat@(.becomesPlotted ..)
   | pat@(.controlLost ..) | pat@(.putCounters ..) | pat@(.lastCounterRemoved ..)
   | pat@(.counterRemoved ..) | pat@(.championed ..) | pat@(.exiledWhileActivating ..) =>
@@ -1479,6 +1496,8 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     else s!"{base} during your turn"
   | .whenCond (.getPlayerCounters who kind) .isYourTurn =>
     s!"{(TriggerPattern.getPlayerCounters who kind).renderClause ctx grouping limit} during your turn"
+  | .whenCond (.drawCard who) (.playerPred .activePlayer (.isOpponentOf .you)) =>
+    s!"{playerClause ctx who} {pluralVerb who "draws" "draw"} a card during an opponent's turn"
   | .whenCond inner cond =>
     s!"{inner.renderClause ctx grouping limit} while {ToOracle.toOracle { ctx with capitalize := false } cond}"
   | .or a b =>

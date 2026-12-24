@@ -806,10 +806,10 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
         .becameAttacking (remapProposalEventObj ro eo) (remapProposalAttackTarget ro atgt)
       | .blockersDeclared p decls =>
         .blockersDeclared p (decls.map (fun (eo, aid) => (remapProposalEventObj ro eo, ro aid)))
-      | .becameBlocked eo blks =>
-        .becameBlocked (remapProposalEventObj ro eo) (blks.map ro)
-      | .addedBlockers eo blks prevCnt totCnt =>
-        .addedBlockers (remapProposalEventObj ro eo) (blks.map ro) prevCnt totCnt
+      | .becameBlocked eo blks blkSnaps =>
+        .becameBlocked (remapProposalEventObj ro eo) (blks.map ro) (blkSnaps.map (remapProposalEventObj ro))
+      | .addedBlockers eo blks prevCnt totCnt blkSnaps =>
+        .addedBlockers (remapProposalEventObj ro eo) (blks.map ro) prevCnt totCnt (blkSnaps.map (remapProposalEventObj ro))
       | .remainedUnblocked eo => .remainedUnblocked (remapProposalEventObj ro eo)
       | .damageAssigned fs fa asgns =>
         .damageAssigned fs fa (asgns.map (fun a =>

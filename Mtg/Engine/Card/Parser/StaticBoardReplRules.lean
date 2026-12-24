@@ -470,6 +470,28 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
           | some entNp, some scNp =>
             return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.permanentEntered entNp.filter.pred))))]
           | _, _ => pure ()
+  if sl.startsWithLow "if " && selfLow.contains " entering or leaving the battlefield causes a triggered ability of " &&
+      sl.endsWithLow " to trigger, that ability triggers an additional time" then
+    if let some rest := sl.dropPrefixLow? "if " then
+      if let some (entStr, afterEnt) := splitFirstCI? rest " entering or leaving the battlefield causes a triggered ability of " then
+        if let some scStr0 := dropSuffixCI? afterEnt " to trigger, that ability triggers an additional time" then
+          let (scStr, incEmb) :=
+            match dropSuffixCI? scStr0 " or an emblem you own" with
+            | some pre => (pre, true)
+            | none => (scStr0, false)
+          let entPred? : Option ObjectPred :=
+            (parseNounPhrase entStr).map (·.filter.pred)
+            |>.orElse fun _ =>
+              match (splitFirstCI? entStr " or an ").orElse (fun _ => splitFirstCI? entStr " or a ") with
+              | some (lhs, rhs) =>
+                match parseNounPhrase lhs, parseNounPhrase ("a " ++ rhs) with
+                | some np1, some np2 => some (.any #[np1.filter.pred, np2.filter.pred])
+                | _, _ => none
+              | none => none
+          match entPred?, parseNounPhrase scStr with
+          | some entPred, some scNp =>
+            return some #[.ruleModifying none (.trigger (.extraTrigger scNp.filter 1 (some (.permanentEnteredOrLeft entPred)) incEmb))]
+          | _, _ => pure ()
   if sl.startsWithLow "if " && selfLow.contains " attacking causes a triggered ability of " &&
       sl.endsWithLow " to trigger, that ability triggers an additional time" then
     if let some rest := sl.dropPrefixLow? "if " then
@@ -797,7 +819,22 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           let nWord := (afterPlus.splitOn " ").headD ""
           if let some n := parseNatWord? nWord then
             return some #[.replacement none (.modifyPlayerCounters .you k? n 1)]
+  -- Phial of Galadriel: `"If you would gain life while <cond>, you gain twice/N times that much life instead"`
+  if let some rest := sl.dropPrefixLow? "if you would gain life while " then
+    if let some (condStr, gainTail) := splitFirstCI? rest ", you gain " then
+      if let some cond := parseStaticCondition? condStr then
+        if lower gainTail == "twice that much life instead" then
+          return some #[.replacement (some cond) (.modifyLifeGain .you 0 2)]
+        if let some multStr := dropSuffixCI? gainTail " times that much life instead" then
+          if let some m := parseNatWord? multStr then
+            return some #[.replacement (some cond) (.modifyLifeGain .you 0 m)]
+        if let some addStr := dropPrefixCI? gainTail "that much life plus " then
+          if let some nStr := dropSuffixCI? addStr " instead" then
+            if let some n := parseNatWord? nStr then
+              return some #[.replacement (some cond) (.modifyLifeGain .you n 1)]
   if let some rest := sl.dropPrefixLow? "if you would gain life, you gain " then
+    if lower rest == "twice that much life instead" then
+      return some #[.replacement none (.modifyLifeGain .you 0 2)]
     if let some multStr := dropSuffixCI? rest " times that much life instead" then
       if let some m := parseNatWord? multStr then
         return some #[.replacement none (.modifyLifeGain .you 0 m)]
@@ -1012,6 +1049,30 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         | s => (dropSuffixCI? s " times").bind parseNatWord?
       if let (some who, some factor) := (who?, factor?) then
         return some #[.replacement none (.multiplyTappedMana who factor)]
+  -- Phial of Galadriel: `"If you would draw a card [while <cond>], [you ]draw N cards instead"`
+  if let some rest := sl.dropPrefixLow? "if you would draw a card while " then
+    if let some (condStr, drawTail0) := splitFirstCI? rest ", " then
+      let drawTail := (dropPrefixCI? drawTail0 "you ").getD drawTail0
+      if let some nStr := (dropPrefixCI? drawTail "draw ").bind (fun r => dropSuffixCI? r " cards instead") then
+        match parseStaticCondition? condStr, parseNatWord? nStr with
+        | some cond, some n =>
+          return some #[.replacement (some cond) (.extraDraw .you n false)]
+        | _, _ => pure ()
+  if let some drawTail0 := sl.dropPrefixLow? "if you would draw a card, " then
+    let drawTail := (dropPrefixCI? drawTail0 "you ").getD drawTail0
+    if let some nStr := (dropPrefixCI? drawTail "draw ").bind (fun r => dropSuffixCI? r " cards instead") then
+      if let some n := parseNatWord? nStr then
+        return some #[.replacement none (.extraDraw .you n false)]
+  -- Bewitching Leechcraft: `"If this creature would untap during your untap step, remove a <kind> counter from it instead. If you do, untap it"`
+  if let some rest := sl.dropPrefixLow? "if " then
+    if let some (subjStr, tail) := splitFirstCI? rest " would untap during your untap step, remove " then
+      if let some ctrStr := (splitFirstCI? tail " from it instead").map Prod.fst then
+        if let some (_, some k) := parseCounterPhrase? ctrStr then
+          let subj? : Option StaticSubject :=
+            if isSelfObjectPhrase subjStr then some .self
+            else (parseNounPhrase subjStr).map fun np => .matching np.filter
+          if let some subj := subj? then
+            return some #[.replacement none (.untapStepRemoveCounterInstead subj k)]
   if sl.low == "if you would draw a card while your library has no cards in it, you win the game instead" then
     return some #[.replacement none (.winOnEmptyLibraryDraw .you)]
   if sl.low == "if you would draw a card while your library has no cards in it, skip that draw instead" then
@@ -1310,7 +1371,11 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             match CounterKind.ofPrefix kWords with
             | some (k, consumed) => if consumed == kWords.length then some (some k) else none
             | none => none
-        if let some (scopeStr, rhsStr) := splitFirstCI? afterPut ", " then
+        let splitScopeRhs? : Option (String × String) :=
+          (splitFirstCI? afterPut ", that many ").map (fun (s, r) => (s, "that many " ++ r))
+          |>.orElse (fun _ => (splitFirstCI? afterPut ", twice ").map (fun (s, r) => (s, "twice " ++ r)))
+          |>.orElse (fun _ => splitLastCI? afterPut ", ")
+        if let some (scopeStr, rhsStr) := splitScopeRhs? then
           let rLow := lower rhsStr
           let sc? : Option ObjectFilter :=
             if isSelfObjectPhrase scopeStr then some StaticAbility.scopeSelf

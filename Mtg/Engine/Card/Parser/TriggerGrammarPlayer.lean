@@ -337,6 +337,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.drawCard who, .perOccurrence, .unlimited, #[.battlefield])
   | "draw a card during your turn" | "draws a card during your turn" =>
     some (.whenCond (.drawCard who) .isYourTurn, .perOccurrence, .unlimited, #[.battlefield])
+  | "draw a card during an opponent's turn" | "draws a card during an opponent's turn" =>
+    some (.whenCond (.drawCard who) (.playerPred .activePlayer (.isOpponentOf .you)), .perOccurrence, .unlimited, #[.battlefield])
   | "draw a card during their turn" | "draws a card during their turn" =>
     some (.whenCond (.drawCard who) (.playerPred (.triggerPlayer .actor) .isActivePlayer),
       .perOccurrence, .unlimited, #[.battlefield])
@@ -588,7 +590,18 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     if let some (pred, isBatch) := parseTriggerSubjectPred? sacStr cardName then
       let pat := if yourTurnOnly then TriggerPattern.whenCond (.sacrifice who pred) .isYourTurn else .sacrifice who pred
       return some (pat, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+  if let some tokStr0 := (rSl.dropPrefixLow? "create or sacrifice ").orElse
+      (fun _ => rSl.dropPrefixLow? "creates or sacrifices ") then
+    let tLow := lower tokStr0
+    if tLow == "a token" || tLow == "one or more tokens" then
+      let grp := if tLow == "one or more tokens" then BatchGrouping.oncePerBatch else .perOccurrence
+      return some (.or (.createTokens who .anyObject) (.sacrifice who (.isToken true)), grp, .unlimited, #[.battlefield])
   if let some tokStr := (rSl.dropPrefixLow? "create ").orElse (fun _ => rSl.dropPrefixLow? "creates ") then
+    let tLow := lower tokStr
+    if tLow == "a token" then
+      return some (.createTokens who .anyObject, .perOccurrence, .unlimited, #[.battlefield])
+    if tLow == "one or more tokens" then
+      return some (.createTokens who .anyObject, .oncePerBatch, .unlimited, #[.battlefield])
     let tokCore := ((dropSuffixCI? tokStr " tokens").orElse fun _ => dropSuffixCI? tokStr " token") |>.getD tokStr
     if let some (pred, isBatch) := parseTriggerSubjectPred? tokCore cardName then
       return some (.createTokens who pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
@@ -679,6 +692,17 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       match dropSuffixCI? atkRest0 " for the first time each turn" with
       | some pre => (pre, .onceEachTurn)
       | none => (atkRest0, .unlimited)
+    for selfAndAnother in #[
+        "this permanent and another ",
+        "this creature and another ",
+        "this and another "
+      ] do
+      if let some otherStr := dropPrefixCI? atkRest selfAndAnother then
+        if let some np := parseNounPhrase otherStr then
+          let fullPred := match np.filter.pred with
+            | .all ps => ObjectPred.andAll (rankObjectPreds (ps.push (.controlledBy who)))
+            | p => ObjectPred.andAll (rankObjectPreds #[p, .controlledBy who])
+          return some (.attacks fullPred .any false 2 none true, .oncePerBatch, firstTimeLimit, #[.battlefield])
     if let some exactRest := dropPrefixCI? atkRest "exactly " then
       let ws := splitWords exactRest
       if hws : ws.size >= 2 then

@@ -167,7 +167,7 @@ namespace Game
 @[noinline] private def answerChooseOptionBasic (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do
   match kind with
-  | .subtype types mustBeInList _ writeToBuddyList secretOnSource? =>
+  | .subtype types mustBeInList _ writeToBuddyList secretOnSource? noteOnSource? =>
     let applySubtype (g : Game) (sub : CardSubtype) : Game :=
       match secretOnSource? with
       | some (sid, chooser) =>
@@ -178,6 +178,10 @@ namespace Game
           else g
         (g.logMsg s!"{g.playerName p} secretly chooses a creature type").finishResolutionChoice
       | none =>
+      let g :=
+        match noteOnSource? with
+        | some sid => g.changeObject sid (.addNotedCreatureType sub)
+        | none => g
       if writeToBuddyList then
         ((g.changePlayer p (.addBuddyListType sub)).logMsg
           s!"{g.playerName p} writes {sub.englishName} on their buddy list").finishResolutionChoice
@@ -362,6 +366,87 @@ namespace Game
         | none => return g.finishResolutionChoice
       | _ => throw (if addSpec.allowColorless then "Choose a color (0-4) or decline for colorless"
           else "Choose a color (mode 0-4 or color name)")
+  | .gollumChooseKind owner opps =>
+    let chosenIsLand? : Option Bool :=
+      match answer with
+      | .mode 0 => some true
+      | .mode 1 => some false
+      | .name s =>
+        let sl := s.trimAscii.copy.toLower
+        if sl == "land" then some true
+        else if sl == "nonland" then some false
+        else none
+      | _ => none
+    match chosenIsLand? with
+    | none => throw "Choose land (mode 0) or nonland (mode 1)"
+    | some chosenIsLand =>
+      let kindWord := if chosenIsLand then "land" else "nonland"
+      let g := g.logMsg s!"{g.playerName p} chooses {kindWord}"
+      let liveOpps := opps.filter g.stillInGame
+      match liveOpps.toList with
+      | [] =>
+        let g := (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g
+        return g.finishResolutionChoice
+      | [opp] =>
+        return g.beginResolutionChoice opp
+          (.chooseOption (.gollumOppGuess owner chosenIsLand))
+          s!"{g.playerName opp} guesses whether the top card of {g.playerName owner}'s library is {kindWord} (0 yes, 1 no)"
+      | _ =>
+        return g.beginResolutionChoice p
+          (.chooseOption (.gollumChooseOpponent owner chosenIsLand liveOpps))
+          s!"{g.playerName p} chooses an opponent to guess whether the top card of {g.playerName owner}'s library is {kindWord}"
+  | .gollumChooseOpponent owner chosenIsLand opps =>
+    let kindWord := if chosenIsLand then "land" else "nonland"
+    match answer with
+    | .decline =>
+      if opps.isEmpty then
+        let g := (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g
+        return g.finishResolutionChoice
+      else throw "Choose an opponent to guess"
+    | _ =>
+      let chosenOpp? : Option PlayerId :=
+        match answer with
+        | .mode idx => opps[idx]?
+        | .name s => opps.find? (fun pid => (g.playerName pid).toLower == s.trimAscii.copy.toLower)
+        | _ => none
+      match chosenOpp? with
+      | none => throw "Choose an opponent to guess"
+      | some opp =>
+        if !g.stillInGame opp then throw "That opponent is no longer in the game"
+        let g := g.logMsg s!"{g.playerName p} chooses {g.playerName opp}"
+        return g.beginResolutionChoice opp
+          (.chooseOption (.gollumOppGuess owner chosenIsLand))
+          s!"{g.playerName opp} guesses whether the top card of {g.playerName owner}'s library is {kindWord} (0 yes, 1 no)"
+  | .gollumOppGuess owner chosenIsLand =>
+    let oppGuessedYes? : Option Bool :=
+      match answer with
+      | .mode 0 | .accept => some true
+      | .mode 1 | .decline => some false
+      | .name s =>
+        let sl := s.trimAscii.copy.toLower
+        if sl == "yes" || sl == "true" then some true
+        else if sl == "no" || sl == "false" then some false
+        else none
+      | _ => none
+    match oppGuessedYes? with
+    | none => throw "Guess yes (mode 0 / accept) or no (mode 1 / decline)"
+    | some oppGuessedYes =>
+      let topCard? := (g.findPlayer? owner).bind (·.library.back?) |>.bind g.findObject?
+      let (g, guessedRight) : Game × Bool :=
+        match topCard? with
+        | none =>
+          -- LTR ruling 12919: if owner's library is empty, opponent's guess is never right.
+          (g.logMsg s!"{g.playerName owner}'s library is empty; {g.playerName p}'s guess is wrong", false)
+        | some top =>
+          let topIsLand := g.isLand top
+          let matchesKind := topIsLand == chosenIsLand
+          let right := oppGuessedYes == matchesKind
+          -- LTR ruling 13021: reveal the top card even if the opponent guessed right.
+          let g := g.record (GameEvent.revealed g.turnNumber owner #[top.id])
+          let g := g.logMsg s!"{g.playerName owner} reveals {g.name top} from the top of their library ({if right then "guessed right" else "guessed wrong"})"
+          (g, right)
+      let g := (g.deliverStepOutcomeToInterp? { succeeded := guessedRight }).getD g
+      return g.finishResolutionChoice
   | _ => return g
 
 @[noinline] private def answerChooseOptionCounters (g : Game) (p : PlayerId)
@@ -481,11 +566,11 @@ namespace Game
         if kinds.isEmpty then return g.finishResolutionChoice
         else throw "Choose a counter kind"
       | _ => throw "Choose a counter kind"
-    | .moveCountersTo destId kind maxCount cause remKinds remSources srcKindFilter? =>
+    | .moveCountersTo destId kind maxCount cause remKinds remSources srcKindFilter? minTotal movedSoFar =>
       let some src := g.findObject? targetId | return g.finishResolutionChoice
       let some dst := g.findObject? destId | return g.finishResolutionChoice
       if !src.isOnBattlefield || !dst.isOnBattlefield then return g.finishResolutionChoice
-      let advanceNext (g : Game) : Game :=
+      let findNextChoice (g : Game) : Option (ObjectId × CounterKind × Nat × Array CounterKind × Array ObjectId) :=
         let nextOnSame? : Option (ObjectId × CounterKind × Nat × Array CounterKind × Array ObjectId) := Id.run do
           for i in [0:remKinds.size] do
             if let some rk := remKinds[i]? then
@@ -499,41 +584,44 @@ namespace Game
                   if av > 0 then
                     return some (targetId, rk, av, remKinds.extract (i + 1) remKinds.size, remSources)
           return none
-        let nextChoiceData? :=
-          nextOnSame?.orElse fun _ => Id.run do
-            for j in [0:remSources.size] do
-              if let some nextSrcId := remSources[j]? then
-                if let (some sCur, some dCur) := (g.findObject? nextSrcId, g.findObject? destId) then
-                  if sCur.id != dCur.id && sCur.isOnBattlefield && dCur.isOnBattlefield then
-                    let restS := remSources.extract (j + 1) remSources.size
-                    match srcKindFilter? with
-                    | some fk =>
-                      if !g.cantRemoveCounterFrom sCur fk && !g.cantHaveCountersPutOn dCur fk then
-                        let baseAv := sCur.status.counterCount fk
-                        let av := match g.maxCountersHeadroom dCur fk with
-                          | some room => min baseAv room
-                          | none => baseAv
-                        if av > 0 then
-                          return some (sCur.id, fk, av, #[], restS)
-                    | none =>
-                      let bag := movableCounterBag g sCur dCur none
-                      if let some (k0, av0) := bag[0]? then
-                        return some (sCur.id, k0, av0, (bag.extract 1 bag.size).map Prod.fst, restS)
-            return none
-        match nextChoiceData? with
+        nextOnSame?.orElse fun _ => Id.run do
+          for j in [0:remSources.size] do
+            if let some nextSrcId := remSources[j]? then
+              if let (some sCur, some dCur) := (g.findObject? nextSrcId, g.findObject? destId) then
+                if sCur.id != dCur.id && sCur.isOnBattlefield && dCur.isOnBattlefield then
+                  let restS := remSources.extract (j + 1) remSources.size
+                  match srcKindFilter? with
+                  | some fk =>
+                    if !g.cantRemoveCounterFrom sCur fk && !g.cantHaveCountersPutOn dCur fk then
+                      let baseAv := sCur.status.counterCount fk
+                      let av := match g.maxCountersHeadroom dCur fk with
+                        | some room => min baseAv room
+                        | none => baseAv
+                      if av > 0 then
+                        return some (sCur.id, fk, av, #[], restS)
+                  | none =>
+                    let bag := movableCounterBag g sCur dCur none
+                    if let some (k0, av0) := bag[0]? then
+                      return some (sCur.id, k0, av0, (bag.extract 1 bag.size).map Prod.fst, restS)
+          return none
+      let advanceNext (g : Game) (totalMoved : Nat) : Game :=
+        match findNextChoice g with
         | some (nsrcId, nk, nav, nrestKinds, nrestSrcs) =>
           let nextChoice :=
             ResolutionChoice.chooseOption (.counterModify nsrcId #[nk]
-              (.moveCountersTo destId nk nav cause nrestKinds nrestSrcs srcKindFilter?))
+              (.moveCountersTo destId nk nav cause nrestKinds nrestSrcs srcKindFilter? minTotal totalMoved))
           let replPaused := match g.pending with | .chooseReplacement .. => true | _ => false
           if g.sbaPaused || replPaused then
             g.chainWork (.restorePending (.resolutionChoice p nextChoice) none #[])
           else
             let sNm := (g.findObject? nsrcId).map g.name |>.getD "permanent"
             let dNm := (g.findObject? destId).map g.name |>.getD "permanent"
+            let loP := if nrestKinds.isEmpty && nrestSrcs.isEmpty && totalMoved < minTotal then minTotal - totalMoved else 0
             g.beginResolutionChoice p nextChoice
-              s!"{g.playerName p} may move 0 to {nav} {nk.oracleName} counter(s) from {sNm} onto {dNm}"
-        | none => g.finishResolutionChoice
+              s!"{g.playerName p} may move {loP} to {nav} {nk.oracleName} counter(s) from {sNm} onto {dNm}"
+        | none =>
+          let g := (g.deliverStepOutcomeToInterp? { movedCount := totalMoved, succeeded := totalMoved > 0 }).getD g
+          g.finishResolutionChoice
       let avail :=
         if g.cantRemoveCounterFrom src kind || g.cantHaveCountersPutOn dst kind then 0
         else
@@ -541,14 +629,20 @@ namespace Game
           match g.maxCountersHeadroom dst kind with
           | some room => min baseAvail room
           | none => baseAvail
+      let hasMoreAfter := (findNextChoice g).isSome
+      let minHere := if !hasMoreAfter && movedSoFar < minTotal then min (minTotal - movedSoFar) avail else 0
       match answer with
       | .decline =>
-        return advanceNext g
+        if minHere > 0 then
+          throw s!"Must move at least {minHere} {kind.oracleName} counter(s)"
+        return advanceNext g movedSoFar
       | .mode n =>
         if n > avail then
           throw s!"Cannot move more than {avail} {kind.oracleName} counter(s)"
+        if n < minHere then
+          throw s!"Must move at least {minHere} {kind.oracleName} counter(s)"
         if n == 0 then
-          return advanceNext g
+          return advanceNext g movedSoFar
         let beforeCnt := src.status.counterCount kind
         let g := g.recordRemoveCounters src.id kind n (byPlayer := some p) (cause := some cause)
         let afterCnt := (g.findObject? src.id).map (·.status.counterCount kind) |>.getD beforeCnt
@@ -563,8 +657,8 @@ namespace Game
             g.addPlusOnePlusOneTo dst actualRemoved (byPlayer := some p) (cause := some cause)
           else
             g.putCountersDeferredLog dst.id kind actualRemoved (some p) .isPutOn (cause := some cause)
-        return advanceNext g
-      | _ => throw s!"Choose 0 to {avail} {kind.oracleName} counter(s) to move, or decline"
+        return advanceNext g (movedSoFar + actualRemoved)
+      | _ => throw s!"Choose {minHere} to {avail} {kind.oracleName} counter(s) to move"
     | .moveOneAnyTo destId cause =>
       let some src := g.findObject? targetId | return g.finishResolutionChoice
       let some dst := g.findObject? destId | return g.finishResolutionChoice
@@ -1804,6 +1898,36 @@ namespace Game
     return g.advanceProposalWindow .afterAdditionalCost
   | _ => throw "Choose an alternative cost (mode)"
 
+@[noinline] private def answerChooseOptionEquipFreeAlt (g : Game) (p : PlayerId)
+    (normalCost freeCost : ManaCost) (printedCost : CostSpec) (answer : ChoiceAnswer) :
+    Except String Game := do
+  let printedStr := OptionChoiceKind.formatEquipCost normalCost printedCost
+  let useFree? : Option Bool :=
+    match answer with
+    | .mode 0 | .accept => some true
+    | .mode 1 | .decline => some false
+    | _ => none
+  match useFree? with
+  | none => throw s!"Choose {freeCost} (mode 0 / accept) or {printedStr} (mode 1 / decline)"
+  | some useFree =>
+    let some _ := g.proposedSpell | return g.change (.pending .none)
+    let chosenCost := if useFree then freeCost else normalCost
+    let baseChanges : Array EngineChange := #[
+      .pending .none,
+      .proposal (.altCostAnnounced true),
+      .proposal (.alternativeCost useFree),
+      .proposal (.cost chosenCost)]
+    let changes :=
+      if useFree then baseChanges.push (.proposal .clearActivationNonManaCosts)
+      else baseChanges
+    let g := g.changes changes
+    let g :=
+      if useFree then
+        g.logMsg s!"{g.playerName p} chooses alternative equip cost {freeCost} (CR 118.9a)"
+      else
+        g.logMsg s!"{g.playerName p} chooses printed equip cost {printedStr}"
+    return g.advanceProposalWindow .afterMorph
+
 @[noinline] private def answerChooseOptionWarpCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -1914,7 +2038,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game :=
   match kind with
   | .mode target available _ => answerChooseOptionMode g p target available answer
-  | .subtype .. | .cardType .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color .. =>
+  | .subtype .. | .cardType .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color ..
+  | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. =>
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>
     answerChooseOptionCounters g p resolvingForObj kind answer
@@ -1932,6 +2057,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionWarpCost g p options answer
   | .staticAltCost options =>
     answerChooseOptionStaticAltCost g p options answer
+  | .equipFreeAlt normalCost freeCost printedCost =>
+    answerChooseOptionEquipFreeAlt g p normalCost freeCost printedCost answer
   | .blitzCost options =>
     answerChooseOptionBlitzCost g p options answer
   | .dashCost options =>

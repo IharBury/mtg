@@ -99,6 +99,21 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it is harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
     ("it's harnessed", Condition.thisMatches (.hasDesignation .harnessed)),
     ("this permanent isn't harnessed", .not (Condition.thisMatches (.hasDesignation .harnessed))),
+    ("you chose a creature other than this permanent as your ring-bearer", .exists (.filter .triggerSubject (.otherThan .this))),
+    ("you chose a creature other than this creature as your ring-bearer", .exists (.filter .triggerSubject (.otherThan .this))),
+    ("you chose a creature other than this as your ring-bearer", .exists (.filter .triggerSubject (.otherThan .this))),
+    ("there is that object matching other permanent", .exists (.filter .triggerSubject (.otherThan .this))),
+    ("there is that object matching permanent other than this permanent", .exists (.filter .triggerSubject (.otherThan .this))),
+    ("you don't control a ring-bearer", .not (.exists (.inZones .battlefield (.all #[.controlledBy .you, .hasDesignation .ringBearer])))),
+    ("you do not control a ring-bearer", .not (.exists (.inZones .battlefield (.all #[.controlledBy .you, .hasDesignation .ringBearer])))),
+    ("you control a ring-bearer", .exists (.inZones .battlefield (.all #[.controlledBy .you, .hasDesignation .ringBearer]))),
+    ("this permanent is your ring-bearer", .exists (.filter .this (.all #[.controlledBy .you, .hasDesignation .ringBearer]))),
+    ("this creature is your ring-bearer", .exists (.filter .this (.all #[.controlledBy .you, .hasDesignation .ringBearer]))),
+    ("it's your ring-bearer", .exists (.filter .this (.all #[.controlledBy .you, .hasDesignation .ringBearer]))),
+    ("it is your ring-bearer", .exists (.filter .this (.all #[.controlledBy .you, .hasDesignation .ringBearer]))),
+    ("this permanent isn't your ring-bearer", .not (.exists (.filter .this (.all #[.controlledBy .you, .hasDesignation .ringBearer])))),
+    ("this creature isn't your ring-bearer", .not (.exists (.filter .this (.all #[.controlledBy .you, .hasDesignation .ringBearer])))),
+    ("it isn't your ring-bearer", .not (.exists (.filter .this (.all #[.controlledBy .you, .hasDesignation .ringBearer])))),
     ("you have the initiative", .playerPred .you (.hasDesignation .initiative)),
     ("you has the initiative", .playerPred .you (.hasDesignation .initiative)),
     ("you have the most life or are tied for most life", .playerPred .you .mostLife),
@@ -1291,6 +1306,25 @@ private def generalExactCondMap : Std.HashMap String Condition :=
 
 @[noinline] private def parseGeneralPlayerAndCmpCond? (sl : LowerSlice) : Option Condition := Id.run do
   -- Player shortcuts (`you have N or less life`, `you had N or more cards in your starting deck`, etc.).
+  if let some rest := sl.dropPrefixLow? "the ring has tempted you " then
+    if let some boundStr := (dropSuffixCI? rest " times this game").orElse
+        (fun _ => dropSuffixCI? rest " time this game") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .timesRingTemptedThisGame .you) v)
+  if let some rest := (sl.dropPrefixLow? "equipped creature is blocking or blocked by ").orElse
+      (fun _ => (sl.dropPrefixLow? "enchanted creature is blocking or blocked by ").orElse
+        (fun _ => sl.dropPrefixLow? "it's blocking or blocked by ")) then
+    if let some np := parseNounPhrase rest then
+      return some (.exists (.inZones .battlefield (.all #[np.filter.pred,
+        .any #[.combatRole (.blockingObject .attachedHost), .combatRole (.blockedByObject .attachedHost)]])))
+  if let some pre := (sl.dropSuffixLow? " attacked you this turn").orElse
+      (fun _ => sl.dropSuffixLow? " attacked you that turn") then
+    if let some pe := parsePlayerExpr? pre then
+      return some (.playerPred pe .attackedYouThisTurn)
+  if let some pre := (sl.dropSuffixLow? " didn't attack you this turn").orElse
+      (fun _ => sl.dropSuffixLow? " didn't attack you that turn") then
+    if let some pe := parsePlayerExpr? pre then
+      return some (.not (.playerPred pe .attackedYouThisTurn))
   if let some rest := sl.dropPrefixLow? "you had " then
     if let some boundStr := dropSuffixCI? rest " cards in your starting deck" then
       if let some (op, v) := parseCmpBound? boundStr then

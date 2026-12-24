@@ -2300,7 +2300,9 @@ abilities). Leaves `ManaCost` symbols untouched so `{C}` (CR 107.4c), `{A/B}` /
 `{2/C}` (CR 107.4e), and `{C/P}` pay-2-life alternatives (CR 107.4f) are preserved. -/
 def withSpendAsAnyColor (g : Game) (p : PlayerId) (spend : ManaSpend := {})
     (forSource? : Option ObjectId := none) : ManaSpend :=
-  if g.playerCanSpendManaAsAnyColor p none forSource? then
+  if g.playerCanSpendManaAsAnyType p forSource? then
+    { spend with spendAsAnyColor := true, spendAsAnyType := true }
+  else if g.playerCanSpendManaAsAnyColor p none forSource? then
     { spend with spendAsAnyColor := true }
   else
     let wild := Color.all.foldl (fun acc c =>

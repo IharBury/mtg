@@ -255,7 +255,7 @@ theorem batchEventMask_ofBatch_hasBlock_iff (batch : Array GameEvent) (hcl : Boo
 contains at least one `.rules (.combat (.becameBlocked _ _))` event. -/
 theorem batchEventMask_ofBatch_hasBecameBlocked_iff (batch : Array GameEvent) (hcl : Bool) :
     (BatchEventMask.ofBatch batch hcl).hasBecameBlocked = true ↔
-      ∃ e ∈ batch, ∃ eo blks, e.change = .rules (.combat (.becameBlocked eo blks)) :=
+      ∃ e ∈ batch, ∃ eo blks blkSnaps, e.change = .rules (.combat (.becameBlocked eo blks blkSnaps)) :=
   TriggerCombatShared.batchEventMask_ofBatch_hasBecameBlocked_iff batch hcl
 
 private theorem array_singleton_contains_objId_bu (a b : ObjectId) :
@@ -744,7 +744,7 @@ theorem matchCombatPattern_bushido_blocks_batch_size (post : Game) (batch : Arra
 private def bushidoBecomesBlockedHitAt (post : Game) (src : GameObject) (eIdx : Nat) (e : GameEvent) :
     Option TriggerMatchPayload :=
   match e.change with
-  | .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
+  | .rules (.combat (.becameBlocked attackerSnap blockerIds _)) =>
     if blockerIds.size ≥ 1 then
       let a := findTriggerEventObj post attackerSnap
       if src.id == a.id then
@@ -789,7 +789,7 @@ private theorem matchCombatPattern_bushido_becomesBlocked_eq_foldl (post : Game)
         cases r with
         | combat c =>
           cases c with
-          | becameBlocked attackerSnap blockerIds =>
+          | becameBlocked attackerSnap blockerIds _ =>
             dsimp only
             by_cases hsz : blockerIds.size ≥ 1
             · simp only [hsz, ↓reduceIte, evalTriggerPred_bushido_sameAs_this (matchCtx? := matchCtx?)]
@@ -888,7 +888,7 @@ theorem matchAtomicPattern_bushido_becomesBlocked_empty_blockers (pre : GameSnap
 theorem matchCombatPattern_bushido_becomesBlocked_singleton_non_becameBlocked (post : Game)
     (e : GameEvent) (src : GameObject) (srcCtrl : PlayerId) (grouping : BatchGrouping)
     (countIntoLk : Bool := false) (matchCtx? : Option TriggerMatchCtx := none)
-    (hnot : ∀ eo blks, e.change ≠ .rules (.combat (.becameBlocked eo blks))) :
+    (hnot : ∀ eo blks blkSnaps, e.change ≠ .rules (.combat (.becameBlocked eo blks blkSnaps))) :
     matchCombatPattern post #[e] src srcCtrl grouping
         (.becomesBlocked (.sameAs .this)) countIntoLk matchCtx? = #[] := by
   rw [matchCombatPattern_bushido_becomesBlocked_eq_foldl]
@@ -902,7 +902,7 @@ theorem matchCombatPattern_bushido_becomesBlocked_singleton_non_becameBlocked (p
     cases r with
     | combat c =>
       cases c with
-      | becameBlocked eo blks => exact absurd hch (hnot eo blks)
+      | becameBlocked eo blks blkSnaps => exact absurd hch (hnot eo blks blkSnaps)
       | _ => rfl
     | _ => rfl
 
@@ -917,7 +917,7 @@ theorem matchCombatPattern_bushido_becomesBlocked_batch_size (post : Game) (batc
         (.becomesBlocked (.sameAs .this)) countIntoLk matchCtx?).size =
       (batch.filter fun e =>
         match e.change with
-        | .rules (.combat (.becameBlocked eo blks)) =>
+        | .rules (.combat (.becameBlocked eo blks _)) =>
           decide (blks.size ≥ 1) && (src.id == (findTriggerEventObj post eo).id)
         | _ => false).size := by
   rw [matchCombatPattern_bushido_becomesBlocked_eq_foldl]
@@ -929,7 +929,7 @@ theorem matchCombatPattern_bushido_becomesBlocked_batch_size (post : Game) (batc
           | none => hits) acc).size =
         acc.size + ((batch.toList.drop start).filter fun e =>
           match e.change with
-          | .rules (.combat (.becameBlocked eo blks)) =>
+          | .rules (.combat (.becameBlocked eo blks _)) =>
             decide (blks.size ≥ 1) && (src.id == (findTriggerEventObj post eo).id)
           | _ => false).length := by
     intro k
@@ -960,7 +960,7 @@ theorem matchCombatPattern_bushido_becomesBlocked_batch_size (post : Game) (batc
         cases r with
         | combat c =>
           cases c with
-          | becameBlocked eo blks =>
+          | becameBlocked eo blks _ =>
             dsimp only
             by_cases hsz : blks.size ≥ 1
             · by_cases hb : (src.id == (findTriggerEventObj post eo).id) = true

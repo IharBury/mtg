@@ -53,7 +53,7 @@ Live `Game` checks in `Part2` exercise official Gatherer BLC rulings across:
 namespace Mtg.Engine.BlcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 12823
+#guard uniqueOracleRulingCount == 13027
 #guard uniqueBlcOracleRulingCount == 605
 #guard uniqueBlcOracleRulings.all (fun r => (blcRuling r.id).id == r.id)
 #guard uniqueBlcOracleRulings.all (fun r => r.sets.any (· == "blc"))

@@ -1618,6 +1618,10 @@ theorem objectChange_applyChange_preserves_renowned (o : GameObject) (c : Object
     unfold GameObject.applyChange
     dsimp only
     split <;> rfl
+  | addNotedCreatureType _ =>
+    unfold GameObject.applyChange
+    dsimp only
+    split <;> rfl
   | _ => rfl
 
 /-- CR 702.112b: Full `Game.applyChange` preserves `status.renowned` across every non-leaving
@@ -2067,13 +2071,14 @@ private theorem evalLayer4Prepare_init_congr_rn (g : Game) (o1 o2 : GameObject)
     (hl3 : g.evalLayer3 o1 = g.evalLayer3 o2)
     (hbe : isBestowAura o1 = isBestowAura o2)
     (hfd : o1.status.faceDown = o2.status.faceDown)
-    (hcct : o1.status.chosenCardType = o2.status.chosenCardType) :
+    (hcct : o1.status.chosenCardType = o2.status.chosenCardType)
+    (hrb : g.isLegendaryRingBearer o1 = g.isLegendaryRingBearer o2) :
     (g.evalLayer4Prepare o1 ls?).initTypes = (g.evalLayer4Prepare o2 ls?).initTypes ∧
     (g.evalLayer4Prepare o1 ls?).initSubs = (g.evalLayer4Prepare o2 ls?).initSubs ∧
     (g.evalLayer4Prepare o1 ls?).initSups = (g.evalLayer4Prepare o2 ls?).initSups := by
   unfold evalLayer4Prepare evalLayer4PrepareWith
   dsimp only
-  rw [hfbc, hl3, hbe, hfd, hcct]
+  rw [hfbc, hl3, hbe, hfd, hcct, hrb]
   exact ⟨rfl, rfl, rfl⟩
 
 /-- CR 702.112b / CR 613.1d: On a clean board with no static abilities or living metal on
@@ -2108,7 +2113,7 @@ theorem evalLayer4Full_clean_renowned_indep (g : Game) (o : GameObject) (b : Boo
       have hp : (g.evalLayer4Prepare o (some g.layerSummary)).pending = #[] :=
         evalLayer4Prepare_clean_pending_empty_rn g o hostat hnotRoom holm horec hbf hcmd heff
       rcases evalLayer4Prepare_init_congr_rn g o' o (some g.layerSummary)
-          (fastBaseCard_renowned_indep g _ o b) (evalLayer3_renowned_indep g o b) rfl rfl rfl with ⟨ht, hsub, hsup⟩
+          (fastBaseCard_renowned_indep g _ o b) (evalLayer3_renowned_indep g o b) rfl rfl rfl rfl with ⟨ht, hsub, hsup⟩
       unfold evalLayer4Finish evalLayer4FinishWith
       change (if (g.evalLayer4Prepare o' (some g.layerSummary)).pending.isEmpty then _ else _) =
         (if (g.evalLayer4Prepare o (some g.layerSummary)).pending.isEmpty then _ else _)

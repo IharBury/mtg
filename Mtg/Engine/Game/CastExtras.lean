@@ -87,6 +87,33 @@ def temptWithTheRing (g : Game) (p : PlayerId) (chosen : Option ObjectId := none
       g.record (GameEvent.ringTempted g.turnNumber p pick nextAbilities
         (cause := some (g.resolvingOrRuleCause p)))
 
+/-- Interactive CR 701.54a Ring temptation over an APNAP queue of players:
+- 0 controlled creatures: resolves immediately with `chosen := none`.
+- 1 controlled creature: auto-chooses that creature (re-choosing the current Ring-bearer still counts).
+- 2+ controlled creatures: prompts `p` with `ObjectChoiceAction.chooseRingBearer` to choose their Ring-bearer. -/
+partial def stepTemptWithRingPlayers (g : Game) (pids : Array PlayerId) : Game :=
+  match pids[0]? with
+  | none => g
+  | some p =>
+    let rest := pids.extract 1 pids.size
+    if !g.stillInGame p then
+      g.stepTemptWithRingPlayers rest
+    else
+      let choices := g.ringBearerChoices p
+      if choices.size ≤ 1 then
+        let g' := g.temptWithTheRing p (choices[0]?.map (·.id))
+        g'.stepTemptWithRingPlayers rest
+      else
+        g.beginResolutionChoice p
+          (.chooseObjects {
+            candidates := choices.map (·.id)
+            prompt := "choose a creature you control as your Ring-bearer"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .chooseRingBearer rest
+            liveZone? := some .battlefield })
+          s!"{g.playerName p} must choose a creature they control as their Ring-bearer"
+
 /-- Give the promised gift to `to` before an instant or sorcery's other effects (CR 702.174d–j;
 702.174j is the instant/sorcery spell ability, 702.174d–i define the six gift kinds). -/
 def givePromisedGift (g : Game) (to : PlayerId) (kind : GiftKind := .treasure)

@@ -64,6 +64,27 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                   | .permanentLeftBattlefield pred, .rules (.zone (.moved before _ .battlefield toZ ..)) =>
                     toZ != .battlefield && !before.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
+                  | .permanentEnteredOrLeft pred, .rules (.zone (.moved _ after fromZ .battlefield ..)) =>
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.zoneChange ..) => true
+                      | _ => false
+                    patOk && fromZ != .battlefield && !after.phasedOut &&
+                      g.evalStaticPredFull o controller (lkiEventObjectAsGameObject after) pred
+                  | .permanentEnteredOrLeft pred, .rules (.zone (.created obj _)) =>
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.zoneChange ..) => true
+                      | _ => false
+                    patOk && obj.zone == .battlefield && !obj.phasedOut &&
+                      g.evalStaticPredFull o controller (lkiEventObjectAsGameObject obj) pred
+                  | .permanentEnteredOrLeft pred, .rules (.zone (.moved before _ .battlefield toZ ..)) =>
+                    let patOk :=
+                      match matchedPat? with
+                      | none | some (.zoneChange ..) => true
+                      | _ => false
+                    patOk && toZ != .battlefield && !before.phasedOut &&
+                      g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
                   | .permanentReturnedToHand pred, .rules (.zone (.moved before _ .battlefield (.hand _) ..)) =>
                     !before.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
@@ -201,6 +222,7 @@ structure BatchEventMask where
   hasMentor : Bool := false
   hasExploit : Bool := false
   hasPhaseOut : Bool := false
+  hasPhaseIn : Bool := false
   hasAttach : Bool := false
   hasUnattach : Bool := false
   hasPlotted : Bool := false
@@ -277,6 +299,7 @@ structure BatchEventMask where
   | .mentored _ _ _ => { m with hasMentor := true }
   | .exploited _ _ _ => { m with hasExploit := true }
   | .phasedOut _ _ => { m with hasPhaseOut := true }
+  | .phasedIn _ _ => { m with hasPhaseIn := true }
   | .unattached _ _ => { m with hasUnattach := true }
   | .attached _ host (some prev) => { m with hasAttach := true, hasUnattach := m.hasUnattach || (prev != host) }
   | .attached _ _ none => { m with hasAttach := true }
@@ -295,8 +318,8 @@ structure BatchEventMask where
   | .combat (.attackersDeclared _ _) => { m with hasAttack := true }
   | .combat (.remainedUnblocked _) => { m with hasRemainedUnblocked := true }
   | .combat (.blockersDeclared _ _) => { m with hasBlock := true }
-  | .combat (.becameBlocked _ _) => { m with hasBecameBlocked := true }
-  | .combat (.addedBlockers _ _ _ _) => { m with hasAddedBlockers := true }
+  | .combat (.becameBlocked _ _ _) => { m with hasBecameBlocked := true }
+  | .combat (.addedBlockers _ _ _ _ _) => { m with hasAddedBlockers := true }
   | .combat _ => m
   | .damage (.dealt _) => { m with hasDamage := true }
   | .damage (.prevented _ _ _) => { m with hasDamagePrevented := true }
@@ -372,6 +395,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .mutates .. => m.hasMutate
   | .exploits .. => m.hasExploit
   | .phasesOut .. => m.hasPhaseOut
+  | .phasesIn .. => m.hasPhaseIn
   | .becomesAttached .. => m.hasAttach
   | .becomesUnattached .. => m.hasUnattach
   | .becomesPlotted .. => m.hasPlotted
@@ -1165,6 +1189,13 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := some bObj,
               causeController := (pre.controllerOf bObj).orElse (fun _ => before.controller),
               groupSourceId? := some bObj.id }
+      | .phasesIn subj, .rules (.permanent (.phasedIn after _)) =>
+        let aObj := findTriggerEventObj post after
+        if post.evalTriggerPred src srcCtrl aObj subj (matchCtx? := matchCtx?) then
+          hits := hits.push {
+            eventIdx := eIdx, cause := some aObj,
+            causeController := (post.controllerOf aObj).orElse (fun _ => after.controller),
+            groupSourceId? := some aObj.id }
       | .becomesAttached attPred hostPred hostMvLeAttMv, .rules (.permanent (.attached attSnap hostId _)) =>
         if !attSnap.phasedOut then
           let attObj := findTriggerEventObj post attSnap
@@ -1370,8 +1401,18 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                 | _, _ => false
             if aloneOk then some (aObj, tgt) else none
           else none
-      let selfOk := !mustIncludeSelf || matched.any (·.1.id == src.id)
-      if !matched.isEmpty && selfOk then
+      let selfDeclared := decls.any (fun (eo, _) => eo.id == some src.id)
+      let selfOk := !mustIncludeSelf || selfDeclared
+      let effMatched :=
+        if mustIncludeSelf && selfDeclared && !matched.any (·.1.id == src.id) then
+          match decls.find? (fun (eo, _) => eo.id == some src.id) with
+          | some (eo, tgt) =>
+            let aObj := (eo.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo)
+            matched.push (aObj, tgt)
+          | none => matched
+        else matched
+      if !effMatched.isEmpty && selfOk then
+        let matched := effMatched
         let totalPowOk :=
           match minTotalPow? with
           | none => true
@@ -1479,7 +1520,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                   eventIdx := eIdx, cause := some a,
                   causeController := (post.controllerOf b).orElse (fun _ => blockerSnap.controller),
                   groupSourceId? := some a.id }
-    | .becomesBlocked attPred minBlockers, .rules (.combat (.becameBlocked attackerSnap blockerIds)) =>
+    | .becomesBlocked attPred minBlockers, .rules (.combat (.becameBlocked attackerSnap blockerIds _)) =>
       if blockerIds.size ≥ minBlockers then
         let a := findTriggerEventObj post attackerSnap
         if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
@@ -1488,7 +1529,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
             causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
             groupSourceId? := some a.id }
     | .becomesBlocked attPred minBlockers,
-        .rules (.combat (.addedBlockers attackerSnap _ prevCount totalCount)) =>
+        .rules (.combat (.addedBlockers attackerSnap _ prevCount totalCount _)) =>
       -- CR 509.3c vs 509.3e: adding blockers to an already-blocked attacker does NOT re-trigger
       -- plain "becomes blocked" (`minBlockers ≤ 1`), but DOES trigger "becomes blocked by N or
       -- more creatures" (`minBlockers ≥ 2`) when the total newly reaches N.
@@ -1499,8 +1540,8 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
             eventIdx := eIdx, cause := some a,
             causeController := (post.controllerOf a).orElse (fun _ => attackerSnap.controller),
             groupSourceId? := some a.id }
-    | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds))
-    | .becomesBlockedBy attPred blkPred, .rules (.combat (.addedBlockers attackerSnap blockerIds _ _)) =>
+    | .becomesBlockedBy attPred blkPred, .rules (.combat (.becameBlocked attackerSnap blockerIds _))
+    | .becomesBlockedBy attPred blkPred, .rules (.combat (.addedBlockers attackerSnap blockerIds _ _ _)) =>
       let a := findTriggerEventObj post attackerSnap
       if post.evalTriggerPred src srcCtrl a attPred (matchCtx? := matchCtx?) then
         let mut seenBlockers : Array ObjectId := #[]
@@ -2121,12 +2162,16 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
         | .timeTravel, .rules (.player (.timeTraveled p _ _)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
-        | .ringTempts, .rules (.player (.ringTempted p _ _)) =>
+        | .ringTempts, .rules (.player (.ringTempted p bearer? _)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
-            hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
-        | .chooseRingBearer, .rules (.player (.ringTempted p (some _) _)) =>
+            let bObj? := bearer?.bind post.findObject?
+            hits := hits.push {
+              eventIdx := eIdx, cause := bObj?, causeController := some p, groupPlayer? := some p }
+        | .chooseRingBearer, .rules (.player (.ringTempted p (some bid) _)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
-            hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
+            let bObj? := post.findObject? bid
+            hits := hits.push {
+              eventIdx := eIdx, cause := bObj?, causeController := some p, groupPlayer? := some p }
         | .manaAdded, .rules (.player (.manaAdded p units)) =>
           if !units.isEmpty && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }
@@ -2261,7 +2306,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
       (countHitsIntoLk := triggerUsesEventAmount ab)
-  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .explores .. | .evolves .. | .trains .. | .mentors .. | .mutates .. | .exploits .. | .phasesOut ..
+  | .becomesTapped .. | .saddlesOrCrews .. | .becomesUntapped .. | .transformsInto .. | .exerts .. | .connives .. | .explores .. | .evolves .. | .trains .. | .mentors .. | .mutates .. | .exploits .. | .phasesOut .. | .phasesIn ..
   | .becomesAttached .. | .becomesUnattached .. | .becomesPlotted .. | .becomesDesignation .. | .controlLost .. | .putCounters .. | .getPlayerCounters .. | .lastCounterRemoved .. =>
     let rawHits :=
       matchPermanentStatePattern pre post batch board src srcCtrl ab pat controlLostList

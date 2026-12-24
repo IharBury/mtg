@@ -570,6 +570,31 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       let colRef : ColorRef := match ctx1.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
       return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.color colRef)])), false, ctx1)
+  -- Pippin, Guard of the Citadel: protection from card type of your choice / chosen card type
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gains protection from the card type of your choice").orElse
+      (fun _ => sl.splitFirstLow? " gain protection from the card type of your choice") then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let (v, ctx2) := ctx1.allocVar
+      return some (.bind v (.player (.choose .you (.cardType #[])))
+        (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.cardTypeFromStep v)]))), false, ctx2)
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gains protection from the chosen card type").orElse
+      (fun _ => sl.splitFirstLow? " gain protection from the chosen card type") then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let pq : ProtectionQuality := match ctx1.lastActionVar? with | some v => .cardTypeFromStep v | none => .chosenCardType
+      return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection pq])), false, ctx1)
+  -- Éowyn, Fearless Knight: protection from each of that creature's colors
+  if let some (objStr, protTail) := (sl.splitFirstLow? " gain protection from each of that creature's colors").orElse
+      (fun _ => (sl.splitFirstLow? " gains protection from each of that creature's colors").orElse
+        (fun _ => (sl.splitFirstLow? " gain protection from each of that permanent's colors").orElse
+          (fun _ => (sl.splitFirstLow? " gains protection from each of that permanent's colors").orElse
+            (fun _ => (sl.splitFirstLow? " gain protection from each of target's colors").orElse
+              (fun _ => sl.splitFirstLow? " gains protection from each of target's colors"))))) then
+    let (_, dur?) := peelTrailingDuration ("x" ++ protTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let refObj := ctx1.lastSubject?.getD (.target (ctx1.lastTargetSlot?.getD 0))
+      return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.grantKeywords #[.protection (.eachColorOf refObj)])), false, ctx1)
   return none
 
 @[noinline] private def parseSubjectPlayerRestrictionRule? (ctx : DiscourseCtx) (sl : LowerSlice) :

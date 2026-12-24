@@ -626,6 +626,7 @@ inductive ReplCommClass where
   | unleashChoice
   | amplifyChoice
   | entersBackFaceUp
+  | untapStepRemoveCounterInstead (kind : CounterKind)
   | other
 
 def classifyReplKind : ReplacementKind → ReplCommClass
@@ -664,6 +665,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .unleashPlusOneCounter .. | .unleashDecline .. => .unleashChoice
   | .amplifyReveal .. | .amplifyDone .. => .amplifyChoice
   | .entersBackFaceUp _ => .entersBackFaceUp
+  | .untapStepRemoveCounterInstead _ _ _ k => .untapStepRemoveCounterInstead k
   | _ => .other
 
 def replClassCommutes : ReplCommClass → ReplCommClass → Bool
@@ -714,6 +716,7 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .replaceTokensWithSet _, .multiplyTokenCreation
   | .multiplyTokenCreation, .replaceTokensWithSet _ => true
   | .entersBackFaceUp, .entersBackFaceUp => true
+  | .untapStepRemoveCounterInstead ka, .untapStepRemoveCounterInstead kb => ka == kb
   | _, _ => false
 
 /-- Whether two replacement/prevention effects in the same CR 616.1a–e tier

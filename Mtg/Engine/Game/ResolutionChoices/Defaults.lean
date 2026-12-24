@@ -379,7 +379,10 @@ namespace Game
         | none => .decline
       | .putChoice _ =>
         if kinds.isEmpty then .decline else .chooseMode 0
-      | .moveCountersTo .. => .decline
+      | .moveCountersTo _ _ maxCount _ remKinds remSources _ minTotal movedSoFar =>
+        if remKinds.isEmpty && remSources.isEmpty && movedSoFar < minTotal then
+          .chooseMode (min (minTotal - movedSoFar) maxCount)
+        else .decline
       | .moveOneAnyTo destId _ =>
         match g.findObject? destId with
         | none => .decline
@@ -515,6 +518,10 @@ namespace Game
     | none => .chooseMode 0
   | .searchHandOrGraveyard .. => .chooseMode 0
   | .searchHandOrBattlefield .. => .chooseMode 1
+  | .gollumChooseKind .. => .chooseMode 0
+  | .gollumChooseOpponent _ _ opps => if opps.isEmpty then .decline else .chooseMode 0
+  | .gollumOppGuess .. => .chooseMode 0
+  | .equipFreeAlt .. => .chooseMode 0
   | .eachMayDiscardHandAndDraw .. => .decline
   | .drawUpTo maxCards _ _ _ =>
     let avail := min maxCards (((g.findPlayer? p).map (·.library.size)).getD 0)
