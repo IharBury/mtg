@@ -170,15 +170,19 @@ def ceaseToExistWith (g : Game) (hooks : MovementHooks) (id : ObjectId)
     g.record (GameEvent.ceasedToExist g.turnNumber { id := some id } (cause := effCause))
 
 /-- Move an object to a new zone, assigning a new object identity (CR 400.7).
-Auras and Equipment attached to a permanent that leaves the battlefield
-(including indirectly phased-out attachments, CR 702.26g / 800.4a) become
-unattached and remain on the battlefield (CR 701.3d). -/
+Phased-in Auras, Equipment, and Fortifications (plus indirectly phased-out
+attachments whose co-phased host leaves `.battlefield`, CR 702.26g / 800.4a)
+become unattached and remain on the battlefield (CR 701.3d). Directly
+phased-out attachments (`phasedOut && phasedWith.isNone`) are treated as though
+they do not exist while phased out (CR 702.26b, j) and instead phase in
+unattached under CR 702.26i / 702.103g. -/
 def unattachFrom (g : Game) (hostId : ObjectId) (skipIds : Array ObjectId := #[])
     (preState? : Option Game := none) : Game :=
   let pre := preState?.getD g
   Id.run do
     let mut g := g
-    for o in g.objects.filter (·.isBattlefieldObject) do
+    for o in g.objects.filter (fun o =>
+        o.isOnBattlefield || (o.isBattlefieldObject && o.status.phasedWith.isSome)) do
       if o.attachedTo == some hostId && !skipIds.contains o.id then
         let preObj := (pre.findObject? o.id).getD o
         let oName := pre.name preObj
@@ -211,13 +215,16 @@ def attachAuraToPlayer (g : Game) (src : GameObject) (p : PlayerId)
       g.logMsg s!"{g.name srcObj} attaches to {g.playerName p}"
   | none => g
 
-/-- Unattach all Auras attached to leaving player `p` (CR 800.4a / 704.5m). -/
+/-- Unattach all phased-in Auras attached to leaving player `p` (CR 800.4a / 704.5m).
+Phased-out Auras attached to `p` phased out directly (players cannot phase out),
+so they are treated as though they do not exist while phased out (CR 702.26b, j)
+and instead phase in unattached under CR 702.26i. -/
 def unattachFromPlayer (g : Game) (p : PlayerId) (skipIds : Array ObjectId := #[])
     (preState? : Option Game := none) : Game :=
   let pre := preState?.getD g
   Id.run do
     let mut g := g
-    for o in g.objects.filter (·.isBattlefieldObject) do
+    for o in g.objects.filter (·.isOnBattlefield) do
       if o.attachedToPlayer == some p && !skipIds.contains o.id then
         let preObj := (pre.findObject? o.id).getD o
         let oName := pre.name preObj

@@ -616,6 +616,27 @@ def sbaApplyPlayerLosses (g : Game) (changed : Bool) : Game × Bool :=
               else g) g
             (g, true)) (g, changed)
 
+/-- Whether an Aura `o` on the battlefield is legally attached to a host object or
+player for CR 704.5m / 702.103f state-based actions. A phased-out host is treated as
+though it does not exist (CR 702.26b), so `auraObjCanEnchant` returns `false`. -/
+def sbaAuraAttachmentLegal (g : Game) (o : GameObject) : Bool :=
+  if let some host := o.attachedTo.bind g.findObject? then
+    g.auraObjCanEnchant host o
+  else if let some attachedP := o.attachedToPlayer then
+    g.auraObjCanEnchantPlayer attachedP o
+  else false
+
+/-- Whether an Equipment or Fortification `o` attached to `hostId` is legally attached
+for CR 704.5n state-based actions. A phased-out host has `host.isOnBattlefield = false`
+(CR 702.26b), so `sbaEquipOrFortAttachmentLegal` returns `false`. -/
+def sbaEquipOrFortAttachmentLegal (g : Game) (o : GameObject)
+    (isEquip isFort : Bool) (hostId : ObjectId) : Bool :=
+  match g.findObject? hostId with
+  | some host =>
+    host.isOnBattlefield && host.id != o.id && !g.protectedFrom host o &&
+      (!isEquip || g.isCreature host) && (!isFort || g.isLand host)
+  | none => false
+
 /-- Callback-parameterized single CR 704.5 state-based action pass inside an
 atomic event batch, abstracting `flushQueuedLinkedExile` and `finishSbaSweep`
 so single-step `CoreInv` preservation can be proved assumption-guarantee. -/
@@ -784,14 +805,7 @@ def runSingleSbaPassWith (g : Game)
       let illegalAuras0 : Array ObjectId :=
         preBfL4.filterMap (fun (o, ts, subs) =>
           if !(ts.contains .enchantment && subs.contains .aura) then none
-          else
-            let legal :=
-              if let some host := o.attachedTo.bind g.findObject? then
-                g.auraObjCanEnchant host o
-              else if let some attachedP := o.attachedToPlayer then
-                g.auraObjCanEnchantPlayer attachedP o
-              else false
-            if !legal then some o.id else none)
+          else if !g.sbaAuraAttachmentLegal o then some o.id else none)
       -- CR 704.5z (Role tokens): if a permanent has more than one Role attached to it
       -- controlled by the same player, put all except the one with the latest timestamp
       -- into their owners' graveyards.
@@ -822,13 +836,9 @@ def runSingleSbaPassWith (g : Game)
             match o.attachedTo with
             | none => none
             | some hostId =>
-              let legal :=
-                match g.findObject? hostId with
-                | some host =>
-                  host.isOnBattlefield && host.id != o.id && !g.protectedFrom host o &&
-                    (!isEquip || g.isCreature host) && (!isFort || g.isLand host)
-                | none => false
-              if !legal then some (o.id, hostId) else none)
+              if !g.sbaEquipOrFortAttachmentLegal o isEquip isFort hostId then
+                some (o.id, hostId)
+              else none)
       let illegalCreatureAtts : Array (ObjectId × ObjectId) :=
         preBfL4.filterMap (fun (o, ts, subs) =>
           match o.attachedTo with

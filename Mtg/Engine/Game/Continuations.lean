@@ -1159,6 +1159,11 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.phaseInControlledLoop remainingIds (cause := cause) (preCtrls := preCtrls)
       (reconcile := reconcile) (allowDirectSingle := allowDirectSingle)
       (preStateSnap := preStateSnap)
+  | .untapStepPhasing p includeTeammates =>
+    g.untapStepPhasing p (includeTeammates := includeTeammates)
+  | .untapStepPhasingLoop phaseOutIds phaseInIds cause preSnaps preCtrls reconcile preStateSnap =>
+    g.untapStepPhasingLoop phaseOutIds phaseInIds (cause := cause) (preSnaps := preSnaps)
+      (preCtrls := preCtrls) (reconcile := reconcile) (preStateSnap := preStateSnap)
   | .returnExiledOnOpponentMonarchLoop remaining cause pendingReturn =>
     g.returnExiledOnOpponentMonarchLoop remaining cause pendingReturn
   | .finishAsEntersDiscards discP pendingCard remainingCards keywordPool gainedKeywords cause resumeStep =>

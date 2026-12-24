@@ -896,7 +896,11 @@ def endCombatPhaseContinue (g : Game) (remainingStackIds : Array ObjectId)
   | .afterCombatExpiry => endCombatPhaseAfterCombatExpiry g actor cause
   | .afterPhaseBegin nextStep => endCombatPhaseAfterPhaseBegin g actor cause nextStep
 
-private def endTurnAfterCombatExpiry (g : Game) (actor : PlayerId) (cause : EventCause) : Game :=
+/-- Finalize CR 725.1d ending-the-turn transition after combat/step/phase expiry:
+empty mana pools, end the current step (and phase if not already `.ending`,
+beginning `.ending`), clear transient priority/combat/cleanup flags, and chain
+`.beginStepAfterPhaseBegan .cleanup`. -/
+def endTurnAfterCombatExpiry (g : Game) (actor : PlayerId) (cause : EventCause) : Game :=
   if g.over then g
   else if g.sbaPaused then
     g.chainWork (.finishPostStep (.finishEndTurn #[] actor cause .afterCombatExpiry))

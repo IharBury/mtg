@@ -272,8 +272,9 @@ def findTopPausedCloseBatch? (g : Game) : Option (BatchId × Nat) :=
 
 /-- Index on `g.tasks` immediately below `.work (.closeBatch target _)` (including
 an immediately following post-close tail such as `.finishLinkedExileMove` or an
-empty `phaseOutPermanentsLoop`/`phaseInControlledLoop`), so inserting a frame at
-this index runs it right after batch `target` closes (CR 616.1 / 734.1 / 800.4a). -/
+empty `phaseOutPermanentsLoop`/`phaseInControlledLoop`/`untapStepPhasingLoop`), so
+inserting a frame at this index runs it right after batch `target` closes
+(CR 616.1 / 734.1 / 800.4a). -/
 def indexBelowCloseBatch? (g : Game) (target : BatchId) : Option Nat := Id.run do
   let mut i := g.tasks.size
   while i > 0 do
@@ -284,6 +285,7 @@ def indexBelowCloseBatch? (g : Game) (target : BatchId) : Option Nat := Id.run d
           | .work (.finishLinkedExileMove ..) => true
           | .work (.phaseOutPermanentsLoop #[] _ _ _ true _) => true
           | .work (.phaseInControlledLoop #[] _ _ true _ _) => true
+          | .work (.untapStepPhasingLoop #[] #[] _ _ _ true _) => true
           | _ => false
         if i > 0 && (g.tasks[i - 1]?).any isPostCloseTail then
           return some (i - 1)

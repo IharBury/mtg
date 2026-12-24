@@ -408,6 +408,8 @@ inductive MechanicKeyword where
   | enlist
   /-- CR 702.55a: Haunt — when this creature dies, exile it haunting target creature. -/
   | haunt
+  /-- CR 702.26a: Phasing — during your untap step before untapping, phased-in permanents with phasing you control phase out simultaneously as phased-out permanents phase in. -/
+  | phasing
   /-- CR 702.124m: Doctor's companion — you can have two commanders if the other is the Doctor. -/
   | doctorsCompanion
 deriving DecidableEq, Inhabited, BEq
@@ -462,6 +464,7 @@ def oracleName : MechanicKeyword → String
   | .cipher => "cipher"
   | .enlist => "enlist"
   | .haunt => "haunt"
+  | .phasing => "phasing"
   | .doctorsCompanion => "Doctor's companion"
 
 def all : List MechanicKeyword := [
@@ -469,7 +472,7 @@ def all : List MechanicKeyword := [
   .infect, .spree, .increment, .paradigm, .skulk, .devoid, .gravestorm, .retrace, .fuse, .riot,
   .intimidate, .horsemanship, .persist, .wither, .conspire, .compleated, .ingest, .mentor, .jobSelect,
   .forMirrodin, .dethrone, .flanking, .training, .livingMetal, .bloodthirstX, .tiered, .unleash, .aftermath, .ravenous,
-  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt, .doctorsCompanion
+  .soulbond, .exploit, .umbraArmor, .readAhead, .banding, .jumpStart, .provoke, .cipher, .enlist, .haunt, .phasing, .doctorsCompanion
 ]
 
 def ofName? : String → Option MechanicKeyword
@@ -520,6 +523,7 @@ def ofName? : String → Option MechanicKeyword
   | "cipher" => some .cipher
   | "enlist" => some .enlist
   | "haunt" => some .haunt
+  | "phasing" => some .phasing
   | "doctor's companion" | "Doctor's companion" => some .doctorsCompanion
   | _ => none
 
@@ -575,7 +579,8 @@ def displayOffset : MechanicKeyword → Nat
   | .cipher => 44
   | .enlist => 45
   | .haunt => 46
-  | .doctorsCompanion => 47
+  | .phasing => 47
+  | .doctorsCompanion => 48
 
 instance : ToString MechanicKeyword := ⟨oracleName⟩
 
