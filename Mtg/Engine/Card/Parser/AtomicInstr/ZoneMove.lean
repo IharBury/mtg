@@ -807,17 +807,25 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             match dropSuffixCI? chS01 " at random" with
             | some a => (a, true)
             | none => (chS01, false)
-          let chL0 := lower chS0
+          let (chS1, chGc?) : String × Option GroupTargetConstraint :=
+            match dropSuffixCI? chS0 " with different names" with
+            | some a => (a, some .distinctNames)
+            | none =>
+              match dropSuffixCI? chS0 " with different mana values" with
+              | some a => (a, some .distinctManaValues)
+              | none => (chS0, none)
+          let chL0 := lower chS1
           let pureCountRange? : Option ExprCountRange :=
-            match parseExprCountRange? (chS0 ++ " card") with
+            if chL0 == "any number of" || chL0 == "any number" then some .anyNumber
+            else match parseExprCountRange? (chS1 ++ " card") with
             | some (cntR, rem) => if lower (cleanClause rem) == "card" then some cntR else none
             | none => none
-          if chL0 == "a" || chL0 == "an" || (parseCountVal? chS0).isSome || pureCountRange?.isSome then
+          if chL0 == "a" || chL0 == "an" || (parseCountVal? chS1).isSome || pureCountRange?.isSome then
             (parseObjWithCtx ctx poolS).map fun (poolObj, c1) =>
-              let cntR := pureCountRange?.getD (.exact (.const 1))
-              (poolObj, { chooser := chChooser, count := cntR, atRandom := retAtRandom || chAtRand }, c1)
+              let cntR := pureCountRange?.getD ((parseCountVal? chS1).map ExprCountRange.exact |>.getD (.exact (.const 1)))
+              (poolObj, { chooser := chChooser, count := cntR, atRandom := retAtRandom || chAtRand, groupConstraint? := chGc? }, c1)
           else if !chL0.contains "target " && chL0.contains " and/or " then
-            let pieces := chS0.splitOn " and/or " |>.map cleanClause |>.filter (!·.isEmpty)
+            let pieces := chS1.splitOn " and/or " |>.map cleanClause |>.filter (!·.isEmpty)
             let parsedTypes : List CardType := pieces.filterMap fun pc =>
               let p1 := ((dropPrefixCI? pc "an ").orElse fun _ => dropPrefixCI? pc "a ") |>.getD pc
               let p2 := (dropSuffixCI? p1 " card").getD p1
@@ -826,16 +834,12 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               (parseZoneSetWithCtx ctx poolS).map fun (zs, c1) =>
                 let cts := parsedTypes.toArray
                 let pred := ObjectPred.orAny (cts.map ObjectPred.hasType)
-                (.inZones zs pred, { chooser := chChooser, count := .upTo (.const (Int.ofNat cts.size)), onePerType := cts }, c1)
+                (.inZones zs pred, { chooser := chChooser, count := .upTo (.const (Int.ofNat cts.size)), onePerType := cts, groupConstraint? := chGc? }, c1)
             else none
           else if !chL0.contains "target " then
-            let (chS, gc?) : String × Option GroupTargetConstraint :=
-              match dropSuffixCI? chS0 " with different names" with
-              | some a => (a, some .distinctNames)
-              | none => (chS0, none)
             let countAndPred? : Option (ExprCountRange × String) :=
-              (parseExprCountRange? chS).orElse fun _ =>
-                ((dropPrefixCI? chS "an ").orElse fun _ => dropPrefixCI? chS "a ").map fun r => (.exact (.const 1), r)
+              (parseExprCountRange? chS1).orElse fun _ =>
+                ((dropPrefixCI? chS1 "an ").orElse fun _ => dropPrefixCI? chS1 "a ").map fun r => (.exact (.const 1), r)
             match countAndPred?, parseZoneSetWithCtx ctx poolS with
             | some (cntR, predPart), some (zs, c1) =>
               let pSl := LowerSlice.ofClean predPart
@@ -849,7 +853,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                   let sr : SubtypeRef := match ctx.lastActionVar? with | some v => .fromStep v | none => .chosenOnSource
                   ObjectPred.andAll #[basePred, .hasSubtype sr]
                 else basePred
-              some (.inZones zs pred, { chooser := chChooser, count := cntR, atRandom := retAtRandom || chAtRand, groupConstraint? := gc? }, c1)
+              some (.inZones zs pred, { chooser := chChooser, count := cntR, atRandom := retAtRandom || chAtRand, groupConstraint? := chGc? }, c1)
             | _, _ => none
           else none
         | none => none

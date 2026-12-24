@@ -322,9 +322,10 @@ inductive ReplacementKind where
   | exileInsteadOfGraveyard (object : Option ObjectId) (createsWolf : Bool := false)
       (withCounter? : Option CounterKind := none)
       (ownerOnly : Option PlayerId := none) (includeTokens : Bool := true)
-  /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; Lilah sets `becomesPlotted := true`; Forger's Foundry sets `linkToSource?`; does not apply if countered). -/
+  /-- CR 616.1e / 614.1a: Exiles spell `object` as it resolves instead of putting it into its owner's graveyard (Goliath Daydreamer; Lilah sets `becomesPlotted := true`; Forger's Foundry sets `linkToSource?`; Gandalf of the Secret Fire sets `counterCount := 3`, `grantSuspend := true`; does not apply if countered). -/
   | exileSpellOnResolve (object : ObjectId) (withCounter? : Option CounterKind := none)
       (becomesPlotted : Bool := false) (linkToSource? : Option ObjectId := none)
+      (counterCount : Nat := 1) (grantSuspend : Bool := false)
   /-- CR 616.1c / 707.5 (The Mimeoplasm): As `object` enters, exile `copyId` and `powerId` from graveyards; `object` enters as a copy of `copyCard` with `extraCounters` additional `+1/+1` counters. -/
   | mimeoplasmExileCopy (object copyId powerId : ObjectId) (copyCard : CardDef) (extraCounters : Nat)
   /-- CR 616.1e / 122.1c: Removes a shield counter from `object` instead of destroying it. -/
@@ -479,8 +480,8 @@ deriving Inhabited, BEq
 inductive PreventionKind where
   /-- CR 615: Prevent all damage (or all combat damage when `combatOnly`) that would be dealt to `target`. -/
   | preventAllDamageToPermanent (target : ObjectId) (combatOnly : Bool := false)
-  /-- CR 615: Prevent all damage that would be dealt by `source`. -/
-  | preventAllDamageFromSource (source : ObjectId)
+  /-- CR 615: Prevent all damage (or all combat damage when `combatOnly`) that would be dealt by `source`. -/
+  | preventAllDamageFromSource (source : ObjectId) (combatOnly : Bool := false)
   /-- CR 702.16e: Protection on `protectedObject` prevents all damage from `damageSource`. -/
   | protectionPreventDamage (protectedObject : ObjectId) (damageSource : ObjectId)
   /-- CR 702.16j: Protection from everything on `player` prevents all damage to `player`. -/
@@ -799,6 +800,8 @@ inductive PlayerRule where
       (enterAddSubtype? : Option CardSubtype := none)
   /-- CR 729.1 / Strong, the Brutish Thespian: this player gains life rather than loses life from radiation. -/
   | gainLifeFromRadiation
+  /-- CR 701.21a / Call for Aid: this player can't sacrifice any permanent whose `ObjectId` is in `ids`. -/
+  | cantSacrificeObjects (ids : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/

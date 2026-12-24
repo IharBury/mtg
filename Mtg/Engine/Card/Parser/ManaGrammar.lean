@@ -33,6 +33,7 @@ private def parsePredAtom? (raw : String) : Option ManaObjectPred :=
   | "basic" => some (.hasSupertype .basic)
   | "snow" => some (.hasSupertype .snow)
   | "colorless" => some .isColorless
+  | "multicolored" => some .isMulticolored
   | "artifact" | "artifacts" => some (.hasType .artifact)
   | "battle" | "battles" => some (.hasType .battle)
   | "creature" | "creatures" => some (.hasType .creature)
@@ -672,6 +673,13 @@ private def parseStandaloneRiderSentence? (raw : String) : Option SpellRiderSpec
         return some (.entersWithPlusOneCounters n)
   if let some afterSpent := (sl.dropPrefixLow? "if that mana is spent to cast ").orElse
       (fun _ => sl.dropPrefixLow? "if that mana is spent on ") then
+    if let some spellPart := (dropSuffixCI? afterSpent ", that spell can't be countered").orElse
+        (fun _ => dropSuffixCI? afterSpent ", it can't be countered") then
+      if let some pred := ManaSpendRestriction.parseSpellClause? spellPart then
+        if pred == .any then
+          return some .cantBeCountered
+        else
+          return some (.cantBeCounteredIf pred)
     if let some spellPart := (dropSuffixCI? afterSpent ", it gains haste until end of turn").orElse
         (fun _ => (dropSuffixCI? afterSpent ", it gains haste").orElse
         (fun _ => (dropSuffixCI? afterSpent ", that creature gains haste until end of turn").orElse

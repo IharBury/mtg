@@ -7254,6 +7254,486 @@ and Unexplained Absence. -/
 
   return none
 
+/-- LTC multi-sentence idioms covering both official Gatherer Oracle text and canonical `ToOracle`
+round-trip renderings (`Call for Aid`, `Champions of Minas Tirith`, `Círdan the Shipwright`,
+`Elrond of the White Council`, `Fell Beast's Shriek`, `Field-Tested Frying Pan`,
+`Gandalf of the Secret Fire`, `Gandalf, Westward Voyager`, `Knollspine Dragon`,
+`Mirkwood Trapper`, `Mists of Lórien`, `Model of Unity`, `Olórin's Searing Light`,
+`Sail into the West`, `Sorcerous Squall`, `Trap the Trespassers`, `Travel Through Caradhras`,
+`Well of Lost Dreams`). -/
+@[noinline] private def tryParseLtcMultiSentenceIdiom?
+    (cardName : String) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+  let normSent (raw : String) : String :=
+    lower (cleanClause (replaceCardNameOutsideQuotes raw cardName "this permanent"))
+
+  -- 1. `Call for Aid`
+  if sLow == "gain control of all creatures target opponent controls until end of turn" ||
+      sLow == "you gain control of all creatures target opponent controls until end of turn" ||
+      sLow == "you gain control of creatures controlled by target opponent until end of turn" ||
+      sLow == "gain control of creatures target player controls until end of turn" then
+    if h4 : idx + 4 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      let s3 := normSent (sents[idx + 3]'(by omega))
+      let s4 := normSent (sents[idx + 4]'(by omega))
+      if (s1 == "untap those creatures" || s1 == "untap those objects" || s1 == "untap those cards") &&
+          (s2 == "they gain haste until end of turn" || s2 == "those objects gain haste until end of turn" ||
+           s2 == "those cards gains haste until end of turn" || s2 == "those cards gain haste until end of turn") &&
+          (s3 == "you can't attack that player this turn" || s3.contains "can't attack target" || s3.contains "can't attack that player") &&
+          (s4 == "you can't sacrifice those creatures this turn" || s4.contains "can't sacrifice") then
+        let (slot0, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let (vCtrl, ctx2) := ctx1.allocVar
+        let ctrlPool : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.target slot0))])
+        let i0 : Instruction := .installEffect (.applyContinuous .untilEndOfTurn ctrlPool (.gainControl .you))
+        let i1 : Instruction := .permanent (.setTapped (.stepObjects vCtrl) false)
+        let i2 : Instruction := .installEffect (.applyContinuous .untilEndOfTurn (.stepObjects vCtrl) (.grantKeywords #[.simple .haste]))
+        let i3 : Instruction := .installEffect (.applyRule .untilEndOfTurn (.combat (.cantAttackPlayer (.all #[.hasType .creature, .controlledBy .you]) (.ofExpr (.target slot0)) none true)))
+        let i4 : Instruction := .installEffect (.applyRule .untilEndOfTurn (.player (.cantSacrifice .you (.sameAs (.stepVar vCtrl)))))
+        return some {
+          ctx := ctx2
+          steps := steps.push (some vCtrl, i0) |>.push (none, i1) |>.push (none, i2) |>.push (none, i3) |>.push (none, i4)
+          idx := idx + 5
+        }
+
+  -- 2. `Champions of Minas Tirith`
+  if sLow == "that opponent may pay {x}, where x is the number of cards in their hand" ||
+      sLow == "that player may pay {1} for each the number of cards in that player's hand" ||
+      (sLow.startsWith "that player may pay " && sLow.contains "hand") then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "if they don't, they can't attack you this combat" ||
+          s1 == "if not, creatures that player controls can't attack you until end of combat" ||
+          (s1.startsWith "if " && s1.contains "can't attack you") then
+        let who : PlayerExpr := .triggerPlayer .actor
+        let cost : CostSpec := CostSpec.ofItem (.payGenericValue (.playerMetric .handSize who))
+        let onNo : Instruction := .installEffect (.applyRule .untilEndOfCombat
+          (.combat (.cantAttackPlayer (.all #[.hasType .creature, .controlledBy (.ofExpr who)]) .you none true)))
+        return some { ctx, steps := steps.push (none, .optional who (some cost) .noop onNo), idx := idx + 2 }
+
+  -- 3. `Círdan the Shipwright`
+  if sLow == "each player secretly votes for a player, then those votes are revealed" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      if s1 == "each player draws a card for each vote they received" &&
+          s2 == "each player who received no votes may put a permanent card from their hand onto the battlefield" then
+        return some { ctx, steps := steps.push (none, .player .secretCouncilVotePlayer), idx := idx + 3 }
+
+  -- 4. `Elrond of the White Council`
+  if sLow == "each player secretly votes for fellowship or aid, then those votes are revealed" then
+    let mkElrond (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+      let (vVoter, ctx1) := ctx.allocLoopVar
+      let (vCh, ctx2) := ctx1.allocVar
+      let onFellowship : Instruction :=
+        .bind vCh (.player (.eachOpponentChoosesPermanent (.hasType .creature) (.stepPlayers vVoter)))
+          (.installEffect (.applyContinuous .indefinite (.stepObjects vCh)
+            (.all #[.gainControl .you,
+              .grantStatic #[.ruleModifying none (.combat (.cantAttackPlayer (.sameAs .this) (.ofExpr (.ownerOf .this)) none true))]])))
+      let onAid : Instruction :=
+        .permanent (.modifyCounters (.put .plusOnePlusOne (.stepMetric .chosenNumber vVoter))
+          (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))
+      (ctx2, .councilsDilemma "fellowship" "aid" vVoter onFellowship onAid true .any true true)
+    if h3 : idx + 3 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      let s3 := normSent (sents[idx + 3]'(by omega))
+      if s1.startsWith "for each fellowship vote, " &&
+          s2.contains "gain control" && s2.contains "can't attack" &&
+          (s3 == "then for each aid vote, put a +1/+1 counter on each creature you control" ||
+           s3 == "for each aid vote, put a +1/+1 counter on each creature you control" ||
+           s3 == "for each aid vote, put the chosen number +1/+1 counters on each creature you control") then
+        let (ctx1, body) := mkElrond ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 4 }
+    if h2 : idx + 2 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      if s1.startsWith "for each fellowship vote, " && s2.startsWith "for each aid vote, " then
+        let (ctx1, body) := mkElrond ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 5. `Fell Beast's Shriek`
+  if sLow == "each opponent chooses a creature they control" then
+    let mkShriek (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+      let (vCh, ctx1) := ctx.allocVar
+      let body : Instruction :=
+        .bind vCh (.player (.eachOpponentChoosesPermanent (.hasType .creature)))
+          (.seq #[
+            .permanent (.setTapped (.stepObjects vCh) true),
+            .permanent (.setDesignation (.stepObjects vCh) .goaded true)
+          ])
+      (ctx1, body)
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "tap and goad the chosen creatures" then
+        let (ctx1, body) := mkShriek ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+      if h2 : idx + 2 < sents.size then
+        let s2 := normSent (sents[idx + 2]'(by omega))
+        if (s1 == "tap those objects" || s1 == "tap those creatures" || s1 == "tap those cards") &&
+            (s2 == "goad those objects" || s2 == "goad those creatures" || s2 == "goad those cards") then
+          let (ctx1, body) := mkShriek ctx
+          return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 6. `Field-Tested Frying Pan`
+  let mkFryingPan (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+    let (vTok, ctx1) := ctx.allocVar
+    let halflingSpec : TokenSpec := .custom {
+      colors := ColorSet.singleton .white
+      types := #[.creature]
+      subtypes := #[.halfling]
+      power? := some (.const 1)
+      toughness? := some (.const 1)
+    }
+    let body : Instruction := .seq #[
+      .create (.tokens .you (.const 1) (.predefined .food) {}),
+      .bind vTok (.create (.tokens .you (.const 1) halflingSpec {}))
+        (.permanent (.attach .this (.stepObjects vTok)))
+    ]
+    (ctx1, body)
+  if sLow == "create a food token, then create a 1/1 white halfling creature token and attach this equipment to it" ||
+      sLow == "create a food token, then create a 1/1 white halfling creature token and attach this permanent to it" then
+    let (ctx1, body) := mkFryingPan ctx
+    return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 1 }
+  if sLow == "create a food token" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      if s1 == "create a 1/1 white halfling creature token" &&
+          (s2 == "attach this permanent to those cards" || s2 == "attach this permanent to those objects" ||
+           s2 == "attach this equipment to those cards" || s2 == "attach this equipment to it") then
+        let (ctx1, body) := mkFryingPan ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 7. `Gandalf of the Secret Fire`
+  if sLow == "exile that card with three time counters on it instead of putting it into your graveyard as it resolves" ||
+      sLow == "exile that object with three time counters on it instead of putting it into its owner's graveyard as it resolves" ||
+      sLow == "exile that permanent with 3 time counters on it instead of putting it into its owner's graveyard as it resolves" ||
+      sLow == "exile that object with 3 time counters on it instead of putting it into its owner's graveyard as it resolves" ||
+      sLow == "until end of turn, exile that object with three time counters on it instead of putting it into its owner's graveyard as it resolves" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "then if the exiled card doesn't have suspend, it gains suspend" ||
+          s1 == "then if the exiled card doesn't have suspend, it gains suspend until end of turn" then
+        let repl : Instruction := .installEffect (.applyReplacement .untilEndOfTurn
+          (.exileSpellOnResolve .triggerSubject (some .time) false 3 true))
+        return some { ctx, steps := steps.push (none, repl), idx := idx + 2 }
+
+  -- 8. `Gandalf, Westward Voyager`
+  if sLow == "each opponent reveals the top card of their library" ||
+      sLow == "for each opponent, that player reveals the top card of that player's library" ||
+      sLow == "for each an opponent, that player reveals the top card of that player's library" then
+    let mkGandalfWestward (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+      let (vRev, ctx1) := ctx.allocVar
+      let (vP, ctx2) := ctx1.allocLoopVar
+      let revI : Instruction :=
+        .forEach (.eachPlayer .opponent) vP
+          (.player (.reveal (.stepPlayers vP) (.topOfLibrary (.stepPlayers vP) (.const 1))))
+      let cond : Condition := .exists (.filter (.stepObjects vRev) (.shares .cardType .triggerSubject))
+      let onYes : Instruction := .seq #[
+        .stack (.copyStackObject .triggerSubject (.const 1) true),
+        .player (.drawCards .opponents (.const 1))
+      ]
+      let onNo : Instruction := .player (.drawCards .you (.const 1))
+      (ctx2, .bind vRev revI (.ifCond cond onYes onNo))
+    if h3 : idx + 3 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      let s3 := normSent (sents[idx + 3]'(by omega))
+      if s1.startsWith "if there is those objects matching " && s1.endsWith "copy that spell" &&
+          s2 == "you may choose new targets for the copy; each opponent draws a card" &&
+          (s3 == "otherwise, draw a card" || s3 == "otherwise, you draw a card") then
+        let (ctx2, body) := mkGandalfWestward ctx
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 4 }
+    if h2 : idx + 2 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      let isGatherer :=
+        s1 == "if any of those cards shares a card type with that spell, copy that spell, you may choose new targets for the copy, and each opponent draws a card" &&
+        s2 == "otherwise, you draw a card"
+      let isCanon :=
+        s1.startsWith "if there is those objects matching " && s1.contains "copy that object" && s1.contains "draw a card" &&
+        (s2 == "otherwise, draw a card" || s2 == "otherwise, you draw a card")
+      if isGatherer || isCanon then
+        let (ctx2, body) := mkGandalfWestward ctx
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 9. `Knollspine Dragon`
+  let mkKnollspine (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+    let (slot0, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+    let body : Instruction := .optional .you none
+      (.seq #[
+        .moveZone (.inZones .yourHand .anyObject) .graveyard .discard {},
+        .player (.drawCards .you (.playerMetric .damageDealtThisTurn (.target slot0)))
+      ]) .noop
+    (ctx1, body)
+  if sLow == "you may discard your hand and draw cards equal to the damage dealt to target opponent this turn" ||
+      (sLow.startsWith "you may discard " && sLow.contains "damage dealt to target opponent this turn") then
+    let (ctx1, body) := mkKnollspine ctx
+    return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 1 }
+  if sLow == "you may discard card in your hand" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "if you do, draw the damage dealt to target player this turn cards" ||
+          s1 == "if you do, draw the damage dealt to target opponent this turn cards" then
+        let (ctx1, body) := mkKnollspine ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 10. `Mirkwood Trapper`
+  if sLow == "that player chooses an attacking creature" ||
+      sLow == "the attacking player chooses an attacking creature" ||
+      sLow == "that object's controller chooses an attacking creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "it gets +2/+0 until end of turn" || s1 == "those objects get +2/+0 until end of turn" ||
+          s1 == "those cards get +2/+0 until end of turn" || s1 == "those cards gets +2/+0 until end of turn" then
+        let (vCh, ctx1) := ctx.allocVar
+        let pool : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .combatRole .attacking])
+        let body : Instruction :=
+          .bind vCh (.player (.chooseObjects .attackingPlayer pool (.exact (.const 1))))
+            (.installEffect (.applyContinuous .untilEndOfTurn (.stepObjects vCh) (.modifyPT (.const 2) (.const 0))))
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 11. `Mists of Lórien`
+  if sLow == "return target nonland permanent and each other nonland permanent with the same mana value as that permanent to their owners' hands" ||
+      (sLow.startsWith "return target nonland permanent and " && sLow.contains "mana value" &&
+       (sLow.endsWith "to their owners' hands" || sLow.endsWith "to its owner's hand")) then
+    let (slot0, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.not (.hasType .land)) }
+    let objs : ObjectExpr := .union #[
+      .target slot0,
+      .inZones .battlefield (.all #[.otherThan (.target slot0), .not (.hasType .land),
+        .stat .manaValue .eq (.objectStat .manaValue (.target slot0))])
+    ]
+    return some { ctx := ctx1, steps := steps.push (none, .moveZone objs (.hand .owner) .returnToHand {}), idx := idx + 1 }
+
+  -- 12. `Model of Unity`
+  if sLow == "you and each opponent who voted for a choice you voted for may scry 2" then
+    let (vP, ctx1) := ctx.allocLoopVar
+    let body : Instruction := .seq #[
+      .optional .you none (.player (.scry .you (.const 2))) .noop,
+      .forEach (.eachPlayer { relation := .opponent, pred := .votedForYourChoice }) vP
+        (.optional (.stepPlayers vP) none (.player (.scry (.stepPlayers vP) (.const 2))) .noop)
+    ]
+    return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 1 }
+  if sLow == "you may scry 2" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1.startsWith "for each " && s1.contains "voted for a choice you voted for" && s1.contains "may scry 2" then
+        let (vP, ctx1) := ctx.allocLoopVar
+        let body : Instruction := .seq #[
+          .optional .you none (.player (.scry .you (.const 2))) .noop,
+          .forEach (.eachPlayer { relation := .opponent, pred := .votedForYourChoice }) vP
+            (.optional (.stepPlayers vP) none (.player (.scry (.stepPlayers vP) (.const 2))) .noop)
+        ]
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 13. `Olórin's Searing Light`
+  if sLow == "each opponent exiles a creature with the greatest power among creatures that player controls" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if (s1.contains "instant" && s1.contains "sorcery" && s1.contains "graveyard" &&
+          s1.contains "deals damage to each opponent equal to the power of the creature they exiled") then
+        let smCond : Condition :=
+          .cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.any #[.hasType .instant, .hasType .sorcery]))) (.const 2)
+        return some {
+          ctx
+          steps := steps.push (none, .player (.eachOpponentExilesGreatestPower (some smCond)))
+          idx := idx + 2
+        }
+
+  -- 14. `Sail into the West`
+  if sLow == "starting with you, each player votes for return or embark" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      if s1.startsWith "if return gets more votes, each player returns up to two cards from their graveyard to their hand" &&
+          s1.contains "exile this permanent" &&
+          (s2 == "if embark gets more votes or the vote is tied, each player may discard their hand and draw seven cards" ||
+           s2 == "if embark gets more votes or the vote is tied, each player may discard their hand and draw 7 cards") then
+        let onRet : Instruction := .seq #[
+          .player (.eachPlayerReturnsFromGraveyard 2),
+          .moveZone .this .exile .exile {}
+        ]
+        let onEmb : Instruction := .player (.eachMayDiscardHandAndDraw 7)
+        return some {
+          ctx
+          steps := steps.push (none, .willOfTheCouncilChoice "return" "embark" onRet onEmb)
+          idx := idx + 3
+        }
+
+  -- 15. `Sorcerous Squall`
+  let mkSorcerousSquall (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+    let (slot0, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+    let body : Instruction := .seq #[
+      .moveZone (.topOfLibrary (.target slot0) (.const 9)) .graveyard .mill {},
+      .stack (.mayCastOrPlay (.inZones (.graveyardOf (.target slot0)) (.any #[.hasType .instant, .hasType .sorcery])) {
+        duration := .untilEndOfTurn
+        landsAllowed := false
+        freeCast := true
+        castNow := true
+        exileOnResolveInstead := true
+        maxCasts? := some 1
+      })
+    ]
+    (ctx1, body)
+  if sLow == "target opponent mills nine cards, then you may cast an instant or sorcery spell from that player's graveyard without paying its mana cost" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "if that spell would be put into a graveyard, exile it instead" then
+        let (ctx1, body) := mkSorcerousSquall ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+  if sLow == "target opponent mills nine cards" || sLow == "target opponent mills 9 cards" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      if s1.startsWith "you may cast " && s1.contains "instant or sorcery" && s1.contains "without paying" &&
+          s2.contains "would be put into a graveyard" && s2.contains "exile it instead" then
+        let (ctx1, body) := mkSorcerousSquall ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 16. `Trap the Trespassers`
+  if sLow == "each player secretly votes for a creature you don't control, then those votes are revealed" ||
+      sLow == "each player secretly votes for a creature you don't control permanent, then those votes are revealed" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if (s1 == "for each creature with one or more votes, put that many stun counters on it, then tap it" ||
+          s1 == "for each permanent with one or more votes, put that many stun counters on it, then tap it") then
+        let op : PlayerOp := .secretCouncilVotePermanentCounters (.all #[.hasType .creature, .not (.controlledBy .you)]) .stun true
+        return some { ctx, steps := steps.push (none, .player op), idx := idx + 2 }
+
+  -- 17. `Travel Through Caradhras`
+  if sLow == "starting with you, each player votes for redhorn pass or mines of moria" then
+    let mkCaradhras (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+      let (vVote, ctx1) := ctx.allocLoopVar
+      let onRedhorn : Instruction := .player (.searchLibrary {
+        searcher := .you
+        zones := .libraryOf .you
+        filter := .all #[.hasSupertype .basic, .hasType .land]
+        count := .upTo (.const 1)
+        dest := .battlefield .controller
+        mods := { tapped := true }
+        shuffle := true
+      })
+      let onMoria : Instruction :=
+        .moveZone (.inZones .yourGraveyard .anyObject) (.hand .controller) .returnToHand
+          { choice? := some { chooser := .controller, count := .exact (.const 1) } }
+      (ctx1, .councilsDilemma "Redhorn Pass" "Mines of Moria" vVote onRedhorn onMoria)
+    if h3 : idx + 3 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      let s3 := normSent (sents[idx + 3]'(by omega))
+      if s1 == "for each redhorn pass vote, search your library for a basic land card and put it onto the battlefield tapped" &&
+          s2 == "if you search your library this way, shuffle" &&
+          s3 == "for each mines of moria vote, return a card from your graveyard to your hand" then
+        let (ctx1, body) := mkCaradhras ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 4 }
+    if h2 : idx + 2 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      if s1.startsWith "for each redhorn pass vote, search your library for " &&
+          s2.startsWith "for each mines of moria vote, return " then
+        let (ctx1, body) := mkCaradhras ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 18. `Well of Lost Dreams`
+  if sLow == "you may pay {x}, where x is less than or equal to the amount of life you gained" ||
+      sLow == "you may pay {x}, where x is less than or equal to that amount" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "if you do, draw x cards" then
+        let cost : CostSpec := CostSpec.ofItem (.manaBoundedX { symbols := #[.x] } .eventAmount)
+        return some {
+          ctx
+          steps := steps.push (none, .optional .you (some cost) (.player (.drawCards .you .chosenX)) .noop)
+          idx := idx + 2
+        }
+
+  -- 19. `Sylvan Offering`
+  if sLow == "choose an opponent" then
+    let mkSylvanOffering (ctx : DiscourseCtx) : DiscourseCtx × Array (Option VarId × Instruction) :=
+      let (v0, ctx1) := ctx.allocVar
+      let (v1, ctx2) := ctx1.allocVar
+      let treefolk : TokenSpec := .custom {
+        colors := ColorSet.singleton .green
+        types := #[.creature]
+        subtypes := #[.treefolk]
+        power? := some .chosenX
+        toughness? := some .chosenX
+      }
+      let elfWarrior : TokenSpec := .custom {
+        colors := ColorSet.singleton .green
+        types := #[.creature]
+        subtypes := #[.elf, .warrior]
+        power? := some (.const 1)
+        toughness? := some (.const 1)
+      }
+      (ctx2, #[
+        (some v0, .player (.choose .you .opponent)),
+        (none, .create (.tokens .you (.const 1) treefolk {})),
+        (none, .create (.tokens (.stepPlayers v0) (.const 1) treefolk {})),
+        (some v1, .player (.choose .you .opponent)),
+        (none, .create (.tokens .you .chosenX elfWarrior {})),
+        (none, .create (.tokens (.stepPlayers v1) .chosenX elfWarrior {}))
+      ])
+    if h3 : idx + 3 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      let s3 := normSent (sents[idx + 3]'(by omega))
+      if s1 == "you and that player each create an x/x green treefolk creature token" &&
+          s2 == "choose an opponent" &&
+          s3 == "you and that player each create x 1/1 green elf warrior creature tokens" then
+        let (ctx2, extra) := mkSylvanOffering ctx
+        return some { ctx := ctx2, steps := steps ++ extra, idx := idx + 4 }
+    if h5 : idx + 5 < sents.size then
+      let s1 := normSent (sents[idx + 1]'(by omega))
+      let s2 := normSent (sents[idx + 2]'(by omega))
+      let s3 := normSent (sents[idx + 3]'(by omega))
+      let s4 := normSent (sents[idx + 4]'(by omega))
+      let s5 := normSent (sents[idx + 5]'(by omega))
+      if s1 == "create a x/x green treefolk creature token" &&
+          s2 == "that player creates a x/x green treefolk creature token" &&
+          s3 == "choose an opponent" &&
+          s4 == "create x 1/1 green elf warrior creature tokens" &&
+          s5 == "the player from step 1 creates x 1/1 green elf warrior creature tokens" then
+        let (ctx2, extra) := mkSylvanOffering ctx
+        return some { ctx := ctx2, steps := steps ++ extra, idx := idx + 6 }
+
+  -- 20. `Monstrosity of the Lake`
+  if sLow == "you may pay {5}" then
+    let mkMonstrosity (ctx : DiscourseCtx) : DiscourseCtx × Instruction :=
+      let oppCrea : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent])
+      let body : Instruction := .optional .you (some (CostSpec.ofMana (ManaCost.ofGeneric 5)))
+        (.seq #[
+          .permanent (.setTapped oppCrea true),
+          .permanent (.modifyCounters (.put .stun (.const 1)) oppCrea)
+        ]) .noop
+      (ctx, body)
+    if h1 : idx + 1 < sents.size then
+      let s1 := normSent sents[idx + 1]
+      if s1 == "if you do, tap all creatures your opponents control, then put a stun counter on each of those creatures" ||
+          s1 == "if you do, tap creature an opponent controls; put a stun counter on creature an opponent controls" ||
+          s1 == "if you do, tap creatures your opponents control; put a stun counter on creatures your opponents control" then
+        let (ctx1, body) := mkMonstrosity ctx
+        return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 21. `Lobelia, Defender of Bag End` (mode 1: play at most ONE card exiled with Lobelia)
+  if sLow == "until end of turn, you may play a card exiled with this permanent without paying its mana cost" ||
+      sLow == "you may play up to 1 of a card exiled with this permanent until end of turn without paying their mana costs" ||
+      sLow == "you may play up to 1 of a card exiled with this permanent until end of turn without paying its mana cost" then
+    let body : Instruction := .stack (.mayCastOrPlay (.linkedExile .this) {
+      duration := .untilEndOfTurn
+      landsAllowed := true
+      freeCast := true
+      castNow := false
+      maxCasts? := some 1
+    })
+    return some { ctx, steps := steps.push (none, body), idx := idx + 1 }
+
+  return none
+
 /-- LTR multi-sentence idioms covering both official Gatherer Oracle text and canonical `ToOracle`
 round-trip renderings (`Elven Farsight`, `Doors of Durin`, `Ent's Fury`, `Faramir, Prince of Ithilien`,
 `Fear, Fire, Foes!`, `Galadriel of Lothlórien`, `Gimli, Mournful Avenger`, `Gollum, Scheming Guide`,
@@ -7836,6 +8316,7 @@ def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseO
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseLtcMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseLtrMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseLciMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseMkcMultiSentenceIdiom? sents sl st then return some r

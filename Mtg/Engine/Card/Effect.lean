@@ -279,6 +279,7 @@ def movesToOrFromLibraryFold : AstFold Bool := {
       | .player (.parley _ _ true _) => true
       | .player (.temptingOfferSearch ..) => true
       | .player (.eachPlayerMayDrawThenGainLife dc _) => dc > 0
+      | .player .secretCouncilVotePlayer => true
       | .player (.exileAndCloakPile ..) => true
       | .player (.eachMayExileHandAndDraw _) => true
       | .player (.revealHandOrTopAndPut ..) => true
@@ -318,7 +319,7 @@ def doesNothing : Instruction → Bool
   | .unlessPays _ _ u => doesNothing u
   | .forEach _ _ body => doesNothing body
   | .repeatWhile _ _ step _ => doesNothing step
-  | .councilsDilemma _ _ _ onA onB _ => doesNothing onA && doesNothing onB
+  | .councilsDilemma _ _ _ onA onB _ _ _ _ => doesNothing onA && doesNothing onB
   | .chooseModes ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, alwaysEffect?, modes⟩ =>
     let aeNoop := match alwaysEffect? with
       | none => true
@@ -377,7 +378,7 @@ private def instrHasModalTargets (i : Instruction) : Bool :=
   | .unlessPays _ _ u => instrHasModalTargets u
   | .forEach _ _ body => instrHasModalTargets body
   | .repeatWhile _ _ step _ => instrHasModalTargets step
-  | .councilsDilemma _ _ _ onA onB _ => instrHasModalTargets onA || instrHasModalTargets onB
+  | .councilsDilemma _ _ _ onA onB _ _ _ _ => instrHasModalTargets onA || instrHasModalTargets onB
   | _ => false
 termination_by sizeOf i
 

@@ -463,22 +463,43 @@ def nameWithToken (g : Game) (o : GameObject) : String :=
 
 private structure Layer2Entry where
   idx : Nat
-  eid : EffectId
+  eid? : Option EffectId
   ts : Nat × Nat
   scope : ObjectScope
   ctrl : PlayerId
 deriving Inhabited
 
-/-- Evaluated controller of `o` in Layer 2 together with the `EffectId`s of all
-active `LayerEffect.control` effects that applied to `o` in CR 613.7 timestamp
-and CR 613.8 dependency order (CR 613.1b). -/
-def effectiveControllerWithApplied (g : Game) (o : GameObject) :
-    Option PlayerId × Array EffectId :=
-  if o.isLkiSnapshot then (o.controller, #[])
-  else
-  let initCtrl := g.initialControllerOf o
-  if (o.zone != .battlefield && o.zone != .stack) || !g.layerSummary.hasControl then (initCtrl, #[])
-  else
+/-- Whether any face-up Aura attached to `hostId` on the battlefield has an
+unconditional static `.gainControl` ability affecting the enchanted permanent
+(CR 613.1b / 613.7e, e.g. *Fealty to the Realm*, *Control Magic*). -/
+def hasAttachedGainControlAura (g : Game) (ls : LayerSummary) (hostId : ObjectId) : Bool :=
+  g.battlefield.any fun att =>
+    att.id != hostId && att.attachedTo == some hostId && !att.status.faceDown &&
+      !(g.fastBaseCard ls.hasCopy att).staticAbilities.isEmpty &&
+      (g.fastBaseCard ls.hasCopy att).staticAbilities.any fun ab =>
+        match ab with
+        | .continuous none sc mod =>
+          StaticAbility.isAttachedHostScope sc &&
+            mod.flatten.any (fun | .gainControl _ => true | _ => false)
+        | _ => false
+
+/-- Fuel-bounded Layer 2 controller evaluation used when resolving `.gainControl .you`
+on an attached Aura (CR 613.1b / 613.7e / 613.8). -/
+private def effectiveControllerWithAppliedFuel (g : Game) (o : GameObject)
+    (visiting : Array ObjectId := #[]) :
+    Nat → Option PlayerId × Array EffectId
+  | 0 => (g.initialControllerOf o, #[])
+  | fuel + 1 =>
+    if o.isLkiSnapshot then (o.controller, #[])
+    else if visiting.contains o.id then (none, #[])
+    else
+    let visiting' := visiting.push o.id
+    let initCtrl := g.initialControllerOf o
+    let ls := g.layerSummary
+    let hasAttAura := o.isOnBattlefield && g.hasAttachedGainControlAura ls o.id
+    if (o.zone != .battlefield && o.zone != .stack) || (!ls.hasControl && !hasAttAura) then
+      (initCtrl, #[])
+    else
       let bc := g.baseCard o
       let phaseOutIdx? :=
         if o.status.phasedOut then some ((g.latestPhaseOutIdxOf? o).getD 0) else none
@@ -496,27 +517,52 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
               (bc.hasSimpleKeyword .changeling &&
                 (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
       Id.run do
-        let mut cands : Array (EffectId × Nat × ObjectScope × PlayerId) := #[]
-        for h : pos in [0:g.activeEffects.size] do
-          let (eid, s) := g.activeEffects[pos]'h.upper
-          match s with
-          | .layered sc (.control c) d =>
-            if g.durationActive d && g.effectPhasingAllows o eid sc d (phaseOutIdx? := phaseOutIdx?) then
-              cands := cands.push (eid, pos, sc, c)
-          | _ => pure ()
-        if cands.isEmpty then return (initCtrl, #[])
-        let needTs := cands.size >= 2
         let mut raw : Array Layer2Entry := #[]
-        for (eid, pos, sc, c) in cands do
-          raw := raw.push {
-            idx := raw.size
-            eid := eid
-            ts := if needTs then g.effectTimestamp eid pos else (0, 0)
-            scope := sc
-            ctrl := c
-          }
+        if ls.hasControl then
+          for h : pos in [0:g.activeEffects.size] do
+            let (eid, s) := g.activeEffects[pos]'h.upper
+            match s with
+            | .layered sc (.control c) d =>
+              if g.durationActive d && g.effectPhasingAllows o eid sc d (phaseOutIdx? := phaseOutIdx?) then
+                raw := raw.push {
+                  idx := raw.size
+                  eid? := some eid
+                  ts := g.effectTimestamp eid pos
+                  scope := sc
+                  ctrl := c
+                }
+            | _ => pure ()
+        if hasAttAura then
+          for att in g.battlefield do
+            if att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown then
+              let attBc := g.fastBaseCard ls.hasCopy att
+              for ab in attBc.staticAbilities do
+                match ab with
+                | .continuous none sc mod =>
+                  if StaticAbility.isAttachedHostScope sc then
+                    for m in mod.flatten do
+                      match m with
+                      | .gainControl ctrlExpr =>
+                        let newCtrl? : Option PlayerId :=
+                          match ctrlExpr with
+                          | .monarch =>
+                            (g.players.find? (fun pl => g.stillInGame pl.id && pl.isMonarch)).map (·.id)
+                          | .you =>
+                            (effectiveControllerWithAppliedFuel g att visiting' fuel).1
+                          | _ => none
+                        if let some c := newCtrl? then
+                          raw := raw.push {
+                            idx := raw.size
+                            eid? := none
+                            ts := g.attachmentTimestamp att o.id
+                            scope := .objects #[o.id]
+                            ctrl := c
+                          }
+                      | _ => pure ()
+                | _ => pure ()
+        if raw.isEmpty then return (initCtrl, #[])
         let sorted :=
-          if !needTs then raw
+          if raw.size < 2 then raw
           else raw.qsort fun a b =>
             if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
             else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
@@ -533,10 +579,110 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
             let chosen :=
               (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
             cur := some chosen.ctrl
-            applied := applied.push chosen.eid
+            if let some eid := chosen.eid? then
+              applied := applied.push eid
             rem := rem.filter (fun e => e.idx != chosen.idx)
           else break
         return (cur, applied)
+
+/-- Evaluated controller of `o` in Layer 2 together with the `EffectId`s of all
+active `LayerEffect.control` effects that applied to `o` in CR 613.7 timestamp
+and CR 613.8 dependency order, plus attached-Aura static `.gainControl` abilities
+such as *Fealty to the Realm* (CR 613.1b / 613.7e / 613.8). -/
+def effectiveControllerWithApplied (g : Game) (o : GameObject) :
+    Option PlayerId × Array EffectId :=
+  if o.isLkiSnapshot then (o.controller, #[])
+  else
+  let initCtrl := g.initialControllerOf o
+  let ls := g.layerSummary
+  let hasAttAura := o.isOnBattlefield && g.hasAttachedGainControlAura ls o.id
+  if (o.zone != .battlefield && o.zone != .stack) || (!ls.hasControl && !hasAttAura) then
+    (initCtrl, #[])
+  else
+    let bc := g.baseCard o
+    let phaseOutIdx? :=
+      if o.status.phasedOut then some ((g.latestPhaseOutIdxOf? o).getD 0) else none
+    let scopeMatchesL2 (cur : Option PlayerId) (sc : ObjectScope) : Bool :=
+      match sc with
+      | .objects ids => ids.contains o.id
+      | .creaturesControlledBy p =>
+        o.isBattlefieldObject && cur == some p && bc.types.contains .creature
+      | .creaturesWithout kw =>
+        o.isBattlefieldObject && bc.types.contains .creature &&
+          kw.any (fun k => !bc.keywords.contains k)
+      | .permanentsOfSubtype p s =>
+        o.isBattlefieldObject && cur == some p &&
+          (bc.subtypes.contains s ||
+            (bc.hasSimpleKeyword .changeling &&
+              (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
+    Id.run do
+      let mut raw : Array Layer2Entry := #[]
+      if ls.hasControl then
+        for h : pos in [0:g.activeEffects.size] do
+          let (eid, s) := g.activeEffects[pos]'h.upper
+          match s with
+          | .layered sc (.control c) d =>
+            if g.durationActive d && g.effectPhasingAllows o eid sc d (phaseOutIdx? := phaseOutIdx?) then
+              raw := raw.push {
+                idx := raw.size
+                eid? := some eid
+                ts := g.effectTimestamp eid pos
+                scope := sc
+                ctrl := c
+              }
+          | _ => pure ()
+      if hasAttAura then
+        for att in g.battlefield do
+          if att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown then
+            let attBc := g.fastBaseCard ls.hasCopy att
+            for ab in attBc.staticAbilities do
+              match ab with
+              | .continuous none sc mod =>
+                if StaticAbility.isAttachedHostScope sc then
+                  for m in mod.flatten do
+                    match m with
+                    | .gainControl ctrlExpr =>
+                      let newCtrl? : Option PlayerId :=
+                        match ctrlExpr with
+                        | .monarch =>
+                          (g.players.find? (fun pl => g.stillInGame pl.id && pl.isMonarch)).map (·.id)
+                        | .you =>
+                          (effectiveControllerWithAppliedFuel g att #[o.id] (g.battlefield.size + 4)).1
+                        | _ => none
+                      if let some c := newCtrl? then
+                        raw := raw.push {
+                          idx := raw.size
+                          eid? := none
+                          ts := g.attachmentTimestamp att o.id
+                          scope := .objects #[o.id]
+                          ctrl := c
+                        }
+                    | _ => pure ()
+              | _ => pure ()
+      if raw.isEmpty then return (initCtrl, #[])
+      let sorted :=
+        if raw.size < 2 then raw
+        else raw.qsort fun a b =>
+          if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+          else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+          else a.idx < b.idx
+      let mut rem := sorted
+      let mut cur := initCtrl
+      let mut applied : Array EffectId := #[]
+      for _ in [0:sorted.size] do
+        let applicable := rem.filter (fun e => scopeMatchesL2 cur e.scope)
+        if hne : 0 < applicable.size then
+          let dependsOn (a b : Layer2Entry) : Bool :=
+            a.idx != b.idx &&
+              scopeMatchesL2 cur a.scope != scopeMatchesL2 (some b.ctrl) a.scope
+          let chosen :=
+            (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+          cur := some chosen.ctrl
+          if let some eid := chosen.eid? then
+            applied := applied.push eid
+          rem := rem.filter (fun e => e.idx != chosen.idx)
+        else break
+      return (cur, applied)
 
 /-- Evaluated controller of `o` in Layer 2 across all active `LayerEffect.control`
 effects in CR 613.7 timestamp and CR 613.8 dependency order (CR 613.1b). -/

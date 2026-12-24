@@ -137,6 +137,9 @@ inductive CostItem where
   | mana (cost : ManaCost)
   /-- Dynamic generic mana payment (`{amount}`, e.g. Swallowed by Leviathan). -/
   | payGenericValue (amount : ValueExpr)
+  /-- Mana payment containing `{X}` bounded above by `maxX` (e.g. Well of Lost Dreams:
+  `"pay {X}, where X is less than or equal to the amount of life you gained"`). -/
+  | manaBoundedX (cost : ManaCost) (maxX : ValueExpr)
   /-- Loyalty symbol `[+N]`, `[-N]`, `[0]`, `[+X]`, `[-X]` (CR 606.2 / 606.4–6). -/
   | loyalty (sym : LoyaltySymbol)
   /-- `{T}` tap this permanent (CR 118.3 / 701.26). -/
@@ -241,7 +244,7 @@ namespace CostItem
 (CR 118.3 / 601.2h / 602.2b / 606.4). `.or` and `.forage` have no single
 `CostKind` of their own: the chosen branch emits its own `CostKind`(s). -/
 def costKind? : CostItem → Option CostKind
-  | .mana _ | .payGenericValue _ | .payAnyMana _ => some .mana
+  | .mana _ | .payGenericValue _ | .manaBoundedX _ _ | .payAnyMana _ => some .mana
   | .loyalty _ => some .loyalty
   | .tapSelf | .tapGrantor => some .tap
   | .untapSelf => some .untap
@@ -294,6 +297,7 @@ decreasing_by
 /-- True when paying this item requires a chosen value for `{X}` (CR 107.3a / 601.2b). -/
 def containsX : CostItem → Bool
   | .mana m => m.containsX
+  | .manaBoundedX _ _ => true
   | .loyalty .plusX | .loyalty .minusX => true
   | .payGenericValue v | .payLife v | .waterbend v | .blight v | .mill v
   | .putCounters v _ _ | .havePlayerGainLife _ v | .havePlayerDraw _ v

@@ -1335,6 +1335,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         s!"{w} {pluralVerb who "wins" "win"} a clash"
       | .discover =>
         s!"{w} {pluralVerb who "discovers" "discover"}"
+      | .finishVoting =>
+        "players finish voting"
     s!"{base}{dytS}{ftS}"
   | .stepBegins step who firstOnly =>
     let firstPfx := if firstOnly then "first " else ""
@@ -1369,6 +1371,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .end, .player pf =>
       if pf == .you then "the beginning of your end step"
       else if pf == .opponent then "the beginning of each opponent's end step"
+      else if pf == { relation := .anyPlayer, pred := .isMonarch } then
+        "the beginning of the monarch's end step"
       else if (match pf.pred with | .matchesExpr (.stepPlayers _) => true | _ => false) then
         "the beginning of that player's end step"
       else "the beginning of each end step"

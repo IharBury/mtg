@@ -94,6 +94,10 @@ def devourValues (g : Game) (o : GameObject) : Array Nat :=
 def devourLandValues (g : Game) (o : GameObject) : Array Nat :=
   KeywordAbility.devourLandValues (g.currentKeywords o)
 
+/-- Individual Devour Food N instances on `o` (CR 702.82c: each instance functions independently). -/
+def devourFoodValues (g : Game) (o : GameObject) : Array Nat :=
+  KeywordAbility.devourFoodValues (g.currentKeywords o)
+
 /-- Number of Riot instances on `o` (CR 702.136b: multiple instances of riot work separately). -/
 def riotCount (g : Game) (o : GameObject) : Nat :=
   KeywordAbility.riotCount (g.currentKeywords o)

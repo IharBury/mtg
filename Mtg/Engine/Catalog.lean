@@ -94,7 +94,9 @@ of Ixalan (LCI) live in `Mtg.Engine.Catalog.LostCavernsOfIxalan`. Cards from
 Jurassic World Collection (REX) live in
 `Mtg.Engine.Catalog.JurassicWorldCollection`. Cards from The Lord of the Rings:
 Tales of Middle-earth (LTR) live in
-`Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth`.
+`Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth`. Cards from The Lord of
+the Rings: Tales of Middle-earth Commander (LTC) live in
+`Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

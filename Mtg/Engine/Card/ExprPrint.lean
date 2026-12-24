@@ -227,6 +227,9 @@ private structure PredPartAcc where
   | .damageDealtToOpponentsThisTurn =>
     if isYou then "the damage dealt to your opponents this turn"
     else s!"the damage dealt to {poss} opponents this turn"
+  | .damageDealtThisTurn =>
+    if isYou then "the damage dealt to you this turn"
+    else s!"the damage dealt to {subj} this turn"
   | .speed =>
     if isYou then "your speed" else s!"{poss} speed"
   | .startingDeckSize =>
@@ -402,6 +405,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .opponentsAttackedThisCombat => "number of opponents attacked this combat"
       | .opponentsDealtCombatDamageThisTurn => "number of opponents that were dealt combat damage this turn"
       | .damageDealtToOpponentsThisTurn => "damage dealt to opponents this turn"
+      | .damageDealtThisTurn => "damage dealt to them this turn"
       | .speed => "speed"
       | .startingDeckSize => "starting deck size"
       | .startingLife => "starting life total"
@@ -441,6 +445,12 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .beingAttacked => "is being attacked"
   | .attackedYouOrPlaneswalkerThisTurn => "attacked you or a planeswalker you control this turn"
   | .attackedYouThisTurn => "attacked you this turn"
+  | .wasDealtCombatDamageThisGameBy pred =>
+    let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+    s!"dealt combat damage this game by {indefinite noun} {noun}"
+  | .attackingYouDirectly => "is attacking you"
+  | .votedForYourChoice => "voted for a choice you voted for"
+  | .votedAgainstYourChoice => "voted for a choice you didn't vote for"
 
 private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .you => "you"
@@ -448,6 +458,8 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .attackingPlayer => "the attacking player"
   | .defendingPlayer => "the defending player"
   | .monarch => "the monarch"
+  | .playerToRight .you => "the player to your right"
+  | .playerToRight who => s!"the player to the right of {printPlayerExpr ctx who}"
   | .target _ => "target player"
   | .allTargets => "those players"
   | .targetOrController _ => "that player or that planeswalker's controller"
@@ -1716,6 +1728,8 @@ private def printCastPred : CastContextPred → String
     s!"{renderCmpBound op (toString n)} colors of mana were spent to cast this spell"
   | .manaSpentMatches (.withRider .cantBeCountered) _ =>
     "uncounterable mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.cantBeCounteredIf pred)) _ =>
+    s!"{pred.label} uncounterable mana was spent to cast this spell"
   | .manaSpentMatches (.withRider .gainsHaste) _ =>
     "haste-granting mana was spent to cast this spell"
   | .manaSpentMatches (.withRider (.gainsHasteIf pred)) _ =>
@@ -1750,6 +1764,8 @@ private def printCastPred : CastContextPred → String
     s!"cleave bracket {idx} was removed"
   | .selfAltCostPaid _ =>
     "its alternative cost was paid"
+  | .flashbackPaid _ =>
+    "this spell was cast for its flashback cost"
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.all #[.otherThan (.target _), .hasType .creature]))) =>

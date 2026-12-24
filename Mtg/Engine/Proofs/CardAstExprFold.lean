@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | wasKickedWith _ _ | offspringPaid _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | selfAltCostPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | selfAltCostPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _ | flashbackPaid _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _
   | cleaveBracketRemoved _ _ | controlledSubtypeWhenCast _ _ => exact h.refl _
@@ -151,7 +151,8 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .isDefendingPlayer | .isSeat _ | .thatPlayer
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
-  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn =>
+  | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn
+  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice =>
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
     unfold foldPlayerPred; exact foldPlayerExpr_rel h acc who
@@ -160,6 +161,9 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     match sp? with
     | none => exact h.refl acc
     | some sp => exact step_if h.trans (h.refl acc) (foldObjectPred_rel h acc sp)
+  | .wasDealtCombatDamageThisGameBy sp =>
+    unfold foldPlayerPred
+    exact step_if h.trans (h.refl acc) (foldObjectPred_rel h acc sp)
   | .all ps =>
     unfold foldPlayerPred
     exact f.foldArrayAttach_rel R h.refl h.trans ps acc _ (fun a p' hp' =>
@@ -198,6 +202,7 @@ theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .enchantedPlayer => exact h.refl _
   | .stepPlayers v | .stepSecondaryPlayers v => exact h.onVar v _
   | .controllerOf obj | .ownerOf obj => exact foldObjectExpr_rel h _ obj
+  | .playerToRight who => exact foldPlayerExpr_rel h _ who
   | .matching _ pred => exact foldPlayerPred_rel h _ pred
   | .chosenBy ch _ flt =>
     exact step_if h.trans (foldPlayerExpr_rel h _ ch) (foldPlayerFilter_rel h _ flt)

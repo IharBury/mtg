@@ -11718,6 +11718,7 @@ private theorem record_triggerPutOnStack_triggerStackInv (bound : Nat) (g : Game
             triggerCauseAttachmentId? := spec.triggerCauseAttachmentId?,
             triggerCauseController := spec.triggerCauseController,
             triggerCausePlayers := spec.triggerCausePlayers,
+            triggerCauseVotes := spec.triggerCauseVotes,
             triggerCausePower := spec.triggerCausePower,
             triggerCauseStatus := spec.triggerCauseStatus,
             triggerCauseCounters := spec.triggerCauseCounters,
@@ -12330,7 +12331,7 @@ private theorem putTriggeredAbilityOnStack_triggerStackInv (bound : Nat) (g : Ga
     (controller : PlayerId) (source : GameObject) (ab : TriggeredAbility) (event : String)
     (lkp lkt : Option Int) (cause : Option GameObject) (causeId : Option ObjectId)
     (causeController : Option PlayerId) (causeIds : Array ObjectId) (causePlayers : Array PlayerId)
-    (causeCounters : CounterBag) (eventCause : Option EventCause)
+    (causeVotes : Array (PlayerId × VoteChoice)) (causeCounters : CounterBag) (eventCause : Option EventCause)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause))
     (delayedStepEnv : Array (VarId × StepOutcome))
     (triggerLkiObjects : Array (ObjectId × EventObject))
@@ -12340,7 +12341,7 @@ private theorem putTriggeredAbilityOnStack_triggerStackInv (bound : Nat) (g : Ga
     (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
     TriggerStackInv bound g
       (g.putTriggeredAbilityOnStack controller source ab event lkp lkt cause causeId causeController
-        causeIds causePlayers causeCounters eventCause delayedTrigger delayedStepEnv
+        causeIds causePlayers causeVotes causeCounters eventCause delayedTrigger delayedStepEnv
         triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
         grantorId? causedByAttack causeAttachmentId?) := by
   unfold putTriggeredAbilityOnStack
@@ -12401,7 +12402,7 @@ private theorem putTriggerOrFizzle_triggerStackInv (bound : Nat) (g : Game)
     (controller : PlayerId) (source : GameObject) (ab : TriggeredAbility) (event : String)
     (lkp lkt : Option Int) (cause : Option GameObject) (causeId : Option ObjectId)
     (causeController : Option PlayerId) (causeIds : Array ObjectId) (causePlayers : Array PlayerId)
-    (causeCounters : CounterBag) (eventCause : Option EventCause)
+    (causeVotes : Array (PlayerId × VoteChoice)) (causeCounters : CounterBag) (eventCause : Option EventCause)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause))
     (delayedStepEnv : Array (VarId × StepOutcome))
     (triggerLkiObjects : Array (ObjectId × EventObject))
@@ -12411,7 +12412,7 @@ private theorem putTriggerOrFizzle_triggerStackInv (bound : Nat) (g : Game)
     (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
     TriggerStackInv bound g
       (g.putTriggerOrFizzle controller source ab event lkp lkt cause causeId causeController
-        causeIds causePlayers causeCounters eventCause delayedTrigger delayedStepEnv
+        causeIds causePlayers causeVotes causeCounters eventCause delayedTrigger delayedStepEnv
         triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
         grantorId? causedByAttack causeAttachmentId?) := by
   unfold putTriggerOrFizzle
@@ -12422,7 +12423,7 @@ private theorem putTriggerOrFizzle_triggerStackInv (bound : Nat) (g : Game)
     split <;> exact logMsg_triggerStackInv bound g _
   · simp only [hno, Bool.false_eq_true, ↓reduceIte]
     exact putTriggeredAbilityOnStack_triggerStackInv bound g controller source ab event lkp lkt
-      cause causeId causeController causeIds causePlayers causeCounters eventCause delayedTrigger
+      cause causeId causeController causeIds causePlayers causeVotes causeCounters eventCause delayedTrigger
       delayedStepEnv triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
       grantorId? causedByAttack causeAttachmentId? hclean hpend
 
@@ -12430,7 +12431,7 @@ private theorem putQueuedTrigger_triggerStackInv (bound : Nat) (g : Game)
     (controller : PlayerId) (source : GameObject) (ab : TriggeredAbility) (pattern : TriggerPattern)
     (lkp lkt : Option Int) (cause : Option GameObject) (causeId : Option ObjectId)
     (causeController : Option PlayerId) (causeIds : Array ObjectId) (causePlayers : Array PlayerId)
-    (causeCounters : CounterBag) (eventCause : Option EventCause)
+    (causeVotes : Array (PlayerId × VoteChoice)) (causeCounters : CounterBag) (eventCause : Option EventCause)
     (delayedTrigger : Option (DelayedTriggerKind × EventCause))
     (delayedStepEnv : Array (VarId × StepOutcome))
     (triggerLkiObjects : Array (ObjectId × EventObject))
@@ -12440,7 +12441,7 @@ private theorem putQueuedTrigger_triggerStackInv (bound : Nat) (g : Game)
     (hclean : TriggerStackClean bound g) (hpend : g.pending = .none) :
     TriggerStackInv bound g
       (g.putQueuedTrigger controller source ab pattern lkp lkt cause causeId causeController
-        causeIds causePlayers causeCounters eventCause delayedTrigger delayedStepEnv
+        causeIds causePlayers causeVotes causeCounters eventCause delayedTrigger delayedStepEnv
         triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
         grantorId? causedByAttack causeAttachmentId?) := by
   unfold putQueuedTrigger
@@ -12451,12 +12452,12 @@ private theorem putQueuedTrigger_triggerStackInv (bound : Nat) (g : Game)
     by_cases hreq : (abilityEffectOverride.isSome || ab.requiresTarget) = true
     · simp only [hreq, ↓reduceIte]
       exact putTriggerOrFizzle_triggerStackInv bound g controller source ab _ lkp lkt
-        cause causeId causeController causeIds causePlayers causeCounters eventCause delayedTrigger
+        cause causeId causeController causeIds causePlayers causeVotes causeCounters eventCause delayedTrigger
         delayedStepEnv triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
         grantorId? causedByAttack causeAttachmentId? hclean hpend
     · simp only [hreq, Bool.false_eq_true, ↓reduceIte]
       exact putTriggeredAbilityOnStack_triggerStackInv bound g controller source ab _ lkp lkt
-        cause causeId causeController causeIds causePlayers causeCounters eventCause delayedTrigger
+        cause causeId causeController causeIds causePlayers causeVotes causeCounters eventCause delayedTrigger
         delayedStepEnv triggerLkiObjects abilityEffectOverride isReflexive sourceTransformCount?
         grantorId? causedByAttack causeAttachmentId? hclean hpend
 
@@ -12474,7 +12475,7 @@ private theorem putWaitingTrigger_triggerStackInv (bound : Nat) (g : Game)
       dsimp only
       have h1 := putQueuedTrigger_triggerStackInv bound g wt.controller wt.source wt.ability pattern
           wt.lastKnownPower wt.lastKnownToughness wt.cause wt.causeId wt.causeController
-          wt.causeIds wt.causePlayers wt.causeCounters wt.eventCause wt.delayedTrigger wt.delayedStepEnv
+          wt.causeIds wt.causePlayers wt.causeVotes wt.causeCounters wt.eventCause wt.delayedTrigger wt.delayedStepEnv
           wt.triggerLkiObjects wt.abilityEffect wt.isReflexive wt.sourceTransformCount?
           wt.grantorId? wt.causedByAttack wt.causeAttachmentId? hclean hpend
       exact h1.trans (promptTriggerTargetsIfNeeded_triggerStackInv bound _ (h1.preserves_clean hclean))
@@ -12512,7 +12513,7 @@ private theorem putWaitingTrigger_triggerStackInv (bound : Nat) (g : Game)
       have hq : TriggerStackInv bound st (put st) :=
         putQueuedTrigger_triggerStackInv bound st wt.controller wt.source wt.ability pattern
           wt.lastKnownPower wt.lastKnownToughness wt.cause wt.causeId wt.causeController
-          wt.causeIds wt.causePlayers wt.causeCounters wt.eventCause wt.delayedTrigger wt.delayedStepEnv
+          wt.causeIds wt.causePlayers wt.causeVotes wt.causeCounters wt.eventCause wt.delayedTrigger wt.delayedStepEnv
           wt.triggerLkiObjects wt.abilityEffect wt.isReflexive wt.sourceTransformCount?
           wt.grantorId? wt.causedByAttack wt.causeAttachmentId? hstC hstP
       have hp := hq.trans (promptTriggerTargetsIfNeeded_triggerStackInv bound (put st) (hq.preserves_clean hstC))
@@ -14578,6 +14579,7 @@ def NoPutOnStackBatchTriggers (g : Game) (wt : WaitingTrigger) : Prop :=
     triggerCauseAttachmentId? := wt.causeAttachmentId?
     triggerCauseController := wt.causeController.orElse (fun _ => wt.cause.bind g1.controllerOf)
     triggerCausePlayers := wt.causePlayers
+    triggerCauseVotes := wt.causeVotes
     triggerCausePower := wt.cause.bind (fun c =>
       match g1.findObject? c.id with
       | some cur =>
@@ -14921,6 +14923,7 @@ theorem putTriggerBatch_soleCheckedTargetlessNonModal (g : Game) (wt : WaitingTr
             triggerCauseAttachmentId? := wt.causeAttachmentId?
             triggerCauseController := wt.causeController.orElse (fun _ => wt.cause.bind g1.controllerOf)
             triggerCausePlayers := wt.causePlayers
+            triggerCauseVotes := wt.causeVotes
             triggerCausePower := wt.cause.bind (fun c =>
               match g1.findObject? c.id with
               | some cur =>
@@ -15763,6 +15766,14 @@ theorem waitingTriggerSame_self_of_queueId (wt : WaitingTrigger)
     cases a with | none => rfl | some x => change (x == x) = true; exact hoRefl x
   have honRefl : ∀ a : Option Nat, (a == a) = true := fun a => by
     cases a with | none => rfl | some x => change (x == x) = true; simp
+  have hvRefl : ∀ a : PlayerId × VoteChoice, (a == a) = true := fun ⟨p, vc⟩ => by
+    change (p == p && vc == vc) = true
+    have hvc : (vc == vc) = true := by
+      cases vc with
+      | label s => change (s == s) = true; simp
+      | player q => exact hpRefl q
+      | object o => exact hoRefl o
+    simp [hpRefl p, hvc]
   have haRefl : ∀ {α : Type} [BEq α], (∀ x : α, (x == x) = true) → ∀ xs : Array α, (xs == xs) = true := by
     intro α _ hr xs
     change Array.isEqv xs xs (· == ·) = true
@@ -15785,7 +15796,7 @@ theorem waitingTriggerSame_self_of_queueId (wt : WaitingTrigger)
     rcases p with ⟨a, b⟩
     dsimp only
     have hpab : ((a, b) == (a, b)) = true := by change (a == a && b == b) = true; simp
-    simp only [hpRefl, hoRefl, hopRefl, hooRefl, honRefl, haRefl hoRefl, haRefl hpRefl, hpab,
+    simp only [hpRefl, hoRefl, hopRefl, hooRefl, honRefl, haRefl hoRefl, haRefl hpRefl, haRefl hvRefl, hpab,
       beq_self_eq_true, Bool.true_or, Bool.and_self]
 
 private theorem closeBatch_teammates (g : Game) (pre : GameSnapshot)

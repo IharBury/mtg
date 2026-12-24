@@ -39,6 +39,7 @@ def ofInterpCtx (g : Game) (ctx : InterpCtx) : EvalEnv :=
     triggerSubjectSnapshot := ctx.triggerSubjectSnapshot
     triggerAttachmentId? := ctx.triggerAttachmentId?
     triggerPlayers := ctx.triggerPlayers
+    triggerVotes := ctx.triggerVotes
     chosenX := ctx.chosenX
     eventAmount := ctx.lastKnownPower.getD (Int.ofNat ctx.chosenX)
     stepEnv := g.currentStepEnv
@@ -873,6 +874,8 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .damageDealtToOpponentsThisTurn =>
     Int.ofNat (GameEvent.damageDealtToPlayersThisTurn st.events st.turnNumber
       (fun q => q != p && !st.areTeammates p q) lo hi)
+  | .damageDealtThisTurn =>
+    Int.ofNat (GameEvent.damageDealtToPlayersThisTurn st.events st.turnNumber (· == p) lo hi)
   | .speed => Int.ofNat ((pl?.map (·.speedValue)).getD 0)
   | .startingDeckSize => Int.ofNat ((pl?.map (·.startingDeckSize)).getD 0)
   | .startingLife => (pl?.map (·.startingLife)).getD 0

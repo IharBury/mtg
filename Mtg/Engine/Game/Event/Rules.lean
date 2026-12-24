@@ -250,6 +250,8 @@ inductive PlayerEvent where
   | wonClash (player : PlayerId)
   /-- `player` discovered `value` (CR 701.57a; fires even if library was empty). -/
   | discovered (player : PlayerId) (value : Nat)
+  /-- Players finished voting (CR 701.38; e.g. Erestor of the Council, Model of Unity). -/
+  | finishedVoting (votes : Array (PlayerId × VoteChoice))
   /-- `player` used or declined a once-each-turn token-creation replacement window of `source` (CR 614.5). -/
   | tokenReplacementUsed (player : PlayerId) (source : ObjectId)
   /-- `player` lost the game (CR 104.3 / 704.5a–c). -/
@@ -317,6 +319,7 @@ structure StackTriggerSpec where
   triggerCauseAttachmentId? : Option ObjectId := none
   triggerCauseController : Option PlayerId := none
   triggerCausePlayers : Array PlayerId := #[]
+  triggerCauseVotes : Array (PlayerId × VoteChoice) := #[]
   triggerCausePower : Option Int := none
   triggerCauseStatus : Option Status := none
   triggerCauseCounters : CounterBag := #[]

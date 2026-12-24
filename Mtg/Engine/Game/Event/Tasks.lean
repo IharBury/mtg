@@ -482,6 +482,7 @@ inductive WorkStep where
       (dest : SearchDest) (after : Option Instruction) (fromLibrary : Bool)
       (handRest : Array ObjectId := #[]) (cause : Option EventCause := none)
       (libraryOwner? : Option PlayerId := none)
+  | continueEachMayPutPermanentFromHand (remaining : Array PlayerId) (cause : EventCause)
   | surveilMoveLoop (p : PlayerId) (remainingGy : Array ObjectId) (cause : Option EventCause)
   | finishSurveilPostMove (p : PlayerId) (card : GameObject) (fromId : ObjectId)
       (remainingGy : Array ObjectId) (cause : Option EventCause)

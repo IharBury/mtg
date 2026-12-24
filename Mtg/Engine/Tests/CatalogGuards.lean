@@ -62,6 +62,7 @@ import Mtg.Engine.Catalog.LostCavernsOfIxalanCommander
 import Mtg.Engine.Catalog.LostCavernsOfIxalan
 import Mtg.Engine.Catalog.JurassicWorldCollection
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
+import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2009,7 +2010,42 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (shelobChildOfUngoliant, "Shelob, Child of Ungoliant"),
   (smeagolHelpfulGuide, "Sméagol, Helpful Guide"),
   (theOneRing, "The One Ring"),
-  (youCannotPass, "You Cannot Pass!")
+  (youCannotPass, "You Cannot Pass!"),
+  (abyssalPersecutor, "Abyssal Persecutor"),
+  (boseijuWhoSheltersAll, "Boseiju, Who Shelters All"),
+  (callForAid, "Call for Aid"),
+  (cirdanTheShipwright, "Círdan the Shipwright"),
+  (courageousResolve, "Courageous Resolve"),
+  (elrondOfTheWhiteCouncil, "Elrond of the White Council"),
+  (erestorOfTheCouncil, "Erestor of the Council"),
+  (fealtyToTheRealm, "Fealty to the Realm"),
+  (feastingHobbit, "Feasting Hobbit"),
+  (fellBeastsShriek, "Fell Beast's Shriek"),
+  (fieldTestedFryingPan, "Field-Tested Frying Pan"),
+  (gandalfOfTheSecretFire, "Gandalf of the Secret Fire"),
+  (gollumObsessedStalker, "Gollum, Obsessed Stalker"),
+  (hammerheim, "Hammerheim"),
+  (hithlainRope, "Hithlain Rope"),
+  (knollspineDragon, "Knollspine Dragon"),
+  (korHaven, "Kor Haven"),
+  (lobeliaDefenderOfBagEnd, "Lobelia, Defender of Bag End"),
+  (mirkwoodTrapper, "Mirkwood Trapper"),
+  (modelOfUnity, "Model of Unity"),
+  (monstrosityOfTheLake, "Monstrosity of the Lake"),
+  (nazgulBattleMace, "Nazgûl Battle-Mace"),
+  (olorinsSearingLight, "Olórin's Searing Light"),
+  (pillarOfTheParuns, "Pillar of the Paruns"),
+  (sailIntoTheWest, "Sail into the West"),
+  (seasonsPast, "Seasons Past"),
+  (sorcerousSquall, "Sorcerous Squall"),
+  (stonehewerGiant, "Stonehewer Giant"),
+  (theOzolith, "The Ozolith"),
+  (timberProtector, "Timber Protector"),
+  (trapTheTrespassers, "Trap the Trespassers"),
+  (treasureNabber, "Treasure Nabber"),
+  (urborg, "Urborg"),
+  (visionsOfGlory, "Visions of Glory"),
+  (wellOfLostDreams, "Well of Lost Dreams")
 ].all (fun (c, n) => spotOk c n)
 
 #guard
@@ -2044,6 +2080,16 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := goldberryRiverDaughter; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := gollumSchemingGuide; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := longListOfTheEnts; c.hasSubtype .saga && c.modellingError?.isNone) &&
-  (let c := castIntoTheFire; c.isModal && c.modellingError?.isNone)
+  (let c := castIntoTheFire; c.isModal && c.modellingError?.isNone) &&
+  (let c := cirdanTheShipwright; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := elrondOfTheWhiteCouncil; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := fealtyToTheRealm; c.isAura && !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := feastingHobbit; c.keywords.any (fun | .counted .devourFood 3 => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := gandalfOfTheSecretFire; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := boseijuWhoSheltersAll; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := pillarOfTheParuns; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := stonehewerGiant; c.hasSimpleKeyword .vigilance && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := fellBeastsShriek; c.keywords.any (fun | .playtest (.spliceInstantOrSorcery _) => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := theOzolith; c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

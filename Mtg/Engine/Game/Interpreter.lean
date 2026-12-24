@@ -186,6 +186,7 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
   let trigAtt? := g.resolvingAbilityObject?.bind (·.triggerCauseAttachmentId?)
   let trigCtrl? := g.resolvingAbilityObject?.bind (·.triggerCauseController)
   let trigCausePlayers := (g.resolvingAbilityObject?.map (·.triggerCausePlayers)).getD #[]
+  let trigCauseVotes := (g.resolvingAbilityObject?.map (·.triggerCauseVotes)).getD #[]
   let trigSubjCtrl? :=
     ((trigSubj?.bind g.findObject?).bind fun o =>
       if o.isOnBattlefield then g.controllerOf o else none)
@@ -212,6 +213,7 @@ def stepInterpreter (g : Game) (st : InterpState) : Game :=
     triggerSubjectSnapshot := trigSubj?.bind g.lastKnownBefore?
     triggerAttachmentId? := trigAtt?
     triggerPlayers := trigPlayers
+    triggerVotes := trigCauseVotes
     chosenX := resolvedX
     castFromGraveyard
     kicked

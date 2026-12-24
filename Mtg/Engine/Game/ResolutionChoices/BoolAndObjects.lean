@@ -871,6 +871,23 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return (g.stepEachPlayerChooseExile ctrl filter maxPerPlayer rem chosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?).finishResolutionChoice
   | .eachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen cause =>
     return (g.stepEachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen cause).finishResolutionChoice
+  | .attachFoundEquipmentToHost _ libOwner shufflesLibrary after _ =>
+    let g := if shufflesLibrary then g.shuffleSearch libOwner after else g
+    return g.finishResolutionChoice
+  | .eachMayPutPermanentFromHand rem cause =>
+    return (g.stepEachMayPutPermanentFromHand rem cause).finishResolutionChoice
+  | .secretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause =>
+    return (g.stepSecretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause).finishResolutionChoice
+  | .eachOpponentExilesGreatestPower ctrl srcId? dealDmg rem chosen cause =>
+    return (g.stepEachOpponentExilesGreatestPower ctrl srcId? dealDmg rem chosen cause).finishResolutionChoice
+  | .eachPlayerReturnsFromGraveyard maxCount rem chosen cause =>
+    return (g.stepEachPlayerReturnsFromGraveyard maxCount rem chosen cause).finishResolutionChoice
+  | .eachOpponentChoosesPermanent ctrl pred rem chosen cause =>
+    let (g1, out?) := g.stepEachOpponentChoosesPermanent ctrl pred rem chosen cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
   | .copyForEachChosenTarget _ _ _ _ =>
     return g.finishResolutionChoice
   | .chooseCraftCard _ _ _ =>
@@ -1385,6 +1402,44 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
   | .eachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen cause =>
     let chosen' := match ids[0]? with | some cid => chosen.push (p, cid) | none => chosen
     return (g.stepEachPlayerMayPutCounters ctrl kind amount goadChosen cantAtk rem chosen' cause).finishResolutionChoice
+  | .attachFoundEquipmentToHost eqId libOwner shufflesLibrary after cause =>
+    let g :=
+      match ids[0]?.bind g.findObject?, g.findObject? eqId with
+      | some host, some eq =>
+        if host.isOnBattlefield && eq.isOnBattlefield && g.canAttachEquipmentTo eq host then
+          (g.attachSourceToWithExpiry eq host (cause := some cause)).logMsg
+            s!"{g.name eq} is attached to {g.name host}"
+        else g
+      | _, _ => g
+    let g := if shufflesLibrary then g.shuffleSearch libOwner after else g
+    return g.finishResolutionChoice
+  | .eachMayPutPermanentFromHand rem cause =>
+    let g :=
+      match ids[0]? with
+      | some cid =>
+        let g1 := g.enterBattlefieldBatch p #[cid] (entryLog := .enters) (cause := some cause)
+        if g1.pending != Pending.none then
+          g1.chainWork (.continueEachMayPutPermanentFromHand rem cause)
+        else
+          g1.stepEachMayPutPermanentFromHand rem cause
+      | none => g.stepEachMayPutPermanentFromHand rem cause
+    return g.finishResolutionChoice
+  | .secretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes cause =>
+    let votes' := match ids[0]? with | some oid => votes.push (p, oid) | none => votes
+    return (g.stepSecretCouncilVotePermanent ctrl cands ctrKind tapAfter rem votes' cause).finishResolutionChoice
+  | .eachOpponentExilesGreatestPower ctrl srcId? dealDmg rem chosen cause =>
+    let chosen' := match ids[0]? with | some cid => chosen.push (p, cid) | none => chosen
+    return (g.stepEachOpponentExilesGreatestPower ctrl srcId? dealDmg rem chosen' cause).finishResolutionChoice
+  | .eachPlayerReturnsFromGraveyard maxCount rem chosen cause =>
+    let chosen' := if ids.isEmpty then chosen else chosen.push (p, ids)
+    return (g.stepEachPlayerReturnsFromGraveyard maxCount rem chosen' cause).finishResolutionChoice
+  | .eachOpponentChoosesPermanent ctrl pred rem chosen cause =>
+    let chosen' := match ids[0]? with | some cid => chosen.push cid | none => chosen
+    let (g1, out?) := g.stepEachOpponentChoosesPermanent ctrl pred rem chosen' cause
+    let g2 := match out? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
   | .copyForEachChosenTarget ctrl spellId costPerTarget cause =>
     if ids.isEmpty then
       return g.finishResolutionChoice

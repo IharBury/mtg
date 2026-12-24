@@ -316,7 +316,14 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
         match u.mana with
         | .colored c => if acc.contains c then acc else acc.push c
         | .colorless => acc) #[]).size
-  { cantBeCountered := cbcMatters && spentUnits.any (·.hasRider .cantBeCountered)
+  { cantBeCountered := cbcMatters && spentUnits.any (fun u =>
+      u.allRiders.any fun
+        | .cantBeCountered => true
+        | .cantBeCounteredIf pred =>
+          pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+            spend.spellIsColorless spend.spellHasFreerunning spend.spellHasDevoid spend.spellNotOwnedByCaster
+            spend.spellIsFaceDown spend.spellIsMulticolored
+        | _ => false)
     gainsHaste := crMatters && spentUnits.any (fun u =>
       u.allRiders.any fun
         | .gainsHaste => true
@@ -401,7 +408,13 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
       let allRiders : Array SpellRiderSpec :=
         let fromRestr := match restr with | some r => r.riders | none => #[]
         riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
-      let hasCbc := allRiders.contains .cantBeCountered
+      let hasCbc := allRiders.any fun
+        | .cantBeCountered => true
+        | .cantBeCounteredIf pred =>
+          pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+            spend.spellIsColorless spend.spellHasFreerunning spend.spellHasDevoid spend.spellNotOwnedByCaster
+            spend.spellIsFaceDown spend.spellIsMulticolored
+        | _ => false
       let hasHaste := allRiders.any (fun
         | .gainsHaste => true
         | .gainsHasteIf pred =>
@@ -595,7 +608,13 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
       let choiceRiders (ch : TapManaChoice) : Array SpellRiderSpec :=
         let fromRestr := match ch.restriction with | some r => r.riders | none => #[]
         ch.riders.foldl (fun acc r => if acc.contains r then acc else acc.push r) fromRestr
-      let choiceHasCbc (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .cantBeCountered
+      let choiceHasCbc (ch : TapManaChoice) : Bool := (choiceRiders ch).any fun
+        | .cantBeCountered => true
+        | .cantBeCounteredIf pred =>
+          pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+            spend.spellIsColorless spend.spellHasFreerunning spend.spellHasDevoid spend.spellNotOwnedByCaster
+            spend.spellIsFaceDown spend.spellIsMulticolored
+        | _ => false
       let choiceHasCopyRider (ch : TapManaChoice) : Bool := (choiceRiders ch).contains .copySpellOrAbility
       let choiceHasHaste (ch : TapManaChoice) : Bool :=
         (choiceRiders ch).any (fun

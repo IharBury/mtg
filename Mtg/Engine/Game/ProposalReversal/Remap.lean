@@ -138,7 +138,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .omenShuffle oid => .omenShuffle (ro oid)
   | .exileInsteadOfGraveyard oid w wc? ownerOnly includeTokens =>
     .exileInsteadOfGraveyard (oid.map ro) w wc? ownerOnly includeTokens
-  | .exileSpellOnResolve oid wc? bp lts? => .exileSpellOnResolve (ro oid) wc? bp (lts?.map ro)
+  | .exileSpellOnResolve oid wc? bp lts? cc gs => .exileSpellOnResolve (ro oid) wc? bp (lts?.map ro) cc gs
   | .mimeoplasmExileCopy oid cid pid ccard cnt => .mimeoplasmExileCopy (ro oid) (ro cid) (ro pid) ccard cnt
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
@@ -178,7 +178,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
 
 def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → PreventionKind
   | .preventAllDamageToPermanent tid combatOnly => .preventAllDamageToPermanent (ro tid) combatOnly
-  | .preventAllDamageFromSource sid => .preventAllDamageFromSource (ro sid)
+  | .preventAllDamageFromSource sid combatOnly => .preventAllDamageFromSource (ro sid) combatOnly
   | .protectionPreventDamage pid sid => .protectionPreventDamage (ro pid) (ro sid)
   | .shieldCounterPreventDamage oid => .shieldCounterPreventDamage (ro oid)
   | .preventNextDamageToPermanent tid n => .preventNextDamageToPermanent (ro tid) n

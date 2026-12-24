@@ -195,19 +195,38 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         (fun _ => cSl1.dropSuffixLow? " during the combat phase") with
     | some pre => (pre, true)
     | none => (castBody1, false)
-  let cSl1b := LowerSlice.of castBody1b
+  let peelFromZone (s : String) : String × Option ZoneKind × Option ZoneKind × Bool :=
+    let sSl := LowerSlice.of s
+    match (sSl.dropSuffixLow? " from anywhere other than your hand").orElse
+        (fun _ => sSl.dropSuffixLow? " from anywhere other than their hand") with
+    | some pre => (pre, none, some .hand, false)
+    | none =>
+      match sSl.dropSuffixLow? " from your hand" with
+      | some pre => (pre, some .hand, none, false)
+      | none =>
+        match sSl.dropSuffixLow? " from your graveyard" with
+        | some pre => (pre, some .graveyard, none, true)
+        | none =>
+          match sSl.dropSuffixLow? " from a graveyard" with
+          | some pre => (pre, some .graveyard, none, false)
+          | none =>
+            match sSl.dropSuffixLow? " from exile" with
+            | some pre => (pre, some .exile, none, false)
+            | none => (s, none, none, false)
+  let (castBody1b', preFromZ?, preNotFromZ?, preFromYourGy) := peelFromZone castBody1b
+  let cSl1b' := LowerSlice.of castBody1b'
   let (castBody, duringTurn?) : String × Option PlayerFilter :=
-    match (cSl1b.dropSuffixLow? " during an opponent's turn").orElse
-        (fun _ => cSl1b.dropSuffixLow? " during each opponent's turn") with
+    match (cSl1b'.dropSuffixLow? " during an opponent's turn").orElse
+        (fun _ => cSl1b'.dropSuffixLow? " during each opponent's turn") with
     | some pre => (pre, some .opponent)
     | none =>
-      match (cSl1b.dropSuffixLow? " during your turn").orElse
-          (fun _ => cSl1b.dropSuffixLow? " during each of your turns") with
+      match (cSl1b'.dropSuffixLow? " during your turn").orElse
+          (fun _ => cSl1b'.dropSuffixLow? " during each of your turns") with
       | some pre => (pre, some .you)
       | none =>
-        match (cSl1b.dropSuffixLow? " during their turn").orElse (fun _ => cSl1b.dropSuffixLow? " during that player's turn") with
+        match (cSl1b'.dropSuffixLow? " during their turn").orElse (fun _ => cSl1b'.dropSuffixLow? " during that player's turn") with
         | some pre => (pre, some .thatPlayer)
-        | none => (castBody1b, none)
+        | none => (castBody1b', none)
   let cSl1c := LowerSlice.of castBody
   let (castBody, manaFromSource?) : String × Option ManaSpentPred :=
     match cSl1c.splitLastLow? " using mana produced by " false with
@@ -236,29 +255,19 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   if cLow.contains " spell, " || cLow.contains " spells, " then
     return none
   if cLow == "a spell using teamwork" then
-    return some (wrapCombat (.whenCond (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst))
+    return some (wrapCombat (.whenCond (.castSpell who .anyObject (fromZone? := preFromZ?) (notFromZone? := preNotFromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst))
       (.castPred (.teamworkPaid .triggerSubject))), .perOccurrence, .unlimited, #[.battlefield])
   if cLow == "a spell" then
-    return some (wrapCombat (.castSpell who .anyObject (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)), .perOccurrence, .unlimited, #[.battlefield])
+    let addPreGy (p : ObjectPred) : ObjectPred := if preFromYourGy then .ownedBy .you else p
+    return some (wrapCombat (.castSpell who (addPreGy .anyObject) (fromZone? := preFromZ?) (notFromZone? := preNotFromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)), .perOccurrence, .unlimited, #[.battlefield])
   if cLow == "a prepare spell" || cLow == "a prepared spell" then
-    return some (wrapCombat (.castSpell who .anyObject (mustBePrepared := true) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)), .perOccurrence, .unlimited, #[.battlefield])
-  let (spellCore0, fromZ?, notFromZ?, fromYourGy) : String × Option ZoneKind × Option ZoneKind × Bool :=
-    match (cSl.dropSuffixLow? " from anywhere other than your hand").orElse
-        (fun _ => cSl.dropSuffixLow? " from anywhere other than their hand") with
-    | some pre => (pre, none, some .hand, false)
-    | none =>
-      match cSl.dropSuffixLow? " from your hand" with
-      | some pre => (pre, some .hand, none, false)
-      | none =>
-        match cSl.dropSuffixLow? " from your graveyard" with
-        | some pre => (pre, some .graveyard, none, true)
-        | none =>
-          match cSl.dropSuffixLow? " from a graveyard" with
-          | some pre => (pre, some .graveyard, none, false)
-          | none =>
-            match cSl.dropSuffixLow? " from exile" with
-            | some pre => (pre, some .exile, none, false)
-            | none => (castBody, none, none, false)
+    return some (wrapCombat (.castSpell who .anyObject (fromZone? := preFromZ?) (notFromZone? := preNotFromZ?) (mustBePrepared := true) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)), .perOccurrence, .unlimited, #[.battlefield])
+  let (spellCore0, postFromZ?, postNotFromZ?, postFromYourGy) :=
+    if preFromZ?.isSome || preNotFromZ?.isSome then (castBody, none, none, false)
+    else peelFromZone castBody
+  let fromZ? := preFromZ?.orElse fun _ => postFromZ?
+  let notFromZ? := preNotFromZ?.orElse fun _ => postNotFromZ?
+  let fromYourGy := preFromYourGy || postFromYourGy
   let addYourGy (p : ObjectPred) : ObjectPred :=
     if !fromYourGy then p
     else if p == .anyObject then .ownedBy .you
@@ -765,6 +774,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     if atkTgtLow == "an opponent or a planeswalker they control" then
       return some (.attacks (.all #[.hasType .creature, .controlledBy who]) (.playerOrPlaneswalker .opponent),
         .perPlayerInBatch, .unlimited, #[.battlefield])
+  if rSl.low == "attack" || rSl.low == "attacks" then
+    return some (.attacks (.all #[.hasType .creature, .controlledBy who]) .any,
+      .oncePerBatch, .unlimited, #[.battlefield])
   if let some rollTail := (rSl.dropPrefixLow? "roll a ").orElse (fun _ => rSl.dropPrefixLow? "rolls a ") then
     if let some nStr := dropSuffixCI? rollTail " or higher" then
       if let some n := parseNatWord? nStr then
@@ -817,6 +829,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
 @[noinline] def parsePlayerLedTrigger?
     (recParse : String → String → Option AtomicTriggerResult)
     (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if sl.low == "players finish voting" then
+    return some (.playerAction .any .finishVoting, .perOccurrence, .unlimited, #[.battlefield])
   if let some rest := sl.dropPrefixLow? "one or more opponents " then
     let rSl := LowerSlice.of rest
     if rSl.low == "lose life" then

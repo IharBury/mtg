@@ -61,6 +61,8 @@ structure ZoneMoveReplacementResult where
   exileCounters : Array CounterKind := #[]
   /-- True when an exile-spell-on-resolve replacement also plots the exiled card (Lilah, Undefeated Slickshot). -/
   exileBecomesPlotted : Bool := false
+  /-- True when an exile-spell-on-resolve replacement grants suspend to the exiled card if it doesn't have suspend (Gandalf of the Secret Fire). -/
+  exileGrantSuspend : Bool := false
   /-- Source permanent to link the exiled spell card to when exiled on resolution (Forger's Foundry). -/
   exileLinkToSource? : Option ObjectId := none
   /-- Life-gain side effects bundled with an exile-instead-of-dying replacement (CR 614.6). -/
@@ -570,7 +572,7 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
               | .exileIfLeavesBattlefield tid =>
                 if tid == old.id && old.zone == .battlefield && curDest != .battlefield && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
-              | .exileSpellOnResolve tid _ _ _ =>
+              | .exileSpellOnResolve tid _ _ _ _ _ =>
                 if verb == some .resolve && tid == old.id && !old.isCopy &&
                     proposed.watches .wouldEnterGraveyardFromStack && curDest != .exile then
                   specs := specs.push ({ spec with affectedPlayer := affected }, none, false)
@@ -635,16 +637,17 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
             finalityExile := st.finalityExile || isFinality
             headSource := if hSrc.isSome then hSrc else st.headSource
             cause := curCause }
-        | .exileSpellOnResolve _ withCtr? becomesPlotted linkSrc? =>
+        | .exileSpellOnResolve _ withCtr? becomesPlotted linkSrc? ctrCount grantSuspend =>
           let exCtrs :=
             match withCtr? with
-            | some k => st.exileCounters.push k
+            | some k => st.exileCounters ++ Array.replicate ctrCount k
             | none => st.exileCounters
           { st with
             dest := .exile
             exileInstead := true
             exileCounters := exCtrs
             exileBecomesPlotted := st.exileBecomesPlotted || becomesPlotted
+            exileGrantSuspend := st.exileGrantSuspend || grantSuspend
             exileLinkToSource? := linkSrc?.orElse (fun _ => st.exileLinkToSource?)
             cause := curCause }
         | .reboundExile _ rbCtrl =>
@@ -1477,6 +1480,20 @@ def finishMoveArrivalBecameAttacking (preMove g : Game) (old fresh : GameObject)
               (cause := resolvedFinalCause))
           else g
         | none => g) g
+    else g
+  let g :=
+    if dest == .exile && moveRep.exileGrantSuspend then
+      match g.findObject? newId with
+      | some cur =>
+        if cur.zone == .exile && !cur.printed.isToken && !cur.isCopy &&
+            !(g.evalLayer6Fast cur).kw.any (fun | .suspend _ _ => true | _ => false) then
+          (g.createEffectWith localHooks
+            (.layered (.objects #[cur.id])
+              (.abilities { keywords := #[.suspend 0 {}] } .none)
+              (.whileInZone cur.id .exile))
+            (cause := some resolvedFinalCause)).logMsg s!"{g.name cur} gains suspend"
+        else g
+      | none => g
     else g
   let g :=
     if dest == .exile && moveRep.exileBecomesPlotted then

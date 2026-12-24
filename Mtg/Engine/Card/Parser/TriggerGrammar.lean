@@ -75,6 +75,7 @@ private def stepClauseMap : Std.HashMap String TriggerPattern :=
     ("the end step", .stepEachEndStep),
     ("the next end step", .stepEachEndStep),
     ("each opponent's end step", .stepBegins .end (.player .opponent)),
+    ("the monarch's end step", .stepBegins .end (.player { relation := .anyPlayer, pred := .isMonarch })),
     ("enchanted player's end step", .stepBegins .end .enchantedPlayer),
     ("enchanted opponent's end step", .stepBegins .end .enchantedPlayer),
     ("your end of combat step", .stepBegins .endOfCombat (.player .you)),

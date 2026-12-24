@@ -1321,7 +1321,7 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
   | .devourSacrifice _ sacId =>
     match (g.findObject? sacId).filter (fun o =>
         o.isOnBattlefield && g.controlledBy o chooser &&
-          (g.isCreature o || g.isLand o) && !g.cantSacrificeObject chooser o) with
+          (g.isCreature o || g.isLand o || g.hasSubtype o .food) && !g.cantSacrificeObject chooser o) with
     | some sacObj =>
       let sacCause := EventCause.costPayment .sacrifice chooser effectiveId.object
       let (g', _) := g.move sacObj.id (.graveyard sacObj.owner) (verb := some .sacrifice)

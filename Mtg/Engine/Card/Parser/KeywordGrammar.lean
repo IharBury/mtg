@@ -37,6 +37,8 @@ def parseProtectionQuality? (raw : String) : Option ProtectionQuality := Id.run 
   let s := stripTrailingPeriod (cleanClause raw)
   let lowS := lower s
   if lowS == "everything" then return some .everything
+  if lowS == "ring-bearers" || lowS == "ring-bearer" then
+    return some (.quality (.hasDesignation .ringBearer))
   if lowS == "spells and from permanents that were cast this turn" ||
       lowS == "spells and permanents that were cast this turn" then
     return some .spellsAndPermanentsCastThisTurn
@@ -150,6 +152,8 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some n := parseNatWord? nStr then return some (.crew n)
   if let some nStr := sl.dropPrefixLow? "devour land " then
     if let some n := parseNatWord? nStr then return some (.counted .devourLand n)
+  if let some nStr := sl.dropPrefixLow? "devour food " then
+    if let some n := parseNatWord? nStr then return some (.counted .devourFood n)
   if let some nStr := sl.dropPrefixLow? "teamwork " then
     if let some n := parseNatWord? nStr then return some (.teamwork n)
   if let some nStr := sl.dropPrefixLow? "spaceship " then

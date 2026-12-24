@@ -80,6 +80,13 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     let rwLow := lower restWho
     if rwLow == "lost life this turn" then
       return some (.matching rel (.metric .lifeLostThisTurn .ge (.const 1)), ctx)
+    if rwLow == "voted for a choice you voted for" then
+      return some (.matching rel .votedForYourChoice, ctx)
+    if rwLow == "voted for a choice you didn't vote for" then
+      return some (.matching rel .votedAgainstYourChoice, ctx)
+    if let some byStr := dropPrefixCI? restWho "dealt combat damage this game by " then
+      if let some np := parseNounPhrase byStr then
+        return some (.matching rel (.wasDealtCombatDamageThisGameBy np.filter.pred), ctx)
     if rwLow == "gained life this turn" then
       return some (.matching rel (.metric .lifeGainedThisTurn .ge (.const 1)), ctx)
     if rwLow == "descended this turn" || rwLow == "has descended this turn" ||
@@ -110,6 +117,12 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     if let some ctrlRest := dropPrefixCI? restWho "controls " then
       if let some np := parseNounPhrase ctrlRest then
         return some (.matching rel (.controls np.filter (.const 1)), ctx)
+  if let some byStr := sl.dropPrefixLow? "each opponent dealt combat damage this game by " then
+    if let some np := parseNounPhrase byStr then
+      return some (.matching .opponent (.wasDealtCombatDamageThisGameBy np.filter.pred), ctx)
+  if let some byStr := sl.dropPrefixLow? "each player dealt combat damage this game by " then
+    if let some np := parseNounPhrase byStr then
+      return some (.matching .anyPlayer (.wasDealtCombatDamageThisGameBy np.filter.pred), ctx)
   if let some restWith := sl.dropPrefixLow? "each player with " then
     if let some lifeStr := dropSuffixCI? restWith " life" then
       if let some nStr := dropPrefixCI? lifeStr "exactly " then

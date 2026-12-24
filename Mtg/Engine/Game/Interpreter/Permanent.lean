@@ -505,6 +505,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .loyalty sym => Array.replicate n (.loyalty sym)
   | .payAnyLife => Array.replicate n .payAnyLife
   | .payAnyMana c => Array.replicate n (.payAnyMana c)
+  | .manaBoundedX mc e => Array.replicate n (.manaBoundedX mc e)
   | .revealSecretChoice => Array.replicate n .revealSecretChoice
   | .revealSecretPlayer => Array.replicate n .revealSecretPlayer
   | .revealSelf => Array.replicate n .revealSelf

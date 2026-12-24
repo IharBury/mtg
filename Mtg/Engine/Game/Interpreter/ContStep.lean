@@ -1811,7 +1811,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           stack := stack.push (.bindClose v startIdx id .noop none)
           ctx := { ctx with oneShotEffectId := id }
         queue := #[step]; pc := 0
-  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched isVote majorityChoice =>
+  | .councilsDilemmaVote v optA optB onA onB currentVoter? remainingVoters votesA votesB deliveredChoice? batched isVote majorityChoice secret =>
     let mut vA := votesA
     let mut vB := votesB
     let verbPl := if isVote then "votes for" else "chooses"
@@ -1820,36 +1820,54 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       match deliveredChoice? with
       | some 0 =>
         vA := vA.push voter
-        g := g.logMsg s!"{g.playerName voter} {verbPl} {optA}"
+        if !secret then
+          g := g.logMsg s!"{g.playerName voter} {verbPl} {optA}"
       | some _ =>
         vB := vB.push voter
-        g := g.logMsg s!"{g.playerName voter} {verbPl} {optB}"
+        if !secret then
+          g := g.logMsg s!"{g.playerName voter} {verbPl} {optB}"
       | none => pure ()
     let livingRem := remainingVoters.filter g.stillInGame
     if let some nextVoter := livingRem[0]? then
       let restVoters := livingRem.extract 1 livingRem.size
-      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched isVote majorityChoice)
+      stack := stack.push (.councilsDilemmaVote v optA optB onA onB (some nextVoter) restVoters vA vB none batched isVote majorityChoice secret)
+      let promptStr :=
+        if secret then s!"secretly {verbImp} {optA} (mode 0) or {optB} (mode 1)"
+        else s!"{verbImp} {optA} (mode 0) or {optB} (mode 1)"
+      let logStr :=
+        if secret then s!"{g.playerName nextVoter} secretly {verbPl} {optA} or {optB}"
+        else s!"{g.playerName nextVoter} {verbPl} {optA} or {optB}"
       g := g.beginResolutionChoice nextVoter
-        (.chooseOption (.mode (.interp false optA none false 0) #[0, 1]
-          s!"{verbImp} {optA} (mode 0) or {optB} (mode 1)"))
-        s!"{g.playerName nextVoter} {verbPl} {optA} or {optB}"
-    else if majorityChoice then
-      let chosen := if vA.size > vB.size then onA else onB
-      if chosen != .noop then
-        queue := #[chosen]; pc := 0
-    else if batched then
-      let sentinelIdx := Nat.pow 2 40
-      if !vB.isEmpty && onB != .noop then
-        stack := stack.push (.bindClose v sentinelIdx ctx.oneShotEffectId onB
-          (some { players := vB, chosenNumber := Int.ofNat vB.size, succeeded := true }))
-      if !vA.isEmpty && onA != .noop then
-        stack := stack.push (.bindClose v sentinelIdx ctx.oneShotEffectId onA
-          (some { players := vA, chosenNumber := Int.ofNat vA.size, succeeded := true }))
+        (.chooseOption (.mode (.interp false optA none false 0) #[0, 1] promptStr))
+        logStr
     else
-      if !vB.isEmpty && onB != .noop then
-        stack := stack.push (.forEachPlayerRest v vB onB)
-      if !vA.isEmpty && onA != .noop then
-        stack := stack.push (.forEachPlayerRest v vA onA)
+      if secret && (!vA.isEmpty || !vB.isEmpty) then
+        g := g.logMsg "Secret council votes are revealed"
+        for voter in vA do
+          g := g.logMsg s!"{g.playerName voter} voted for {optA}"
+        for voter in vB do
+          g := g.logMsg s!"{g.playerName voter} voted for {optB}"
+      if isVote && (!vA.isEmpty || !vB.isEmpty) then
+        let allVotes : Array (PlayerId × VoteChoice) :=
+          vA.map (·, .label optA) ++ vB.map (·, .label optB)
+        g := g.record (GameEvent.finishedVoting g.turnNumber allVotes (cause := some (interpCause g ctx)))
+      if majorityChoice then
+        let chosen := if vA.size > vB.size then onA else onB
+        if chosen != .noop then
+          queue := #[chosen]; pc := 0
+      else if batched then
+        let sentinelIdx := Nat.pow 2 40
+        if !vB.isEmpty && onB != .noop then
+          stack := stack.push (.bindClose v sentinelIdx ctx.oneShotEffectId onB
+            (some { players := vB, chosenNumber := Int.ofNat vB.size, succeeded := true }))
+        if !vA.isEmpty && onA != .noop then
+          stack := stack.push (.bindClose v sentinelIdx ctx.oneShotEffectId onA
+            (some { players := vA, chosenNumber := Int.ofNat vA.size, succeeded := true }))
+      else
+        if !vB.isEmpty && onB != .noop then
+          stack := stack.push (.forEachPlayerRest v vB onB)
+        if !vA.isEmpty && onA != .noop then
+          stack := stack.push (.forEachPlayerRest v vA onA)
   | .willOfTheCouncilVote candidates currentVoter? remainingVoters votes cause deliveredChoice? secret upToOne destroyInstead deliveredDeclined =>
     let mut votes' := votes
     if let some voter := currentVoter? then
@@ -1890,6 +1908,8 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           let nm := ((g.findObject? picked).map g.name).getD "a permanent"
           g := g.logMsg s!"{g.playerName voter} voted for {nm}"
       if !votes'.isEmpty then
+        g := g.record (GameEvent.finishedVoting g.turnNumber
+          (votes'.map fun (voter, oid) => (voter, .object oid)) (cause := some cause))
         let counts : Array (ObjectId × Nat) :=
           votes'.foldl (fun acc (_, oid) =>
             match acc.findIdx? (·.1 == oid) with

@@ -32,6 +32,8 @@ structure EvalEnvOf (Snap : Type) where
   triggerSubjectSnapshot : Option EventObject := none
   /-- Named player roles carried by a triggering event. -/
   triggerPlayers : Array (TriggerPlayerRole × PlayerId) := #[]
+  /-- Recorded votes carried by a `PlayerActionTrigger.finishVoting` event. -/
+  triggerVotes : Array (PlayerId × VoteChoice) := #[]
   /-- Announced value of `{X}` (CR 107.3a). -/
   chosenX : Nat := 0
   /-- Numeric amount carried by a triggering/cost event (`ValueExpr.eventAmount`). -/
@@ -127,6 +129,7 @@ def AfterRandom.player? : AfterRandom → Option PlayerId
 /-- Where cards found by a library search go (CR 701.23). -/
 inductive SearchDest where
   | battlefield (tapped : Bool) (extraCounters : CounterBag := #[]) (alsoPutIds : Array ObjectId := #[])
+      (attachToMatching? : Option ObjectPred := none)
   | hand
   | graveyard
   /-- On top of the library after shuffling. -/
@@ -809,6 +812,33 @@ inductive ObjectChoiceAction where
   /-- CR 701.54a: Player chooses a creature they control to become their Ring-bearer
   (resuming for any `remainingPlayers` in APNAP order). -/
   | chooseRingBearer (remainingPlayers : Array PlayerId := #[])
+  /-- Stonehewer Giant (rulings 13145, 13202): choose a legal creature matching `attachToMatching?`
+  to attach newly searched Equipment `equipmentId` to (without targeting), then shuffle if requested. -/
+  | attachFoundEquipmentToHost (equipmentId : ObjectId) (libOwner : PlayerId)
+      (shufflesLibrary : Bool) (after : Option Instruction := none) (cause : EventCause)
+  /-- Círdan the Shipwright (ruling 13036): in APNAP order, each player who received no votes may
+  put a permanent card from their hand onto the battlefield. -/
+  | eachMayPutPermanentFromHand (remaining : Array PlayerId) (cause : EventCause)
+  /-- Trap the Trespassers (rulings 13184, 13186): each player in `remaining` secretly votes for
+  a permanent in `candidates`; after reveal, put N `counterKind` counters on each voted permanent
+  (and tap it if `tapAfter`). -/
+  | secretCouncilVotePermanent (controller : PlayerId) (candidates : Array ObjectId)
+      (counterKind : CounterKind) (tapAfter : Bool)
+      (remaining : Array PlayerId) (votes : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- Olórin's Searing Light (rulings 13073, 13100, 13235): in APNAP order each opponent chooses a
+  greatest-power creature they control, then all chosen creatures are exiled simultaneously and
+  (when `dealPowerDamage`) damage equal to each exiled creature's last-known power is dealt to its controller. -/
+  | eachOpponentExilesGreatestPower (controller : PlayerId) (sourceId? : Option ObjectId)
+      (dealPowerDamage : Bool) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- Sail into the West (ruling 13126): in turn order each player chooses up to `maxCount` cards
+  from their graveyard, then all chosen cards return to their owners' hands simultaneously. -/
+  | eachPlayerReturnsFromGraveyard (maxCount : Nat) (remaining : Array PlayerId)
+      (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
+  /-- Fell Beast's Shriek: in turn order each opponent chooses a matching permanent they control,
+  delivering all chosen `ObjectId`s as a `StepOutcome` to the continuation interpreter. -/
+  | eachOpponentChoosesPermanent (controller : PlayerId) (pred : ObjectPred)
+      (remaining : Array PlayerId) (chosen : Array ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- Declarative specification for `ResolutionChoice.chooseObjects`. -/
@@ -1036,10 +1066,11 @@ inductive OptionChoiceKind where
   choose `0` (decline) or `minAmt..maxAmt` counters of `kind` to pay. -/
   | payPlayerCounters (kind : CounterKind) (minAmt maxAmt : Nat)
       (prompt : String := "choose how many counters to pay")
-  /-- CR 107.3a / 608.2d (e.g. Tester of the Tangential; Leyline Tyrant when `anyManaColor? = some c`):
-  choose a value for X and pay `mc.substituteX x` (or X mana of `c`), or decline. -/
+  /-- CR 107.3a / 608.2d (e.g. Tester of the Tangential; Leyline Tyrant when `anyManaColor? = some c`;
+  Well of Lost Dreams when `maxX? = some cap`):
+  choose a value for X (`≤ cap` when `maxX? = some cap`) and pay `mc.substituteX x` (or X mana of `c`), or decline. -/
   | payManaX (mc : ManaCost) (prompt : String := "choose X to pay, or decline")
-      (anyManaColor? : Option Color := none)
+      (anyManaColor? : Option Color := none) (maxX? : Option Nat := none)
   /-- CR 701.59 (Incinerator of the Guilty): choose X (`0..maxMv`) to collect evidence X, or decline. -/
   | collectEvidenceX (maxMv : Nat) (prompt : String := "choose X to collect evidence, or decline")
   /-- Choose an integer in `[lo, hi]` during resolution (e.g. Expel the Interlopers). -/
@@ -1147,6 +1178,11 @@ inductive OptionChoiceKind where
   (and each creature they control), and `controller` draws `drawPerYourVote` per vote received. -/
   | secretCouncilVoteOtherPlayer (controller : PlayerId) (sourceId? : Option ObjectId)
       (damagePerOppVote drawPerYourVote : Nat)
+      (remaining : Array PlayerId) (votes : Array (PlayerId × PlayerId)) (cause : EventCause)
+  /-- Círdan the Shipwright (ruling 13036): each player in `remaining` secretly votes for any
+  living player; after reveal, each player draws a card per vote received (in APNAP order), then
+  each player who received 0 votes may put a permanent card from hand onto the battlefield (in APNAP order). -/
+  | secretCouncilVotePlayer (controller : PlayerId)
       (remaining : Array PlayerId) (votes : Array (PlayerId × PlayerId)) (cause : EventCause)
   /-- Secret binary choice by each opponent (e.g. silence vs. snitch): reveal all choices simultaneously
   and deal `dmgAllA` (all A), `dmgAllB` (all B), or `dmgMixedA` (to A choosers in mixed case). -/

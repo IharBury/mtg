@@ -2568,6 +2568,9 @@ private def ProposalStage.rank : ProposalStage → Nat
                 | .splice sub cs =>
                   if g.hasSubtype spell sub && g.canPayLife p cs.payLife then some (cid, cs)
                   else none
+                | .playtest (.spliceInstantOrSorcery cs) =>
+                  if (g.hasType spell .instant || g.hasType spell .sorcery) && g.canPayLife p cs.payLife then some (cid, cs)
+                  else none
                 | _ => none
             | none => none
        !spliceCands.isEmpty) then
@@ -2580,6 +2583,9 @@ private def ProposalStage.rank : ProposalStage → Nat
             c.printed.keywords.findSome? fun
               | .splice sub cs =>
                 if g.hasSubtype spell sub && g.canPayLife p cs.payLife then some (cid, cs)
+                else none
+              | .playtest (.spliceInstantOrSorcery cs) =>
+                if (g.hasType spell .instant || g.hasType spell .sorcery) && g.canPayLife p cs.payLife then some (cid, cs)
                 else none
               | _ => none
           | none => none
@@ -3515,9 +3521,18 @@ def payAndFinishProposedSpellWith (g : Game) (drain : TrampolineDrain)
         (g.findObject? id).any (fun card => isDiscardableCard card && g.hasSubtype card quality))
     if !(hasPerm || hasHand) then
       return (← doReverse)
+  let riderMakesSpellUncounterable (r : SpellRiderSpec) : Bool :=
+    match r with
+    | .cantBeCountered => true
+    | .cantBeCounteredIf pred =>
+      prop.kind == .spell &&
+        pred.satisfies spend.types spend.supertypes spend.subtypes spend.isCommander spend.manaValue spend.hasXInManaCost
+          spend.spellIsColorless spend.spellHasFreerunning spend.spellHasDevoid spend.spellNotOwnedByCaster
+          spend.spellIsFaceDown spend.spellIsMulticolored
+    | _ => false
   let countCantBeCountered (g : Game) :=
     ((g.findPlayer? prop.caster).map (fun pl =>
-      (pl.manaPool.units.filter (·.hasRider .cantBeCountered)).size)).getD 0
+      (pl.manaPool.units.filter (fun u => u.allRiders.any riderMakesSpellUncounterable)).size)).getD 0
   let g ← g.withProposalActionM .costAction fun g0 => do
     let paid ← g0.payCost prop.caster prop.cost spend (forObject := some prop.spellId)
       (forSource? := prop.sourceId) (isSpellCast := prop.kind == .spell)

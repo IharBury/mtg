@@ -272,6 +272,7 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           manaValue := g.objectManaValue o
           spellNotOwnedByCaster := o.owner != prop.caster
           spellIsColorless := (g.colors o).isColorless
+          spellIsMulticolored := (g.colors o).count ≥ 2
           spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
           spellHasFreerunning := !(g.freerunningCosts o).isEmpty
           spellIsFaceDown := o.status.faceDown || prop.morphAnnounced

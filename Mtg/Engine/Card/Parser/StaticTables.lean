@@ -89,7 +89,11 @@ def parseStaticScope? (raw : String) (cardName : String) : Option ObjectFilter :
         match splitFirstUnquotedCI? mid " and " with
         | some (a, b) =>
           match CardSubtype.ofOracle? a, CardSubtype.ofOracle? b with
-          | some sa, some sb => some (StaticAbility.scopeOtherCreaturesOfSubtypesYouControl #[sa, sb])
+          | some sa, some sb =>
+            if sa.isNoncreature || sb.isNoncreature then
+              some { zones := .battlefield, pred := .all #[.otherThan .this, .any #[.hasSubtype (.literal sa), .hasSubtype (.literal sb)], .controlledBy .you] }
+            else
+              some (StaticAbility.scopeOtherCreaturesOfSubtypesYouControl #[sa, sb])
           | _, _ => none
         | none => none
       | none => none
@@ -325,6 +329,8 @@ def exactCoreStaticMap : Std.HashMap String (Array StaticAbility) :=
       #[.ruleModifying none (.game (.cantPhaseIn { zones := .battlefield, pred := .anyObject }))]),
     ("you can't lose the game",
       #[.ruleModifying none (.player (.cantLoseGame .you))]),
+    ("you can't win the game and your opponents can't lose the game",
+      #[.ruleModifying none (.all #[.player (.cantWinGame .you), .player (.cantLoseGame .opponent)])]),
     ("your opponents can't win the game",
       #[.ruleModifying none (.player (.cantWinGame .opponent))]),
     ("during combat, players can't cast spells or activate abilities that aren't mana abilities",
@@ -513,6 +519,15 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
       fun c => #[.continuous c ObjectFilter.enchantedCreature (.gainControl .you)]),
     ("enchanted creature is controlled by you",
       fun c => #[.continuous c ObjectFilter.enchantedCreature (.gainControl .you)]),
+    ("the monarch controls enchanted creature",
+      fun c => #[.continuous c ObjectFilter.enchantedCreature (.gainControl .monarch)]),
+    ("enchanted creature is controlled by the monarch",
+      fun c => #[.continuous c ObjectFilter.enchantedCreature (.gainControl .monarch)]),
+    ("enchanted creature attacks each combat if able and can't attack you",
+      fun c => #[.ruleModifying c (.all #[
+        .combat (.attacksEachCombatIfAble (.matching ObjectFilter.enchantedCreature)),
+        .combat (.cantAttackPlayer ObjectFilter.enchantedCreature.pred .you none true)
+      ])]),
     ("if you would draw one or more cards, you draw that many cards plus one instead",
       fun c => #[.replacement c (.extraDraw .you 1 false false 1)]),
     ("if you would draw one or more cards, you draw that many cards plus 1 instead",

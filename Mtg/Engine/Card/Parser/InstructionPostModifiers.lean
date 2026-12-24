@@ -195,6 +195,7 @@ open Mtg.Engine.OracleNorm
       sLow == "at the beginning of your next end step, sacrifice them" ||
       sLow == "exile it at end of combat" || sLow == "exile them at end of combat" ||
       sLow == "exile that token at end of combat" || sLow == "exile those tokens at end of combat" ||
+      sLow == "exile the token at end of combat" || sLow == "exile the tokens at end of combat" ||
       sLow == "sacrifice it at end of combat" || sLow == "sacrifice them at end of combat" ||
       sLow == "sacrifice that token at end of combat" || sLow == "sacrifice those tokens at end of combat") then
     return none

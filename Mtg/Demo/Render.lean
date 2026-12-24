@@ -986,6 +986,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let nominees := (g.apnapOrder.filter g.stillInGame).filter (· != p)
     let names := nominees.toList.mapIdx fun i opp => s!"{i}={g.playerName opp}"
     s!"secretly vote for another player (mode <n>): {String.intercalate ", " names}"
+  | .secretCouncilVotePlayer .. =>
+    let nominees := g.apnapOrder.filter g.stillInGame
+    let names := nominees.toList.mapIdx fun i pl => s!"{i}={g.playerName pl}"
+    s!"secretly vote for a player (mode <n>): {String.intercalate ", " names}"
   | .secretBinaryChoiceDamage _ _ optA optB .. =>
     s!"secretly choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
   | .extraSurveil _ baseN rem chosenExtra =>
@@ -1017,7 +1021,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"{prompt} (0–{maxLife}, chooseX/mode or decline)"
   | .payPlayerCounters _ minAmt maxAmt prompt =>
     s!"{prompt} ({minAmt}–{maxAmt}, chooseX/mode or decline)"
-  | .payManaX _ prompt _ =>
+  | .payManaX _ prompt _ _ =>
     s!"{prompt}"
   | .collectEvidenceX _ prompt =>
     s!"{prompt}"

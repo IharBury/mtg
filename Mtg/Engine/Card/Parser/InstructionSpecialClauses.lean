@@ -188,7 +188,9 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
         (fun _ => splitFirstUnquotedCI? restDmg " would deal damage") then
       let noncombat := sl0.low.contains " would deal noncombat damage"
       if let some (recPart0, replPart) := splitFirstUnquotedCI? dmgTail ", " then
-        let recPart := (dropSuffixCI? recPart0.trimAscii.copy " this turn").getD recPart0.trimAscii.copy
+        let recPart1 := recPart0.trimAscii.copy
+        let recPart2 := (dropPrefixCI? recPart1 "this turn ").getD recPart1
+        let recPart := (dropSuffixCI? recPart2 " this turn").getD recPart2
         let rec? : Option RecipientFilter :=
           if recPart.isEmpty then some .any
           else if let some toStr := dropPrefixCI? recPart "to " then
@@ -227,7 +229,7 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
         if let (some srcSc, some rec) := (srcSc?, rec?) then
           let rLow := lower replPart
           if rLow.contains "instead" then
-            if rLow.contains "triple" then
+            if rLow.contains "triple" || rLow.contains "three times" then
               return some (.installEffect (.applyReplacement .untilEndOfTurn (.modifyDamage srcSc noncombat rec 3 (.const 0))), false, ctx)
             else if rLow.contains "double" || rLow.contains "twice that much" then
               return some (.installEffect (.applyReplacement .untilEndOfTurn (.modifyDamage srcSc noncombat rec 2 (.const 0))), false, ctx)

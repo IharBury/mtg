@@ -69,7 +69,7 @@ Live `Game` checks in `Part2` exercise official Gatherer MKC rulings and mechani
 namespace Mtg.Engine.MkcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 13027
+#guard uniqueOracleRulingCount == 13273
 #guard uniqueMkcOracleRulingCount == 682
 #guard uniqueMkcOracleRulings.all (fun r => (mkcRuling r.id).id == r.id)
 #guard uniqueMkcOracleRulings.all (fun r => r.sets.any (· == "mkc"))

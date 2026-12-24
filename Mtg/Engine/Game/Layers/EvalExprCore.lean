@@ -778,6 +778,19 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
           else
             lastFinishedAttacked
         return !relevant.contains p
+  | .attackingYouDirectly =>
+    st.battlefield.any fun a =>
+      a.status.attacking &&
+        a.status.attackingTarget == some (.player env.controller) &&
+        st.controllerOf a == some p
+  | .votedForYourChoice =>
+    let myChoices : Array VoteChoice := env.triggerVotes.filterMap fun (v, c) =>
+      if v == env.controller then some c else none
+    env.triggerVotes.any fun (v, c) => v == p && myChoices.contains c
+  | .votedAgainstYourChoice =>
+    let myChoices : Array VoteChoice := env.triggerVotes.filterMap fun (v, c) =>
+      if v == env.controller then some c else none
+    env.triggerVotes.any fun (v, c) => v == p && !myChoices.contains c
   | _ => false
 
 @[noinline] def evalPlayerLeaf (ops : CharacteristicOps) (g : Game)
@@ -1117,7 +1130,7 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
             st.durationActive d &&
               (p.source.any refersTo || p.id.object.any refersTo || p.id.grantor.any refersTo ||
                 match p.kind with
-                | .preventAllDamageFromSource s => refersTo s
+                | .preventAllDamageFromSource s _ => refersTo s
                 | .preventDamageToPlayerWith _ _ _ _ chosenSrc? _ _ => chosenSrc?.any refersTo
                 | _ => false)
           | .replacement r d =>
@@ -2447,6 +2460,15 @@ def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 | _ => pure ()
             return seen
           distinctSrcs.size ≥ minDistinct
+      | .wasDealtCombatDamageThisGameBy sourcePred =>
+        st.events.any fun e =>
+          match e.change with
+          | .rules (.damage (.dealt pkts)) =>
+            pkts.any fun pkt =>
+              pkt.amount > 0 && pkt.combat &&
+                (match pkt.recipient with | .player q => q == p | _ => false) &&
+                evalObjectPredFuel ops g env (.lki pkt.source) sourcePred {} fuel
+          | _ => false
       | other => evalPlayerPredLeaf ops g env st p other
 
 def matchesPlayerFilterFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -2484,6 +2506,12 @@ def evalPlayerFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       env.chosenPlayers.filter legal.contains
     | .randomPlayer filter =>
       pickRandomFromLegal ops st env (evalPlayerFilterFuel ops g env filter fuel)
+    | .playerToRight who =>
+      (evalPlayerFuel ops g env who fuel).foldl (fun acc p =>
+        let ordered := st.playersInOrderFrom p (fun pl => st.stillInGame pl.id)
+        match ordered.back? with
+        | some r => pushUnique acc r
+        | none => acc) #[]
     | other => evalPlayerLeaf ops g env st other
 
 def evalCombatRoleFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

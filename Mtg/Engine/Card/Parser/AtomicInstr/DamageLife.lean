@@ -119,6 +119,10 @@ open Mtg.Engine.OracleNorm
       (fun _ => (sl.dropPrefixLow? "prevent all combat damage that would be dealt until end of turn by ").orElse
         (fun _ => sl.dropPrefixLow? "prevent all combat damage that would be dealt by ")) then
     let (srcStr, dur?) := peelTrailingDuration byRest (some ctx)
+    if (lower srcStr).contains "target " then
+      if let some (.target idx, ctx1) := parseObjWithCtx ctx srcStr then
+        return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
+          (.preventDamageFrom (.sameAs (.target idx)) true)), false, ctx1)
     if let some np := parseNounPhrase srcStr then
       let sp := np.filter.pred
       return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
@@ -441,6 +445,11 @@ open Mtg.Engine.OracleNorm
         .installEffect (.applyContinuous dur (.inZones .battlefield (.controlledBy .you))
           (.grantKeywords #[.hexproof none]))
       ], false, ctx)
+  if sl.low == "you can't lose life this turn, you can't lose the game this turn, and your opponents can't win the game this turn" ||
+      sl.low == "you can't lose life, you can't lose the game, and your opponents can't win the game until end of turn" ||
+      sl.low == "you can't lose life, you can't lose the game, and your opponents can't win the game this turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn
+      (.all #[.player (.cantLoseLife .you), .player (.cantLoseGame .you), .player (.cantWinGame .opponent)])), false, ctx)
   if sl.low == "you can't lose the game this turn and your opponents can't win the game this turn" then
     return some (.seq #[
       .installEffect (.applyRule .untilEndOfTurn (.player (.cantLoseGame .you))),

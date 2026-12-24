@@ -1016,6 +1016,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishPlaceSearched p fromId name tapped
   | .finishSearchAfterPlace p fromId dest after fromLibrary handRest cause libraryOwner? =>
     g.finishSearchAfterPlace p fromId dest after fromLibrary handRest cause libraryOwner?
+  | .continueEachMayPutPermanentFromHand remaining cause =>
+    g.stepEachMayPutPermanentFromHand remaining cause
   | .surveilMoveLoop p remainingGy cause =>
     g.surveilMoveLoop p remainingGy cause
   | .finishSurveilPostMove p card fromId remainingGy cause =>
@@ -1194,6 +1196,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
     stepWorkStepProposalAndActivation g drain step
   | .finishBeginRecruit .. | .finishConniveDraws .. | .amass .. | .finishAmassOn ..
   | .finishFreshAmass .. | .finishPlaceSearched .. | .finishSearchAfterPlace ..
+  | .continueEachMayPutPermanentFromHand ..
   | .surveilMoveLoop .. | .finishSurveilPostMove .. | .finishLibraryLook
   | .requestOrderInto .. | .finishProliferateEachKind .. | .finishProliferateTarget ..
   | .finishTimeTravelLoop .. | .continueTimeTravel ..

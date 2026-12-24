@@ -948,6 +948,11 @@ When `causeCtrl?` is `some cc`, rules with `fromOpponentSpellsOrAbilities := tru
 (`Sigarda, Host of Herons`) also apply if `cc` is an opponent of `p`. -/
 def cantSacrificeObject (g : Game) (p : PlayerId) (o : GameObject)
     (causeCtrl? : Option PlayerId := none) : Bool :=
+  g.activeEffects.any (fun (_, s) =>
+    match s with
+    | .playerRule q (.cantSacrificeObjects ids) d =>
+      q == p && ids.contains o.id && g.durationActive d
+    | _ => false) ||
   g.battlefield.any fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
     (g.staticAbilities src).any fun ab =>

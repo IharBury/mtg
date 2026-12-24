@@ -670,8 +670,8 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
           match spec.kind with
           | .preventAllDamageToPermanent tid combatOnly =>
             (!combatOnly || combat) && curPerm?.any (·.id == tid)
-          | .preventAllDamageFromSource sid =>
-            effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
+          | .preventAllDamageFromSource sid combatOnly =>
+            (!combatOnly || combat) && effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
           | .protectionPreventDamage tid sid =>
             curPerm?.any (·.id == tid) &&
               effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)

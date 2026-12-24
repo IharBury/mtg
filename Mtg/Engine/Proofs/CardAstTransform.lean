@@ -455,7 +455,7 @@ theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
 theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
     ({} : AstTransform).mapSearchLibrarySpec s = s := by
   cases s with
-  | mk _ _ _ _ _ _ _ secondDest? _ altDest? _ _ _ _ _ oppChoose? _ condDest? _ _ oppChooseDest? =>
+  | mk _ _ _ _ _ _ _ secondDest? _ altDest? _ _ _ _ _ oppChoose? _ condDest? _ _ oppChooseDest? _ =>
     cases secondDest? <;> cases altDest? <;> cases oppChoose? <;> cases condDest? <;> cases oppChooseDest? <;>
       simp [mapSearchLibrarySpec, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapZoneSetSpec,
         ExprTransform.id_mapObjectPred, id_mapExprCountRange,
@@ -775,7 +775,7 @@ theorem id_mapInstruction (instr : Instruction) :
   · rename_i spec; rw [id_mapModalSpec spec]
   · rename_i iter _ body; rw [id_mapForEachSpec iter, id_mapInstruction body]
   · rename_i cond _ step _; rw [ExprTransform.id_mapCondition cond, id_mapInstruction step]
-  · rename_i _ _ _ onA onB _ voters _
+  · rename_i _ _ _ onA onB _ voters _ _
     rw [id_mapInstruction onA, id_mapInstruction onB, ExprTransform.id_mapPlayerFilter voters]
   · rename_i _ _ onA onB
     rw [id_mapInstruction onA, id_mapInstruction onB]

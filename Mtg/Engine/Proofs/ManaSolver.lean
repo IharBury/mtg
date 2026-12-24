@@ -72,6 +72,7 @@ private theorem manaObjectPred_beq_eq : ∀ {a b : ManaObjectPred}, (a == b) = t
   | hasChosenSubtype => intro b h; cases b <;> first | rfl | exact nomatch h
   | isCommander => intro b h; cases b <;> first | rfl | exact nomatch h
   | isColorless => intro b h; cases b <;> first | rfl | exact nomatch h
+  | isMulticolored => intro b h; cases b <;> first | rfl | exact nomatch h
   | manaValueAtLeast n1 =>
     intro b h; cases b with
     | manaValueAtLeast n2 =>
@@ -115,6 +116,7 @@ private theorem manaObjectPred_beq_refl : ∀ (a : ManaObjectPred), (a == a) = t
   | .hasChosenSubtype => rfl
   | .isCommander => rfl
   | .isColorless => rfl
+  | .isMulticolored => rfl
   | .manaValueAtLeast n => beq_self_eq_true n
   | .manaValueAtMost n => beq_self_eq_true n
   | .hasXInManaCost => rfl
@@ -135,6 +137,10 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
   eq_of_beq {a b} h := by
     cases a with
     | cantBeCountered => cases b <;> first | rfl | cases h
+    | cantBeCounteredIf p1 =>
+      cases b with
+      | cantBeCounteredIf p2 => rw [manaObjectPred_beq_eq h]
+      | _ => cases h
     | gainsHaste => cases b <;> first | rfl | cases h
     | gainsHasteIf p1 =>
       cases b with
@@ -163,6 +169,7 @@ private local instance instLawfulBEqSpellRiderSpec : LawfulBEq SpellRiderSpec wh
   rfl {a} := by
     cases a with
     | cantBeCountered => rfl
+    | cantBeCounteredIf p => exact manaObjectPred_beq_refl p
     | gainsHaste => rfl
     | gainsHasteIf p => exact manaObjectPred_beq_refl p
     | entersWithPlusOneCounters n =>

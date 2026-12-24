@@ -779,6 +779,18 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantDrawCards dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't draw cards") g
+    | .cantSacrifice who pred _ =>
+      let ids : Array ObjectId :=
+        match pred with
+        | .sameAs (.stepVar v) =>
+          (env.stepOutcome? v).map (·.objects) |>.getD #[]
+        | _ =>
+          (resolveLiveObjects g env (.inZones .battlefield pred)).map (·.id)
+      if ids.isEmpty then g
+      else
+        (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+          (g.createEffect (.playerRule p (.cantSacrificeObjects ids) dur) (cause := some cause)).logMsg
+            s!"{g.playerName p} can't sacrifice those permanent(s)") g
     | _ => g
   | .play pr =>
     match pr with
@@ -1221,9 +1233,9 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       }
       (g.createEffect (.replacement rspec dur) (cause := some cause)).logMsg
         s!"If a card would be put into {g.playerName p}'s graveyard from anywhere, exile it instead") g
-  | .exileSpellOnResolve spellExpr withCtr? becomesPlotted =>
+  | .exileSpellOnResolve spellExpr withCtr? becomesPlotted ctrCount grantSuspend =>
     let objs := resolveLiveObjects g env spellExpr
-    let linkSrc? := if !becomesPlotted && withCtr?.isNone then ctx.sourceId else none
+    let linkSrc? := if !becomesPlotted && withCtr?.isNone && !grantSuspend then ctx.sourceId else none
     objs.foldl (fun g o =>
       let rspec : ReplacementSpec := {
         id := {
@@ -1235,9 +1247,23 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         source := ctx.sourceId
         controller := some ctx.controller
         affectedPlayer := o.owner
-        kind := .exileSpellOnResolve o.id withCtr? becomesPlotted linkSrc?
+        kind := .exileSpellOnResolve o.id withCtr? becomesPlotted linkSrc? ctrCount grantSuspend
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)) g
+  | .preventDamageFrom srcPred combatOnly =>
+    let live := resolveLiveObjects g env (.inZones { zones := #[.battlefield, .stack], owner := .any } srcPred)
+    live.foldl (fun g o =>
+      let pspec : PreventionSpec := {
+        id := {
+          kind := .preventDamageGrantedBy
+          object := some o.id
+          grantor := ctx.sourceId
+        }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        kind := .preventAllDamageFromSource o.id combatOnly
+      }
+      g.createEffect (.prevention pspec dur) (cause := some cause)) g
   | .preventDamage _ none _ true _ _ _ false _ _ _ | .preventDamageToPlayer _ none true .. => g
   | .preventDamage (.matching filter) none srcPred? false none none true _ _ false _ =>
     let pspec : PreventionSpec := {
@@ -1344,7 +1370,7 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
               }
               source := ctx.sourceId
               controller := some ctx.controller
-              kind := .preventAllDamageFromSource o.id
+              kind := .preventAllDamageFromSource o.id combatOnly
             }
             g.createEffect (.prevention pspec dur) (cause := some cause)) g
     | some amtExpr =>

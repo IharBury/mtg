@@ -38,6 +38,17 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
     Option (Option (Array StaticAbility)) := Id.run do
   let selfLow := sl.low
   -- 2. Self spell cost reductions / free casts (CR 601.2f)
+  if let some rest := sl.dropPrefixLow? "this spell costs {x} less to cast this way, where x is " then
+    if let some v := parseValueExpr rest then
+      return some (some #[.costModifier (some (.castPred (.flashbackPaid .this))) .thisSpell (.reduceGeneric v)])
+    return some none
+  if let some rest := sl.dropPrefixLow? "this spell costs {x} less to cast if " then
+    if let some (condStr, valStr) := splitFirstCI? rest ", where x is " then
+      match parseStaticCondition? condStr cardName, parseValueExpr valStr with
+      | some cond, some v =>
+        return some (some #[.costModifier (some cond) .thisSpell (.reduceGeneric v)])
+      | _, _ => pure ()
+
   if let some rest := sl.dropPrefixLow? "this spell costs {x} less to cast, where x is " then
     let rLow := lower rest
     if rLow == "the total power of creatures you control with flying" then

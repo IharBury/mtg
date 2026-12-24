@@ -90,6 +90,17 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       .aggregate .count .one (.filter (.spellsCastThisTurn .you) (.any #[.hasType .instant, .hasType .sorcery]))),
     ("the greatest mana value among cards in exile",
       .aggregate .max (.stat .manaValue) (.inZones .exile (.isKind .card))),
+    ("the greatest mana value of a commander you own on the battlefield or in the command zone",
+      .aggregate .max (.stat .manaValue) (.inZones { zones := #[.battlefield, .command], owner := .any } (.all #[.isCommander, .ownedBy .you]))),
+    ("the greatest mana value among commanders you own on the battlefield or in the command zone",
+      .aggregate .max (.stat .manaValue) (.inZones { zones := #[.battlefield, .command], owner := .any } (.all #[.isCommander, .ownedBy .you]))),
+    ("the greatest mana value among a commander you own on the battlefield or in the command zone",
+      .aggregate .max (.stat .manaValue) (.inZones { zones := #[.battlefield, .command], owner := .any } (.all #[.isCommander, .ownedBy .you]))),
+    ("the greatest mana value among commander cards you own in a battlefield or command",
+      .aggregate .max (.stat .manaValue) (.inZones { zones := #[.battlefield, .command], owner := .any } (.all #[.isCommander, .ownedBy .you]))),
+    ("their total power", .aggregate .sum (.stat .power) .triggerSubject),
+    ("the total power of that object", .aggregate .sum (.stat .power) .triggerSubject),
+    ("the total power of those objects", .aggregate .sum (.stat .power) .triggerSubject),
     ("the number of energy counters you've paid or lost this turn", .playerMetric (.countersLostThisTurn .energy) .you),
     ("for each player who has lost the game", .playersWhoLostCount),
     ("the number of players who have lost the game", .playersWhoLostCount),
@@ -395,6 +406,11 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     if let some objStr := dropSuffixCI? rest " this turn" then
       if let some obj := parseObj objStr then
         return some (.excessDamageDealtThisTurn obj)
+  if let some rest := (sl.dropPrefixLow? "the amount of damage dealt to ").orElse
+      (fun _ => sl.dropPrefixLow? "the damage dealt to ") then
+    if let some whoStr := dropSuffixCI? rest " this turn" then
+      if let some who := parsePlayerExpr? whoStr then
+        return some (.playerMetric .damageDealtThisTurn who)
   -- Mana from a subtype spent to cast a spell (`Cataclysmic Prospecting`: `"for each mana from a Desert spent to cast this spell"`).
   if let some manaRest := (sl.dropPrefixLow? "for each mana from ").orElse
       (fun _ => sl.dropPrefixLow? "the amount of mana from ") then

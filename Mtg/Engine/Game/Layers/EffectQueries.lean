@@ -293,7 +293,7 @@ def preventDamageGrantedBy (g : Game) (o : GameObject) : Array ObjectId :=
         if !g.durationActive d then none
         else
           match p.kind with
-          | .preventAllDamageFromSource id => if id == o.id then some src else none
+          | .preventAllDamageFromSource id _ => if id == o.id then some src else none
           | _ => none
       | _ => none
     | _ => none

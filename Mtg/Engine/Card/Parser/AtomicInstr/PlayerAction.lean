@@ -810,7 +810,8 @@ private def rebindManaTriggerTr : AstTransform := {
         return some (.player (.bolster .you v), true, ctx)
     return none
   | "scry" =>
-    if let some nStr := sl.dropPrefixLow? "scry " then
+    if let some nStr0 := sl.dropPrefixLow? "scry " then
+      let nStr := (dropPrefixCI? nStr0 "x, where x is ").getD nStr0
       if let some v := parseValueWithCtx ctx nStr then
         return some (.player (.scry .you v), false, ctx)
     return none

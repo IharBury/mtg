@@ -492,6 +492,10 @@ def legendaryLandwalk : KeywordAbility :=
 def snowLandwalk : KeywordAbility :=
   .landwalk (.all #[.hasType .land, .hasSupertype .snow])
 
+/-- Wildcard matching any landwalk ability (used only in `loseKeywords`, e.g. Hammerheim). -/
+def allLandwalk : KeywordAbility :=
+  .landwalk .anyObject
+
 /-- True when multiple instances of `kw` are cumulative and must retain
 multiplicity (CR 113.2c; 702.21b / 702.23c / 702.25b / 702.33c / 702.39b / 702.41b / 702.44d / 702.45b / 702.46b / 702.54c / 702.56b /
 702.63c / 702.64c / 702.68b / 702.70b / 702.75a / 702.83b / 702.85 / 702.91b / 702.92a / 702.101b / 702.105b /
@@ -959,6 +963,10 @@ def devourValues (ks : Array KeywordAbility) : Array Nat :=
 /-- Individual devour land factors for each `.counted .devourLand n` instance in `ks` (CR 113.2c / 702.82c). -/
 def devourLandValues (ks : Array KeywordAbility) : Array Nat :=
   ks.filterMap fun | .counted .devourLand n => if n > 0 then some n else none | _ => none
+
+/-- Individual devour Food factors for each `.counted .devourFood n` instance in `ks` (CR 113.2c / 702.82c). -/
+def devourFoodValues (ks : Array KeywordAbility) : Array Nat :=
+  ks.filterMap fun | .counted .devourFood n => if n > 0 then some n else none | _ => none
 
 /-- All warp `CostSpec`s in `ks` (CR 702.185a). -/
 def warpCosts (ks : Array KeywordAbility) : Array CostSpec :=

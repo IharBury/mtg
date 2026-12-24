@@ -102,6 +102,7 @@ def mapCostItemLeaf (tr : AstTransform) : CostItem → CostItem
   | .untapObjects cnt flt => .untapObjects (tr.mapCostCountSpec cnt) (tr.expr.mapObjectPred flt)
   | .payLife amt => .payLife (tr.expr.mapValueExpr amt)
   | .payGenericValue amt => .payGenericValue (tr.expr.mapValueExpr amt)
+  | .manaBoundedX mc maxX => .manaBoundedX mc (tr.expr.mapValueExpr maxX)
   | .sacrifice cnt what => .sacrifice (tr.mapCostCountSpec cnt) (tr.mapSelfOrFilter what)
   | .discard cnt what => .discard (tr.mapCostCountSpec cnt) (tr.mapDiscardCostTarget what)
   | .exile cnt zs what ce =>
@@ -1025,7 +1026,8 @@ def mapSearchLibrarySpec (tr : AstTransform) (s : SearchLibrarySpec) : SearchLib
       (tr.expr.mapCondition cond, tr.expr.mapObjectPred pred, tr.mapDestZoneSpec d, tr.mapMoveMods m)
     secondFilter? := s.secondFilter?.map tr.expr.mapObjectPred
     extraFilters := s.extraFilters.map tr.expr.mapObjectPred
-    oppChooseDest? := s.oppChooseDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m) }
+    oppChooseDest? := s.oppChooseDest?.map fun (d, m) => (tr.mapDestZoneSpec d, tr.mapMoveMods m)
+    attachToMatching? := s.attachToMatching?.map tr.expr.mapObjectPred }
 
 def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → ResolutionChoiceKind
   | .creatureType excl => .creatureType excl
@@ -1154,6 +1156,14 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .eachExilesCardOrPermanent (tr.expr.mapPlayerFilter pf) (tr.expr.mapObjectPred cp) (tr.expr.mapObjectPred pp)
   | .noteUnusedCreatureType src => .noteUnusedCreatureType (tr.expr.mapObjectExpr src)
   | .opponentGuessesTopCardKind who => .opponentGuessesTopCardKind (tr.expr.mapPlayerExpr who)
+  | .secretCouncilVotePlayer => .secretCouncilVotePlayer
+  | .secretCouncilVotePermanentCounters pred ck tapAfter =>
+    .secretCouncilVotePermanentCounters (tr.expr.mapObjectPred pred) ck tapAfter
+  | .eachOpponentExilesGreatestPower cond? =>
+    .eachOpponentExilesGreatestPower (cond?.map tr.expr.mapCondition)
+  | .eachPlayerReturnsFromGraveyard n => .eachPlayerReturnsFromGraveyard n
+  | .eachOpponentChoosesPermanent pred who =>
+    .eachOpponentChoosesPermanent (tr.expr.mapObjectPred pred) (tr.expr.mapPlayerExpr who)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae cnt =>
@@ -1279,7 +1289,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .entersWithEachCounterKindOf sc => .entersWithEachCounterKindOf (tr.expr.mapObjectFilter sc)
   | .asEntersDiscardForKeywordCounters p ks => .asEntersDiscardForKeywordCounters (tr.expr.mapObjectPred p) ks
   | .multiplyTappedMana w factor => .multiplyTappedMana (tr.expr.mapPlayerFilter w) factor
-  | .exileSpellOnResolve sp wc? bp => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc? bp
+  | .exileSpellOnResolve sp wc? bp cc gs => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc? bp cc gs
   | .exileIfNotCast sc => .exileIfNotCast (tr.expr.mapObjectFilter sc)
   | .asEntersExileTwoCopyAndCounters sc => .asEntersExileTwoCopyAndCounters (tr.expr.mapObjectFilter sc)
   | .replaceTappedMana p mt => .replaceTappedMana (tr.expr.mapObjectPred p) mt
@@ -1487,9 +1497,9 @@ def mapInstruction (tr : AstTransform) (instr : Instruction) : Instruction :=
       | .forEach iter v body => .forEach (tr.mapForEachSpec iter) v (mapInstruction tr body)
       | .repeatWhile cond v step opt =>
         .repeatWhile (tr.expr.mapCondition cond) v (mapInstruction tr step) opt
-      | .councilsDilemma optA optB v onA onB batched voters isVote =>
+      | .councilsDilemma optA optB v onA onB batched voters isVote secret =>
         .councilsDilemma optA optB v (mapInstruction tr onA) (mapInstruction tr onB) batched
-          (tr.expr.mapPlayerFilter voters) isVote
+          (tr.expr.mapPlayerFilter voters) isVote secret
       | .willOfTheCouncilChoice optA optB onA onB =>
         .willOfTheCouncilChoice optA optB (mapInstruction tr onA) (mapInstruction tr onB)
       | other => tr.mapInstructionLeaf other

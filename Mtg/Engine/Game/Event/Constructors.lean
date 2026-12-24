@@ -673,6 +673,12 @@ def facedDilemma (turn : Nat) (player : PlayerId) (source? : Option ObjectId := 
   rules turn (.player (.facedDilemma player))
     (cause.getD (.oneShotEffect none source? (some player)))
 
+/-- Players finished voting (CR 701.38; e.g. Erestor of the Council, Model of Unity). -/
+def finishedVoting (turn : Nat) (votes : Array (PlayerId × VoteChoice))
+    (cause : Option EventCause := none) : GameEvent :=
+  rules turn (.player (.finishedVoting votes))
+    (cause.getD (.oneShotEffect none none none))
+
 /-- `player` attempted to draw a card from an empty library (CR 121.4 / 704.5b). -/
 def drawFromEmptyAttempted (turn : Nat) (player : PlayerId)
     (cause : Option EventCause := none) : GameEvent :=
