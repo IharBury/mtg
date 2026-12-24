@@ -66,6 +66,36 @@ def legendChoicePending? (g : Game) : Bool :=
   | .chooseLegend .. => true
   | _ => false
 
+/-- Phased-in battlefield permanents in `preBf` that have the `world` supertype
+after Layer 4 evaluation (CR 205.4f / 704.5k / 702.26b). -/
+def worldPermanents (g : Game) (preBf : Array GameObject) : Array GameObject :=
+  preBf.filter fun o => o.isOnBattlefield && g.hasSupertype o .world
+
+/-- Permanents in `worlds` put into their owners' graveyards under the CR 704.5k
+world rule: if two or more permanents have the `world` supertype, all except the
+unique permanent that has had the `world` supertype for the shortest amount of time
+(largest `worldSupertypeTimestamp`) are selected; if two or more tie for the
+shortest amount of time, all are selected. -/
+def worldRuleVictims (g : Game) (worlds : Array GameObject) : Array GameObject :=
+  if h : worlds.size < 2 then #[]
+  else
+    let firstTs := g.worldSupertypeTimestamp (worlds[0]'(by omega))
+    let maxTs := worlds.foldl (fun acc o => Game.maxTs acc (g.worldSupertypeTimestamp o)) firstTs
+    let newestCount := worlds.foldl (fun acc o =>
+      if g.worldSupertypeTimestamp o == maxTs then acc + 1 else acc) 0
+    if newestCount == 1 then
+      worlds.filter (fun o => g.worldSupertypeTimestamp o != maxTs)
+    else
+      worlds
+
+/-- CR 704.5k world-rule SBA graveyard moves computed against the start-of-pass
+battlefield `preBf` (CR 205.4f / 704.3 / 704.5k / 704.8). -/
+def worldRuleMoves (g : Game) (preBf : Array GameObject) : Array SbaGraveyardMove :=
+  (g.worldRuleVictims (g.worldPermanents preBf)).map fun o =>
+    { objectId := o.id
+      reason := s!"{g.name o} is put into its owner's graveyard (world rule, CR 704.5k)"
+      sba := .worldRule }
+
 /-- True when `controller` controls a permanent saying planeswalkers they
 control aren't put into graveyards for having 0 loyalty (Sanctum Lurker, CR 704.5i). -/
 def planeswalkersSurviveZeroLoyalty (g : Game) (controller : Option PlayerId) : Bool :=
@@ -92,8 +122,9 @@ def defaultLegendToKeep (g : Game) (ids : Array ObjectId) (h : 0 < ids.size) : O
 /-- Execute the remaining permanent-removal and unattachment actions of a
 single CR 704.3 state-based action pass inside the currently open batch using
 conditions captured at the start of the pass (`.dyingCreatures` = dying creatures,
-`.planeswalkersAndLegend` = 0-loyalty planeswalkers + legend rule + tokens/copies
-outside valid zones, `.finalChapterSagas` = final-chapter Sagas,
+`.planeswalkersAndLegend` = 0-loyalty planeswalkers + legend rule,
+`.worldRule` = world rule CR 704.5k, `.tokensOutside` / `.copiesOutside` =
+tokens/copies outside valid zones, `.finalChapterSagas` = final-chapter Sagas,
 `.illegalAttachments` = illegal Auras + illegal Equipment/creature attachments),
 chaining `.finishSbaSweep` if a graveyard move pauses on
 `Pending.chooseReplacement`. -/
@@ -108,6 +139,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
     (illegalCreatureAtts : Array (ObjectId × ObjectId) := #[])
     (illegalPlayerAtts : Array (ObjectId × PlayerId × StateBasedAction) := #[])
     (legendGroups : Array (PlayerId × String × Array ObjectId) := #[])
+    (worldMoves : Array SbaGraveyardMove := #[])
     (changedIn : Bool := false) :
     Game × (Bool × Bool) := Id.run do
   let mut g := g
@@ -137,7 +169,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               if g.sbaPaused then
                 return (g.chainWork (.finishSbaSweep moves preBf (.counterAnnihilation (i + 1))
                   pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                  illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
+                  illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves), (true, true))
         | none => pure ()
   if isCounterStage then
     -- CR 122.4 / 704.5r: If a permanent with an ability that says it can't have more than N
@@ -165,7 +197,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               if g.sbaPaused then
                 return (g.chainWork (.finishSbaSweep moves preBf (.counterLimit (i + 1))
                   pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                  illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
+                  illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves), (true, true))
         | none => pure ()
   if isCounterStage || stage == .dyingCreatures then
     for i in [0:moves.size] do
@@ -185,7 +217,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               let rem := moves.extract (i + 1) moves.size
               return (g.chainWork (.finishSbaSweep rem preBf .dyingCreatures
                 pwMoves sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
+                illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves), (true, true))
         | none => pure ()
     g := g.change .sbaChecked
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend then
@@ -205,7 +237,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
               let rem := pwList.extract (i + 1) pwList.size
               return (g.chainWork (.finishSbaSweep rem preBf .planeswalkersAndLegend
                 #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups), (true, true))
+                illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves), (true, true))
         | none => pure ()
     -- Legend rule (CR 704.5j): groups captured at the start of the pass before
     -- `playerLost`, CR 704.5q counter annihilation, `dyingCreatures`, and `pwMoves`
@@ -224,7 +256,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
                 s!"{g.playerName p} chooses which {name} to keep (legend rule, CR 704.5j)"
               g := g.chainWork (.finishSbaSweep #[] preBf .planeswalkersAndLegend
                 #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                illegalEquips illegalCreatureAtts illegalPlayerAtts restGroups)
+                illegalEquips illegalCreatureAtts illegalPlayerAtts restGroups worldMoves)
               return (g, (true, true))
             else
               let keptId := g.defaultLegendToKeep ids (by omega)
@@ -245,14 +277,35 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
                         let remOthers := others.extract (oi + 1) others.size
                         let tail := WorkStep.finishSbaSweep #[] preBf .planeswalkersAndLegend
                           #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
-                          illegalEquips illegalCreatureAtts illegalPlayerAtts restGroups
+                          illegalEquips illegalCreatureAtts illegalPlayerAtts restGroups worldMoves
                         if !remOthers.isEmpty then
                           g := g.chainWork (.moveSimultaneousToGraveyard remOthers (some preBf)
                             (some (.stateBased .legendRule)))
                         return (g.chainWork tail, (true, true))
                   | none => pure ()
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend ||
-      stage == .tokensOutside then
+      stage == .worldRule then
+    -- World rule (CR 704.5k / 205.4f): put all world permanents captured at start of pass
+    -- except the unique shortest-time permanent (or all on a tie) into their owners' graveyards.
+    let worldList : Array SbaGraveyardMove :=
+      if stage == .worldRule then moves else worldMoves
+    for i in [0:worldList.size] do
+      if let some m := worldList[i]? then
+        match g.findObject? m.objectId with
+        | some o =>
+          if o.isOnBattlefield then
+            g := g.moveToOwnerGraveyard o m.reason (verb := m.verb) (actor := m.actor)
+              (preBattlefield := some preBf)
+              (cause := some (.stateBased m.sba))
+            changed := true
+            if let .chooseReplacement _ _ := g.pending then
+              let rem := worldList.extract (i + 1) worldList.size
+              return (g.chainWork (.finishSbaSweep rem preBf .worldRule
+                #[] sagaMoves tokensOutsideBf copiesOutside illegalAuras
+                illegalEquips illegalCreatureAtts illegalPlayerAtts #[]), (true, true))
+        | none => pure ()
+  if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend ||
+      stage == .worldRule || stage == .tokensOutside then
     -- Tokens in zones other than the battlefield at start of pass cease to exist (CR 704.5d).
     for ti in [0:tokensOutsideBf.size] do
       if let some tid := tokensOutsideBf[ti]? then
@@ -270,7 +323,7 @@ def finishSbaSweep (g : Game) (moves : Array SbaGraveyardMove)
                 illegalEquips illegalCreatureAtts illegalPlayerAtts #[]), (true, true))
         | none => pure ()
   if isCounterStage || stage == .dyingCreatures || stage == .planeswalkersAndLegend ||
-      stage == .tokensOutside || stage == .copiesOutside then
+      stage == .worldRule || stage == .tokensOutside || stage == .copiesOutside then
     -- Non-token copies outside stack and battlefield at start of pass cease to exist (CR 704.5e;
     -- FRA ruling 736 exempts a prepared creature's associated spell copy in exile).
     for ci in [0:copiesOutside.size] do
@@ -647,6 +700,7 @@ def runSingleSbaPassWith (g : Game)
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
       Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
       Array (PlayerId × String × Array ObjectId) →
+      Array SbaGraveyardMove →
       Bool → Game × (Bool × Bool)) : Game × Bool :=
   if g.over || g.sbaPaused then (g, false)
   else
@@ -773,6 +827,8 @@ def runSingleSbaPassWith (g : Game)
           else none)
       let legendGroups : Array (PlayerId × String × Array ObjectId) :=
         g.legendRuleGroups (some (preBf.map (·.id)))
+      let worldMoves : Array SbaGraveyardMove :=
+        g.worldRuleMoves preBf
       let (tokensOutsideBf, copiesOutside) : Array ObjectId × Array ObjectId :=
         g.objects.foldl (fun (toks, copies) o =>
           let toks' :=
@@ -877,7 +933,7 @@ def runSingleSbaPassWith (g : Game)
         else
           runSweep g victims preBf pwMoves sagaMoves tokensOutsideBf
             copiesOutside illegalAuras illegalEquips illegalCreatureAtts
-            illegalPlayerAtts legendGroups changed
+            illegalPlayerAtts legendGroups worldMoves changed
     let g := flushLinkedExile g
     (g, changed || g.sbaPaused)
 
@@ -888,10 +944,10 @@ def runSingleSbaPass (g : Game) : Game × Bool :=
   g.runSingleSbaPassWith
     (fun g => if g.currentBatch.isSome || g.queuedLinkedExile.isEmpty then g else g.flushQueuedLinkedExile)
     (fun g victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =>
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed =>
       g.finishSbaSweep victims preBf (.counterAnnihilation 0) pwMoves sagaMoves
         tokensOutsideBf copiesOutside illegalAuras illegalEquips illegalCreatureAtts
-        illegalPlayerAtts legendGroups (changedIn := changed))
+        illegalPlayerAtts legendGroups worldMoves (changedIn := changed))
 
 private def chainSbaFixpoint (g : Game) (st : SbaFixpointState) : Game :=
   match g.currentBatch with

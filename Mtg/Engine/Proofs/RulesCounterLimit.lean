@@ -1449,7 +1449,7 @@ collections and an unfinished game records `.sbaChecked` and returns
 `(g.change .sbaChecked, (changedIn, false))`. -/
 theorem finishSbaSweep_counterLimit_empty (g : Game) (changedIn : Bool)
     (hnotFin : (g.change .sbaChecked).decideGameIfFinished = none) :
-    g.finishSbaSweep #[] #[] (.counterLimit 0) #[] #[] #[] #[] #[] #[] #[] #[] #[] changedIn =
+    g.finishSbaSweep #[] #[] (.counterLimit 0) #[] #[] #[] #[] #[] #[] #[] #[] #[] #[] changedIn =
       (g.change .sbaChecked, (changedIn, false)) := by
   unfold finishSbaSweep
   simp only [Game.change] at hnotFin ⊢

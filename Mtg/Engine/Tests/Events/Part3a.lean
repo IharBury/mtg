@@ -4674,28 +4674,30 @@ private def leyDef : CardDef := { name := "Acyclic Repl", types := #[.enchantmen
   mustHold "acyclic.replay" (replayOk #[gSeqDone, gModeDone])
 
 #guard
-  -- 2. Multi-object `.turnFaceUp` pauses when turning the first permanent face up opens
+  -- 2. Multi-object `.turnFaceUp` runs in a single atomic batch (CR 603.2c / 704.5k / 708.10)
+  --    and pauses mid-batch when turning the first permanent face up opens
   --    `Pending.chooseReplacement` (leaving the second permanent face down and later
-  --    instructions suspended until the replacement resolves).
-  let gTfu0 := addPermanent (addPermanent (addPermanent (addPermanent g0 bearA p0 p0) bearB p0 p0) leyDef p0 p0) leyDef p0 p0
-  let fd1Id := (gTfu0.permanentsOf p0).find? (·.name == bearA.name) |>.get!.id
+  --    instructions suspended until the replacement resolves, then turning the second
+  --    permanent face up in the same batch).
+  let bearAWithCtr : CardDef :=
+    { bearA with
+      staticAbilities := #[.replacement none (.asTurnedFaceUpWithCounters .plusOnePlusOne (.const 1) false)] }
+  let gTfu0 := addPermanent (addPermanent (addPermanent (addPermanent g0 bearAWithCtr p0 p0) bearB p0 p0) leyDef p0 p0) leyDef p0 p0
+  let fd1Id := (gTfu0.permanentsOf p0).find? (·.name == bearAWithCtr.name) |>.get!.id
   let fd2Id := (gTfu0.permanentsOf p0).find? (·.name == bearB.name) |>.get!.id
   let leys := (gTfu0.permanentsOf p0).filter (·.name == leyDef.name)
   let leyAId := leys[0]!.id
   let leyBId := leys[1]!.id
-  let gTfu1 := insertObject gTfu0 bearA p0 .exile
-  let exiledRetId := (gTfu1.zoneObjects .exile).back!.id
-  let ridA : ReplacementId := { kind := .entersWithExtraCounters, object := some leyAId, counterKind := some .plusOnePlusOne }
-  let ridB : ReplacementId := { kind := .entersWithExtraCounters, object := some leyBId, counterKind := some .plusOnePlusOne }
+  let ridA : ReplacementId := { kind := .extraPlusOneCounter, object := some leyAId, counterKind := some .plusOnePlusOne }
+  let ridB : ReplacementId := { kind := .multiplyCountersPut, object := some leyBId, counterKind := some .plusOnePlusOne }
   let gTfuReady :=
-    (((((setFaceDown (setFaceDown gTfu1 fd1Id true) fd2Id true).createEffect
+    (((setFaceDown (setFaceDown gTfu0 fd1Id true) fd2Id true).createEffect
       (.replacement {
         id := ridA, source := some leyAId, controller := some p0, affectedPlayer := p0,
-        kind := .entersWithExtraCounters none .plusOnePlusOne 1 }) (cause := some testCause)).createEffect
+        kind := .modifyCountersPut none (some .plusOnePlusOne) 1 1 }) (cause := some testCause)).createEffect
       (.replacement {
         id := ridB, source := some leyBId, controller := some p0, affectedPlayer := p0,
-        kind := .entersWithExtraCounters none .plusOnePlusOne 2 }) (cause := some testCause)).change
-      (.queueLinkedExile #[exiledRetId])))
+        kind := .modifyCountersPut none (some .plusOnePlusOne) 0 2 }) (cause := some testCause))
   let tfuLifeBefore := (gTfuReady.player p0).life
   let tfuInstr : Instruction := .seq #[
     .permanent (.turnFaceUp (.inZones .battlefield (.controlledBy .you))),
@@ -4704,6 +4706,12 @@ private def leyDef : CardDef := { name := "Acyclic Repl", types := #[.enchantmen
   let gTfuPaused :=
     (gTfuReady.runInstruction { controller := p0 } tfuInstr).runUntilIdleOrPrompt 0
   let gTfuDone := mustApply gTfuPaused p0 (.chooseReplacement ridA)
+  let fd1Batch? := gTfuDone.events.findSome? fun
+    | .rules _ (.permanent (.turnedFaceUp eo _)) _ b => if eo.id == some fd1Id then b else none
+    | _ => none
+  let fd2Batch? := gTfuDone.events.findSome? fun
+    | .rules _ (.permanent (.turnedFaceUp eo _)) _ b => if eo.id == some fd2Id then b else none
+    | _ => none
   let multiTurnFaceUpOk :=
     (match gTfuPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
     !(gTfuPaused.object! fd1Id).status.faceDown &&
@@ -4712,7 +4720,8 @@ private def leyDef : CardDef := { name := "Acyclic Repl", types := #[.enchantmen
     gTfuDone.pending == .none &&
     !(gTfuDone.object! fd1Id).status.faceDown &&
     !(gTfuDone.object! fd2Id).status.faceDown &&
-    (gTfuDone.followMovedToZone? exiledRetId (· == .battlefield)).isSome &&
+    (gTfuDone.object! fd1Id).status.counterCount .plusOnePlusOne == 4 &&
+    fd1Batch?.isSome && fd1Batch? == fd2Batch? &&
     (gTfuDone.player p0).life == tfuLifeBefore + 3
   mustHold "acyclic_multiTurnFaceUp" multiTurnFaceUpOk &&
   mustHold "acyclic.replay" (replayOk #[gTfuPaused, gTfuDone])
@@ -4780,11 +4789,16 @@ private def setupDepartedControlLinkedExile (gBase : Game) (dur : EffectDuration
   (g4, hostId, ridA, ridB, exiledRetId)
 
 #guard
-  -- 1. Pause-safe multi-object `.transform`: pauses after transforming the first permanent
-  --    when `Pending.chooseReplacement` opens, keeping the second permanent untransformed
-  --    and later `.seq` instructions suspended until the replacement resolves.
-  let g1 := addPermanent (addPermanent g0 dfcA p0 p0) dfcB p0 p0
-  let dfcAId := (g1.permanentsOf p0).find? (·.name == dfcA.name) |>.get!.id
+  -- 1. Pause-safe multi-object `.transform`: runs in a single atomic batch (CR 603.2c / 701.27 / 704.5k)
+  --    and pauses mid-batch after transforming the first permanent when `.asTransformsChoose .opponent`
+  --    opens `Pending.resolutionChoice`, keeping the second permanent untransformed and later `.seq`
+  --    instructions suspended until the choice resolves; post-batch CR 610.3 linked-exile return still
+  --    flushes cleanly after the shared batch closes and before later `.seq` instructions run.
+  let wolfChooseOpp : CardDef :=
+    { wolfBack with staticAbilities := #[.replacement none (.asTransformsChoose .opponent)] }
+  let dfcAChoose : CardDef := { bearA with name := "P28 DFC A", otherFace := some wolfChooseOpp }
+  let g1 := addPermanent (addPermanent g3Base dfcAChoose p0 p0) dfcB p0 p0
+  let dfcAId := (g1.permanentsOf p0).find? (·.name == dfcAChoose.name) |>.get!.id
   let dfcBId := (g1.permanentsOf p0).find? (·.name == dfcB.name) |>.get!.id
   let (g2, ridA, _, exiledRetId) := setupCompetingEtbRepls g1
   let gReady := g2.change (.queueLinkedExile #[exiledRetId])
@@ -4794,19 +4808,35 @@ private def setupDepartedControlLinkedExile (gBase : Game) (dur : EffectDuration
     .life (.gain .you (.const 3))
   ]
   let gPaused := (gReady.runInstruction { controller := p0 } instr).runUntilIdleOrPrompt 0
-  let gDone := mustApply gPaused p0 (.chooseReplacement ridA)
+  let gAfterOpp := mustApply gPaused p0 (.chooseMode 0)
+  let gDone := mustApply gAfterOpp p0 (.chooseReplacement ridA)
+  let tfABatch? := gDone.events.findSome? fun
+    | .rules _ (.permanent (.transformed eo _)) _ b => if eo.id == some dfcAId then b else none
+    | _ => none
+  let tfBBatch? := gDone.events.findSome? fun
+    | .rules _ (.permanent (.transformed eo _)) _ b => if eo.id == some dfcBId then b else none
+    | _ => none
   let ok :=
-    (match gPaused.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    (match gPaused.pending with
+     | .resolutionChoice q (.chooseOption (.chooseTransformOpponent oid opps)) =>
+       q == p0 && oid == dfcAId && opps.size == 2
+     | _ => false) &&
     (gPaused.object! dfcAId).status.transformed &&
     !(gPaused.object! dfcBId).status.transformed &&
     (gPaused.player p0).life == lifeBefore &&
+    (match gAfterOpp.pending with | .chooseReplacement q cs => q == p0 && cs.size == 2 | _ => false) &&
+    (gAfterOpp.object! dfcAId).status.transformed &&
+    (gAfterOpp.object! dfcBId).status.transformed &&
+    (gAfterOpp.object! dfcAId).status.chosenPlayer == some p1 &&
+    (gAfterOpp.player p0).life == lifeBefore &&
     gDone.pending == .none &&
     (gDone.object! dfcAId).status.transformed &&
     (gDone.object! dfcBId).status.transformed &&
+    tfABatch?.isSome && tfABatch? == tfBBatch? &&
     (gDone.followMovedToZone? exiledRetId (· == .battlefield)).isSome &&
     (gDone.player p0).life == lifeBefore + 3
   mustHold "p28_multiTransformPause" ok &&
-  mustHold "p28_multiTransformPause.replay" (replayOk #[gPaused, gDone])
+  mustHold "p28_multiTransformPause.replay" (replayOk #[gPaused, gAfterOpp, gDone])
 
 #guard
   -- 2. CR 725.2b pause-safe stack `ceaseToExist`: pausing during `ceaseToExist` of a

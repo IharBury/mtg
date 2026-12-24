@@ -689,6 +689,49 @@ private theorem enqueueWaitingTriggers_activeEffects (acc : Game) (q : Array Wai
   · simp only [applyEngineChange, applyQueueLogPfeChange, applyQueueLogChange]
     split <;> rfl
 
+private theorem closeBatchWorldSupertypes_activeEffects (pre : GameSnapshot)
+    (batchId : BatchId) (batchEvents : Array GameEvent) (g : Game) :
+    (closeBatchWorldSupertypes pre batchId batchEvents g).activeEffects = g.activeEffects := by
+  have hobj : ∀ (st : Game) (oid : ObjectId) (oc : ObjectChange),
+      (pushInBatch batchId st (GameEvent.engine st.turnNumber (.object oid oc))).activeEffects = st.activeEffects := by
+    intro st oid oc
+    exact pushInBatch_activeEffects_of_step batchId st _ (fun g0 _ => by
+      dsimp only [GameEvent.engine, GameEvent.change]
+      unfold applyEngineChange applyObjectOrStackChange
+      dsimp only
+      split <;> rfl)
+  have h1 : ∀ (os : List GameObject) (acc : Game),
+      (os.foldl (closeBatchWorldSupertype pre batchId) acc).activeEffects = acc.activeEffects := by
+    intro os; induction os with
+    | nil => intro acc; rfl
+    | cons o rest ih =>
+      intro acc; simp only [List.foldl_cons]; rw [ih]
+      unfold closeBatchWorldSupertype
+      split
+      · rfl
+      · rfl
+      · exact hobj ..
+      · exact hobj ..
+  have h2 : ∀ (os : List GameObject) (acc : Game),
+      (os.foldl (closeBatchWorldSupertypePhasedOut pre batchId) acc).activeEffects = acc.activeEffects := by
+    intro os; induction os with
+    | nil => intro acc; rfl
+    | cons prev rest ih =>
+      intro acc; simp only [List.foldl_cons]; rw [ih]
+      unfold closeBatchWorldSupertypePhasedOut
+      split
+      · rfl
+      · split
+        · split
+          · exact hobj ..
+          · rfl
+        · rfl
+  unfold closeBatchWorldSupertypes
+  dsimp only
+  split
+  · rw [← Array.foldl_toList, h2, ← Array.foldl_toList, h1]
+  · rw [← Array.foldl_toList, h1]
+
 private theorem closeBatch_activeEffects (g : Game) (pre : GameSnapshot) (batchId : BatchId)
     (batchEvents : Array GameEvent) :
     (g.closeBatch pre batchId batchEvents).activeEffects = g.activeEffects := by
@@ -750,7 +793,7 @@ private theorem closeBatch_activeEffects (g : Game) (pre : GameSnapshot) (batchI
           · rw [enqueueWaitingTriggers_activeEffects, ← Array.foldl_toList]
             exact henq wts.toList acc.waitingTriggers _
         rw [hres, h4]
-    rw [htail]
+    rw [closeBatchWorldSupertypes_activeEffects, htail]
     rw [← Array.foldl_toList, hnc, ← Array.foldl_toList, hring, ← Array.foldl_toList, hdes]
 
 private theorem flushPendingPfeCheck_activeEffects (g : Game) (keepStillPlayable : Bool) :

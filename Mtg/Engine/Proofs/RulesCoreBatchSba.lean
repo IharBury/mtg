@@ -234,6 +234,44 @@ private theorem closeBatchNonCreatureCombat_preserves_coreInv (pre : GameSnapsho
       exact applyRemovedFromCombat_preserves_coreInv _ hg0)
   · exact hinv
 
+private theorem pushInBatch_object_preserves_coreInv (batchId : BatchId) (acc : Game)
+    (oid : ObjectId) (oc : ObjectChange) (hinv : acc.CoreInv) :
+    (pushInBatch batchId acc (GameEvent.engine acc.turnNumber (.object oid oc))).CoreInv :=
+  pushInBatch_preserves_coreInv batchId _ hinv (fun g0 _ hg0 => by
+    dsimp only [GameEvent.engine, GameEvent.change]
+    unfold applyEngineChange applyObjectOrStackChange
+    dsimp only
+    split
+    · exact setObjectAt_preserves_coreInv _ _ _ hg0
+    · exact hg0)
+
+private theorem closeBatchWorldSupertypes_preserves_coreInv (pre : GameSnapshot)
+    (batchId : BatchId) (batchEvents : Array GameEvent) (g : Game) (hinv : g.CoreInv) :
+    (closeBatchWorldSupertypes pre batchId batchEvents g).CoreInv := by
+  unfold closeBatchWorldSupertypes
+  dsimp only
+  have h1 : (g.battlefield.foldl (closeBatchWorldSupertype pre batchId) g).CoreInv :=
+    foldl_preserves_coreInv g.battlefield (closeBatchWorldSupertype pre batchId)
+      (fun acc o hacc => by
+        unfold closeBatchWorldSupertype
+        split
+        · exact hacc
+        · exact hacc
+        · exact pushInBatch_object_preserves_coreInv batchId acc o.id _ hacc
+        · exact pushInBatch_object_preserves_coreInv batchId acc o.id _ hacc) hinv
+  split
+  · exact foldl_preserves_coreInv pre.battlefield (closeBatchWorldSupertypePhasedOut pre batchId)
+      (fun acc prev hacc => by
+        unfold closeBatchWorldSupertypePhasedOut
+        split
+        · exact hacc
+        · split
+          · split
+            · exact pushInBatch_object_preserves_coreInv batchId acc prev.id _ hacc
+            · exact hacc
+          · exact hacc) h1
+  · exact h1
+
 private theorem closeBatchConsumeDelayed_preserves_coreInv (batchId : BatchId) (acc : Game)
     (item : PlayerId × DelayedTriggerKind × EventCause) (hinv : acc.CoreInv) :
     (closeBatchConsumeDelayed batchId acc item).CoreInv := by
@@ -283,19 +321,28 @@ theorem closeBatch_preserves_coreInv {g : Game} (pre : GameSnapshot) (batchId : 
   unfold closeBatch
   split
   · exact hinv
-  · extract_lets g1 g2 g3 wts
-    have hg1 : g1.CoreInv :=
+  · dsimp only
+    have hg1 : (g.players.foldl (closeBatchPlayerDesignations batchId) g).CoreInv :=
       foldl_preserves_coreInv g.players (closeBatchPlayerDesignations batchId)
         (fun acc pl h => closeBatchPlayerDesignations_preserves_coreInv batchId acc pl h) hinv
-    have hg2 : g2.CoreInv :=
+    generalize g.players.foldl (closeBatchPlayerDesignations batchId) g = g1 at hg1 ⊢
+    have hg2 : (g1.players.foldl (closeBatchRingBearer batchId) g1).CoreInv :=
       foldl_preserves_coreInv g1.players (closeBatchRingBearer batchId)
         (fun acc pl h => closeBatchRingBearer_preserves_coreInv batchId acc pl h) hg1
-    have hg3 : g3.CoreInv :=
+    generalize g1.players.foldl (closeBatchRingBearer batchId) g1 = g2 at hg2 ⊢
+    have hg3 : (g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2).CoreInv :=
       foldl_preserves_coreInv g2.battlefield (closeBatchNonCreatureCombat pre batchId)
         (fun acc o h => closeBatchNonCreatureCombat_preserves_coreInv pre batchId acc o h) hg2
-    split
-    · exact hg3
-    · have htail : ∀ (firedDelayed : Array (PlayerId × DelayedTriggerKind × EventCause)),
+    generalize g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2 = g3 at hg3 ⊢
+    generalize (matchTriggers pre g3 batchEvents).filter (fun wt => g3.stillInGame wt.controller) = wts
+    apply closeBatchWorldSupertypes_preserves_coreInv
+    cases hw : wts.isEmpty with
+    | true =>
+      simp only [↓reduceIte]
+      exact hg3
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      have htail : ∀ (firedDelayed : Array (PlayerId × DelayedTriggerKind × EventCause)),
           (let g4 := firedDelayed.foldl (closeBatchConsumeDelayed batchId) g3
            let preWaiting := g4.waitingTriggers
            let res := wts.foldl (closeBatchEnqueueStep batchId preWaiting)
@@ -975,13 +1022,14 @@ theorem runSingleSbaPassWith_preserves_coreInv {g : Game}
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
       Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
       Array (PlayerId × String × Array ObjectId) →
+      Array SbaGraveyardMove →
       Bool → Game × (Bool × Bool))
     (hflush : ∀ st : Game, st.CoreInv → (flushLinkedExile st).CoreInv)
     (hsweep : ∀ st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed,
       st.CoreInv →
       (runSweep st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed).1.CoreInv)
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed).1.CoreInv)
     (hinv : g.CoreInv) :
     (g.runSingleSbaPassWith flushLinkedExile runSweep).1.CoreInv := by
   unfold runSingleSbaPassWith
@@ -1053,7 +1101,7 @@ theorem runSingleSbaPassWith_preserves_coreInv {g : Game}
     | none =>
       dsimp only
       refine ite_fst_coreInv hs4inv ?_
-      exact hsweep _ _ _ _ _ _ _ _ _ _ _ _ _ hs4inv
+      exact hsweep _ _ _ _ _ _ _ _ _ _ _ _ _ _ hs4inv
 
 theorem runSingleSbaPassWith_hooks_preserves_coreInv {g : Game}
     (hooks : MovementHooks)
@@ -1062,13 +1110,14 @@ theorem runSingleSbaPassWith_hooks_preserves_coreInv {g : Game}
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
       Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
       Array (PlayerId × String × Array ObjectId) →
+      Array SbaGraveyardMove →
       Bool → Game × (Bool × Bool))
     (hhooks : hooks.PreservesCoreInv)
     (hsweep : ∀ st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed,
       st.CoreInv →
       (runSweep st victims preBf pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed).1.CoreInv)
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed).1.CoreInv)
     (hinv : g.CoreInv) :
     (g.runSingleSbaPassWith (fun st => hooks.flushQueuedLinkedExile st false) runSweep).1.CoreInv :=
   runSingleSbaPassWith_preserves_coreInv _ runSweep

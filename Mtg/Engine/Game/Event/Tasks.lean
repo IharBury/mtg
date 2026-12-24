@@ -398,6 +398,7 @@ inductive WorkStep where
       (illegalCreatureAtts : Array (ObjectId × ObjectId) := #[])
       (illegalPlayerAtts : Array (ObjectId × PlayerId × StateBasedAction) := #[])
       (legendGroups : Array (PlayerId × String × Array ObjectId) := #[])
+      (worldMoves : Array SbaGraveyardMove := #[])
   | untapPermanent (targetId : ObjectId) (duringUntapStep : Bool := false)
       (logUntap : Bool := true) (cause : Option EventCause := none)
   | untapStepPermanents (ids : Array ObjectId)

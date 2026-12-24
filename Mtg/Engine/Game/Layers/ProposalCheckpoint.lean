@@ -634,6 +634,15 @@ theorem applyEngineChange_clearPfeCheck_hasObject_iff (g : Game) (oids : Array O
   · exact Iff.rfl
   · exact hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id
 
+theorem applyEngineChange_object_hasObject_iff (g : Game) (oid : ObjectId)
+    (oc : ObjectChange) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyEngineChange (.object oid oc) evIdx?).HasObject id ↔ g.HasObject id := by
+  unfold applyEngineChange applyObjectOrStackChange
+  dsimp only
+  split
+  · exact setObjectAt_hasObject_iff ..
+  · exact Iff.rfl
+
 private theorem findLastProposalScopeIdx_some_of_any (tasks : Array TaskFrame)
     (i : Nat) (hi : i ≤ tasks.size)
     (hany : ∃ k : Nat, ∃ hk : k < i, (tasks[k]'(Nat.lt_of_lt_of_le hk hi)).isProposalScope = true) :

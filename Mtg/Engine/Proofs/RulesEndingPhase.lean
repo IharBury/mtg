@@ -865,7 +865,42 @@ private theorem closeBatch_endingFields (g : Game) (pre : GameSnapshot)
     let g2 := g1.players.foldl (closeBatchRingBearer batchId) g1
     let g3 := g2.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g2
     let wts := (matchTriggers pre g3 batch).filter (fun wt => g3.stillInGame wt.controller)
-    change endingFields (if wts.isEmpty then g3 else _) = endingFields g
+    have hworld : ∀ (st : Game),
+        endingFields (closeBatchWorldSupertypes pre batchId batch st) = endingFields st := by
+      intro st
+      have hobj : ∀ (x : Game) (oid : ObjectId) (oc : ObjectChange),
+          endingFields (pushInBatch batchId x (GameEvent.engine x.turnNumber (.object oid oc))) = endingFields x := by
+        intro x oid oc
+        unfold pushInBatch
+        dsimp only [GameEvent.engine, GameEvent.change]
+        rw [applyChange_engine_endingFields]
+        unfold applyEngineChange applyObjectOrStackChange
+        dsimp only
+        split <;> rfl
+      unfold closeBatchWorldSupertypes
+      dsimp only
+      have hw1 : endingFields (st.battlefield.foldl (closeBatchWorldSupertype pre batchId) st) = endingFields st := by
+        apply array_foldl_endingFields
+        intro acc o
+        unfold closeBatchWorldSupertype
+        split
+        · rfl
+        · rfl
+        · exact hobj ..
+        · exact hobj ..
+      split
+      · refine (array_foldl_endingFields _ _ _ (fun acc prev => by
+          unfold closeBatchWorldSupertypePhasedOut
+          split
+          · rfl
+          · split
+            · split
+              · exact hobj ..
+              · rfl
+            · rfl)).trans hw1
+      · exact hw1
+    change endingFields (closeBatchWorldSupertypes pre batchId batch (if wts.isEmpty then g3 else _)) = endingFields g
+    rw [hworld]
     by_cases hw : wts.isEmpty
     · simp only [hw, ↓reduceIte]
       exact (h2 g2).trans ((h1 g1).trans (h0 g))
@@ -3062,17 +3097,18 @@ private theorem change_sbaChecked_eq_pushEvent_of_empty (g : Game) (hobj : g.obj
 
 private theorem finishSbaSweep_empty_noop (g : Game)
     (hfin : (g.change .sbaChecked).decideGameIfFinished = none) :
-    g.finishSbaSweep #[] #[] (.counterAnnihilation 0) #[] #[] #[] #[] #[] #[] #[] #[] #[] false =
+    g.finishSbaSweep #[] #[] (.counterAnnihilation 0) #[] #[] #[] #[] #[] #[] #[] #[] #[] #[] false =
       (g.change .sbaChecked, (false, false)) := by
   have hst1 : (SbaSweepStage.counterAnnihilation 0 == SbaSweepStage.planeswalkersAndLegend) = false := rfl
-  have hst2 : (SbaSweepStage.counterAnnihilation 0 == SbaSweepStage.finalChapterSagas) = false := rfl
-  have hst3 : (SbaSweepStage.counterAnnihilation 0 == SbaSweepStage.illegalAttachments) = false := rfl
-  have hst4 : (SbaSweepStage.counterAnnihilation 0 != SbaSweepStage.illegalAttachments) = true := rfl
+  have hst2 : (SbaSweepStage.counterAnnihilation 0 == SbaSweepStage.worldRule) = false := rfl
+  have hst3 : (SbaSweepStage.counterAnnihilation 0 == SbaSweepStage.finalChapterSagas) = false := rfl
+  have hst4 : (SbaSweepStage.counterAnnihilation 0 == SbaSweepStage.illegalAttachments) = false := rfl
+  have hst5 : (SbaSweepStage.counterAnnihilation 0 != SbaSweepStage.illegalAttachments) = true := rfl
   have hfm : ∀ (f : ObjectId → Option SbaGraveyardMove), Array.filterMap f #[] 0 0 = #[] :=
     fun _ => rfl
   unfold finishSbaSweep
   simp only [Id.run, Pure.pure, Bind.bind, Bool.true_or, ↓reduceIte,
-    hst1, hst2, hst3, hst4, Bool.false_eq_true, Array.size_empty, hfm,
+    hst1, hst2, hst3, hst4, hst5, Bool.false_eq_true, Array.size_empty, hfm,
     range_zero_forIn_id, array_empty_forIn_id, hfin]
 
 private theorem withBatchCoreReturn_none_sbaChecked {α : Type} (g : Game)
@@ -3246,8 +3282,11 @@ private theorem runSingleSbaPass_emptyBoard_twoPlayer (g : Game)
     have hne0 : (g0.pending != .none) = false := by rw [hpend0]; rfl
     rw [hpend0]
     dsimp only
+    have hwm0 : g0.worldRuleMoves #[] = #[] := by
+      unfold worldRuleMoves worldRuleVictims worldPermanents
+      simp
     simp only [hbf0, hobj0, Array.map_empty, Array.filterMap_empty, Array.foldl_empty,
-      Array.empty_append, legendRuleGroups_some_empty, Id.run, Pure.pure, Bind.bind,
+      Array.empty_append, legendRuleGroups_some_empty, hwm0, Id.run, Pure.pure, Bind.bind,
       array_empty_forIn_id, hsb, hsg, hsye0, hloss0, hfin0, hne0, Bool.false_eq_true, ↓reduceIte]
     rw [finishSbaSweep_empty_noop g0 hfin1, hchg0]
 

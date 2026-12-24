@@ -1421,7 +1421,7 @@ def turnPermanentFaceUp (g : Game) (actor : PlayerId) (id : ObjectId)
                   | .asTurnedFaceUpWithCounters kind cnt _ =>
                     let n := (EvalExpr.evalValue g env cnt).toNat
                     if n > 0 then
-                      g.recordPutCounters live.id kind n (byPlayer := some ctrl) (cause := some cause)
+                      g.putCountersCore live.id kind n (byPlayer := some ctrl) (cause := some cause)
                     else g
                   | _ => g) g
               else g
@@ -1523,22 +1523,24 @@ def completeUnlockDoorWith (g : Game) (drain : TrampolineDrain) (caster : Player
 chaining `.finishPostStep (.turnPermanentsFaceUp ...)` if a CR 616.1
 replacement is already open or opens during the loop (CR 708.8 / 708.10). -/
 def turnPermanentsFaceUp (g : Game) (actor : PlayerId) (ids : Array ObjectId)
-    (cause : EventCause) : Game := Id.run do
-  let mut g := g
-  for i in [0:ids.size] do
-    if g.over then return g
-    if g.sbaPaused then
-      let rem := ids.extract i ids.size
-      return g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
-    let prevPending := g.pending
-    if let some oid := ids[i]? then
-      g := g.turnPermanentFaceUp actor oid (cause := cause)
-    if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
-      let rem := ids.extract (i + 1) ids.size
-      if !rem.isEmpty then
-        g := g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
-      return g
-  return g
+    (cause : EventCause) : Game :=
+  let run (g : Game) : Game := Id.run do
+    let mut g := g
+    for i in [0:ids.size] do
+      if g.over then return g
+      if g.sbaPaused then
+        let rem := ids.extract i ids.size
+        return g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
+      let prevPending := g.pending
+      if let some oid := ids[i]? then
+        g := g.turnPermanentFaceUp actor oid (cause := cause)
+      if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
+        let rem := ids.extract (i + 1) ids.size
+        if !rem.isEmpty then
+          g := g.chainWork (.finishPostStep (.turnPermanentsFaceUp actor rem cause))
+        return g
+    return g
+  if ids.size > 1 && g.currentBatch.isNone then g.withBatch (some cause) run else run g
 
 /-- Finish turning a face-down permanent face up once all morph/megamorph/disguise
 costs have been paid, deferring `GameEvent.turnedFaceUp`, clearing proposal state,

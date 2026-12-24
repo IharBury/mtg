@@ -893,6 +893,12 @@ theorem applyChange_clearPfeCheck_hasObject_iff (g : Game) (oids : Array ObjectI
   rw [applyChange_hasObject_iff_step]
   exact applyEngineChange_clearPfeCheck_hasObject_iff g oids evIdx? id
 
+theorem applyChange_object_hasObject_iff (g : Game) (oid : ObjectId) (oc : ObjectChange)
+    (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.engine (.object oid oc)) evIdx?).HasObject id ↔ g.HasObject id := by
+  rw [applyChange_hasObject_iff_step]
+  exact applyEngineChange_object_hasObject_iff g oid oc evIdx? id
+
 theorem applyChange_zoneCreated_preserves_hasObject (g : Game) (eo : EventObject)
     (controller : PlayerId) (evIdx? : Option Nat) (id : ObjectId) (h : g.HasObject id) :
     (g.applyChange (.rules (.zone (.created eo controller))) evIdx?).HasObject id := by

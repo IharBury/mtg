@@ -465,5 +465,28 @@ def maxTs (a b : Nat × Nat) : Nat × Nat :=
   else
     if a.2 >= b.2 then a else b
 
+/-- Fallback `(tier, key)` timestamp for when `obj` entered its current zone
+without an explicit `Status.worldSupertypeSince` stamp (CR 205.4f / 704.5k):
+uses `(1, bid.raw)` when `obj.entryEventIdx` points to a batched rules event so
+simultaneously entering permanents tie, and `(0, obj.timestamp)` otherwise. -/
+def worldSupertypeFallbackTs (g : Game) (obj : GameObject) : Nat × Nat :=
+  match obj.entryEventIdx with
+  | some idx =>
+    match g.events[idx]? with
+    | some ev =>
+      match ev.batch with
+      | some bid => (1, bid.raw)
+      | none => (0, obj.timestamp)
+    | none => (0, obj.timestamp)
+  | none => (0, obj.timestamp)
+
+/-- Effective `(tier, key)` timestamp when `obj` continuously began having the
+`world` supertype on the battlefield (CR 205.4f / 704.5k). Larger timestamps
+represent more recent acquisition (shorter time with the `world` supertype). -/
+def worldSupertypeTimestamp (g : Game) (obj : GameObject) : Nat × Nat :=
+  match obj.status.worldSupertypeSince with
+  | some ts => ts
+  | none => g.worldSupertypeFallbackTs obj
+
 end Game
 end Mtg.Engine

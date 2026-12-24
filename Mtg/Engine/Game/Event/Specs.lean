@@ -60,6 +60,7 @@ inductive ObjectChange where
   | mergedUnder (v : Array MergedComponent)
   | enlistedThisCombat (v : Bool)
   | addNotedCreatureType (sub : CardSubtype)
+  | worldSupertypeSince (v : Option (Nat × Nat))
 deriving Inhabited, BEq
 
 /-- One pregame or format-setup change on a `Player` (CR 102 / 103). -/

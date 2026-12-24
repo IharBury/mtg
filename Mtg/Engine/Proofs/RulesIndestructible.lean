@@ -764,14 +764,15 @@ theorem runSingleSbaPassWith_congr_of_victims_spec (g : Game)
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
       Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
       Array (PlayerId × String × Array ObjectId) →
+      Array SbaGraveyardMove →
       Bool → Game × (Bool × Bool))
     (hcongr : ∀ (g0 st : Game) victims pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed,
       SbaCreatureVictimsSpec g0 victims →
       runSweep st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed =
       runSweep' st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed) :
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed) :
     g.runSingleSbaPassWith flushLinkedExile runSweep =
       g.runSingleSbaPassWith flushLinkedExile runSweep' := by
   unfold runSingleSbaPassWith
@@ -813,7 +814,7 @@ theorem runSingleSbaPassWith_congr_of_victims_spec (g : Game)
     cases (s4.1.pending != Pending.none) with
     | true => rfl
     | false =>
-      exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ _ (sbaCreatureVictimsSpec_filterMap g0)
+      exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ _ _ (sbaCreatureVictimsSpec_filterMap g0)
 
 /-! ### 7. CR 702.12b / CR 120.4a / CR 702.2c / CR 702.19b — Lethal Damage Calculation Independence -/
 

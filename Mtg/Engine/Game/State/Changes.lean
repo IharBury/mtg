@@ -81,6 +81,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .addNotedCreatureType sub =>
     if o.status.notedCreatureTypes.contains sub then o
     else { o with status := { o.status with notedCreatureTypes := o.status.notedCreatureTypes.push sub } }
+  | .worldSupertypeSince v => { o with status := { o.status with worldSupertypeSince := v } }
 
 theorem applyChange_id (o : GameObject) (c : ObjectChange) :
     (o.applyChange c).id = o.id := by

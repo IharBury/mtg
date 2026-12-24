@@ -1079,21 +1079,23 @@ def transformPermanent (g : Game) (controller : PlayerId) (sourceId : Option Obj
 `Pending.chooseReplacement` is open before or after transforming a permanent
 (CR 701.27 / 712). -/
 def transformPermanents (g : Game) (actor : PlayerId) (ids : Array ObjectId)
-    (cause : EventCause) : Game := Id.run do
-  let mut g := g
-  for h : i in [0:ids.size] do
-    if g.over then return g
-    if g.sbaPaused then
-      let rem := ids.extract i ids.size
-      return g.chainWork (.finishPostStep (.transformPermanents actor rem cause))
-    let prevPending := g.pending
-    g := g.transformPermanent actor (some (ids[i]'h.upper)) (cause := some cause)
-    if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
-      let rem := ids.extract (i + 1) ids.size
-      if !rem.isEmpty then
-        g := g.chainWork (.finishPostStep (.transformPermanents actor rem cause))
-      return g
-  return g
+    (cause : EventCause) : Game :=
+  let run (g : Game) : Game := Id.run do
+    let mut g := g
+    for h : i in [0:ids.size] do
+      if g.over then return g
+      if g.sbaPaused then
+        let rem := ids.extract i ids.size
+        return g.chainWork (.finishPostStep (.transformPermanents actor rem cause))
+      let prevPending := g.pending
+      g := g.transformPermanent actor (some (ids[i]'h.upper)) (cause := some cause)
+      if g.sbaPaused || (g.pending != prevPending && g.pending != .none) then
+        let rem := ids.extract (i + 1) ids.size
+        if !rem.isEmpty then
+          g := g.chainWork (.finishPostStep (.transformPermanents actor rem cause))
+        return g
+    return g
+  if ids.size > 1 && g.currentBatch.isNone then g.withBatch (some cause) run else run g
 
 /-- Cards `p` owns outside the game. -/
 def outsideCards (g : Game) (p : PlayerId) : Array GameObject :=

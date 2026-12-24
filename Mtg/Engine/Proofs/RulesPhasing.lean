@@ -1102,6 +1102,7 @@ theorem finishSbaSweep_illegalEquip_phasedOut_host_unattaches (g : Game)
       (g3, (true, false)) := by
   have h1 : (SbaSweepStage.illegalAttachments == .dyingCreatures) = false := rfl
   have h2 : (SbaSweepStage.illegalAttachments == .planeswalkersAndLegend) = false := rfl
+  have hw : (SbaSweepStage.illegalAttachments == .worldRule) = false := rfl
   have h3 : (SbaSweepStage.illegalAttachments == .tokensOutside) = false := rfl
   have h4 : (SbaSweepStage.illegalAttachments == .copiesOutside) = false := rfl
   have h5 : (SbaSweepStage.illegalAttachments == .finalChapterSagas) = false := rfl
@@ -1110,7 +1111,7 @@ theorem finishSbaSweep_illegalEquip_phasedOut_host_unattaches (g : Game)
     cases hostId with
     | mk r => exact Nat.beq_refl r
   unfold finishSbaSweep
-  simp [h1, h2, h3, h4, h5, h6, hfind, hbf, hatt, hid, hnotEnd]
+  simp [h1, h2, hw, h3, h4, h5, h6, hfind, hbf, hatt, hid, hnotEnd]
 
 /-- CR 702.26i / CR 702.103f / CR 704.5m: After a bestowed Aura `o` phases in still attached to a
 phased-out host `hostId`, `finishSbaSweep` at `.illegalAttachments` handles it via the CR 702.103f
@@ -1139,12 +1140,13 @@ theorem finishSbaSweep_illegalBestowAura_phasedOut_host_unattaches (g : Game)
       (g3, (true, false)) := by
   have h1 : (SbaSweepStage.illegalAttachments == .dyingCreatures) = false := rfl
   have h2 : (SbaSweepStage.illegalAttachments == .planeswalkersAndLegend) = false := rfl
+  have hw : (SbaSweepStage.illegalAttachments == .worldRule) = false := rfl
   have h3 : (SbaSweepStage.illegalAttachments == .tokensOutside) = false := rfl
   have h4 : (SbaSweepStage.illegalAttachments == .copiesOutside) = false := rfl
   have h5 : (SbaSweepStage.illegalAttachments == .finalChapterSagas) = false := rfl
   have h6 : (SbaSweepStage.illegalAttachments == .illegalAttachments) = true := rfl
   unfold finishSbaSweep
-  simp [h1, h2, h3, h4, h5, h6, hm, hfind, hbf, hbest, hatt, hnotEnd]
+  simp [h1, h2, hw, h3, h4, h5, h6, hm, hfind, hbf, hbest, hatt, hnotEnd]
 
 /-! ### 7. CR 702.26m / CR 500.11 / CR 614.10 — Skipping the Untap Step Skips Phasing -/
 

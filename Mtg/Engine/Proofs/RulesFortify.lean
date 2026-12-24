@@ -913,14 +913,15 @@ theorem runSingleSbaPassWith_congr_of_fortificationSbaSpec (g : Game)
       Array ObjectId → Array ObjectId → Array (ObjectId × ObjectId) →
       Array (ObjectId × ObjectId) → Array (ObjectId × PlayerId × StateBasedAction) →
       Array (PlayerId × String × Array ObjectId) →
+      Array SbaGraveyardMove →
       Bool → Game × (Bool × Bool))
     (hcongr : ∀ (g0 st : Game) victims pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed,
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed,
       SbaFortificationSpec g0 illegalEquips illegalCreatureAtts illegalPlayerAtts →
       runSweep st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed =
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed =
       runSweep' st victims g0.battlefield pwMoves sagaMoves tokensOutsideBf copiesOutside
-        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups changed) :
+        illegalAuras illegalEquips illegalCreatureAtts illegalPlayerAtts legendGroups worldMoves changed) :
     g.runSingleSbaPassWith flushLinkedExile runSweep =
       g.runSingleSbaPassWith flushLinkedExile runSweep' := by
   unfold runSingleSbaPassWith
@@ -964,7 +965,7 @@ theorem runSingleSbaPassWith_congr_of_fortificationSbaSpec (g : Game)
       cases (s4.1.pending != Pending.none) with
       | true => rfl
       | false =>
-        exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ _ (sbaFortificationSpec_filterMap_tuple g0)
+        exact hcongr g0 _ _ _ _ _ _ _ _ _ _ _ _ _ (sbaFortificationSpec_filterMap_tuple g0)
 
 /-! ### 5. CR 613.7e / CR 701.3d / CR 704.5n–p Attachment & Unattachment Reducer Transitions -/
 
