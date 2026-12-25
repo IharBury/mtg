@@ -885,9 +885,17 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
     { c with subtypes := merged }
   | .addColors colors =>
     if colors.isColorless then c
-    else { c with colorIndicator := some (c.colors.union colors), lkiColors? := none }
+    else
+      match c.copyColors? with
+      | some cols0 => { c with copyColors? := some (cols0.union colors), lkiColors? := none }
+      | none => { c with colorIndicator := some (c.colors.union colors), lkiColors? := none }
   | .setColors colors =>
-    { c with colorIndicator := some colors, lkiColors? := none }
+    { c with
+      colorIndicator := none
+      copyColors? := some colors
+      lkiColors? := none
+      keywords := c.keywords.filter (· != Keyword.devoid)
+      staticAbilities := c.staticAbilities.filter (!StaticAbility.isColorDefiningCDA ·) }
   | .removeSupertype sup =>
     { c with supertypes := c.supertypes.filter (· != sup) }
   | .removeManaCost =>

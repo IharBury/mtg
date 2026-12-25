@@ -1358,8 +1358,8 @@ def fusedCardDef? (c : CardDef) : Option CardDef :=
         colorIndicator :=
           match c.colorIndicator, sf.colorIndicator with
           | some a, some b => some (a.union b)
-          | some a, none => some (a.union sf.manaCost.colors)
-          | none, some b => some (c.manaCost.colors.union b)
+          | some a, none => some a
+          | none, some b => some b
           | none, none => none
         supertypes := pushU c.supertypes sf.supertypes
         types := pushU c.types sf.types

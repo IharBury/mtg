@@ -617,6 +617,11 @@ def isPTDefiningCDA : StaticAbility → Bool
   | .characteristicDefining (.setPT _ _) => true
   | _ => false
 
+/-- True when `ab` is a color characteristic-defining ability (CR 604.3 / 707.9d). -/
+def isColorDefiningCDA : StaticAbility → Bool
+  | .characteristicDefining (.setColors _) => true
+  | _ => false
+
 /-- True when `ab` is unconditional self `"can't be blocked"` (CR 509.1b). -/
 def isCantBeBlocked : StaticAbility → Bool
   | .ruleModifying none (.combat (.cantBeBlocked .self)) => true
