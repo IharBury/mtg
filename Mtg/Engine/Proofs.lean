@@ -198,6 +198,7 @@ import Mtg.Engine.Proofs.RulesCoreTrampoline
 import Mtg.Engine.Proofs.RulesCore
 import Mtg.Engine.Proofs.RulesFaceDownReveal
 import Mtg.Engine.Proofs.DemoAgent
+import Mtg.Engine.Proofs.RulesTwoPlayerMultiplayer
 
 /-!
 # Formal Proof Suites (`Mtg.Engine.Proofs`)

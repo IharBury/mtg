@@ -1,6 +1,8 @@
 import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Demo.Render
+import Mtg.Engine.Catalog.Bloomburrow
+import Mtg.Engine.Catalog.BloomburrowCommander
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
@@ -2822,6 +2824,113 @@ def freeCloudAfterDeath : Game :=
     mentions csHdr "mode 1 3/3 flying, mode 2 2/5 vigilance, mode 3 0/12 defender" &&
     csPickOk &&
     mentions genBlock "Chandra chooses which replacement effect applies next as Hallowed Fountain enters (CR 616.1):"
+
+-- Gift announcements (CR 702.174): `header`, `giftChoiceBlock`, `snapshot`, and
+-- `stackObjectLine` (`*gift promised to <name>*`) across 2-player, 3-player,
+-- teammate, departed-opponent, adversarial player names (`None` / `Opponent`),
+-- all six official `GiftKind`s, and synthetic fallbacks.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  -- 1. 2-player Bilbo's Gambit (Gift a Treasure): prompt, stack marker, changedZones, decline.
+  let (g0, bolt) := afterDraw.allocObject lightningBolt p1 .stack (some p1)
+  let g0 := g0.putStackEntry p1 bolt.id
+  let g0 := withWhiteMana (addToHand g0 bilboSGambit p0) p0 2
+  let gambit := handCardNamed g0 p0 "Bilbo's Gambit"
+  let gPrompt := mustApply g0 p0 (.cast gambit.id)
+  let hdr2 := header gPrompt
+  let blk2 := (giftChoiceBlock gPrompt).getD ""
+  let snap2 := snapshot gPrompt
+  let gPromised := mustApply gPrompt p0 (.announceGift (some p1))
+  let gDeclined := mustApply gPrompt p0 (.announceGift none)
+  let twoPlayerOk :=
+    mentions hdr2 "[announce gift (gift Nissa, or decline, CR 702.174, Chandra)]" &&
+    mentions blk2 "Chandra may promise an opponent a Treasure as a gift for Bilbo's Gambit (CR 702.174):" &&
+    mentions blk2 "gift Nissa" &&
+    mentions blk2 "promise a Treasure to Nissa (or gift / gift opponent)" &&
+    mentions blk2 "decline" &&
+    mentions blk2 "do not promise a gift (or gift none)" &&
+    mentions snap2 "Chandra may promise an opponent a Treasure as a gift for Bilbo's Gambit (CR 702.174):" &&
+    (giftChoiceBlock gPromised).isNone &&
+    (giftChoiceBlock gDeclined).isNone &&
+    mentions (stackBlock gPromised) "*gift promised to Nissa*" &&
+    mentions (zoneBlock gPromised .stack) "*gift promised to Nissa*" &&
+    (changedZones gPrompt gPromised).contains .stack &&
+    !mentions (stackBlock gDeclined) "*gift promised"
+  -- 2. Other five official GiftKinds (Food, card, tapped Fish, extra turn, Octopus).
+  let gFood0 := addPermanent (withWhiteMana (addToHand afterDraw crumbAndGetIt p0) p0 1) grizzlyBears p0 p0
+  let gFood := mustApply gFood0 p0 (.cast (handCardNamed gFood0 p0 "Crumb and Get It").id)
+  let gCard0 := addPermanent (withBlueMana (addToHand afterDraw kitnap p0) p0 4) grizzlyBears p1 p1
+  let gCard := mustApply gCard0 p0 (.cast (handCardNamed gCard0 p0 "Kitnap").id)
+  let gFish0 := addPermanent (withBlueMana (addToHand afterDraw intoTheFloodMaw p0) p0 1) grizzlyBears p1 p1
+  let gFish := mustApply gFish0 p0 (.cast (handCardNamed gFish0 p0 "Into the Flood Maw").id)
+  let gTurn0 := withWhiteMana (addToHand afterDraw perchProtection p0) p0 6
+  let gTurn := mustApply gTurn0 p0 (.cast (handCardNamed gTurn0 p0 "Perch Protection").id)
+  let gOct0 := withGreenMana (withBlueMana (addToHand afterDraw octomancer p0) p0 3) p0 3
+  let gOct := mustApply gOct0 p0 (.cast (handCardNamed gOct0 p0 "Octomancer").id)
+  let kindsOk :=
+    mentions ((giftChoiceBlock gFood).getD "") "a Food as a gift for Crumb and Get It" &&
+    mentions ((giftChoiceBlock gCard).getD "") "a card as a gift for Kitnap" &&
+    mentions ((giftChoiceBlock gFish).getD "") "a tapped Fish as a gift for Into the Flood Maw" &&
+    mentions ((giftChoiceBlock gTurn).getD "") "an extra turn as a gift for Perch Protection" &&
+    mentions ((giftChoiceBlock gOct).getD "") "an Octopus as a gift for Octomancer"
+  -- 3. 3-player game (Alice, Bob, Charlie): lists both opponents without single-opponent alias,
+  --    then narrows to Charlie (with alias) once Bob leaves the game.
+  let g3Base := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) p0) p1) p2
+  let g3 := addPermanent (withBlueMana (addToHand g3Base intoTheFloodMaw p0) p0 1) grizzlyBears p2 p2
+  let g3Prompt := mustApply g3 p0 (.cast (handCardNamed g3 p0 "Into the Flood Maw").id)
+  let hdr3 := header g3Prompt
+  let blk3 := (giftChoiceBlock g3Prompt).getD ""
+  let g3BobLeft := g3Prompt.concede p1
+  let hdr3Left := header g3BobLeft
+  let blk3Left := (giftChoiceBlock g3BobLeft).getD ""
+  let threePlayerOk :=
+    mentions hdr3 "[announce gift (gift Bob, gift Charlie, or decline, CR 702.174, Alice)]" &&
+    mentions blk3 "gift Bob" &&
+    mentions blk3 "promise a tapped Fish to Bob" &&
+    mentions blk3 "gift Charlie" &&
+    mentions blk3 "promise a tapped Fish to Charlie" &&
+    !mentions blk3 "gift opponent" &&
+    mentions hdr3Left "[announce gift (gift Charlie, or decline, CR 702.174, Alice)]" &&
+    !mentions blk3Left "gift Bob" &&
+    mentions blk3Left "promise a tapped Fish to Charlie (or gift / gift opponent)"
+  -- 4. Teammates excluded from gift header and block (CR 810, Two-Headed Giant).
+  let g2hgBase := emptyHand (emptyHand (emptyHand (emptyHand (skipTo miniTwoHeadedGiant .precombatMain 80) p0) p1) p2) ⟨3⟩
+  let g2hg := addPermanent (withBlueMana (addToHand g2hgBase intoTheFloodMaw p0) p0 1) grizzlyBears p2 p2
+  let gTeam := mustApply g2hg p0 (.cast (handCardNamed g2hg p0 "Into the Flood Maw").id)
+  let teamHdr := header gTeam
+  let teamBlk := (giftChoiceBlock gTeam).getD ""
+  let teamOk :=
+    !mentions teamHdr "gift Nissa" &&
+    mentions teamHdr "gift Liliana" &&
+    mentions teamHdr "gift Jace" &&
+    !mentions teamBlk "gift Nissa" &&
+    mentions teamBlk "gift Liliana" &&
+    mentions teamBlk "gift Jace"
+  -- 5. Synthetic fallbacks (no proposedSpell; no living opponents) and player names "None"/"Opponent".
+  let renamePlayer (g : Game) (pid : PlayerId) (nm : String) : Game :=
+    { g with players := g.players.map fun pl => if pl.id == pid then { pl with name := nm } else pl }
+  let gSynth := afterDraw.change (.pending (.chooseGift p0))
+  let synthBlk := (giftChoiceBlock gSynth).getD ""
+  let gNoOpp := { gSynth with players := gSynth.players.map fun pl => if pl.id == p1 then { pl with lost := true } else pl }
+  let noOppHdr := header gNoOpp
+  let noOppBlk := (giftChoiceBlock gNoOpp).getD ""
+  let gNamedNone := renamePlayer gPrompt p1 "None"
+  let noneBlk := (giftChoiceBlock gNamedNone).getD ""
+  let gNamedOpp := renamePlayer gPrompt p0 "Opponent"
+  let oppNameBlk := (giftChoiceBlock gNamedOpp).getD ""
+  let fallbacksOk :=
+    mentions synthBlk "Chandra may promise an opponent a gift (CR 702.174):" &&
+    !mentions synthBlk "a gift as a gift" &&
+    mentions noOppHdr "[announce gift (decline, CR 702.174, Chandra)]" &&
+    !mentions noOppBlk "gift Nissa" &&
+    mentions noOppBlk "decline" &&
+    mentions noneBlk "gift None" &&
+    !mentions noneBlk "(or gift none)" &&
+    mentions oppNameBlk "(or gift)" &&
+    !mentions oppNameBlk "gift opponent"
+  twoPlayerOk && kindsOk && threePlayerOk && teamOk && fallbacksOk
 
 end Mtg.Demo.RenderTestsB
 end
