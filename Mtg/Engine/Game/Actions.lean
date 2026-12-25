@@ -72,6 +72,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
         match choices[idx]? with
         | some id => g.chooseReplacement p id
         | none => throw "No such choice"
+    | .chooseAdditionalCost _ => g.announceAdditionalCostBranch p idx
     | _ => g.announceMode p idx
   | .chooseX n =>
     match g.pending with

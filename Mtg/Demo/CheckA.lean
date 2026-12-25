@@ -6231,5 +6231,126 @@ private def addColorless (g : Game) (p : PlayerId) (n : Nat) : Game :=
     | .ok _ => false
   topBottomOk && scryBottomFirstOk && nameBlankOk
 
+-- 6. Multi-branch non-mana additional-cost choice (Dusk Mangler: sacrifice a creature,
+--    discard a card, or pay 4 life).
+private def duskManglerDef : CardDef :=
+  fromOracle [
+    "Dusk Mangler",
+    "{5}{B}{B}",
+    "Creature — Horror",
+    "5/4",
+    "As an additional cost to cast this spell, sacrifice a creature, discard a card, or pay 4 life.",
+    "When this creature enters, each opponent sacrifices a creature of their choice, discards a card, and loses 4 life."
+  ]
+
+private def duskManglerSetup : Game × ObjectId × ObjectId × ObjectId × Int :=
+  let p0 : PlayerId := ⟨0⟩
+  let g0 :=
+    Tests.addPermanent
+      (Tests.addToHand
+        (Tests.withBlackMana (addColorless (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) duskManglerDef p0) p0 5) p0 2)
+        forest p0)
+      grizzlyBears p0 p0
+  let dmId := (Tests.handCardNamed g0 p0 "Dusk Mangler").id
+  let handCardId := (Tests.handCardNamed g0 p0 "Forest").id
+  let bearId := (g0.permanentsOf p0).find? (·.name == grizzlyBears.name) |>.get!.id
+  (g0, dmId, handCardId, bearId, (g0.player p0).life)
+
+-- 6a. `cast` opens `.chooseAdditionalCost` and rejects `pay-extra` (no `{0}` bypass).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, _, _, _) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    gPrompt.pending == .chooseAdditionalCost p0 &&
+      match applyInteractiveAsActor gPrompt "pay-extra" [] with
+      | .error msg => Tests.mentions msg "no extra-mana additional cost option"
+      | .ok _ => false
+  | .error _ => false
+
+-- 6b. `sacrifice` selects branch 0 (sacrifice a creature), NOT pay 4 life.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, _, bearId, baseLife) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    match applyInteractiveAsActor gPrompt "sacrifice" [] with
+    | .ok gChosen =>
+      gChosen.pending == .activateManaAbilities p0 &&
+        gChosen.proposedSpell.any (fun pr => pr.needsSacrificeOther && pr.payLife == 0) &&
+        match applyInteractiveAsActor gChosen "pay" [] with
+        | .ok gSacPrompt =>
+          match applyInteractiveAsActor gSacPrompt "sacrifice" [toString bearId] with
+          | .ok gCast =>
+            (gCast.player p0).life == baseLife &&
+              gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Dusk Mangler")) &&
+              !(gCast.permanentsOf p0).any (·.id == bearId)
+          | .error _ => false
+        | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- 6c. `discard` selects branch 1 (discard a card), NOT pay 4 life.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, handCardId, _, baseLife) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    match applyInteractiveAsActor gPrompt "discard" [] with
+    | .ok gChosen =>
+      gChosen.pending == .activateManaAbilities p0 &&
+        gChosen.proposedSpell.any (fun pr => pr.needsDiscardCard && pr.payLife == 0) &&
+        match applyInteractiveAsActor gChosen "pay" [] with
+        | .ok gDiscPrompt =>
+          match applyInteractiveAsActor gDiscPrompt "discard" [toString handCardId] with
+          | .ok gCast =>
+            (gCast.player p0).life == baseLife &&
+              gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Dusk Mangler")) &&
+              !(gCast.player p0).hand.contains handCardId
+          | .error _ => false
+        | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- 6d. `pay-life` selects branch 2 (pay 4 life) without requiring sacrifice or discard.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, handCardId, bearId, baseLife) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    match applyInteractiveAsActor gPrompt "pay-life" [] with
+    | .ok gChosen =>
+      gChosen.pending == .activateManaAbilities p0 &&
+        gChosen.proposedSpell.any (fun pr => pr.payLife == 4 && !pr.needsSacrificeOther && !pr.needsDiscardCard) &&
+        match applyInteractiveAsActor gChosen "pay" [] with
+        | .ok gCast =>
+          (gCast.player p0).life == baseLife - 4 &&
+            gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Dusk Mangler")) &&
+            (gCast.permanentsOf p0).any (·.id == bearId) &&
+            (gCast.player p0).hand.contains handCardId
+        | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- 6e. 1-based `mode 1` / `mode 2` / `mode 3` select the corresponding branches, and `Agent.choose` succeeds.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, _, _, _) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    (match applyInteractiveAsActor gPrompt "mode" ["1"] with
+     | .ok g1 => g1.proposedSpell.any (·.needsSacrificeOther)
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gPrompt "mode" ["2"] with
+     | .ok g2 => g2.proposedSpell.any (·.needsDiscardCard)
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gPrompt "mode" ["3"] with
+     | .ok g3 => g3.proposedSpell.any (fun pr => pr.payLife == 4)
+     | .error _ => false) &&
+    (match Agent.choose gPrompt p0 with
+     | some act => (gPrompt.apply p0 act).isOk
+     | none => false)
+  | .error _ => false
+
 end MtgDemoActionParity
 end

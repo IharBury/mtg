@@ -520,12 +520,10 @@ def applyPayLife (g : Game) (p : PlayerId) (tokens : List String) : Except Strin
   | [] =>
     match g.pending, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
     | .chooseAdditionalCost _, some spell =>
-      let hasPayLife := ((g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]).any fun cs =>
-        cs.items.any fun | .payLife .. => true | _ => false
-      if hasPayLife then
-        g.apply p (.chooseAdditionalCost false)
-      else
-        g.apply p (.payLifeForColorless 1)
+      let branches := (g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]
+      match branches.findIdx? (fun cs => cs.items.any fun | .payLife .. => true | _ => false) with
+      | some idx => g.apply p (.chooseMode idx)
+      | none => g.apply p (.payLifeForColorless 1)
     | _, _ => g.apply p (.payLifeForColorless 1)
   | [arg] =>
     match arg.toNat? with
@@ -608,11 +606,10 @@ def applySacrifice (g : Game) (p : PlayerId) (tokens : List String) : Except Str
   | [] =>
     match g.pending, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
     | .chooseAdditionalCost _, some spell =>
-      let hasSac := ((g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]).any fun cs =>
-        cs.items.any fun | .sacrifice .. => true | _ => false
-      if hasSac then
-        g.apply p (.chooseAdditionalCost false)
-      else throw sacrificeUsage
+      let branches := (g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]
+      match branches.findIdx? (fun cs => cs.items.any fun | .sacrifice .. => true | _ => false) with
+      | some idx => g.apply p (.chooseMode idx)
+      | none => throw sacrificeUsage
     | _, _ => throw sacrificeUsage
   | [_] => applyObjectCommand g p tokens sacrificeUsage .sacrifice
   | _ => throw sacrificeUsage
@@ -632,10 +629,10 @@ private def applyAdditionalChoiceOption (g : Game) (p : PlayerId) (tokens : List
   | [] =>
     match g.pending, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
     | .chooseAdditionalCost _, some spell =>
-      let hasOpt := ((g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]).any matchesBranch
-      if hasOpt then
-        g.apply p (.chooseAdditionalCost false)
-      else throw usage
+      let branches := (g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]
+      match branches.findIdx? matchesBranch with
+      | some idx => g.apply p (.chooseMode idx)
+      | none => throw usage
     | _, _ => throw usage
   | _ => throw usage
 
@@ -1008,11 +1005,10 @@ def applyDiscard (g : Game) (p : PlayerId) (tokens : List String) : Except Strin
   | [] =>
     match g.pending, g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
     | .chooseAdditionalCost _, some spell =>
-      let hasDisc := ((g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]).any fun cs =>
-        cs.items.any fun | .discard .. => true | _ => false
-      if hasDisc then
-        g.apply p (.chooseAdditionalCost false)
-      else throw discardUsage
+      let branches := (g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]
+      match branches.findIdx? (fun cs => cs.items.any fun | .discard .. => true | _ => false) with
+      | some idx => g.apply p (.chooseMode idx)
+      | none => throw discardUsage
     | _, _ => throw discardUsage
   | [_] => applyObjectCommand g p tokens discardUsage .discard
   | _ => throw discardUsage

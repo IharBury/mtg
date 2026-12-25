@@ -3084,12 +3084,33 @@ def freeCloudAfterDeath : Game :=
   let blightBlk := (additionalCostChoiceBlock gBlight).getD ""
   let gPayLife := makeChooseAdd (mkAddSpell "PayLife Test" (.payLife (.const 3)))
   let payLifeBlk := (additionalCostChoiceBlock gPayLife).getD ""
+  -- Non-mana multi-branch additional cost (Dusk Mangler): lists all three branches and omits `pay-extra`.
+  let duskManglerDef : CardDef :=
+    fromOracle [
+      "Dusk Mangler",
+      "{5}{B}{B}",
+      "Creature — Horror",
+      "5/4",
+      "As an additional cost to cast this spell, sacrifice a creature, discard a card, or pay 4 life.",
+      "When this creature enters, each opponent sacrifices a creature of their choice, discards a card, and loses 4 life."
+    ]
+  let gDusk := makeChooseAdd duskManglerDef
+  let duskBlk := (additionalCostChoiceBlock gDusk).getD ""
+  -- Titania-style discard-or-{2} choice still shows both `discard` and `pay-extra`.
+  let gDiscOrMana := makeChooseAdd (mkAddSpell "Discard Or Mana" (.discard (.exact 1) .hand))
+  let discOrManaBlk := (additionalCostChoiceBlock gDiscOrMana).getD ""
   let addBlocksOk :=
     mentions forageBlk "pay-extra" && mentions forageBlk "forage" &&
     mentions (snapshot gForage) forageBlk &&
     mentions beholdBlk "behold" && mentions beholdBlk "pay-extra" &&
     mentions blightBlk "blight" && mentions blightBlk "pay-extra" &&
-    mentions payLifeBlk "pay-life" && mentions payLifeBlk "pay 3 life"
+    mentions payLifeBlk "pay-life" && mentions payLifeBlk "pay 3 life" &&
+    mentions duskBlk "  sacrifice  sacrifice a creature" &&
+    mentions duskBlk "  discard    discard a card" &&
+    mentions duskBlk "  pay-life   pay 4 life" &&
+    !mentions duskBlk "pay-extra" &&
+    mentions (snapshot gDusk) duskBlk &&
+    mentions discOrManaBlk "discard" && mentions discOrManaBlk "pay-extra"
   -- 2. Alternative-cast choice block (Morph, Evoke, freeColorless, fallback).
   let morphDef : CardDef := {
     grizzlyBears with

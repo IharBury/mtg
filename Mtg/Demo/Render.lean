@@ -2313,8 +2313,9 @@ private def formatPromptEntries (title : String) (entries : List (String × Stri
   String.intercalate "\n" (title :: lines)
 
 /-- Snapshot and prompt section for a pending mandatory additional-cost choice
-(CR 601.2b), showing `pay-extra` and the non-mana alternative command
-(`sacrifice`, `discard`, `forage`, `behold`, `blight`, or `pay-life`). -/
+(CR 601.2b), listing every branch of the spell's additional-cost choice
+(`sacrifice`, `discard`, `forage`, `behold`, `blight`, `pay-life`, `pay-extra`,
+or `mode <n>`), and omitting `pay-extra` when no branch is a mana payment. -/
 @[noinline] def additionalCostChoiceBlock (g : Game) : Option String :=
   match g.pending with
   | .chooseAdditionalCost p =>
@@ -2325,50 +2326,54 @@ private def formatPromptEntries (title : String) (entries : List (String × Stri
       match spell? with
       | some spell => (g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]
       | none => #[]
-    let manaDesc :=
-      match branches.findSome? CostSpec.soleGenericMana? with
-      | some n => s!"pay \{{n}} as an additional cost"
-      | none =>
-        match branches.findSome? (fun cs =>
-            if cs.isManaOnly && cs.mana.includesManaPayment then some cs.mana else none) with
-        | some mc => s!"pay {mc} as an additional cost"
-        | none => "pay extra mana as an additional cost"
-    let hasForage := branches.any fun cs => cs.items.contains .forage
-    let behold? := branches.findSome? fun cs =>
-      cs.items.findSome? fun | .behold quality cnt _ => some (quality, cnt) | _ => none
-    let blight? := branches.findSome? fun cs =>
-      cs.items.findSome? fun | .blight amtExpr => some amtExpr | _ => none
-    let payLife? := branches.findSome? fun cs =>
-      cs.items.findSome? fun | .payLife amtExpr => some amtExpr | _ => none
-    let hasSac := branches.any fun cs =>
-      cs.items.any fun | .sacrifice .. => true | _ => false
-    let hasDisc := branches.any fun cs =>
-      cs.items.any fun | .discard .. => true | _ => false
-    let altEntry? : Option (String × String) :=
-      if hasForage then
-        some ("forage", "forage (exile three cards from your graveyard or sacrifice a Food)")
-      else if let some (q, cnt) := behold? then
+    let env : EvalEnv := { controller := p, sourceId := spell?.map (·.id) }
+    let branchEntry (i : Nat) (cs : CostSpec) : String × String :=
+      if Game.isManaAdditionalBranch cs then
+        let desc :=
+          match cs.soleGenericMana? with
+          | some n => s!"pay \{{n}} as an additional cost"
+          | none => s!"pay {cs.mana} as an additional cost"
+        ("pay-extra", desc)
+      else if cs.items.contains .forage then
+        ("forage", "forage (exile three cards from your graveyard or sacrifice a Food)")
+      else if let some (q, cnt) := cs.items.findSome? (fun
+          | .behold quality cnt _ => some (quality, cnt) | _ => none) then
         let what := if cnt == 1 then s!"a {q}" else s!"{cnt} {q}s"
-        some ("behold", s!"behold {what}")
-      else if let some amtExpr := blight? then
-        let env : EvalEnv := { controller := p, sourceId := spell?.map (·.id) }
+        ("behold", s!"behold {what}")
+      else if let some amtExpr := cs.items.findSome? (fun
+          | .blight amtExpr => some amtExpr | _ => none) then
         let n := (EvalExpr.evalValue g env amtExpr).toNat
-        some ("blight", s!"blight {n}")
-      else if let some amtExpr := payLife? then
-        let env : EvalEnv := { controller := p, sourceId := spell?.map (·.id) }
+        ("blight", s!"blight {n}")
+      else if let some amtExpr := cs.items.findSome? (fun
+          | .payLife amtExpr => some amtExpr | _ => none) then
         let n := (EvalExpr.evalValue g env amtExpr).toNat
-        some ("pay-life", s!"pay {n} life")
-      else if hasSac then
-        some ("sacrifice", "sacrifice an artifact or creature")
-      else if hasDisc then
-        some ("discard", "discard a card")
-      else none
+        ("pay-life", s!"pay {n} life")
+      else if cs.items.any (fun | .sacrifice .. => true | _ => false) then
+        let phrase := cs.toInlinePhrase
+        ("sacrifice", if phrase.isEmpty then "sacrifice an artifact or creature" else phrase)
+      else if cs.items.any (fun | .discard .. => true | _ => false) then
+        let phrase := cs.toInlinePhrase
+        ("discard", if phrase.isEmpty then "discard a card" else phrase)
+      else
+        let phrase := cs.toInlinePhrase
+        (s!"mode {i + 1}", if phrase.isEmpty then "choose this additional cost" else phrase)
+    let rawEntries : List (Nat × String × String) :=
+      (List.finRange branches.size).map fun i =>
+        let (cmd, desc) := branchEntry i.val branches[i.val]
+        (i.val, cmd, desc)
+    let entries : List (String × String) :=
+      if rawEntries.isEmpty then
+        [("pay-extra", "pay extra mana as an additional cost")]
+      else
+        let (_, accRev) :=
+          rawEntries.foldl (fun (seen, acc) (i, cmd, desc) =>
+            let finalCmd := if seen.contains cmd then s!"mode {i + 1}" else cmd
+            (finalCmd :: seen, (finalCmd, desc) :: acc)) ([], [])
+        accRev.reverse
     let title :=
       match spellName? with
       | some nm => s!"{who} must choose an additional cost for {nm} (CR 601.2b):"
       | none => s!"{who} must choose an additional cost (CR 601.2b):"
-    let entries : List (String × String) :=
-      altEntry?.toList ++ [("pay-extra", manaDesc)]
     some (formatPromptEntries title entries)
   | _ => none
 

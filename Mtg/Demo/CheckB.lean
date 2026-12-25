@@ -3368,7 +3368,46 @@ private def sampleDeckCatalog : Array CardDef := #[
   let wbUntappedBlocksAutoPay := !gWbUntapped.hasUniqueManaPayment
   let gWbTapped := Mtg.Engine.Tests.setTapped gWbUntapped bearId true
   let wbTappedUnique := gWbTapped.hasUniqueManaPayment
-  uniqueBaseline && channelBlocksAutoPay && wbUntappedBlocksAutoPay && wbTappedUnique
+  -- Channel must NOT disable auto-pay on a pure colored `{G}` cost with a single untapped Forest,
+  -- because `{C}` cannot pay `{G}` unless `spendAsAnyColor` applies.
+  let greenSorc : CardDef := {
+    name := "Pure Green"
+    manaCost := ManaCost.ofColor .green
+    types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gGreenBase :=
+    Mtg.Engine.Tests.addPermanent
+      (Mtg.Engine.Tests.insertObject (Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0) greenSorc p0 (.hand p0))
+      Catalog.forest p0 p0
+  let gGreenProp := Mtg.Engine.mustApply gGreenBase p0 (.cast (gGreenBase.player p0).hand.back!)
+  let gGreenChannel := gGreenProp.createEffect (.playerRule p0 .payLifeForColorlessAsManaAbility .untilEndOfTurn)
+  let coloredStaysUnique :=
+    gGreenProp.hasUniqueManaPayment &&
+      gGreenChannel.hasUniqueManaPayment &&
+      shouldAutoPay gGreenChannel []
+  -- With `spendAsAnyColor` (Chromatic Orrery), Channel `{C}` CAN pay `{G}`, so payment is non-unique.
+  let gGreenAnyColor := gGreenChannel.createEffect
+    (.playerRule p0 (.spendManaAsAnyColor none none none false none) .untilEndOfTurn)
+  let coloredAnyColorNonUnique := !gGreenAnyColor.hasUniqueManaPayment
+  -- Colorless `{C}`, colorless hybrid `{C/G}`, and twobrid `{2/G}` costs CAN use Channel `{C}`.
+  let mkColorlessTest (nm : String) (sym : ManaSymbol) : Bool :=
+    let c : CardDef := {
+      name := nm
+      manaCost := { symbols := #[sym] }
+      types := #[.sorcery]
+      spellAbility := some { effect := Effect.gainLife 1 }
+    }
+    let g1 := addColorless (Mtg.Engine.Tests.insertObject (Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0) c p0 (.hand p0)) p0 2
+    let gP := Mtg.Engine.mustApply g1 p0 (.cast (g1.player p0).hand.back!)
+    let gC := gP.createEffect (.playerRule p0 .payLifeForColorlessAsManaAbility .untilEndOfTurn)
+    !gC.hasUniqueManaPayment
+  let colorlessSymbolsNonUnique :=
+    mkColorlessTest "Pure Colorless" .colorless &&
+    mkColorlessTest "Colorless Hybrid" (.colorlessHybrid .green) &&
+    mkColorlessTest "Twobrid Green" (.twobrid .green)
+  uniqueBaseline && channelBlocksAutoPay && wbUntappedBlocksAutoPay && wbTappedUnique &&
+    coloredStaysUnique && coloredAnyColorNonUnique && colorlessSymbolsNonUnique
 
 end Mtg.Demo
 end

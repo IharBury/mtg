@@ -1435,6 +1435,9 @@ def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
             id != o.id && (g.findObject? id).any (fun c => EvalExpr.evalObjectPred g env (.live c) pred))
         | .forage =>
           g.costPicksPayable p (some o.id) #[.custom .forage]
+        | .payLife amtExpr =>
+          let n := (EvalExpr.evalValue g env amtExpr).toNat
+          n == 0 || g.canPayLife p n
         | _ => true
 
 /-- Whether `p` can pay a mandatory additional cost of `o` from `available`
