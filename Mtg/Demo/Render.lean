@@ -141,6 +141,15 @@ def stackCreatureStats (g : Game) (o : GameObject) : String :=
     s!" {g.typeLine o} {pw}/{tgh}"
   else ""
 
+/-- Kicker status of a stack spell (CR 702.33a–c), if it was kicked. -/
+def kickerClause (g : Game) (o : GameObject) : String :=
+  if o.triggeredAbility.isSome || o.abilityEffect.isSome then ""
+  else
+    let n := GameEvent.timesKicked g.events o.id
+    if n == 0 then ""
+    else if n == 1 then " *kicked*"
+    else s!" *kicked {n} times*"
+
 /-- Promised gift recipient of a stack spell (CR 702.174a), if any. -/
 def giftClause (g : Game) (o : GameObject) : String :=
   if o.triggeredAbility.isSome || o.abilityEffect.isSome then ""
@@ -149,15 +158,16 @@ def giftClause (g : Game) (o : GameObject) : String :=
     | some opp => s!" *gift promised to {g.playerName opp}*"
     | none => ""
 
-/-- One object on the stack, including announced targets (CR 115 / 601.2c) and
-any promised gift (CR 702.174a). A creature spell also prints its types and P/T.
-`withId` prefixes the object id, matching zone listings and `state`. -/
+/-- One object on the stack, including announced targets (CR 115 / 601.2c),
+kicker status (CR 702.33a–c), and any promised gift (CR 702.174a). A creature
+spell also prints its types and P/T. `withId` prefixes the object id, matching
+zone listings and `state`. -/
 def stackObjectLine (g : Game) (e : StackEntry) (withId : Bool := true) : String :=
   match g.findObject? e.objectId with
   | none => if withId then s!"{e.objectId} (missing)" else "(missing)"
   | some o =>
     let id := if withId then s!"{o.id} " else ""
-    s!"{id}{g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{giftClause g o}{targetClause g e}{sourceClause g o} (controlled by {g.playerName e.controller})"
+    s!"{id}{g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{kickerClause g o}{giftClause g o}{targetClause g e}{sourceClause g o} (controlled by {g.playerName e.controller})"
 
 /-- Like `faceExtras`, but includes keywords and evasion granted by other permanents
 or continuous effects. -/
@@ -1723,6 +1733,64 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   else
     s!" [choose which replacement effect applies next ({modeRange}, CR 616.1, {who})]"
 
+/-- Proposed spell name, active kicker cost (`CostSpec` + `xCantBeZero`),
+and `(index, total)` when multiple distinct kicker costs exist (CR 702.33a–b).
+Includes origin-zone Layer-6 keyword grants via `proposedSpellKeywords`. -/
+private def proposedKickerInfo (g : Game) :
+    Option String × Option (CostSpec × Bool) × Nat × Nat :=
+  match g.proposedSpell with
+  | none => (none, none, 0, 0)
+  | some prop =>
+    let face :=
+      match g.findObject? prop.spellId with
+      | some o => { g.baseCard o with keywords := g.proposedSpellKeywords prop o }
+      | none => g.baseCard prop.original
+    let kickers : Array (CostSpec × Bool) := face.keywords.filterMap fun
+      | .kicker cs xnz => some (cs, xnz)
+      | _ => none
+    (some face.name, kickers[prop.kickerNextIdx]?, prop.kickerNextIdx, kickers.size)
+
+/-- Proposed spell name and multikicker `CostSpec` (CR 702.33c), including
+origin-zone Layer-6 keyword grants via `proposedSpellKeywords`. -/
+private def proposedMultikickerInfo (g : Game) : Option String × Option CostSpec :=
+  match g.proposedSpell with
+  | none => (none, none)
+  | some prop =>
+    let face :=
+      match g.findObject? prop.spellId with
+      | some o => { g.baseCard o with keywords := g.proposedSpellKeywords prop o }
+      | none => g.baseCard prop.original
+    let mk? := face.keywords.findSome? fun
+      | .multikicker cs => some cs
+      | _ => none
+    (some face.name, mk?)
+
+/-- Format a kicker or multikicker `CostSpec` as an action phrase (e.g.
+`"pay {1}{W}"`, `"sacrifice an artifact or creature"`, or
+`"pay {X} (X can't be 0)"`), or `none` when empty. -/
+private def kickerCostActionPhrase? (cost : CostSpec) (xCantBeZero : Bool := false) :
+    Option String :=
+  let base? :=
+    if cost.isManaOnly && !cost.isEmpty then
+      some s!"pay {cost.manaCost}"
+    else
+      let phrase := cost.toInlinePhrase
+      if phrase.isEmpty then none
+      else if phrase.startsWith "{" then some s!"pay {phrase}"
+      else some phrase
+  base?.map fun base => if xCantBeZero then s!"{base} (X can't be 0)" else base
+
+/-- Short label for a kicker or multikicker `CostSpec` in a prompt title (e.g.
+`"{1}{W}"`, `"sacrifice an artifact or creature"`, or `"{X} (X can't be 0)"`). -/
+private def kickerCostLabel? (cost : CostSpec) (xCantBeZero : Bool := false) :
+    Option String :=
+  let base? :=
+    if cost.isManaOnly && !cost.isEmpty then some (toString cost.manaCost)
+    else
+      let phrase := cost.toInlinePhrase
+      if phrase.isEmpty then none else some phrase
+  base?.map fun base => if xCantBeZero then s!"{base} (X can't be 0)" else base
+
 @[noinline] private def pendingHeaderTag (g : Game) (viewer : Option PlayerId) : String :=
   match g.pending with
   | .none => ""
@@ -1807,15 +1875,21 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .disturb => "disturb (CR 702.146)"
     s!" [announce {label}, {g.playerName p}]"
   | .chooseKicker p =>
-    s!" [announce kicker (CR 702.33, {g.playerName p})]"
+    let (_, _, idx, total) := proposedKickerInfo g
+    if total > 1 && idx < total then
+      s!" [announce kicker {idx + 1} of {total} (kick or decline, CR 702.33b, {g.playerName p})]"
+    else
+      s!" [announce kicker (kick or decline, CR 702.33, {g.playerName p})]"
   | .chooseRepeatableCost p tag =>
-    let label :=
-      match tag with
-      | .multikicker => "multikicker (CR 702.33c)"
-      | .squad => "squad (CR 702.157)"
-      | .replicate => "replicate (CR 702.56)"
-      | _ => "additional cost"
-    s!" [announce {label} times ({g.playerName p})]"
+    match tag with
+    | .multikicker =>
+      s!" [announce multikicker (kick <n> or decline, CR 702.33c, {g.playerName p})]"
+    | .squad =>
+      s!" [announce squad (CR 702.157) times ({g.playerName p})]"
+    | .replicate =>
+      s!" [announce replicate (CR 702.56) times ({g.playerName p})]"
+    | _ =>
+      s!" [announce additional cost times ({g.playerName p})]"
   | .chooseGift p =>
     let opps := g.livingOpponents p
     let cmdHint :=
@@ -1981,7 +2055,7 @@ def objectChoiceCandidateLine (g : Game) (id : ObjectId) : String :=
     | .stack =>
       match g.stack.find? (fun e => e.objectId == o.id) with
       | some e => stackObjectLine g e true
-      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{giftClause g o}{sourceClause g o}"
+      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{kickerClause g o}{giftClause g o}{sourceClause g o}"
     | _ => handLine g id
 
 /-- Command hint for a pending `ResolutionChoice.chooseObjects` prompt. -/
@@ -2109,6 +2183,64 @@ def playerChoiceBlock (g : Game) : Option String :=
       some <| String.intercalate "\n" (s!"{who}: {prompt}" :: lines)
   | _ => none
 
+/-- Snapshot and prompt section for a pending kicker or multikicker announcement
+(CR 702.33 / 601.2b), showing the current kicker cost and the `kick` / `decline`
+commands. -/
+@[noinline] def kickerChoiceBlock (g : Game) : Option String :=
+  match g.pending with
+  | .chooseKicker p =>
+    let who := g.playerName p
+    let (spellName?, costInfo?, idx, total) := proposedKickerInfo g
+    let ruleTag :=
+      if total > 1 && idx < total then s!" (kicker {idx + 1} of {total}, CR 702.33b)"
+      else " (CR 702.33)"
+    let costLabel? := costInfo?.bind fun (cs, xnz) => kickerCostLabel? cs xnz
+    let title :=
+      match spellName?, costLabel? with
+      | some nm, some lbl => s!"{who} may pay the kicker cost ({lbl}) for {nm}{ruleTag}:"
+      | some nm, none => s!"{who} may kick {nm}{ruleTag}:"
+      | none, some lbl => s!"{who} may pay the kicker cost ({lbl}){ruleTag}:"
+      | none, none => s!"{who} may kick the spell{ruleTag}:"
+    let kickDesc :=
+      match costInfo?.bind (fun (cs, xnz) => kickerCostActionPhrase? cs xnz) with
+      | some d => s!"{d} to kick"
+      | none => "pay the kicker cost"
+    let declineDesc :=
+      if total > 1 then "do not pay this kicker cost (or kick none)"
+      else "do not kick (or kick none)"
+    let entries : List (String × String) := [("kick", kickDesc), ("decline", declineDesc)]
+    let width := entries.foldl (fun w (cmd, _) => Nat.max w cmd.length) 0
+    let lines := entries.map fun (cmd, desc) =>
+      let pad := String.ofList (List.replicate (width - cmd.length + 2) ' ')
+      s!"  {cmd}{pad}{desc}"
+    some <| String.intercalate "\n" (title :: lines)
+  | .chooseRepeatableCost p .multikicker =>
+    let who := g.playerName p
+    let (spellName?, cost?) := proposedMultikickerInfo g
+    let costLabel? := cost?.bind fun cs => kickerCostLabel? cs false
+    let title :=
+      match spellName?, costLabel? with
+      | some nm, some lbl =>
+        s!"{who} may pay the multikicker cost ({lbl}) any number of times for {nm} (CR 702.33c):"
+      | some nm, none =>
+        s!"{who} may pay multikicker any number of times for {nm} (CR 702.33c):"
+      | none, some lbl =>
+        s!"{who} may pay the multikicker cost ({lbl}) any number of times (CR 702.33c):"
+      | none, none =>
+        s!"{who} may pay multikicker any number of times (CR 702.33c):"
+    let kickDesc :=
+      match cost?.bind (fun cs => kickerCostActionPhrase? cs false) with
+      | some d => s!"{d} <n> times (bare kick pays once)"
+      | none => "pay multikicker <n> times (bare kick pays once)"
+    let entries : List (String × String) :=
+      [("kick <n>", kickDesc), ("decline", "do not kick (or kick 0 / kick none)")]
+    let width := entries.foldl (fun w (cmd, _) => Nat.max w cmd.length) 0
+    let lines := entries.map fun (cmd, desc) =>
+      let pad := String.ofList (List.replicate (width - cmd.length + 2) ' ')
+      s!"  {cmd}{pad}{desc}"
+    some <| String.intercalate "\n" (title :: lines)
+  | _ => none
+
 /-- Proposed spell name and `GiftKind` (including origin-zone Layer-6 grants)
 while announcing a gift (CR 702.174 / 601.2b). -/
 private def proposedGiftInfo (g : Game) : Option String × Option GiftKind :=
@@ -2205,6 +2337,10 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     match playerChoiceBlock g with
     | some block => [block]
     | none => []
+  let kickerChoice :=
+    match kickerChoiceBlock g with
+    | some block => [block]
+    | none => []
   let giftChoice :=
     match giftChoiceBlock g with
     | some block => [block]
@@ -2215,7 +2351,7 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     | none => []
   String.intercalate "\n\n"
     (header g viewer :: cost ++ assign ++ legend ++ triggerOrder ++ librarySearch ++
-      libraryPlacement ++ objectChoice ++ playerChoice ++ giftChoice ++ replacement ++
+      libraryPlacement ++ objectChoice ++ playerChoice ++ kickerChoice ++ giftChoice ++ replacement ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws, library rearrangements, and face-down exile card names that `viewer`
@@ -2444,7 +2580,7 @@ def zoneLine (g : Game) (z : Zone) (id : ObjectId) (viewer : Option PlayerId := 
     | .stack =>
       match g.stack.find? (fun e => e.objectId == o.id) with
       | some e => stackObjectLine g e true
-      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{giftClause g o}{sourceClause g o}"
+      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{kickerClause g o}{giftClause g o}{sourceClause g o}"
     | .exile =>
       if !canSeeExiledObject g o viewer then
         s!"{o.id} (face-down exiled card owned by {g.playerName o.owner})"

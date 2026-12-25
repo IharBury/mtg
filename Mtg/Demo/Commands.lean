@@ -826,7 +826,57 @@ def applyDiscard (g : Game) (p : PlayerId) (tokens : List String) : Except Strin
 
 def declineUsage : String := "usage: decline"
 def conniveUsage : String := "usage: connive"
+def kickUsage : String := "usage: kick [<n>|none]"
 def giftUsage : String := "usage: gift [name|opponent|none]"
+
+/-- Announce whether to pay a spell's kicker cost (CR 702.33a–b / 601.2b) or
+how many times to pay multikicker (CR 702.33c / 601.2b). For kicker: bare
+`kick` or `kick 1` kicks the spell; `kick none`, `kick 0`, or `decline` casts
+without paying that kicker cost. For multikicker: bare `kick` pays once,
+`kick <n>` pays `<n>` times, and `kick none`, `kick 0`, or `decline` pays 0
+times. -/
+def applyKick (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
+  if g.over then
+    throw "The game is over"
+  match g.pending with
+  | .chooseKicker caster =>
+    if !g.decidesFor p caster then
+      match g.controllingPlayerOf? caster with
+      | some ctrl =>
+        throw s!"{g.playerName ctrl} controls {g.playerName caster} and makes their choices (CR 724.5)"
+      | none =>
+        throw s!"Only {g.playerName caster} may announce kicker"
+    match commandTokens tokens with
+    | [] => g.apply p (.announceKicker true)
+    | [arg] =>
+      if arg.map Char.toLower == "none" then
+        g.apply p (.announceKicker false)
+      else
+        match arg.toNat? with
+        | some 0 => g.apply p (.announceKicker false)
+        | some 1 => g.apply p (.announceKicker true)
+        | some _ =>
+          throw "The kicker ability doesn't let you pay a kicker cost more than once (CR 702.33a)"
+        | none => throw kickUsage
+    | _ => throw kickUsage
+  | .chooseRepeatableCost caster .multikicker =>
+    if !g.decidesFor p caster then
+      match g.controllingPlayerOf? caster with
+      | some ctrl =>
+        throw s!"{g.playerName ctrl} controls {g.playerName caster} and makes their choices (CR 724.5)"
+      | none =>
+        throw s!"Only {g.playerName caster} may announce multikicker"
+    match commandTokens tokens with
+    | [] => g.apply p (.announceRepeatableCost 1)
+    | [arg] =>
+      if arg.map Char.toLower == "none" then
+        g.apply p (.announceRepeatableCost 0)
+      else
+        match arg.toNat? with
+        | some n => g.apply p (.announceRepeatableCost n)
+        | none => throw kickUsage
+    | _ => throw kickUsage
+  | _ => throw "Not time to announce kicker"
 
 /-- Announce whether to promise a gift to an opponent while casting a spell
 with gift (CR 702.174 / 601.2b). `gift <name>` promises the gift to that
@@ -873,12 +923,14 @@ def applyGift (g : Game) (p : PlayerId) (tokens : List String) : Except String G
           throw s!"No player named {arg}"
       | _ => throw giftUsage
 
-/-- Decline an optional discard, attach, cast, put, connive, gift, or choose no
-target for an “up to one” instance of the word “target” (CR 115.1c / 601.2c / 702.174). -/
+/-- Decline an optional discard, attach, cast, put, connive, kicker, gift, or
+choose no target for an “up to one” instance of the word “target”
+(CR 115.1c / 601.2c / 702.33 / 702.174). -/
 def applyDecline (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
   match commandTokens tokens with
   | [] =>
     match g.pending with
+    | .chooseKicker _ => g.apply p (.announceKicker false)
     | .chooseGift _ => g.apply p (.announceGift none)
     | _ => g.apply p .decline
   | _ => throw declineUsage
@@ -997,6 +1049,9 @@ private def applyAutopayStepwise (g : Game) (p : PlayerId) (fuel : Nat) (cmds : 
     | .chooseX _ => throw "Choose a value for X first (CR 107.3a / 601.2b)"
     | .chooseTargets _ => throw "Choose a target first (CR 601.2c)"
     | .chooseAdditionalCost _ => throw "Choose an additional cost first (CR 601.2b)"
+    | .chooseKicker _ => throw "Choose whether to kick the spell first (CR 702.33 / 601.2b)"
+    | .chooseRepeatableCost _ .multikicker =>
+      throw "Choose how many times to pay multikicker first (CR 702.33c / 601.2b)"
     | .chooseGift _ => throw "Choose whether to promise a gift first (CR 702.174 / 601.2b)"
     | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
 
@@ -1074,6 +1129,9 @@ def applyAutopaySteps (g : Game) (p : PlayerId) (fuel : Nat) (cmds : Array Strin
   | .chooseX _ => throw "Choose a value for X first (CR 107.3a / 601.2b)"
   | .chooseTargets _ => throw "Choose a target first (CR 601.2c)"
   | .chooseAdditionalCost _ => throw "Choose an additional cost first (CR 601.2b)"
+  | .chooseKicker _ => throw "Choose whether to kick the spell first (CR 702.33 / 601.2b)"
+  | .chooseRepeatableCost _ .multikicker =>
+    throw "Choose how many times to pay multikicker first (CR 702.33c / 601.2b)"
   | .chooseGift _ => throw "Choose whether to promise a gift first (CR 702.174 / 601.2b)"
   | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
 
