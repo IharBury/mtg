@@ -826,12 +826,61 @@ def applyDiscard (g : Game) (p : PlayerId) (tokens : List String) : Except Strin
 
 def declineUsage : String := "usage: decline"
 def conniveUsage : String := "usage: connive"
+def giftUsage : String := "usage: gift [name|opponent|none]"
 
-/-- Decline an optional discard, attach, cast, put-from-hand, connive, or choose no
-target for an “up to one” instance of the word “target” (CR 115.1c / 601.2c). -/
+/-- Announce whether to promise a gift to an opponent while casting a spell
+with gift (CR 702.174 / 601.2b). `gift <name>` promises the gift to that
+opponent; bare `gift` or `gift opponent` promises it when there is a single
+living opponent; `gift none` (or `decline`) declines to promise a gift. -/
+def applyGift (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
+  if g.over then
+    throw "The game is over"
+  let caster ←
+    match g.pending with
+    | .chooseGift caster => pure caster
+    | _ => throw "Not time to promise a gift"
+  if !g.decidesFor p caster then
+    match g.controllingPlayerOf? caster with
+    | some ctrl =>
+      throw s!"{g.playerName ctrl} controls {g.playerName caster} and makes their choices (CR 724.5)"
+    | none =>
+      throw s!"Only {g.playerName caster} may promise a gift"
+  let toks := commandTokens tokens
+  let opps := g.livingOpponents caster
+  let promiseSoleOpponent : Except String Game :=
+    match opps.toList with
+    | [opp] => g.apply p (.announceGift (some opp.id))
+    | [] => throw "No living opponent to promise a gift to (use decline or gift none)"
+    | _ =>
+      let names := String.intercalate " or " (opps.toList.map (·.name))
+      throw s!"Multiple opponents in game; specify which one: gift <name> ({names})"
+  match toks with
+  | [] => promiseSoleOpponent
+  | _ =>
+    let joined := String.intercalate " " toks
+    let lower := joined.map Char.toLower
+    match g.players.find? (fun pl => pl.name.map Char.toLower == lower) with
+    | some pl => g.apply p (.announceGift (some pl.id))
+    | none =>
+      match toks with
+      | [arg] =>
+        let argLower := arg.map Char.toLower
+        if argLower == "none" then
+          g.apply p (.announceGift none)
+        else if argLower == "opponent" then
+          promiseSoleOpponent
+        else
+          throw s!"No player named {arg}"
+      | _ => throw giftUsage
+
+/-- Decline an optional discard, attach, cast, put, connive, gift, or choose no
+target for an “up to one” instance of the word “target” (CR 115.1c / 601.2c / 702.174). -/
 def applyDecline (g : Game) (p : PlayerId) (tokens : List String) : Except String Game := do
   match commandTokens tokens with
-  | [] => g.apply p .decline
+  | [] =>
+    match g.pending with
+    | .chooseGift _ => g.apply p (.announceGift none)
+    | _ => g.apply p .decline
   | _ => throw declineUsage
 
 def acceptUsage : String := "usage: accept"
@@ -948,6 +997,7 @@ private def applyAutopayStepwise (g : Game) (p : PlayerId) (fuel : Nat) (cmds : 
     | .chooseX _ => throw "Choose a value for X first (CR 107.3a / 601.2b)"
     | .chooseTargets _ => throw "Choose a target first (CR 601.2c)"
     | .chooseAdditionalCost _ => throw "Choose an additional cost first (CR 601.2b)"
+    | .chooseGift _ => throw "Choose whether to promise a gift first (CR 702.174 / 601.2b)"
     | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
 
 /-- Activate mana abilities chosen by `ManaSolver.planManaPayment` in a single
@@ -1024,6 +1074,7 @@ def applyAutopaySteps (g : Game) (p : PlayerId) (fuel : Nat) (cmds : Array Strin
   | .chooseX _ => throw "Choose a value for X first (CR 107.3a / 601.2b)"
   | .chooseTargets _ => throw "Choose a target first (CR 601.2c)"
   | .chooseAdditionalCost _ => throw "Choose an additional cost first (CR 601.2b)"
+  | .chooseGift _ => throw "Choose whether to promise a gift first (CR 702.174 / 601.2b)"
   | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
 
 /-- Tap necessary mana sources (noncreatures first; colorless if usable) and
