@@ -325,6 +325,7 @@ inductive WorkStep where
       (skipUnattachIds : Array ObjectId := #[])
       (coEnteringIds : Array ObjectId := #[])
       (etbResume? : Option (EtbLoopState × Array ReplacementId) := none)
+      (attachedToPlayer : Option PlayerId := none)
   | moveSimultaneousToGraveyard (ids : Array ObjectId)
       (preBattlefield : Option (Array GameObject))
       (cause : Option EventCause)
@@ -623,12 +624,20 @@ inductive WorkStep where
       (gainedKeywords : Array CounterKind)
       (cause : EventCause)
       (resumeStep : WorkStep)
+  /-- CR 702.65a–b / CR 701.12a: Complete the outgoing half of an Aura swap after an incoming
+  CR 616.1 ETB replacement pause finishes, returning `srcId` to `ctrl`'s hand and delivering
+  `{ succeeded := true }` only if `handCardId` actually entered the battlefield. -/
+  | finishAuraSwap (ctrl : PlayerId) (srcId handCardId : ObjectId)
+      (srcName handName : String) (cause : EventCause)
+  /-- CR 702.65a: Complete logging and interpreter `StepOutcome` delivery after a paused
+  outgoing Aura swap leave-battlefield replacement finishes. -/
+  | finishAuraSwapOutgoing (ctrl : PlayerId) (srcName handName : String)
 deriving Inhabited, BEq
 
 /-- Replace the saved `etbResume?` state on a paused entering `WorkStep`. -/
 def WorkStep.withEtbResume (etbResume? : Option (EtbLoopState × Array ReplacementId)) : WorkStep → WorkStep
-  | .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co _ =>
-    .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co etbResume?
+  | .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co _ atp =>
+    .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co etbResume? atp
   | .createToken ctrl card tapped atk atkTgt afb extra rec c cnt atp ath emb _ =>
     .createToken ctrl card tapped atk atkTgt afb extra rec c cnt atp ath emb etbResume?
   | .conjureCards owner cards dz ec tapped extra ath atp c _ =>
@@ -637,7 +646,7 @@ def WorkStep.withEtbResume (etbResume? : Option (EtbLoopState × Array Replaceme
 
 /-- Extract the saved `etbResume?` state from a paused entering `WorkStep`. -/
 def WorkStep.etbResume? : WorkStep → Option (EtbLoopState × Array ReplacementId)
-  | .move _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r => r
+  | .move _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r _ => r
   | .createToken _ _ _ _ _ _ _ _ _ _ _ _ _ r => r
   | .conjureCards _ _ _ _ _ _ _ _ _ r => r
   | _ => none

@@ -83,6 +83,9 @@ open Mtg.Engine.OracleNorm
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         return some (.life (.exchangePlayers .you who), true, ctx1)
     if let some rest := sl.dropPrefixLow? "exchange " then
+      if let some objStr := dropSuffixCI? rest " with an aura card in your hand" then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          return some (.permanent (.swapAuraWithHand obj), true, ctx1)
       if let some (lifePart, toughPart) := splitFirstUnquotedCI? rest " life total with " then
         if let some objStr := (dropSuffixCI? toughPart "'s toughness").orElse (fun _ => dropSuffixCI? toughPart " toughness") then
           match parsePossessivePlayerWithCtx ctx lifePart with

@@ -194,6 +194,8 @@ def deliverModeChoice (g : Game) (idx : Nat) : Game :=
       some (.afterLilianaChoosePile victim p1 p2 cause (some idx))
     | .ext (.changeRoomDoorChoice opts cause _) =>
       some (.ext (.changeRoomDoorChoice opts cause (some idx)))
+    | .ext (.auraSwapAttachAny srcId handCardId objHosts plHosts cause _) =>
+      some (.ext (.auraSwapAttachAny srcId handCardId objHosts plHosts cause (some idx)))
     | _ => none
 
 /-- Deliver a resolved random index (`RandomRequest.chooseIndex`) to the topmost `TaskFrame.interp`
@@ -384,6 +386,15 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
           match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
           | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
           | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.ext (.auraSwapAttachPlayer srcId handCardId cause none)) =>
+        match ov.players[0]? with
+        | some picked =>
+          let st' := { st with stack := st.stack.pop.push (.ext (.auraSwapAttachPlayer srcId handCardId cause (some picked))) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
       | _ =>
         match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
         | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
@@ -434,7 +445,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.enterAsEnchantStep ..))
       | some (.ext (.optionalSplitDestChoice ..))
       | some (.ext (.chooseSplitPileChooser ..))
-      | some (.ext (.gainControlChosenPlayer ..)) => true
+      | some (.ext (.gainControlChosenPlayer ..))
+      | some (.ext (.auraSwapAttachPlayer ..))
+      | some (.ext (.auraSwapAttachAny ..)) => true
       | some (.ext (.collectEvidenceXStep _ _ onNo _ _ _)) => onNo != .noop
       | some (.willOfTheCouncilVote ..) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
@@ -538,7 +551,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause (some false))) }
       | some (.ext (.chooseSplitPileChooser ..))
-      | some (.ext (.gainControlChosenPlayer ..)) =>
+      | some (.ext (.gainControlChosenPlayer ..))
+      | some (.ext (.auraSwapAttachPlayer ..))
+      | some (.ext (.auraSwapAttachAny ..)) =>
         g.updateTopInterp { st with stack := st.stack.pop }
       | some (.ext (.collectEvidenceXStep payer onYes onNo cause cx _)) =>
         let nextFrame :=

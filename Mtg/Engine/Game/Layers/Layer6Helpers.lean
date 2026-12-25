@@ -102,6 +102,10 @@ def layer6KwFieldsHasExtraKeyword (g : Game) (x : GameObject)
     kw.any (fun | .fortify _ => true | _ => false) ||
       (retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isFortify)) ||
       activated.any (·.isFortify)
+  | .param .auraSwap =>
+    kw.any (fun | .auraSwap _ => true | _ => false) ||
+      (retainsBase && !isFaceDownMasked x && (g.baseCard x).activatedAbilities.any (·.isAuraSwap)) ||
+      activated.any (·.isAuraSwap)
   | _ => false
 
 def layer6StateHasExtraKeyword (g : Game) (x : GameObject) (st : Layer6State)

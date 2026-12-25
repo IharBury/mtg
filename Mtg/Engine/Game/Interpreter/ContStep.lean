@@ -628,6 +628,35 @@ namespace Game
     let (g1, cs) := stepOnePerPlayerKeepDestroyRest g (interpEnv g ctx) ctx chooser remainingPlayers allPoolIds kept' filter? cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .auraSwapPick srcId cause =>
+    match ids[0]? with
+    | none =>
+      let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
+      g := g1; stack := st'
+    | some handCardId =>
+      let (g1, cs, doneOk?) := g.beginAuraSwapAttachStep ctx.controller srcId handCardId cause
+      g := g1
+      if !cs.isEmpty then
+        stack := stack ++ cs
+      else
+        match doneOk? with
+        | some ok =>
+          let (g2, st') := deliverStepOutcomeOverride g stack { succeeded := ok }
+          g := g2; stack := st'
+        | none => pure ()
+  | .auraSwapAttachObj srcId handCardId cause =>
+    match ids[0]? with
+    | none =>
+      let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
+      g := g1; stack := st'
+    | some hostId =>
+      let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId (some hostId) none cause
+      match doneOk? with
+      | some ok =>
+        let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+        g := g2; stack := st'
+      | none =>
+        g := g1
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -3445,6 +3474,46 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       let (g2, st') := deliverStepOutcomeOverride g1 stack
         { objects := live.map (·.id), players := priorCtrls, succeeded := !live.isEmpty }
       (g2, { ctx, queue, pc, stack := st' })
+  | .auraSwapAttachPlayer srcId handCardId cause chosen? =>
+    match chosen? with
+    | none =>
+      let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
+      (g1, { ctx, queue, pc, stack := st' })
+    | some hostP =>
+      let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId none (some hostP) cause
+      match doneOk? with
+      | some ok =>
+        let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+        (g2, { ctx, queue, pc, stack := st' })
+      | none =>
+        (g1, { ctx, queue, pc, stack })
+  | .auraSwapAttachAny srcId handCardId objHosts plHosts cause chosenIdx? =>
+    match chosenIdx? with
+    | none =>
+      let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
+      (g1, { ctx, queue, pc, stack := st' })
+    | some idx =>
+      if hObj : idx < objHosts.size then
+        let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId (some objHosts[idx]) none cause
+        match doneOk? with
+        | some ok =>
+          let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+          (g2, { ctx, queue, pc, stack := st' })
+        | none =>
+          (g1, { ctx, queue, pc, stack })
+      else
+        let pIdx := idx - objHosts.size
+        if hPl : pIdx < plHosts.size then
+          let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId none (some plHosts[pIdx]) cause
+          match doneOk? with
+          | some ok =>
+            let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+            (g2, { ctx, queue, pc, stack := st' })
+          | none =>
+            (g1, { ctx, queue, pc, stack })
+        else
+          let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
+          (g1, { ctx, queue, pc, stack := st' })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

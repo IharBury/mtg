@@ -1169,6 +1169,7 @@ inductive ParamKeywordTag where
   | cleave
   | recover
   | fortify
+  | auraSwap
   | mutate
   | craft
   | counted (kind : CountedKeyword)
@@ -1254,6 +1255,7 @@ def oracleName : ParamKeywordTag → String
   | .cleave => "cleave"
   | .recover => "recover"
   | .fortify => "fortify"
+  | .auraSwap => "aura swap"
   | .mutate => "mutate"
   | .craft => "craft"
   | .counted k => k.oracleName
@@ -1337,6 +1339,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "cleave" => some .cleave
   | "recover" => some .recover
   | "fortify" => some .fortify
+  | "aura swap" => some .auraSwap
   | "mutate" => some .mutate
   | "craft" => some .craft
   | _ =>

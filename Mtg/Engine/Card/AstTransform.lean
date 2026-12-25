@@ -274,6 +274,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .cleave c => .cleave (tr.mapCostSpec c)
   | .recover c => .recover (tr.mapCostSpec c)
   | .fortify c => .fortify (tr.mapCostSpec c)
+  | .auraSwap c => .auraSwap (tr.mapCostSpec c)
   | .mutate c => .mutate (tr.mapCostSpec c)
   | .craft mat cnt c go =>
     .craft (tr.expr.mapObjectPred mat) (tr.mapCostCountSpec cnt) (tr.mapCostSpec c) go
@@ -476,6 +477,7 @@ def mapTriggerPattern (tr : AstTransform) : TriggerPattern → TriggerPattern
 def mapActivationMechanicTag (tr : AstTransform) : ActivationMechanicTag → ActivationMechanicTag
   | .equip pred? => .equip (pred?.map tr.expr.mapObjectPred)
   | .fortify => .fortify
+  | .auraSwap => .auraSwap
   | .cycling sub? => .cycling sub?
   | .boast => .boast
   | .powerUp => .powerUp
@@ -970,6 +972,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .becomeBlockedBy a b => .becomeBlockedBy (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b)
   | .hostAtRealm c r => .hostAtRealm (tr.expr.mapObjectExpr c) (tr.expr.mapObjectExpr r)
   | .swapEquipmentWithHand e => .swapEquipmentWithHand (tr.expr.mapObjectExpr e)
+  | .swapAuraWithHand a => .swapAuraWithHand (tr.expr.mapObjectExpr a)
   | .spellEntersWithCounters s cs cnt? =>
     .spellEntersWithCounters (tr.expr.mapObjectExpr s) cs (cnt?.map tr.expr.mapValueExpr)
   | .changeRoomDoor o m => .changeRoomDoor (tr.expr.mapObjectExpr o) m

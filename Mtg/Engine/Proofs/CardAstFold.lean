@@ -215,7 +215,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
   | transfigure c | transmute c | eternalize c | embalm c
-  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c | reconfigure c | plot c | recover c | fortify c | mutate c =>
+  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c | reconfigure c | plot c | recover c | fortify c | auraSwap c | mutate c =>
     exact foldCostSpec_rel h _ c
   | emerge c q? =>
     apply step_if h.expr.trans _ (foldCostSpec_rel h _ c)
@@ -437,7 +437,7 @@ theorem foldActivationMechanicTag_rel {α : Type} {f : AstFold α} {R : α → �
     R acc (f.foldActivationMechanicTag acc t) := by
   cases t with
   | equip pred? => exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) acc pred?
-  | fortify | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
+  | fortify | auraSwap | cycling _ | boast | powerUp | exhaust | crew _ | saddle _ | station | loyalty | outlast
   | ninjutsu | commanderNinjutsu | reinforce _ | transfigure | transmute | scavenge
   | levelUp | shackle | host | equipmentSwap | libraryNinjutsu | forecast | craft
   | reconfigureAttach | reconfigureUnattach =>
@@ -915,7 +915,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | removeCountersFromTarget _ _ cnt => exact foldExprCountRange_rel h acc cnt
   | pairSoulbond subj? =>
     exact f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) acc subj?
-  | indicate o | writeTypeToBuddyList o | swapEquipmentWithHand o
+  | indicate o | writeTypeToBuddyList o | swapEquipmentWithHand o | swapAuraWithHand o
   | changeRoomDoor o _ | revealAndMayTurnFaceUp o _ | moveAuraToAnotherSameController o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
   | spellEntersWithCounters o _ cnt? =>

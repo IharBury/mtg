@@ -404,6 +404,9 @@ inductive KeywordAbility where
   /-- Fortify `[cost]` (CR 702.67a): `"[Cost]: Attach this Fortification to target land you control.
   Activate only as a sorcery."` -/
   | fortify (cost : CostSpec)
+  /-- Aura swap `[cost]` (CR 702.65a–b): `"[Cost]: You may exchange this permanent with an Aura card
+  in your hand."` If either half of the exchange can't be completed, the ability has no effect. -/
+  | auraSwap (cost : CostSpec)
   /-- Mutate `[cost]` (CR 702.140a): alternative casting cost targeting a non-Human creature you own;
   on resolution, merges over or under that permanent (CR 731). -/
   | mutate (cost : CostSpec)
@@ -622,6 +625,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .cleave _, .param .cleave => true
   | .recover _, .param .recover => true
   | .fortify _, .param .fortify => true
+  | .auraSwap _, .param .auraSwap => true
   | .mutate _, .param .mutate => true
   | .craft _ _ _ _, .param .craft => true
   | .playtest kw, .param (.playtest t) => kw.tag == t
@@ -755,6 +759,7 @@ def displayOrder : KeywordAbility → Nat
   | .fortify _ => 182
   | .mutate _ => 183
   | .craft _ _ _ _ => 184
+  | .auraSwap _ => 185
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -1174,6 +1179,19 @@ def fortifyCosts (ks : Array KeywordAbility) : Array CostSpec :=
 def hasFortify (ks : Array KeywordAbility) : Bool :=
   ks.any isFortify
 
+/-- True when `k` is an Aura swap keyword ability (CR 702.65a). -/
+def isAuraSwap : KeywordAbility → Bool
+  | .auraSwap _ => true
+  | _ => false
+
+/-- All Aura swap `CostSpec`s in `ks` (CR 702.65a). -/
+def auraSwapCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .auraSwap c => some c | _ => none
+
+/-- True when `ks` contains any Aura swap keyword ability (CR 702.65a). -/
+def hasAuraSwap (ks : Array KeywordAbility) : Bool :=
+  ks.any isAuraSwap
+
 /-- Total printed/granted prowess instances in `ks` (CR 702.108b). -/
 def prowessCount (ks : Array KeywordAbility) : Nat :=
   countSimple ks .prowess
@@ -1308,6 +1326,7 @@ def prowl (cost : CostSpec) : KeywordAbility := .prowl cost
 def cleave (cost : CostSpec) : KeywordAbility := .cleave cost
 def recover (cost : CostSpec) : KeywordAbility := .recover cost
 def fortify (cost : CostSpec) : KeywordAbility := .fortify cost
+def auraSwap (cost : CostSpec) : KeywordAbility := .auraSwap cost
 def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : KeywordAbility :=
   .emerge cost fromQuality?
 def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=

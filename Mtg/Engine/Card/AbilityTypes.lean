@@ -39,6 +39,8 @@ inductive ActivationMechanicTag where
   | equip (filter? : Option ObjectPred := none)
   /-- Fortify (CR 702.67): attach this Fortification to target land you control as a sorcery. -/
   | fortify
+  /-- Aura swap (CR 702.65a): exchange this permanent with an Aura card in your hand. -/
+  | auraSwap
   /-- Cycling / typecycling (CR 702.29). -/
   | cycling (subtype? : Option String := none)
   /-- Boast (CR 702.142a). -/
@@ -1407,6 +1409,10 @@ inductive PermanentOp where
   | hostAtRealm (creature : ObjectExpr) (realm : ObjectExpr)
   /-- MB2 Arcanum Things: exchange `equip` with an Equipment card in controller's hand, preserving attachment. -/
   | swapEquipmentWithHand (equip : ObjectExpr)
+  /-- CR 702.65a–b (Aura swap): optionally exchange `aura` on the battlefield with an Aura card in
+  controller's hand, preserving attachment (CR 701.12e) or choosing a legal host if unattached
+  (CR 303.4f). Has no effect if either half of the exchange can't be completed. -/
+  | swapAuraWithHand (aura : ObjectExpr)
   /-- Cause spell `spell` to enter the battlefield with additional `counters` (1 of each when
   `count? := none`, or `n` of each when `count? := some n`; e.g. Tenacious Pup, Communal Brewing). -/
   | spellEntersWithCounters (spell : ObjectExpr) (counters : Array CounterKind)

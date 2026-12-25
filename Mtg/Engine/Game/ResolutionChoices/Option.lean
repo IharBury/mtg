@@ -38,7 +38,8 @@ namespace Game
         match st.stack.back? with
         | some (.chooseBranch ..) | some (.afterLibraryTopBottom ..)
         | some (.councilsDilemmaVote ..) | some (.afterFaceDownFaceUpPileChoice ..)
-        | some (.afterLilianaChoosePile ..) | some (.ext (.changeRoomDoorChoice ..)) => true
+        | some (.afterLilianaChoosePile ..) | some (.ext (.changeRoomDoorChoice ..))
+        | some (.ext (.auraSwapAttachAny ..)) => true
         | _ => false
       if hasBranch then
         return (g.deliverModeChoice idx).finishResolutionChoice
