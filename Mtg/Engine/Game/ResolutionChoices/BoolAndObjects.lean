@@ -799,7 +799,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     else g
   | none => g
 
-@[noinline] private def answerChooseObjectsGeneralDecline (g : Game) (p : PlayerId)
+@[noinline] def answerChooseObjectsGeneralDecline (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (canDecline : Bool) (effMin : Nat) : Except String Game := do
   if !canDecline && effMin > 0 then
     match spec.action with
@@ -1053,7 +1053,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
     return g.finishResolutionChoice
 
-@[noinline] private def validateGeneralObjectPick (g : Game) (p : PlayerId)
+@[noinline] def validateGeneralObjectPick (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
     (maxTotalManaValue? : Option Nat) (maxTotalPower? : Option Int) (ids : Array ObjectId) : Except String Unit := do
   if ids.toList.eraseDups.length != ids.size then
@@ -1376,7 +1376,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return g.advanceProposalWindow .afterAdditionalCost
   | _ => return g.finishResolutionChoice
 
-@[noinline] private def answerChooseObjectsGeneralPick (g : Game) (p : PlayerId)
+@[noinline] def answerChooseObjectsGeneralPick (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (effMin maxCount : Nat) (distinctNames : Bool)
     (maxTotalManaValue? : Option Nat) (maxTotalPower? : Option Int) (ids : Array ObjectId) : Except String Game := do
   validateGeneralObjectPick g p spec effMin maxCount distinctNames maxTotalManaValue? maxTotalPower? ids
