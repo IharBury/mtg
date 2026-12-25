@@ -141,15 +141,23 @@ def stackCreatureStats (g : Game) (o : GameObject) : String :=
     s!" {g.typeLine o} {pw}/{tgh}"
   else ""
 
-/-- One object on the stack, including announced targets (CR 115 / 601.2c).
-A creature spell also prints its types and P/T. `withId` prefixes the object
-id, matching zone listings and `state`. -/
+/-- Promised gift recipient of a stack spell (CR 702.174a), if any. -/
+def giftClause (g : Game) (o : GameObject) : String :=
+  if o.triggeredAbility.isSome || o.abilityEffect.isSome then ""
+  else
+    match g.giftPromisedTo? o.id with
+    | some opp => s!" *gift promised to {g.playerName opp}*"
+    | none => ""
+
+/-- One object on the stack, including announced targets (CR 115 / 601.2c) and
+any promised gift (CR 702.174a). A creature spell also prints its types and P/T.
+`withId` prefixes the object id, matching zone listings and `state`. -/
 def stackObjectLine (g : Game) (e : StackEntry) (withId : Bool := true) : String :=
   match g.findObject? e.objectId with
   | none => if withId then s!"{e.objectId} (missing)" else "(missing)"
   | some o =>
     let id := if withId then s!"{o.id} " else ""
-    s!"{id}{g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{targetClause g e}{sourceClause g o} (controlled by {g.playerName e.controller})"
+    s!"{id}{g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{giftClause g o}{targetClause g e}{sourceClause g o} (controlled by {g.playerName e.controller})"
 
 /-- Like `faceExtras`, but includes keywords and evasion granted by other permanents
 or continuous effects. -/
@@ -1809,7 +1817,13 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | _ => "additional cost"
     s!" [announce {label} times ({g.playerName p})]"
   | .chooseGift p =>
-    s!" [announce gift (CR 702.174, {g.playerName p})]"
+    let opps := g.livingOpponents p
+    let cmdHint :=
+      if opps.isEmpty then "decline"
+      else
+        let giftOpts := String.intercalate ", " (opps.toList.map fun opp => s!"gift {opp.name}")
+        s!"{giftOpts}, or decline"
+    s!" [announce gift ({cmdHint}, CR 702.174, {g.playerName p})]"
   | .chooseTeamwork p =>
     s!" [announce teamwork (CR 702.194, {g.playerName p})]"
   | .chooseProliferate p n =>
@@ -1967,7 +1981,7 @@ def objectChoiceCandidateLine (g : Game) (id : ObjectId) : String :=
     | .stack =>
       match g.stack.find? (fun e => e.objectId == o.id) with
       | some e => stackObjectLine g e true
-      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{sourceClause g o}"
+      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{giftClause g o}{sourceClause g o}"
     | _ => handLine g id
 
 /-- Command hint for a pending `ResolutionChoice.chooseObjects` prompt. -/
@@ -2095,6 +2109,58 @@ def playerChoiceBlock (g : Game) : Option String :=
       some <| String.intercalate "\n" (s!"{who}: {prompt}" :: lines)
   | _ => none
 
+/-- Proposed spell name and `GiftKind` (including origin-zone Layer-6 grants)
+while announcing a gift (CR 702.174 / 601.2b). -/
+private def proposedGiftInfo (g : Game) : Option String × Option GiftKind :=
+  match g.proposedSpell with
+  | none => (none, none)
+  | some prop =>
+    let face :=
+      match g.findObject? prop.spellId with
+      | some o => { g.baseCard o with keywords := g.proposedSpellKeywords prop o }
+      | none => g.baseCard prop.original
+    (some face.name, face.giftKind?)
+
+/-- Snapshot and prompt section for a pending gift announcement
+(CR 702.174 / 601.2b), listing each living opponent who may be promised the
+gift (`gift <name>`) and `decline` / `gift none`. -/
+@[noinline] def giftChoiceBlock (g : Game) : Option String :=
+  match g.pending with
+  | .chooseGift p =>
+    let who := g.playerName p
+    let (spellName?, giftKind?) := proposedGiftInfo g
+    let giftItem := (giftKind?.map GiftKind.oraclePhrase).getD "a gift"
+    let what :=
+      match giftKind? with
+      | some k => s!"{k.oraclePhrase} as a gift"
+      | none => "a gift"
+    let title :=
+      match spellName? with
+      | some nm => s!"{who} may promise an opponent {what} for {nm} (CR 702.174):"
+      | none => s!"{who} may promise an opponent {what} (CR 702.174):"
+    let opps := g.livingOpponents p
+    let hasPlayerNamed (key : String) : Bool :=
+      g.players.any (fun pl => pl.name.map Char.toLower == key)
+    let declineDesc :=
+      if hasPlayerNamed "none" then "do not promise a gift"
+      else "do not promise a gift (or gift none)"
+    let entries : List (String × String) :=
+      (match opps.toList with
+       | [opp] =>
+         let aliases :=
+           if hasPlayerNamed "opponent" then " (or gift)"
+           else " (or gift / gift opponent)"
+         [(s!"gift {opp.name}", s!"promise {giftItem} to {opp.name}{aliases}")]
+       | list =>
+         list.map fun opp => (s!"gift {opp.name}", s!"promise {giftItem} to {opp.name}")) ++
+      [("decline", declineDesc)]
+    let width := entries.foldl (fun w (cmd, _) => Nat.max w cmd.length) 0
+    let lines := entries.map fun (cmd, desc) =>
+      let pad := String.ofList (List.replicate (width - cmd.length + 2) ' ')
+      s!"  {cmd}{pad}{desc}"
+    some <| String.intercalate "\n" (title :: lines)
+  | _ => none
+
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
   let exiled := g.zoneObjects .exile
@@ -2139,13 +2205,17 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     match playerChoiceBlock g with
     | some block => [block]
     | none => []
+  let giftChoice :=
+    match giftChoiceBlock g with
+    | some block => [block]
+    | none => []
   let replacement :=
     match replacementChoiceBlock g with
     | some block => [block]
     | none => []
   String.intercalate "\n\n"
     (header g viewer :: cost ++ assign ++ legend ++ triggerOrder ++ librarySearch ++
-      libraryPlacement ++ objectChoice ++ playerChoice ++ replacement ++
+      libraryPlacement ++ objectChoice ++ playerChoice ++ giftChoice ++ replacement ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws, library rearrangements, and face-down exile card names that `viewer`
@@ -2374,7 +2444,7 @@ def zoneLine (g : Game) (z : Zone) (id : ObjectId) (viewer : Option PlayerId := 
     | .stack =>
       match g.stack.find? (fun e => e.objectId == o.id) with
       | some e => stackObjectLine g e true
-      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{sourceClause g o}"
+      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{giftClause g o}{sourceClause g o}"
     | .exile =>
       if !canSeeExiledObject g o viewer then
         s!"{o.id} (face-down exiled card owned by {g.playerName o.owner})"

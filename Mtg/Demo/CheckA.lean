@@ -3,6 +3,7 @@ import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Engine.Tests.Builders
 import Mtg.Demo.Render
 import Mtg.Demo.Shortcuts
+import Mtg.Engine.Catalog.Bloomburrow
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Tests.SharedFixtures
@@ -4705,6 +4706,251 @@ def fatesealIdNamed (name : String) : String :=
       Tests.mentions block "accept" &&
       Tests.mentions block "decline" &&
       acceptOk && declineOk
+
+-- Help lists the `gift` command and notes `decline` works for gift.
+#guard ((helpInteractive false).splitOn "gift [name|opponent|none]").length > 1
+#guard ((helpInteractive false).splitOn "CR 702.174").length > 1
+#guard ((helpInteractive false).splitOn "connive, gift, library search").length > 1
+
+-- Interactive gift announcement (CR 702.174): 2-player `gift <name>`, `gift`,
+-- `gift opponent`, `decline`, `gift none`, `applyLoggedAction`, `autopay` guard,
+-- full resolution of Bilbo's Gambit, 3-player disambiguation, departed opponents,
+-- teammates, CR 724.5 player control, multi-word names, and `"None"` / `"Opponent"` names.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let (g0, bolt) := Tests.afterDraw.allocObject lightningBolt p1 .stack (some p1)
+  let g0 := g0.putStackEntry p1 bolt.id
+  let g0 := Tests.withWhiteMana (Tests.addToHand g0 bilboSGambit p0) p0 2
+  let gambit := Tests.handCardNamed g0 p0 "Bilbo's Gambit"
+  let notTimeErr :=
+    match applyInteractiveAsActor g0 "gift" ["Nissa"] with
+    | .error msg => msg == "Not time to promise a gift"
+    | .ok _ => false
+  let twoPlayerOk :=
+    match applyInteractiveAsActor g0 "cast" [toString gambit.id] with
+    | .error _ => false
+    | .ok gPrompt =>
+      let spellId := (gPrompt.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let autopayBlocked :=
+        match applyAutopayAsActor gPrompt [] with
+        | .error msg => Tests.mentions msg "promise a gift first"
+        | .ok _ => false
+      let selfErr :=
+        match applyInteractiveAsActor gPrompt "gift" ["Chandra"] with
+        | .error msg => msg == "You must promise the gift to an opponent"
+        | .ok _ => false
+      let unknownErr :=
+        match applyInteractiveAsActor gPrompt "gift" ["Nobody"] with
+        | .error msg => msg == "No player named Nobody"
+        | .ok _ => false
+      let usageErr :=
+        match applyInteractiveAsActor gPrompt "gift" ["Nissa", "extra"] with
+        | .error msg => msg == giftUsage
+        | .ok _ => false
+      let wrongActorErr :=
+        match applyInteractiveAction gPrompt p1 "gift" ["Nissa"] with
+        | .error msg => msg == "Only Chandra may promise a gift"
+        | .ok _ => false
+      let declineUsageErr :=
+        match applyInteractiveAsActor gPrompt "decline" ["extra"] with
+        | .error msg => msg == declineUsage
+        | .ok _ => false
+      let byNameOk :=
+        match applyLoggedAction gPrompt "gift" ["nissa"] "gift nissa" with
+        | .ok (gGifted, cmds) =>
+          cmds == #["gift nissa"] &&
+            gGifted.giftPromisedTo? spellId == some p1 &&
+            gGifted.pending == .chooseTargets p0 &&
+            match applyInteractiveAsActor gGifted "target" [toString bolt.id] with
+            | .ok gTgt =>
+              match applyInteractiveAsActor gTgt "pay" [] with
+              | .ok gPaid =>
+                let gRes := Tests.Idle.settle gPaid 40
+                gRes.battlefield.any (fun o => o.name == "Treasure" && gRes.controlledBy o p1) &&
+                  (gRes.handObjects p1).any (·.name == "Lightning Bolt")
+              | .error _ => false
+            | .error _ => false
+        | .error _ => false
+      let bareGiftOk :=
+        match applyInteractiveAsActor gPrompt "gift" [] with
+        | .ok gG => gG.giftPromisedTo? spellId == some p1 && gG.pending == .chooseTargets p0
+        | .error _ => false
+      let oppKeywordOk :=
+        match applyInteractiveAsActor gPrompt "gift" ["opponent"] with
+        | .ok gG => gG.giftPromisedTo? spellId == some p1 && gG.pending == .chooseTargets p0
+        | .error _ => false
+      let declineOk :=
+        match applyLoggedAction gPrompt "decline" [] "decline" with
+        | .ok (gDecl, cmds) =>
+          cmds == #["decline"] &&
+            (gDecl.giftPromisedTo? spellId).isNone &&
+            gDecl.pending == .chooseTargets p0 &&
+            match applyInteractiveAsActor gDecl "target" [toString bolt.id] with
+            | .ok gTgt =>
+              match applyInteractiveAsActor gTgt "pay" [] with
+              | .ok gPaid =>
+                let gRes := Tests.Idle.settle gPaid 40
+                !gRes.battlefield.any (fun o => o.name == "Treasure") &&
+                  (gRes.handObjects p1).any (·.name == "Lightning Bolt")
+              | .error _ => false
+            | .error _ => false
+        | .error _ => false
+      let giftNoneOk :=
+        match applyLoggedAction gPrompt "gift" ["none"] "gift none" with
+        | .ok (gDecl, cmds) =>
+          cmds == #["gift none"] &&
+            (gDecl.giftPromisedTo? spellId).isNone &&
+            gDecl.pending == .chooseTargets p0
+        | .error _ => false
+      gPrompt.pending == .chooseGift p0 &&
+        autopayBlocked && selfErr && unknownErr && usageErr && wrongActorErr && declineUsageErr &&
+        byNameOk && bareGiftOk && oppKeywordOk && declineOk && giftNoneOk
+  -- 3-player game (Alice, Bob, Charlie) with Into the Flood Maw targeting Charlie's Sol Ring.
+  let g3Base := Tests.emptyHand (Tests.emptyHand (Tests.emptyHand (skipTo Tests.miniThreePlayer .precombatMain 60) p0) p1) p2
+  let g3 := Tests.addPermanent (Tests.withBlueMana (Tests.addToHand g3Base intoTheFloodMaw p0) p0 1) solRing p2 p2
+  let ifm := Tests.handCardNamed g3 p0 "Into the Flood Maw"
+  let ring := Tests.namedPermanent g3 "Sol Ring"
+  let threePlayerOk :=
+    match applyInteractiveAsActor g3 "cast" [toString ifm.id] with
+    | .error _ => false
+    | .ok g3Prompt =>
+      let spellId := (g3Prompt.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let bareAmbig :=
+        match applyInteractiveAsActor g3Prompt "gift" [] with
+        | .error msg => Tests.mentions msg "Multiple opponents" && Tests.mentions msg "Bob or Charlie"
+        | .ok _ => false
+      let oppAmbig :=
+        match applyInteractiveAsActor g3Prompt "gift" ["opponent"] with
+        | .error msg => Tests.mentions msg "Multiple opponents" && Tests.mentions msg "Bob or Charlie"
+        | .ok _ => false
+      let giftBobOk :=
+        match applyInteractiveAsActor g3Prompt "gift" ["Bob"] with
+        | .ok gB =>
+          gB.giftPromisedTo? spellId == some p1 &&
+            match applyInteractiveAsActor gB "target" [toString ring.id] with
+            | .ok gT =>
+              match applyInteractiveAsActor gT "pay" [] with
+              | .ok gP =>
+                let gRes := Tests.Idle.settle gP 60
+                gRes.battlefield.any (fun o => gRes.hasSubtype o .fish && o.status.tapped && gRes.controlledBy o p1) &&
+                  (gRes.handObjects p2).any (·.name == "Sol Ring")
+              | .error _ => false
+            | .error _ => false
+        | .error _ => false
+      let giftCharlieOk :=
+        match applyInteractiveAsActor g3Prompt "gift" ["Charlie"] with
+        | .ok gC => gC.giftPromisedTo? spellId == some p2
+        | .error _ => false
+      let g3BobLeft := g3Prompt.concede p1
+      let departedErr :=
+        match applyInteractiveAsActor g3BobLeft "gift" ["Bob"] with
+        | .error msg => msg == "You must promise the gift to an opponent"
+        | .ok _ => false
+      let afterLeaveSoleOk :=
+        (match applyInteractiveAsActor g3BobLeft "gift" [] with
+         | .ok gC => gC.giftPromisedTo? spellId == some p2
+         | .error _ => false) &&
+        (match applyInteractiveAsActor g3BobLeft "gift" ["opponent"] with
+         | .ok gC => gC.giftPromisedTo? spellId == some p2
+         | .error _ => false)
+      bareAmbig && oppAmbig && giftBobOk && giftCharlieOk &&
+        departedErr && afterLeaveSoleOk
+  -- Two-Headed Giant (CR 810): Chandra & Nissa vs Liliana & Jace.
+  let twoHgOk :=
+    let g2hgBase := Tests.emptyHand (Tests.emptyHand (Tests.emptyHand (Tests.emptyHand
+      (skipTo Tests.miniTwoHeadedGiant .precombatMain 80) p0) p1) p2) ⟨3⟩
+    let g2hg := Tests.addPermanent (Tests.withBlueMana (Tests.addToHand g2hgBase intoTheFloodMaw p0) p0 1) solRing p2 p2
+    let ifm2 := Tests.handCardNamed g2hg p0 "Into the Flood Maw"
+    match applyInteractiveAsActor g2hg "cast" [toString ifm2.id] with
+    | .error _ => false
+    | .ok gTeam =>
+      let spellId := (gTeam.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let teammateErr :=
+        match applyInteractiveAsActor gTeam "gift" ["Nissa"] with
+        | .error msg => msg == "You must promise the gift to an opponent"
+        | .ok _ => false
+      let teamAmbig :=
+        match applyInteractiveAsActor gTeam "gift" [] with
+        | .error msg => Tests.mentions msg "Multiple opponents" && Tests.mentions msg "Liliana or Jace"
+        | .ok _ => false
+      let giftOppOk :=
+        match applyInteractiveAsActor gTeam "gift" ["Liliana"] with
+        | .ok gL => gL.giftPromisedTo? spellId == some p2
+        | .error _ => false
+      teammateErr && teamAmbig && giftOppOk
+  -- CR 724.5 player control: Nissa controls Chandra while Chandra casts Bilbo's Gambit.
+  let ctrlOk :=
+    match applyInteractiveAsActor g0 "cast" [toString gambit.id] with
+    | .error _ => false
+    | .ok gPrompt =>
+      let spellId := (gPrompt.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let gCtrl := gPrompt.createEffect (.playerControl p1 p0)
+      let ctrlIsActor :=
+        match actingPlayer gCtrl with
+        | .ok pid => pid == p1
+        | .error _ => false
+      let ctrlGiftNissa :=
+        match applyInteractiveAsActor gCtrl "gift" ["Nissa"] with
+        | .ok gG => gG.giftPromisedTo? spellId == some p1
+        | .error _ => false
+      let ctrlGiftOpp :=
+        match applyInteractiveAsActor gCtrl "gift" ["opponent"] with
+        | .ok gG => gG.giftPromisedTo? spellId == some p1
+        | .error _ => false
+      let ctrlGiftBare :=
+        match applyInteractiveAsActor gCtrl "gift" [] with
+        | .ok gG => gG.giftPromisedTo? spellId == some p1
+        | .error _ => false
+      let ctrlGiftSelfRejected :=
+        match applyInteractiveAsActor gCtrl "gift" ["Chandra"] with
+        | .error msg => msg == "You must promise the gift to an opponent"
+        | .ok _ => false
+      let ctrlDeclineOk :=
+        match applyInteractiveAsActor gCtrl "decline" [] with
+        | .ok gD => (gD.giftPromisedTo? spellId).isNone && gD.pending == .chooseTargets p0
+        | .error _ => false
+      let victimRejected :=
+        (match applyInteractiveAction gCtrl p0 "gift" ["Nissa"] with
+         | .error msg => Tests.mentions msg "CR 724.5"
+         | .ok _ => false) &&
+        (match applyInteractiveAction gCtrl p0 "decline" [] with
+         | .error msg => Tests.mentions msg "CR 724.5"
+         | .ok _ => false)
+      ctrlIsActor && ctrlGiftNissa && ctrlGiftOpp && ctrlGiftBare &&
+        ctrlGiftSelfRejected && ctrlDeclineOk && victimRejected
+  -- Multi-word player names and adversarial `"None"` / `"Opponent"` player names.
+  let renamePlayer (g : Game) (pid : PlayerId) (nm : String) : Game :=
+    { g with players := g.players.map fun pl => if pl.id == pid then { pl with name := nm } else pl }
+  let namesOk :=
+    match applyInteractiveAsActor g0 "cast" [toString gambit.id] with
+    | .error _ => false
+    | .ok gPrompt =>
+      let spellId := (gPrompt.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let gMulti := renamePlayer gPrompt p1 "Player Two"
+      let multiWordOk :=
+        match applyInteractiveAsActor gMulti "gift" ["Player", "Two"] with
+        | .ok gG => gG.giftPromisedTo? spellId == some p1
+        | .error _ => false
+      let gNamedNone := renamePlayer gPrompt p1 "None"
+      let namedNoneOk :=
+        (match applyInteractiveAsActor gNamedNone "gift" ["none"] with
+         | .ok gG => gG.giftPromisedTo? spellId == some p1
+         | .error _ => false) &&
+        (match applyInteractiveAsActor gNamedNone "decline" [] with
+         | .ok gD => (gD.giftPromisedTo? spellId).isNone
+         | .error _ => false)
+      let gNamedOpp := renamePlayer gPrompt p0 "Opponent"
+      let namedOppOk :=
+        (match applyInteractiveAsActor gNamedOpp "gift" ["opponent"] with
+         | .error msg => msg == "You must promise the gift to an opponent"
+         | .ok _ => false) &&
+        (match applyInteractiveAsActor gNamedOpp "gift" [] with
+         | .ok gG => gG.giftPromisedTo? spellId == some p1
+         | .error _ => false)
+      multiWordOk && namedNoneOk && namedOppOk
+  notTimeErr && twoPlayerOk && threePlayerOk && twoHgOk && ctrlOk && namesOk
 end MtgDemoCheck4
 
 /-! ## Consolidated from `Check5.lean` -/
