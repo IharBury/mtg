@@ -90,14 +90,19 @@ The suite is organized into seven sections:
      `EvalExpr.evalValueFromObjViews_chosenColorsMatchingCount_pair_colorless_zero`.
 
 5. **Runtime Ten-Pair Selection (`allTenColorPairs`,
-   `stepTakeOnePerExactColorPair`, `answerChooseObjects` /
-   `answerResolutionChoice` / `applyActionFor` — *Niv-Mizzet Reborn*,
-   CR 105.5)**:
+   `finishRevealUntilAction` / `execInspectTopCards` / `execInspectLibrary` /
+   `execPlayer (.inspectLibrary ...)`, `stepTakeOnePerExactColorPair`,
+   `answerChooseObjects` / `answerResolutionChoice` / `applyActionFor` —
+   *Niv-Mizzet Reborn*, CR 105.5)**:
    - `Game.allTenColorPairs_size`, `Game.allTenColorPairs_distinct_colors`,
      `Game.allTenColorPairs_all_isColorPair`,
      `Game.allTenColorPairs_map_ofList_eq_colorPairs`,
      `Game.allTenColorPairs_toList_nodup`,
      `Game.mem_allTenColorPairs_iff_colorPair`,
+     `Game.finishRevealUntilAction_takeOnePerExactColorPair`,
+     `Game.execInspectTopCards_takeOnePerExactColorPair`,
+     `Game.execInspectLibrary_topCards_takeOnePerExactColorPair`,
+     `Game.execPlayer_inspectLibrary_topCards_takeOnePerExactColorPair`,
      `ColorSet.matchesExactColorPair`, `ColorSet.matchesExactColorPair_iff`,
      `ColorSet.matchesExactColorPair_isColorPair`,
      `ColorSet.matchesExactColorPair_unique_pair`,
@@ -121,16 +126,49 @@ The suite is organized into seven sections:
      `Game.applyActionFor_choosePermanents_takeOnePerExactColorPair_valid_ok`.
 
 6. **As-Enters Two-Colors (`AsEntersChoiceKind.twoColors` /
-   `ReplacementKind.asEntersChooseTwoColors`), Tier/Remap, Zone-Change Reset &
-   Face-Down Masking (`EtbReplacements.lean`, `ReplacementLoop.lean`,
+   `ReplacementKind.asEntersChooseTwoColors`), Player-Facing
+   `Pending.chooseReplacement` (`Action.chooseMode` / `Action.decline` /
+   `Action.chooseReplacement` → `Game.chooseReplacement` → `runReplacementLoop`),
+   Tier/Remap, Zone-Change Reset & Face-Down Masking (`EtbReplacements.lean`,
+   `ReplacementLoop.lean`, `Decisions.lean`, `Actions.lean`,
    `ProposalReversal/Remap.lean`, `State/ZoneReducers.lean`,
    `Layers/Snapshot.lean`, CR 105.5 / 400.7 / 614.1c / 616.1e / 708.2a /
    734.1)**:
    - `Game.applyEtbCandidateChoice_asEntersChooseTwoColors_isColorPair`,
+     `Game.asEntersTwoColorsSpecs`, `Game.asEntersTwoColorsChoices`,
+     `Game.asEntersTwoColorsCandidates`, `Game.asEntersTwoColorsSpecs_map_id`,
+     `Game.asEntersTwoColorsChoices_size`,
+     `Game.asEntersTwoColorsChoices_getElem?_lt`,
+     `Game.asEntersTwoColorsChoices_getElem?_ge`,
+     `Game.asEntersTwoColorsChoices_contains_getElem`,
+     `Game.asEntersTwoColorsChoices_not_contains_same_color`,
+     `Game.collectEtbSelfInteractive_twoColors_eq_specs`,
      `Game.collectEtbSelfInteractive_twoColors_all_isColorPair`,
      `Game.collectEtbSelfInteractive_twoColors_alreadyChosen_noop`,
      `Game.collectEtbSelfInteractive_twoColors_alreadyApplied_noop`,
      `Game.classifyReplKind_asEntersChooseTwoColors`,
+     `Game.selectNextReplacementStep_twoColors_no_order_needChoice`,
+     `Game.selectNextReplacementStep_twoColors_with_order_chosen`,
+     `Game.runReplacementLoop_twoColors_no_order_needChoice`,
+     `Game.runReplacementLoop_twoColors_with_order_applies_colorPair`,
+     `Game.resolveReplacementChoiceId_twoColors_valid`,
+     `Game.resolveReplacementChoiceId_twoColors_not_offered_error`,
+     `Game.chooseReplacement_twoColors_wrong_player_error`,
+     `Game.chooseReplacement_twoColors_not_offered_error`,
+     `Game.chooseReplacement_twoColors_same_color_error`,
+     `Game.chooseReplacement_twoColors_valid_ok`,
+     `Game.chooseReplacement_twoColors_valid_idle_order`,
+     `Game.applyActionFor_chooseMode_twoColors_lt_ten`,
+     `Game.applyActionFor_chooseMode_twoColors_lt_ten_ok`,
+     `Game.applyActionFor_chooseMode_twoColors_ge_ten_error`,
+     `Game.applyActionFor_decline_twoColors_error`,
+     `Game.applyActionFor_chooseReplacement_twoColors_not_offered_error`,
+     `Game.applyActionFor_chooseReplacement_twoColors_same_color_error`,
+     `Game.applyAction_chooseMode_twoColors_lt_ten_ok`,
+     `Game.applyAction_chooseMode_twoColors_ge_ten_error`,
+     `Game.applyAction_decline_twoColors_error`,
+     `Game.applyAction_chooseReplacement_twoColors_not_offered_error`,
+     `Game.applyActionFor_chooseMode_twoColors_applies_colorPair`,
      `Game.remapProposalRepKind_asEntersChooseTwoColors`,
      `Game.materializeMovedObject_battlefield_faceUp_chosenColors`,
      `Game.materializeMovedObject_battlefield_faceDown_chosenColors`,
@@ -140,7 +178,9 @@ The suite is organized into seven sections:
 7. **Concrete End-to-End Non-Vacuity Witnesses**:
    - `Game.concrete_distinctExactTwoColorPairs_witness`,
      `Game.concrete_stepTakeOnePerExactColorPair_witness`,
-     `Game.concrete_chosenColorsMatchingCount_witness`.
+     `Game.concrete_chosenColorsMatchingCount_witness`,
+     `Game.concrete_inspectLibrary_takeOnePerExactColorPair_witness`,
+     `Game.concrete_asEntersTwoColors_chooseMode_witness`.
 -/
 
 namespace Mtg.Engine
@@ -1054,6 +1094,122 @@ theorem mem_allTenColorPairs_iff_colorPair (s : ColorSet) :
   rw [← ColorSet.mem_cr105_5_ten_pairs_iff, ColorSet.cr105_5_ten_pairs_equiv_colorPairs,
     ← allTenColorPairs_map_ofList_eq_colorPairs, List.mem_map]
 
+/-- CR 105.5: The `.revealUntil` inspect entry point (`finishRevealUntilAction`)
+dispatches `InspectAction.takeOnePerExactColorPair` to `stepTakeOnePerExactColorPair`
+starting with `allTenColorPairs`, so "for each color pair" iterates over the exact
+ten CR 105.5 color pairs. -/
+theorem finishRevealUntilAction_takeOnePerExactColorPair (g : Game) (env : EvalEnv)
+    (ctx : InterpCtx) (perPlayer : Array (PlayerId × Array ObjectId × Array ObjectId))
+    (dest : DestZoneSpec) (rest : RestPlacement) (chooser? : Option PlayerId)
+    (effCause : EventCause) :
+    finishRevealUntilAction g env ctx perPlayer (.takeOnePerExactColorPair dest) rest chooser? effCause =
+      (let allShown :=
+         (perPlayer.map fun (p, hs, rs) => (p, hs ++ rs)).foldl (fun acc (_, xs) => acc ++ xs) #[]
+       (g.stepTakeOnePerExactColorPair ctx.controller allTenColorPairs allShown #[] dest rest effCause,
+        none, #[])) := rfl
+
+/-- CR 105.5: The `.topCards` inspect entry point (`execInspectTopCards` — e.g.,
+*Niv-Mizzet Reborn*) dispatches `InspectAction.takeOnePerExactColorPair` to
+`stepTakeOnePerExactColorPair` starting with `allTenColorPairs`, so "for each color
+pair" iterates over the exact ten CR 105.5 color pairs. -/
+theorem execInspectTopCards_takeOnePerExactColorPair (g : Game) (env : EvalEnv)
+    (ctx : InterpCtx) (chooser? : Option PlayerId) (spec : InspectLibrarySpec)
+    (whoExpr : PlayerExpr) (countExpr : ValueExpr) (reveal : Bool)
+    (cause : EventCause) (dest : DestZoneSpec)
+    (hact : spec.action = .takeOnePerExactColorPair dest)
+    (hlive : g.stillInGame ((EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller) = true)
+    (hn : (EvalExpr.evalValue g env countExpr).toNat ≠ 0)
+    (hlooked :
+      (g.scryLookedIds ((EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller)
+        (EvalExpr.evalValue g env countExpr).toNat).isEmpty = false) :
+    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    let n := (EvalExpr.evalValue g env countExpr).toNat
+    let looked := g.scryLookedIds p n
+    let gRevealed :=
+      if reveal then
+        let g' := g.record (GameEvent.revealed g.turnNumber p looked (cause := some cause))
+        looked.foldl (fun g id =>
+          match g.findObject? id with
+          | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
+          | none => g) g'
+      else g.logLookAtTop p looked.size looked
+    execInspectTopCards g env ctx chooser? spec whoExpr countExpr reveal cause =
+      (gRevealed.stepTakeOnePerExactColorPair ctx.controller allTenColorPairs looked #[] dest spec.rest cause,
+       none, #[]) := by
+  have hn0 : ((EvalExpr.evalValue g env countExpr).toNat == 0) = false := beq_false_of_ne hn
+  unfold execInspectTopCards
+  dsimp only
+  simp only [hlive, hn0, Bool.not_true, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
+    hlooked, hact]
+  rfl
+
+/-- CR 105.5: Top-level `execInspectLibrary` on a `.topCards` source with
+`InspectAction.takeOnePerExactColorPair` invokes `stepTakeOnePerExactColorPair`
+with `allTenColorPairs`. -/
+theorem execInspectLibrary_topCards_takeOnePerExactColorPair (g : Game) (env : EvalEnv)
+    (ctx : InterpCtx) (spec : InspectLibrarySpec)
+    (whoExpr : PlayerExpr) (countExpr : ValueExpr) (reveal : Bool)
+    (cause : EventCause) (dest : DestZoneSpec)
+    (hsrc : spec.source = .topCards whoExpr countExpr reveal)
+    (hact : spec.action = .takeOnePerExactColorPair dest)
+    (hlive : g.stillInGame ((EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller) = true)
+    (hn : (EvalExpr.evalValue g env countExpr).toNat ≠ 0)
+    (hlooked :
+      (g.scryLookedIds ((EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller)
+        (EvalExpr.evalValue g env countExpr).toNat).isEmpty = false) :
+    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    let n := (EvalExpr.evalValue g env countExpr).toNat
+    let looked := g.scryLookedIds p n
+    let gRevealed :=
+      if reveal then
+        let g' := g.record (GameEvent.revealed g.turnNumber p looked (cause := some cause))
+        looked.foldl (fun g id =>
+          match g.findObject? id with
+          | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
+          | none => g) g'
+      else g.logLookAtTop p looked.size looked
+    execInspectLibrary g env ctx spec cause =
+      (gRevealed.stepTakeOnePerExactColorPair ctx.controller allTenColorPairs looked #[] dest spec.rest cause,
+       none, #[]) := by
+  unfold execInspectLibrary
+  rw [hsrc]
+  exact execInspectTopCards_takeOnePerExactColorPair g env ctx _ spec whoExpr countExpr reveal
+    cause dest hact hlive hn hlooked
+
+/-- CR 105.5: `execPlayer g ctx (.inspectLibrary spec)` on a `.topCards` source with
+`InspectAction.takeOnePerExactColorPair` invokes `stepTakeOnePerExactColorPair`
+with `allTenColorPairs`. -/
+theorem execPlayer_inspectLibrary_topCards_takeOnePerExactColorPair (g : Game)
+    (ctx : InterpCtx) (spec : InspectLibrarySpec)
+    (whoExpr : PlayerExpr) (countExpr : ValueExpr) (reveal : Bool)
+    (dest : DestZoneSpec)
+    (hsrc : spec.source = .topCards whoExpr countExpr reveal)
+    (hact : spec.action = .takeOnePerExactColorPair dest)
+    (hlive : g.stillInGame ((EvalExpr.evalPlayer g (interpEnv g ctx) whoExpr)[0]?.getD ctx.controller) = true)
+    (hn : (EvalExpr.evalValue g (interpEnv g ctx) countExpr).toNat ≠ 0)
+    (hlooked :
+      (g.scryLookedIds ((EvalExpr.evalPlayer g (interpEnv g ctx) whoExpr)[0]?.getD ctx.controller)
+        (EvalExpr.evalValue g (interpEnv g ctx) countExpr).toNat).isEmpty = false) :
+    let env := interpEnv g ctx
+    let cause := interpCause g ctx
+    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    let n := (EvalExpr.evalValue g env countExpr).toNat
+    let looked := g.scryLookedIds p n
+    let gRevealed :=
+      if reveal then
+        let g' := g.record (GameEvent.revealed g.turnNumber p looked (cause := some cause))
+        looked.foldl (fun g id =>
+          match g.findObject? id with
+          | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
+          | none => g) g'
+      else g.logLookAtTop p looked.size looked
+    execPlayer g ctx (.inspectLibrary spec) =
+      (gRevealed.stepTakeOnePerExactColorPair ctx.controller allTenColorPairs looked #[] dest spec.rest cause,
+       none, #[]) := by
+  unfold execPlayer
+  exact execInspectLibrary_topCards_takeOnePerExactColorPair g (interpEnv g ctx) ctx spec
+    whoExpr countExpr reveal (interpCause g ctx) dest hsrc hact hlive hn hlooked
+
 /-- Revealed candidates matching the exact color pair `(c1, c2)` (not yet taken),
 matching the inner filter of `Game.stepTakeOnePerExactColorPair`. -/
 def exactColorPairCands (g : Game) (revealedIds takenIds : Array ObjectId) (c1 c2 : Color) :
@@ -1580,6 +1736,228 @@ private theorem forIn_list_cons_cp {α β : Type} (x : α) (xs : List α) (init 
   rw [List.forIn_cons]
   rfl
 
+/-- The ten canonical `ReplacementSpec`s emitted by `collectEtbSelfInteractive`
+for `"As this permanent enters, choose two colors"` (CR 105.5 / 614.1c / 616.1e). -/
+def asEntersTwoColorsSpecs (oid : ObjectId) (ctrl : PlayerId) : Array ReplacementSpec :=
+  allTenColorPairs.map fun (c1, c2) =>
+    { id := { kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl }
+      source := some oid
+      controller := some ctrl
+      affectedPlayer := ctrl
+      kind := .asEntersChooseTwoColors oid c1 c2 }
+
+/-- The ten canonical `ReplacementId`s offered in `Pending.chooseReplacement`
+for `"As this permanent enters, choose two colors"` (CR 105.5 / 614.1c / 616.1e). -/
+def asEntersTwoColorsChoices (oid : ObjectId) (ctrl : PlayerId) : Array ReplacementId :=
+  allTenColorPairs.map fun (c1, c2) =>
+    { kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl }
+
+/-- The ten canonical `ReplacementCandidate`s entering `selectNextReplacementStep`
+for `"As this permanent enters, choose two colors"` (CR 105.5 / 616.1e). -/
+def asEntersTwoColorsCandidates (oid : ObjectId) (ctrl : PlayerId) : Array ReplacementCandidate :=
+  (asEntersTwoColorsSpecs oid ctrl).map fun s => (ReplacementOrPrevention.replacement s).toCandidate
+
+/-- CR 105.5: Mapping `.id` over `asEntersTwoColorsSpecs` yields `asEntersTwoColorsChoices`. -/
+theorem asEntersTwoColorsSpecs_map_id (oid : ObjectId) (ctrl : PlayerId) :
+    (asEntersTwoColorsSpecs oid ctrl).map (·.id) = asEntersTwoColorsChoices oid ctrl := by
+  unfold asEntersTwoColorsSpecs asEntersTwoColorsChoices
+  rw [Array.map_map]
+  rfl
+
+/-- CR 105.5: `asEntersTwoColorsChoices` has exact size 10. -/
+theorem asEntersTwoColorsChoices_size (oid : ObjectId) (ctrl : PlayerId) :
+    (asEntersTwoColorsChoices oid ctrl).size = 10 := by
+  simp [asEntersTwoColorsChoices, allTenColorPairs_size]
+
+private theorem asEntersTwoColorsCandidates_size_cp (oid : ObjectId) (ctrl : PlayerId) :
+    (asEntersTwoColorsCandidates oid ctrl).size = 10 := by
+  simp [asEntersTwoColorsCandidates, asEntersTwoColorsSpecs, allTenColorPairs_size]
+
+/-- CR 105.5: For every `idx < 10`, indexing `asEntersTwoColorsChoices oid ctrl`
+yields the `idx`-th distinct color pair from `allTenColorPairs`, whose two colors
+are distinct and form a valid color pair (`isColorPair = true`). -/
+theorem asEntersTwoColorsChoices_getElem?_lt (oid : ObjectId) (ctrl : PlayerId)
+    (idx : Nat) (hlt : idx < 10) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    (asEntersTwoColorsChoices oid ctrl)[idx]? =
+      some { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some ctrl } ∧
+    pair.1 ≠ pair.2 ∧
+    (ColorSet.ofList [pair.1, pair.2]).isColorPair = true := by
+  have hlt' : idx < allTenColorPairs.size := by simpa [allTenColorPairs_size] using hlt
+  have hmem : allTenColorPairs[idx]'hlt' ∈ allTenColorPairs.toList :=
+    Array.mem_def.mp (Array.getElem_mem hlt')
+  have hne : (allTenColorPairs[idx]'hlt').1 ≠ (allTenColorPairs[idx]'hlt').2 :=
+    allTenColorPairs_distinct_colors _ hmem
+  have hp : (ColorSet.ofList [(allTenColorPairs[idx]'hlt').1, (allTenColorPairs[idx]'hlt').2]).isColorPair = true :=
+    (ColorSet.ofList_pair_isColorPair_iff _ _).mpr hne
+  refine ⟨?_, hne, hp⟩
+  unfold asEntersTwoColorsChoices
+  rw [Array.getElem?_map, Array.getElem?_eq_getElem hlt']
+  rfl
+
+/-- CR 105.5: Any mode index `idx ≥ 10` is out of bounds for `asEntersTwoColorsChoices`. -/
+theorem asEntersTwoColorsChoices_getElem?_ge (oid : ObjectId) (ctrl : PlayerId)
+    (idx : Nat) (hge : 10 ≤ idx) :
+    (asEntersTwoColorsChoices oid ctrl)[idx]? = none :=
+  Array.getElem?_eq_none (by simpa [asEntersTwoColorsChoices_size] using hge)
+
+private theorem nat_beq_comm_cp (a b : Nat) : (a == b) = (b == a) := by
+  by_cases h : a = b
+  · subst h; simp
+  · rw [beq_false_of_ne h, beq_false_of_ne (Ne.symm h)]
+
+private theorem twoColors_replId_beq_self_cp (c1 c2 : Color) (oid : ObjectId) (ctrl : PlayerId) :
+    (({ kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl } : ReplacementId) ==
+     { kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl }) = true := by
+  cases oid with | mk n =>
+  cases ctrl with | mk m =>
+  have hk : (ReplacementEffectKind.asEntersChooseTwoColors c1 c2 ==
+      ReplacementEffectKind.asEntersChooseTwoColors c1 c2) = true := by
+    cases c1 <;> cases c2 <;> decide
+  have ho : ((some (ObjectId.mk n) : Option ObjectId) == some ⟨n⟩) = true := by
+    change (n == n) = true; simp
+  have hp : ((some (PlayerId.mk m) : Option PlayerId) == some ⟨m⟩) = true := by
+    change (m == m) = true; simp
+  change ((ReplacementEffectKind.asEntersChooseTwoColors c1 c2 ==
+      ReplacementEffectKind.asEntersChooseTwoColors c1 c2) &&
+    (((some (ObjectId.mk n) : Option ObjectId) == some ⟨n⟩) &&
+    (((none : Option ObjectId) == none) &&
+    (((some (PlayerId.mk m) : Option PlayerId) == some ⟨m⟩) &&
+    (((none : Option CounterKind) == none) &&
+    (((none : Option EffectId) == none) && (0 == 0))))))) = true
+  simp [hk, ho, hp]
+
+private theorem twoColors_replId_beq_ne_cp (a1 a2 b1 b2 : Color) (oid : ObjectId) (ctrl : PlayerId)
+    (hne : a1 ≠ b1 ∨ a2 ≠ b2) :
+    (({ kind := .asEntersChooseTwoColors a1 a2, object := some oid, player := some ctrl } : ReplacementId) ==
+     { kind := .asEntersChooseTwoColors b1 b2, object := some oid, player := some ctrl }) = false := by
+  have hk : (ReplacementEffectKind.asEntersChooseTwoColors a1 a2 ==
+      ReplacementEffectKind.asEntersChooseTwoColors b1 b2) = false := by
+    cases a1 <;> cases a2 <;> cases b1 <;> cases b2 <;>
+      first | (exfalso; rcases hne with h | h <;> exact h rfl) | decide
+  change ((ReplacementEffectKind.asEntersChooseTwoColors a1 a2 ==
+      ReplacementEffectKind.asEntersChooseTwoColors b1 b2) && _) = false
+  rw [hk]; rfl
+
+private theorem replId_beq_symm_kind_cp (c1 c2 : Color) (bk : ReplacementEffectKind) :
+    (ReplacementEffectKind.asEntersChooseTwoColors c1 c2 == bk) =
+    (bk == ReplacementEffectKind.asEntersChooseTwoColors c1 c2) := by
+  cases bk <;> try rfl
+  rename_i bc1 bc2
+  cases c1 <;> cases c2 <;> cases bc1 <;> cases bc2 <;> decide
+
+private theorem opt_objId_beq_symm_cp (a b : Option ObjectId) : (a == b) = (b == a) := by
+  cases a with
+  | none => cases b <;> rfl
+  | some x => cases x with | mk nx => cases b with | none => rfl | some y => cases y with | mk ny => exact nat_beq_comm_cp nx ny
+
+private theorem opt_playerId_beq_symm_cp (a b : Option PlayerId) : (a == b) = (b == a) := by
+  cases a with
+  | none => cases b <;> rfl
+  | some x => cases x with | mk nx => cases b with | none => rfl | some y => cases y with | mk ny => exact nat_beq_comm_cp nx ny
+
+private theorem twoColors_replId_beq_symm_cp (c1 c2 : Color) (oid : ObjectId) (ctrl : PlayerId)
+    (b : ReplacementId) :
+    (({ kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl } : ReplacementId) == b) =
+    (b == { kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl }) := by
+  cases b with | mk bk bo bg bp bck be bai =>
+  change (ReplacementEffectKind.asEntersChooseTwoColors c1 c2 == bk &&
+    ((some oid == bo) && (((none : Option ObjectId) == bg) &&
+    ((some ctrl == bp) && (((none : Option CounterKind) == bck) &&
+    (((none : Option EffectId) == be) && (0 == bai))))))) =
+    (bk == ReplacementEffectKind.asEntersChooseTwoColors c1 c2 &&
+    ((bo == some oid) && ((bg == (none : Option ObjectId)) &&
+    ((bp == some ctrl) && ((bck == (none : Option CounterKind)) &&
+    ((be == (none : Option EffectId)) && (bai == 0)))))))
+  rw [replId_beq_symm_kind_cp, opt_objId_beq_symm_cp (some oid) bo,
+    opt_objId_beq_symm_cp none bg, opt_playerId_beq_symm_cp (some ctrl) bp, nat_beq_comm_cp 0 bai]
+  cases bck <;> cases be <;> rfl
+
+private theorem replId_beq_twoColors_false_of_ne_kind_cp (k : ReplacementEffectKind)
+    (o1 g1 : Option ObjectId) (p1 : Option PlayerId) (ck1 : Option CounterKind)
+    (e1 : Option EffectId) (ai1 : Nat) (c1 c2 : Color) (oid : ObjectId) (ctrl : PlayerId)
+    (hk : (k == .asEntersChooseTwoColors c1 c2) = false) :
+    (({ kind := k, object := o1, grantor := g1, player := p1, counterKind := ck1, effectId := e1, abilityIdx := ai1 } : ReplacementId) ==
+     { kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl }) = false := by
+  change ((k == .asEntersChooseTwoColors c1 c2) &&
+    ((o1 == some oid) && ((g1 == none) && ((p1 == some ctrl) && ((ck1 == none) && ((e1 == none) && (ai1 == 0))))))) = false
+  rw [hk]; rfl
+
+private theorem asEntersTwoColorsChoices_any_false_cp (oid : ObjectId) (ctrl : PlayerId)
+    (f : ReplacementId → Bool)
+    (hf : ∀ pair ∈ allTenColorPairs.toList,
+      f { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some ctrl } = false) :
+    (asEntersTwoColorsChoices oid ctrl).any f = false := by
+  rw [← Array.any_toList]
+  unfold asEntersTwoColorsChoices
+  rw [Array.toList_map, List.any_map, List.any_eq_false]
+  intro pair hmem
+  simpa [Function.comp] using hf pair hmem
+
+/-- CR 105.5: Every indexed element `idx < 10` of `asEntersTwoColorsChoices` is
+contained in `asEntersTwoColorsChoices`. -/
+theorem asEntersTwoColorsChoices_contains_getElem (oid : ObjectId) (ctrl : PlayerId)
+    (idx : Nat) (hlt : idx < 10) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    (asEntersTwoColorsChoices oid ctrl).contains
+      { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some ctrl } = true := by
+  dsimp only
+  rw [EvalExpr.array_contains_eq_any_cp, Array.any_eq_true]
+  refine ⟨idx, by simpa [asEntersTwoColorsChoices_size] using hlt, ?_⟩
+  have hget : (asEntersTwoColorsChoices oid ctrl)[idx]'(by simpa [asEntersTwoColorsChoices_size] using hlt) =
+      { kind := .asEntersChooseTwoColors
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2,
+        object := some oid, player := some ctrl } := by
+    unfold asEntersTwoColorsChoices
+    simp
+  rw [hget]
+  exact twoColors_replId_beq_self_cp _ _ oid ctrl
+
+/-- CR 105.5: Choosing the same color twice (`.asEntersChooseTwoColors c c`) is
+never among the ten `asEntersTwoColorsChoices` replacement IDs. -/
+theorem asEntersTwoColorsChoices_not_contains_same_color (oid : ObjectId) (ctrl : PlayerId)
+    (c : Color) :
+    (asEntersTwoColorsChoices oid ctrl).contains
+      { kind := .asEntersChooseTwoColors c c, object := some oid, player := some ctrl } = false := by
+  rw [EvalExpr.array_contains_eq_any_cp]
+  apply asEntersTwoColorsChoices_any_false_cp
+  intro pair hmem
+  have hne : pair.1 ≠ pair.2 := allTenColorPairs_distinct_colors pair hmem
+  have hpairNe : c ≠ pair.1 ∨ c ≠ pair.2 := by
+    by_cases h1 : c = pair.1
+    · exact Or.inr (fun h2 => hne (h1.symm.trans h2))
+    · exact Or.inl h1
+  exact twoColors_replId_beq_ne_cp c c pair.1 pair.2 oid ctrl hpairNe
+
+/-- CR 105.5 / 614.1c / 616.1e: `collectEtbSelfInteractive` for
+`"As this permanent enters, choose two colors"` emits exactly `asEntersTwoColorsSpecs cur.id ctrl`. -/
+theorem collectEtbSelfInteractive_twoColors_eq_specs
+    (g board : Game) (cur curBf : GameObject) (ctrl : PlayerId)
+    (curOrder : Array ReplacementId) (preBfOk : GameObject → Bool)
+    (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
+    (hface : cur.status.faceDown = false)
+    (hnotBattle : board.isBattle curBf = false)
+    (hdev1 : board.devourValues curBf = #[])
+    (hdev2 : board.devourLandValues curBf = #[])
+    (hdev3 : board.devourFoodValues curBf = #[])
+    (hriot : board.riotCount curBf = 0)
+    (hunleash : (mkEtbStackKeywordBoard g board cur originStackId? KeywordAbility.isUnleash).unleashCount curBf = 0)
+    (hunchosen : cur.status.chosenColors.isColorless = true) :
+    collectEtbSelfInteractive g board cur curBf ctrl #[.asEntersChoose .twoColors] #[] curOrder
+      preBfOk originStackId? coEnteringIds #[] =
+      asEntersTwoColorsSpecs cur.id ctrl := by
+  unfold collectEtbSelfInteractive asEntersTwoColorsSpecs allTenColorPairs
+  simp only [hface, hnotBattle, hdev1, hdev2, hdev3, hriot, hunleash, hunchosen,
+    Bool.not_false, Bool.not_true, Bool.false_and, Bool.and_false, Bool.and_true,
+    Bool.false_eq_true, ↓reduceIte,
+    Array.map_empty, Array.append_empty, Array.any_empty,
+    forIn_array_toArray_cp, forIn_list_cons_cp, forIn_list_nil_cp, forIn_range_zero_cp,
+    pure_bind, Id.run_pure]
+  simp only [array_push_eq_append_cp, array_toArray_append_cp,
+    List.cons_append, List.nil_append]
+  simp [Array.map]
+
 /-- CR 105.5 / 614.1c / 616.1e: Every candidate emitted by `collectEtbSelfInteractive`
 for `"As this permanent enters, choose two colors"` chooses two distinct colors
 forming a valid CR 105.5 color pair, and there are exactly 10 such candidates. -/
@@ -1602,28 +1980,11 @@ theorem collectEtbSelfInteractive_twoColors_all_isColorPair
       ∃ c1 c2 : Color, c1 ≠ c2 ∧
         sp.kind = .asEntersChooseTwoColors cur.id c1 c2 ∧
         (ColorSet.ofList [c1, c2]).isColorPair = true := by
-  have hout :
-      collectEtbSelfInteractive g board cur curBf ctrl #[.asEntersChoose .twoColors] #[] curOrder
-        preBfOk originStackId? coEnteringIds #[] =
-      (allTenColorPairs.map fun (c1, c2) => {
-        id := { kind := .asEntersChooseTwoColors c1 c2, object := some cur.id, player := some ctrl }
-        source := some cur.id
-        controller := some ctrl
-        affectedPlayer := ctrl
-        kind := .asEntersChooseTwoColors cur.id c1 c2
-      }) := by
-    unfold collectEtbSelfInteractive allTenColorPairs
-    simp only [hface, hnotBattle, hdev1, hdev2, hdev3, hriot, hunleash, hunchosen,
-      Bool.not_false, Bool.not_true, Bool.false_and, Bool.and_false, Bool.and_true,
-      Bool.false_eq_true, ↓reduceIte,
-      Array.map_empty, Array.append_empty, Array.any_empty,
-      forIn_array_toArray_cp, forIn_list_cons_cp, forIn_list_nil_cp, forIn_range_zero_cp,
-      pure_bind, Id.run_pure]
-    simp only [array_push_eq_append_cp, array_toArray_append_cp,
-      List.cons_append, List.nil_append]
-    simp [Array.map]
+  have hout := collectEtbSelfInteractive_twoColors_eq_specs g board cur curBf ctrl curOrder
+    preBfOk originStackId? coEnteringIds hface hnotBattle hdev1 hdev2 hdev3 hriot hunleash hunchosen
   dsimp only
   rw [hout]
+  unfold asEntersTwoColorsSpecs
   refine ⟨by simp [allTenColorPairs_size], ?_⟩
   intro sp hsp
   rw [Array.toList_map, List.mem_map] at hsp
@@ -1714,6 +2075,1142 @@ theorem collectEtbSelfInteractive_twoColors_alreadyApplied_noop
 CR 616.1e self-replacement choice commutation class `.choose616e`. -/
 theorem classifyReplKind_asEntersChooseTwoColors (oid : ObjectId) (c1 c2 : Color) :
     classifyReplKind (.asEntersChooseTwoColors oid c1 c2) = .choose616e := rfl
+
+private theorem selectNextReplacementStep_twoColors_eq_pool_cp (g : Game)
+    (oid : ObjectId) (ctrl : PlayerId) (order : Array ReplacementId)
+    (hlive : g.stillInGame ctrl = true) :
+    g.selectNextReplacementStep (asEntersTwoColorsCandidates oid ctrl) #[] order =
+      selectReplacementFromPool (asEntersTwoColorsCandidates oid ctrl) ctrl order := by
+  have htoList : (asEntersTwoColorsCandidates oid ctrl).toList =
+      allTenColorPairs.toList.map (fun (c1, c2) =>
+        (ReplacementOrPrevention.replacement
+          { id := { kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl }
+            source := some oid, controller := some ctrl, affectedPlayer := ctrl
+            kind := .asEntersChooseTwoColors oid c1 c2 }).toCandidate) := by
+    unfold asEntersTwoColorsCandidates asEntersTwoColorsSpecs
+    rw [Array.toList_map, Array.toList_map, List.map_map]
+    rfl
+  have hunapp :
+      (asEntersTwoColorsCandidates oid ctrl).filter
+        (fun c => !(#[] : Array ReplacementId).contains c.id) =
+        asEntersTwoColorsCandidates oid ctrl := by
+    rw [← Array.toList_inj, Array.toList_filter]
+    rw [List.filter_eq_self]
+    intro _ _
+    rw [EvalExpr.array_contains_eq_any_cp, ← Array.any_toList]
+    rfl
+  have hmin :
+      (asEntersTwoColorsCandidates oid ctrl).foldl
+        (fun m (c : ReplacementCandidate) => min m c.tier.rank) 100 =
+        ReplacementTier.other.rank := by
+    rw [← Array.foldl_toList, htoList]
+    unfold allTenColorPairs
+    simp [ReplacementOrPrevention.toCandidate, ReplacementKind.tier, ReplacementTier.rank]
+  have hinTier :
+      (asEntersTwoColorsCandidates oid ctrl).filter
+        (fun (c : ReplacementCandidate) => c.tier.rank == ReplacementTier.other.rank) =
+        asEntersTwoColorsCandidates oid ctrl := by
+    rw [← Array.toList_inj, Array.toList_filter, htoList]
+    rw [List.filter_eq_self]
+    intro c hc
+    rw [List.mem_map] at hc
+    rcases hc with ⟨⟨_, _⟩, _, rfl⟩
+    rfl
+  have hpos : 0 < (asEntersTwoColorsCandidates oid ctrl).size := by
+    rw [asEntersTwoColorsCandidates_size_cp]; omega
+  have heffCtrl : ∀ c ∈ (asEntersTwoColorsCandidates oid ctrl).toList, c.affectedPlayer = ctrl := by
+    intro c hc
+    rw [htoList, List.mem_map] at hc
+    rcases hc with ⟨⟨_, _⟩, _, rfl⟩
+    rfl
+  have hctrlBeq : (ctrl == ctrl) = true := by
+    cases ctrl with | mk n => change (n == n) = true; simp
+  unfold selectNextReplacementStep
+  simp only [hunapp, hpos, ↓reduceDIte, hmin, hinTier]
+  cases hch : g.apnapPlayers.find? (fun p =>
+      (asEntersTwoColorsCandidates oid ctrl).any fun c =>
+        (if g.stillInGame c.affectedPlayer then c.affectedPlayer else g.nextLiving c.affectedPlayer) == p) with
+  | none =>
+    have h0 : ((asEntersTwoColorsCandidates oid ctrl)[0]'hpos).affectedPlayer = ctrl :=
+      heffCtrl _ (Array.mem_def.mp (Array.getElem_mem hpos))
+    simp only [h0, hlive, ↓reduceIte, Option.getD_none]
+  | some p =>
+    have hfound := Array.find?_eq_some_iff_getElem.mp hch
+    have hany := hfound.1
+    rw [Array.any_eq_true] at hany
+    rcases hany with ⟨i, hi, hmatch⟩
+    have hci : ((asEntersTwoColorsCandidates oid ctrl)[i]'hi).affectedPlayer = ctrl :=
+      heffCtrl _ (Array.mem_def.mp (Array.getElem_mem hi))
+    rw [hci, hlive] at hmatch
+    simp only [↓reduceIte] at hmatch
+    have hpEq : ctrl = p := by
+      cases ctrl with | mk n1 =>
+      cases p with | mk n2 =>
+      change (n1 == n2) = true at hmatch
+      exact congrArg PlayerId.mk (beq_iff_eq.mp hmatch)
+    subst hpEq
+    have hpool :
+        (asEntersTwoColorsCandidates oid ctrl).filter (fun c =>
+          (if g.stillInGame c.affectedPlayer then c.affectedPlayer else g.nextLiving c.affectedPlayer) == ctrl) =
+        asEntersTwoColorsCandidates oid ctrl := by
+      rw [← Array.toList_inj, Array.toList_filter]
+      rw [List.filter_eq_self]
+      intro c hc
+      rw [heffCtrl c hc, hlive]
+      simpa using hctrlBeq
+    simp only [Option.getD_some, hpool]
+
+/-- CR 105.5 / 616.1e: With no chosen replacement preference (`order = #[]`),
+`selectNextReplacementStep` on the ten collected as-enters two-colors candidates
+opens a CR 616.1 replacement choice prompt offering the exact ten color pairs
+(`asEntersTwoColorsChoices oid ctrl`). -/
+theorem selectNextReplacementStep_twoColors_no_order_needChoice (g : Game)
+    (oid : ObjectId) (ctrl : PlayerId) (hlive : g.stillInGame ctrl = true) :
+    g.selectNextReplacementStep (asEntersTwoColorsCandidates oid ctrl) #[] #[] =
+      .needChoice ctrl (asEntersTwoColorsChoices oid ctrl) #[] := by
+  rw [selectNextReplacementStep_twoColors_eq_pool_cp g oid ctrl #[] hlive]
+  have htoList : (asEntersTwoColorsCandidates oid ctrl).toList =
+      allTenColorPairs.toList.map (fun (c1, c2) =>
+        (ReplacementOrPrevention.replacement
+          { id := { kind := .asEntersChooseTwoColors c1 c2, object := some oid, player := some ctrl }
+            source := some oid, controller := some ctrl, affectedPlayer := ctrl
+            kind := .asEntersChooseTwoColors oid c1 c2 }).toCandidate) := by
+    unfold asEntersTwoColorsCandidates asEntersTwoColorsSpecs
+    rw [Array.toList_map, Array.toList_map, List.map_map]
+    rfl
+  have hlt0 : 0 < (asEntersTwoColorsCandidates oid ctrl).size := by
+    rw [asEntersTwoColorsCandidates_size_cp]; omega
+  have hlt1 : 1 < (asEntersTwoColorsCandidates oid ctrl).size := by
+    rw [asEntersTwoColorsCandidates_size_cp]; omega
+  have he0 : (asEntersTwoColorsCandidates oid ctrl)[0]'hlt0 =
+      (ReplacementOrPrevention.replacement
+        { id := { kind := .asEntersChooseTwoColors .white .blue, object := some oid, player := some ctrl }
+          source := some oid, controller := some ctrl, affectedPlayer := ctrl
+          kind := .asEntersChooseTwoColors oid .white .blue }).toCandidate := by
+    unfold asEntersTwoColorsCandidates asEntersTwoColorsSpecs allTenColorPairs; simp
+  have he1 : (asEntersTwoColorsCandidates oid ctrl)[1]'hlt1 =
+      (ReplacementOrPrevention.replacement
+        { id := { kind := .asEntersChooseTwoColors .white .black, object := some oid, player := some ctrl }
+          source := some oid, controller := some ctrl, affectedPlayer := ctrl
+          kind := .asEntersChooseTwoColors oid .white .black }).toCandidate := by
+    unfold asEntersTwoColorsCandidates asEntersTwoColorsSpecs allTenColorPairs; simp
+  unfold selectReplacementFromPool
+  have hord : (#[] : Array ReplacementId).findSome?
+      (fun prefId => (asEntersTwoColorsCandidates oid ctrl).find? fun c =>
+        c.id == prefId || (prefId.counterKind.isNone && c.id.counterKind.isSome && { c.id with counterKind := none } == prefId)) = none := rfl
+  have hnonPrompts :
+      (asEntersTwoColorsCandidates oid ctrl).filter (fun c =>
+        !(c.id.kind == .asEntersChooseCreatureTypePrompt ||
+          c.id.kind == .asEntersChooseCardNamePrompt ||
+          c.id.kind == .asEntersChooseAnyCardNamePrompt)) =
+      asEntersTwoColorsCandidates oid ctrl := by
+    rw [← Array.toList_inj, Array.toList_filter, htoList]
+    rw [List.filter_eq_self]
+    intro c hc
+    rw [List.mem_map] at hc
+    rcases hc with ⟨⟨_, _⟩, _, rfl⟩
+    rfl
+  have hnotOpen :
+      (asEntersTwoColorsCandidates oid ctrl).any (fun c =>
+        c.id.kind == .asEntersChooseCreatureTypePrompt ||
+        c.id.kind == .asEntersChooseCardNamePrompt ||
+        c.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
+    rw [← Array.any_toList, htoList, List.any_map, List.any_eq_false]
+    intro ⟨_, _⟩ _
+    dsimp only [Function.comp_apply, ReplacementOrPrevention.toCandidate]
+    exact Bool.false_ne_true
+  have hnoComm :
+      (asEntersTwoColorsCandidates oid ctrl).find? (fun d =>
+        (asEntersTwoColorsCandidates oid ctrl).all (fun e =>
+          d.id == e.id ||
+          (!(e.id.kind == .asEntersChooseCreatureTypePrompt ||
+             e.id.kind == .asEntersChooseCardNamePrompt ||
+             e.id.kind == .asEntersChooseAnyCardNamePrompt) &&
+           replacementPairCommutes d.spec e.spec))) = none := by
+    rw [Array.find?_eq_none]
+    intro d hd
+    rw [Array.all_eq_true]
+    intro hall
+    have hdL : d ∈ (asEntersTwoColorsCandidates oid ctrl).toList := Array.mem_def.mp hd
+    rw [htoList, List.mem_map] at hdL
+    rcases hdL with ⟨⟨d1, d2⟩, _, rfl⟩
+    by_cases h0 : (d1, d2) = (.white, .blue)
+    · have h1 := hall 1 hlt1
+      rw [he1] at h1
+      cases h0
+      have hneq :
+          (({ kind := .asEntersChooseTwoColors .white .blue, object := some oid, player := some ctrl } : ReplacementId) ==
+           ({ kind := .asEntersChooseTwoColors .white .black, object := some oid, player := some ctrl } : ReplacementId)) = false :=
+        twoColors_replId_beq_ne_cp .white .blue .white .black oid ctrl (Or.inr (by decide))
+      simp [hneq, ReplacementOrPrevention.toCandidate, replacementPairCommutes, classifyReplKind, replClassCommutes] at h1
+    · have h0' := hall 0 hlt0
+      rw [he0] at h0'
+      have hpairNe : d1 ≠ .white ∨ d2 ≠ .blue := by
+        by_cases ha : d1 = .white
+        · exact Or.inr (fun hb => h0 (Prod.ext ha hb))
+        · exact Or.inl ha
+      have hneq :
+          (({ kind := .asEntersChooseTwoColors d1 d2, object := some oid, player := some ctrl } : ReplacementId) ==
+           ({ kind := .asEntersChooseTwoColors .white .blue, object := some oid, player := some ctrl } : ReplacementId)) = false :=
+        twoColors_replId_beq_ne_cp d1 d2 .white .blue oid ctrl hpairNe
+      simp [hneq, ReplacementOrPrevention.toCandidate, replacementPairCommutes, classifyReplKind, replClassCommutes] at h0'
+  have hnotPoolComm : poolAllCommute (asEntersTwoColorsCandidates oid ctrl) = false := by
+    have hcomm01 :
+        replacementPairCommutes
+          ((asEntersTwoColorsCandidates oid ctrl)[0]'hlt0).spec
+          ((asEntersTwoColorsCandidates oid ctrl)[1]'hlt1).spec = false := by
+      rw [he0, he1]; rfl
+    have hpoolFalse : ∀ (pool : Array ReplacementCandidate) (h0 : 0 < pool.size) (h1 : 1 < pool.size),
+        replacementPairCommutes (pool[0]'h0).spec (pool[1]'h1).spec = false →
+        poolAllCommute pool = false := by
+      intro pool hp0 hp1 hnc
+      obtain ⟨k, hk⟩ : ∃ k, pool.size = k + 2 := ⟨pool.size - 2, by omega⟩
+      unfold poolAllCommute
+      rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+      have hr0 : List.range' ([0:pool.size].start) ([0:pool.size].size) ([0:pool.size].step) =
+          0 :: List.range' 1 (k + 1) 1 := by simp [Std.Legacy.Range.size, hk, List.range']
+      have hr1 : List.range' ([1:pool.size].start) ([1:pool.size].size) ([1:pool.size].step) =
+          1 :: List.range' 2 k 1 := by simp [Std.Legacy.Range.size, hk, List.range']
+      simp only [hr0, List.forIn'_cons, bind, pure, Id.run]
+      rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+      simp only [hr1, List.forIn'_cons, bind, pure]
+      have hnc' : replacementPairCommutes (pool[0]'(by omega)).spec (pool[1]'(by omega)).spec = false := hnc
+      simp [hnc']
+    exact hpoolFalse _ hlt0 hlt1 hcomm01
+  have hsz : decide ((asEntersTwoColorsCandidates oid ctrl).size ≤ 1) = false := by
+    rw [asEntersTwoColorsCandidates_size_cp]; decide
+  have hmapId : (asEntersTwoColorsCandidates oid ctrl).map (·.id) = asEntersTwoColorsChoices oid ctrl := by
+    unfold asEntersTwoColorsCandidates asEntersTwoColorsSpecs asEntersTwoColorsChoices
+    rw [Array.map_map, Array.map_map]
+    rfl
+  simp only [hord, hnonPrompts, hnoComm, hnotOpen, hnotPoolComm, hsz, hmapId,
+    Bool.not_false, Bool.or_self, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+
+/-- CR 105.5 / 616.1e: When `order = #[chosenId]` carries the `idx`-th color pair
+(`idx < 10`, installed by `Game.chooseReplacement`), `selectNextReplacementStep`
+selects that exact color-pair candidate and consumes `chosenId` from `order`. -/
+theorem selectNextReplacementStep_twoColors_with_order_chosen (g : Game)
+    (oid : ObjectId) (ctrl : PlayerId) (idx : Nat) (hlt : idx < 10)
+    (hlive : g.stillInGame ctrl = true) :
+    let hlt10 : idx < (asEntersTwoColorsCandidates oid ctrl).size := by
+      simpa [asEntersTwoColorsCandidates_size_cp] using hlt
+    let chosenCand := (asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10
+    g.selectNextReplacementStep (asEntersTwoColorsCandidates oid ctrl) #[] #[chosenCand.id] =
+      .chosen chosenCand #[] := by
+  dsimp only
+  rw [selectNextReplacementStep_twoColors_eq_pool_cp g oid ctrl _ hlive]
+  have hlt10 : idx < (asEntersTwoColorsCandidates oid ctrl).size := by
+    simpa [asEntersTwoColorsCandidates_size_cp] using hlt
+  have hcandEq : ∀ (i : Nat) (hi : i < 10),
+      (asEntersTwoColorsCandidates oid ctrl)[i]'(by simpa [asEntersTwoColorsCandidates_size_cp] using hi) =
+        (ReplacementOrPrevention.replacement
+          { id := { kind := .asEntersChooseTwoColors
+                      (allTenColorPairs[i]'(by simpa [allTenColorPairs_size] using hi)).1
+                      (allTenColorPairs[i]'(by simpa [allTenColorPairs_size] using hi)).2,
+                    object := some oid, player := some ctrl }
+            source := some oid, controller := some ctrl, affectedPlayer := ctrl
+            kind := .asEntersChooseTwoColors oid
+                      (allTenColorPairs[i]'(by simpa [allTenColorPairs_size] using hi)).1
+                      (allTenColorPairs[i]'(by simpa [allTenColorPairs_size] using hi)).2 }).toCandidate := by
+    intro i hi
+    unfold asEntersTwoColorsCandidates asEntersTwoColorsSpecs
+    simp
+  have hselfBeq :
+      (((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id ==
+       ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id) = true := by
+    rw [hcandEq idx hlt]
+    exact twoColors_replId_beq_self_cp _ _ oid ctrl
+  have hfindCand :
+      (asEntersTwoColorsCandidates oid ctrl).find? (fun c =>
+        c.id == ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id ||
+        ((((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id.counterKind.isNone &&
+          c.id.counterKind.isSome) &&
+          { c.id with counterKind := none } == ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id)) =
+      some ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10) := by
+    rw [Array.find?_eq_some_iff_getElem]
+    refine ⟨by simp [hselfBeq], idx, hlt10, rfl, ?_⟩
+    intro j hji
+    have hj10 : j < 10 := by omega
+    rw [hcandEq j hj10, hcandEq idx hlt]
+    have hnePair : allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10) ≠
+        allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt) := by
+      intro heq
+      have := (List.pairwise_iff_getElem.mp allTenColorPairs_toList_nodup) j idx
+        (by simpa [allTenColorPairs_size] using hj10)
+        (by simpa [allTenColorPairs_size] using hlt) hji
+      exact this (by simpa using heq)
+    have hneColor :
+        (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).1 ≠
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1 ∨
+        (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).2 ≠
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2 := by
+      by_cases h1 : (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).1 =
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+      · exact Or.inr (fun h2 => hnePair (Prod.ext h1 h2))
+      · exact Or.inl h1
+    have hbf := twoColors_replId_beq_ne_cp _ _ _ _ oid ctrl hneColor
+    simp [ReplacementOrPrevention.toCandidate, hbf]
+  unfold selectReplacementFromPool
+  have hfindSome :
+      (#[((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id]).findSome?
+        (fun prefId => (asEntersTwoColorsCandidates oid ctrl).find? fun c =>
+          c.id == prefId || (prefId.counterKind.isNone && c.id.counterKind.isSome && { c.id with counterKind := none } == prefId)) =
+      some ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10) := by
+    rw [← Array.findSome?_toList]
+    simp [hfindCand]
+  have hfindIdx :
+      (#[((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id]).findIdx?
+        (fun prefId =>
+          ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id == prefId ||
+          (prefId.counterKind.isNone &&
+           ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id.counterKind.isSome &&
+           { ((asEntersTwoColorsCandidates oid ctrl)[idx]'hlt10).id with counterKind := none } == prefId)) =
+      some 0 := by
+    rw [Array.findIdx?_eq_some_iff_getElem]
+    exact ⟨by simp, by simp [hselfBeq], fun j hj => by omega⟩
+  simp only [hfindSome]
+  split
+  · rename_i i' hi'
+    rw [hfindIdx] at hi'
+    cases hi'
+    simp
+  · rename_i hnone
+    rw [hfindIdx] at hnone
+    cases hnone
+
+/-- CR 105.5 / 614.1c / 616.1e: Running `runReplacementLoop` on
+`collectEtbSelfInteractive` + `applyEtbCandidateChoice` for an entering permanent
+with `"As this permanent enters, choose two colors"` and empty `order` pauses with
+`choice? = some (ctrl, asEntersTwoColorsChoices st0.cur.id ctrl)`. -/
+theorem runReplacementLoop_twoColors_no_order_needChoice
+    (g board : Game) (st0 : EtbLoopState) (curBf : GameObject) (ctrl : PlayerId)
+    (preBfOk : GameObject → Bool) (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
+    (hlive : g.stillInGame ctrl = true)
+    (hface : st0.cur.status.faceDown = false)
+    (hnotBattle : board.isBattle curBf = false)
+    (hdev1 : board.devourValues curBf = #[])
+    (hdev2 : board.devourLandValues curBf = #[])
+    (hdev3 : board.devourFoodValues curBf = #[])
+    (hriot : board.riotCount curBf = 0)
+    (hunleash : (mkEtbStackKeywordBoard g board st0.cur originStackId? KeywordAbility.isUnleash).unleashCount curBf = 0)
+    (hunchosen : st0.cur.status.chosenColors.isColorless = true) :
+    let res := g.runReplacementLoop st0
+      (fun st curApplied curOrder =>
+        (st, (collectEtbSelfInteractive g board st.cur curBf ctrl #[.asEntersChoose .twoColors]
+          curApplied curOrder preBfOk originStackId? coEnteringIds #[]).map fun s =>
+            ((ReplacementOrPrevention.replacement s).toCandidate, s)))
+      (fun st _ spec => applyEtbCandidateChoice st spec.kind)
+      (applied := #[]) (order := #[])
+    res.choice? = some (ctrl, asEntersTwoColorsChoices st0.cur.id ctrl) := by
+  unfold runReplacementLoop runReplacementLoopGo
+  dsimp only
+  rw [collectEtbSelfInteractive_twoColors_eq_specs g board st0.cur curBf ctrl #[]
+    preBfOk originStackId? coEnteringIds hface hnotBattle hdev1 hdev2 hdev3 hriot hunleash hunchosen]
+  have hmap :
+      ((asEntersTwoColorsSpecs st0.cur.id ctrl).map fun s =>
+        ((ReplacementOrPrevention.replacement s).toCandidate, s)).map Prod.fst =
+      asEntersTwoColorsCandidates st0.cur.id ctrl := by
+    unfold asEntersTwoColorsCandidates
+    rw [Array.map_map]
+    rfl
+  rw [hmap, selectNextReplacementStep_twoColors_no_order_needChoice g st0.cur.id ctrl hlive]
+
+/-- CR 105.5 / 614.1c / 616.1e: Running `runReplacementLoop` on
+`collectEtbSelfInteractive` + `applyEtbCandidateChoice` with `order = #[chosenId]`
+(for any `idx < 10`, as recorded by `Game.chooseReplacement` / `Action.chooseMode idx`)
+applies the `idx`-th color pair `(c1, c2)`, clears `choice?`, and sets
+`cur.status.chosenColors = ColorSet.ofList [c1, c2]` (`isColorPair = true`, `count = 2`). -/
+theorem runReplacementLoop_twoColors_with_order_applies_colorPair
+    (g board : Game) (st0 : EtbLoopState) (curBf : GameObject) (ctrl : PlayerId)
+    (preBfOk : GameObject → Bool) (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
+    (idx : Nat) (hlt : idx < 10)
+    (hlive : g.stillInGame ctrl = true)
+    (hface : st0.cur.status.faceDown = false)
+    (hnotBattle : board.isBattle curBf = false)
+    (hdev1 : board.devourValues curBf = #[])
+    (hdev2 : board.devourLandValues curBf = #[])
+    (hdev3 : board.devourFoodValues curBf = #[])
+    (hriot : board.riotCount curBf = 0)
+    (hunleash : (mkEtbStackKeywordBoard g board st0.cur originStackId? KeywordAbility.isUnleash).unleashCount curBf = 0)
+    (hbuddy : (board.currentKeywords curBf).contains (.simple (.playtest .buddyList)) = false)
+    (hamp : (mkEtbStackKeywordBoard g board st0.cur originStackId? KeywordAbility.isAmplify).amplifyValues curBf = #[])
+    (hunchosen : st0.cur.status.chosenColors.isColorless = true) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    let chosenId : ReplacementId :=
+      { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some st0.cur.id, player := some ctrl }
+    let res := g.runReplacementLoop st0
+      (fun st curApplied curOrder =>
+        (st, (collectEtbSelfInteractive g board st.cur curBf ctrl #[.asEntersChoose .twoColors]
+          curApplied curOrder preBfOk originStackId? coEnteringIds #[]).map fun s =>
+            ((ReplacementOrPrevention.replacement s).toCandidate, s)))
+      (fun st _ spec => applyEtbCandidateChoice st spec.kind)
+      (applied := #[]) (order := #[chosenId])
+    res.choice? = none ∧
+    res.state.cur.status.chosenColors = ColorSet.ofList [pair.1, pair.2] ∧
+    res.state.cur.status.chosenColors.isColorPair = true ∧
+    res.state.cur.status.chosenColors.count = 2 := by
+  have hlt10 : idx < (asEntersTwoColorsCandidates st0.cur.id ctrl).size := by
+    simpa [asEntersTwoColorsCandidates, asEntersTwoColorsSpecs, allTenColorPairs_size] using hlt
+  have hltS : idx < (asEntersTwoColorsSpecs st0.cur.id ctrl).size := by
+    simpa [asEntersTwoColorsSpecs, allTenColorPairs_size] using hlt
+  have hpairNe : (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1 ≠
+      (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2 :=
+    allTenColorPairs_distinct_colors _ (Array.mem_def.mp (Array.getElem_mem _))
+  have hcandId :
+      ((asEntersTwoColorsCandidates st0.cur.id ctrl)[idx]'hlt10).id =
+        { kind := .asEntersChooseTwoColors
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2,
+          object := some st0.cur.id, player := some ctrl } := by
+    unfold asEntersTwoColorsCandidates asEntersTwoColorsSpecs
+    simp [ReplacementOrPrevention.toCandidate]
+  have hspecEq :
+      (asEntersTwoColorsSpecs st0.cur.id ctrl)[idx]'hltS =
+        { id := { kind := .asEntersChooseTwoColors
+                    (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+                    (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2,
+                  object := some st0.cur.id, player := some ctrl }
+          source := some st0.cur.id, controller := some ctrl, affectedPlayer := ctrl
+          kind := .asEntersChooseTwoColors st0.cur.id
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2 } := by
+    simp only [asEntersTwoColorsSpecs, Array.getElem_map]
+  have hfindPair :
+      ((asEntersTwoColorsSpecs st0.cur.id ctrl).map fun s =>
+        ((ReplacementOrPrevention.replacement s).toCandidate, s)).find?
+          (fun (c, _) => c.id == ((asEntersTwoColorsCandidates st0.cur.id ctrl)[idx]'hlt10).id) =
+      some ((asEntersTwoColorsCandidates st0.cur.id ctrl)[idx]'hlt10,
+            (asEntersTwoColorsSpecs st0.cur.id ctrl)[idx]'hltS) := by
+    rw [Array.find?_eq_some_iff_getElem]
+    refine ⟨?_, idx, by simpa [asEntersTwoColorsSpecs, allTenColorPairs_size] using hlt, ?_, ?_⟩
+    · simp only [hcandId]
+      exact twoColors_replId_beq_self_cp _ _ st0.cur.id ctrl
+    · simp only [asEntersTwoColorsCandidates, Array.getElem_map]
+    · intro j hji
+      have hj10 : j < 10 := by omega
+      have hjS : j < (asEntersTwoColorsSpecs st0.cur.id ctrl).size := by
+        simpa [asEntersTwoColorsSpecs, allTenColorPairs_size] using hj10
+      have hspecJ :
+          (asEntersTwoColorsSpecs st0.cur.id ctrl)[j]'hjS =
+            { id := { kind := .asEntersChooseTwoColors
+                        (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).1
+                        (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).2,
+                      object := some st0.cur.id, player := some ctrl }
+              source := some st0.cur.id, controller := some ctrl, affectedPlayer := ctrl
+              kind := .asEntersChooseTwoColors st0.cur.id
+                (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).1
+                (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).2 } := by
+        simp only [asEntersTwoColorsSpecs, Array.getElem_map]
+      have hnePair : allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10) ≠
+          allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt) := by
+        intro heq
+        have := (List.pairwise_iff_getElem.mp allTenColorPairs_toList_nodup) j idx
+          (by simpa [allTenColorPairs_size] using hj10)
+          (by simpa [allTenColorPairs_size] using hlt) hji
+        exact this (by simpa using heq)
+      have hneColor :
+          (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).1 ≠
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1 ∨
+          (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).2 ≠
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2 := by
+        by_cases h1 : (allTenColorPairs[j]'(by simpa [allTenColorPairs_size] using hj10)).1 =
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+        · exact Or.inr (fun h2 => hnePair (Prod.ext h1 h2))
+        · exact Or.inl h1
+      simp only [Array.getElem_map, hspecJ, hcandId, ReplacementOrPrevention.toCandidate]
+      rw [twoColors_replId_beq_ne_cp _ _ _ _ st0.cur.id ctrl hneColor]
+      rfl
+  have hmap :
+      ((asEntersTwoColorsSpecs st0.cur.id ctrl).map fun s =>
+        ((ReplacementOrPrevention.replacement s).toCandidate, s)).map Prod.fst =
+      asEntersTwoColorsCandidates st0.cur.id ctrl := by
+    unfold asEntersTwoColorsCandidates
+    rw [Array.map_map]
+    rfl
+  dsimp only
+  unfold runReplacementLoop
+  rw [runReplacementLoopGo]
+  dsimp only
+  rw [collectEtbSelfInteractive_twoColors_eq_specs g board st0.cur curBf ctrl _
+    preBfOk originStackId? coEnteringIds hface hnotBattle hdev1 hdev2 hdev3 hriot hunleash hunchosen]
+  rw [hmap, ← hcandId]
+  rw [selectNextReplacementStep_twoColors_with_order_chosen g st0.cur.id ctrl idx hlt hlive]
+  dsimp only
+  rw [hfindPair]
+  dsimp only
+  rw [hspecEq]
+  dsimp only
+  have happ := applyEtbCandidateChoice_asEntersChooseTwoColors_isColorPair st0 st0.cur.id
+    (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+    (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2 hpairNe
+  have hcur1Face : (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+      (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+      (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).1.cur.status.faceDown = false := hface
+  have hcur1Unleash :
+      (mkEtbStackKeywordBoard g board
+        (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).1.cur
+        originStackId? KeywordAbility.isUnleash).unleashCount curBf = 0 := by
+    have hsame :
+        mkEtbStackKeywordBoard g board
+          (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).1.cur
+          originStackId? KeywordAbility.isUnleash =
+        mkEtbStackKeywordBoard g board st0.cur originStackId? KeywordAbility.isUnleash := by
+      rfl
+    rw [hsame]; exact hunleash
+  have hcur1Amp :
+      (mkEtbStackKeywordBoard g board
+        (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).1.cur
+        originStackId? KeywordAbility.isAmplify).amplifyValues curBf = #[] := by
+    have hsame :
+        mkEtbStackKeywordBoard g board
+          (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+            (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).1.cur
+          originStackId? KeywordAbility.isAmplify =
+        mkEtbStackKeywordBoard g board st0.cur originStackId? KeywordAbility.isAmplify := by
+      rfl
+    rw [hsame]; exact hamp
+  have hstep2 : ∀ app : Array ReplacementId,
+      collectEtbSelfInteractive g board
+        (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).1.cur
+        curBf ctrl #[.asEntersChoose .twoColors] app #[] preBfOk originStackId? coEnteringIds #[] = #[] :=
+    fun app => collectEtbSelfInteractive_twoColors_alreadyChosen_noop g board
+      (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+        (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+        (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).1.cur
+      curBf ctrl app #[] preBfOk originStackId? coEnteringIds #[]
+      hcur1Face hnotBattle hdev1 hdev2 hdev3 hriot hcur1Unleash hbuddy hcur1Amp happ.2.1
+  have hselEmpty : ∀ (app : Array ReplacementId),
+      g.selectNextReplacementStep (#[] : Array ReplacementCandidate) app #[] = .none := by
+    intro app
+    unfold selectNextReplacementStep
+    simp
+  rw [show (applyEtbCandidateChoice st0 (.asEntersChooseTwoColors st0.cur.id
+      (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+      (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2)).2.2 = false from rfl]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [runReplacementLoopGo]
+  dsimp only
+  rw [hstep2, Array.map_empty, Array.map_empty, hselEmpty]
+  exact ⟨rfl, happ.1, happ.2.1, happ.2.2⟩
+
+/-- CR 105.5 / 616.1e: For any `idx < 10`, `resolveReplacementChoiceId` accepts the
+`idx`-th offered color pair from `asEntersTwoColorsChoices oid q`. -/
+theorem resolveReplacementChoiceId_twoColors_valid (g : Game) (oid : ObjectId) (q : PlayerId)
+    (idx : Nat) (hlt : idx < 10) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    let id : ReplacementId :=
+      { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some q }
+    resolveReplacementChoiceId g (asEntersTwoColorsChoices oid q) id = .ok id := by
+  dsimp only
+  have hcont := asEntersTwoColorsChoices_contains_getElem oid q idx hlt
+  unfold resolveReplacementChoiceId
+  simp [hcont, bind, Except.bind, pure, Except.pure]
+
+/-- CR 105.5 / 616.1e: Any `ReplacementId` not among the ten offered
+`asEntersTwoColorsChoices oid q` is rejected by `resolveReplacementChoiceId`. -/
+theorem resolveReplacementChoiceId_twoColors_not_offered_error (g : Game)
+    (oid : ObjectId) (q : PlayerId) (badId : ReplacementId)
+    (hnot : (asEntersTwoColorsChoices oid q).contains badId = false) :
+    (resolveReplacementChoiceId g (asEntersTwoColorsChoices oid q) badId).isOk = false := by
+  have hnoPrompt1 : ∀ o g0 p ck e ai,
+      (asEntersTwoColorsChoices oid q).contains
+        { kind := .asEntersChooseCreatureTypePrompt, object := o, grantor := g0, player := p,
+          counterKind := ck, effectId := e, abilityIdx := ai } = false := by
+    intro o g0 p ck e ai
+    rw [EvalExpr.array_contains_eq_any_cp]
+    apply asEntersTwoColorsChoices_any_false_cp
+    intro pair _
+    exact replId_beq_twoColors_false_of_ne_kind_cp _ o g0 p ck e ai pair.1 pair.2 oid q rfl
+  have hnoPrompt2 : ∀ o g0 p ck e ai,
+      (asEntersTwoColorsChoices oid q).contains
+        { kind := .asEntersChooseCardNamePrompt, object := o, grantor := g0, player := p,
+          counterKind := ck, effectId := e, abilityIdx := ai } = false := by
+    intro o g0 p ck e ai
+    rw [EvalExpr.array_contains_eq_any_cp]
+    apply asEntersTwoColorsChoices_any_false_cp
+    intro pair _
+    exact replId_beq_twoColors_false_of_ne_kind_cp _ o g0 p ck e ai pair.1 pair.2 oid q rfl
+  have hnoPrompt3 : ∀ o g0 p ck e ai,
+      (asEntersTwoColorsChoices oid q).contains
+        { kind := .asEntersChooseAnyCardNamePrompt, object := o, grantor := g0, player := p,
+          counterKind := ck, effectId := e, abilityIdx := ai } = false := by
+    intro o g0 p ck e ai
+    rw [EvalExpr.array_contains_eq_any_cp]
+    apply asEntersTwoColorsChoices_any_false_cp
+    intro pair _
+    exact replId_beq_twoColors_false_of_ne_kind_cp _ o g0 p ck e ai pair.1 pair.2 oid q rfl
+  have hnoFind :
+      (asEntersTwoColorsChoices oid q).find? (fun c => { c with counterKind := none } == badId) = none := by
+    rw [Array.find?_eq_none]
+    intro c hc
+    have hnotAny : (asEntersTwoColorsChoices oid q).any (badId == ·) = false := by
+      simpa [EvalExpr.array_contains_eq_any_cp] using hnot
+    have hcL : c ∈ (asEntersTwoColorsChoices oid q).toList := Array.mem_def.mp hc
+    unfold asEntersTwoColorsChoices at hcL
+    rw [Array.toList_map, List.mem_map] at hcL
+    rcases hcL with ⟨pair, hpmem, rfl⟩
+    have hnotPair : (badId == { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some q }) = false := by
+      have hall := Array.any_eq_false.mp hnotAny
+      obtain ⟨i, hi, hget⟩ := Array.mem_iff_getElem.mp hc
+      simpa [hget] using hall i hi
+    have hsymm := twoColors_replId_beq_symm_cp pair.1 pair.2 oid q badId
+    simpa [hsymm] using hnotPair
+  unfold resolveReplacementChoiceId
+  cases hk : badId.kind with
+  | asEntersChooseCreatureTypePrompt | asEntersChooseCardNamePrompt | asEntersChooseAnyCardNamePrompt =>
+    simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+  | asEntersChooseCreatureType sub =>
+    cases hct : sub.isCreatureType <;>
+      simp [hct, hnoPrompt1, hnot, hnoFind, bind, Except.bind, pure, Except.pure,
+        throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+  | asEntersChooseCardName nm =>
+    cases hcn : g.isNonlandCardName nm <;>
+      simp [hcn, hnoPrompt2, hnoPrompt3, hnot, hnoFind, bind, Except.bind, pure, Except.pure,
+        throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+  | _ =>
+    simp [hnot, hnoFind, bind, Except.bind, pure, Except.pure,
+      throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+
+/-- CR 105.5 / 616.1e: If `p` does not decide for `q`, `Game.chooseReplacement`
+rejects the choice with an error. -/
+theorem chooseReplacement_twoColors_wrong_player_error (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (id : ReplacementId)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hnotDec : g.decidesFor p q = false) :
+    g.chooseReplacement p id = .error s!"Only {g.playerName q} may choose a replacement effect" := by
+  unfold chooseReplacement
+  rw [hpending]
+  simp [hnotDec, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+
+/-- CR 105.5 / 616.1e: On a pending two-colors replacement choice, `Game.chooseReplacement`
+rejects any `ReplacementId` not among the ten offered `asEntersTwoColorsChoices oid q`. -/
+theorem chooseReplacement_twoColors_not_offered_error (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (badId : ReplacementId)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hnot : (asEntersTwoColorsChoices oid q).contains badId = false) :
+    (g.chooseReplacement p badId).isOk = false := by
+  unfold chooseReplacement
+  rw [hpending]
+  cases hdec : g.decidesFor p q with
+  | false =>
+    simp [hdec, bind, Except.bind, throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+  | true =>
+    have herr := resolveReplacementChoiceId_twoColors_not_offered_error g oid q badId hnot
+    cases hres : resolveReplacementChoiceId g (asEntersTwoColorsChoices oid q) badId with
+    | error e =>
+      simp [hdec, hres, bind, Except.bind, Except.isOk, Except.toBool]
+    | ok eid =>
+      rw [hres] at herr
+      exact Bool.noConfusion herr
+
+/-- CR 105.5 / 616.1e: On a pending two-colors replacement choice, `Game.chooseReplacement`
+rejects choosing the same color twice (`.asEntersChooseTwoColors c c`). -/
+theorem chooseReplacement_twoColors_same_color_error (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (c : Color)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q)) :
+    (g.chooseReplacement p { kind := .asEntersChooseTwoColors c c, object := some oid, player := some q }).isOk = false :=
+  chooseReplacement_twoColors_not_offered_error g p q oid _ hpending
+    (asEntersTwoColorsChoices_not_contains_same_color oid q c)
+
+/-- CR 105.5 / 616.1e: On a pending two-colors replacement choice, `Game.chooseReplacement`
+accepts every indexed pair `idx < 10` from `asEntersTwoColorsChoices oid q` when
+`g.decidesFor p q = true`. -/
+theorem chooseReplacement_twoColors_valid_ok (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (idx : Nat) (hlt : idx < 10)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hdec : g.decidesFor p q = true) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    let chosenId : ReplacementId :=
+      { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some q }
+    (g.chooseReplacement p chosenId).isOk = true := by
+  dsimp only
+  have hres := resolveReplacementChoiceId_twoColors_valid g oid q idx hlt
+  dsimp only at hres
+  have hcost : applyReplacementChoiceCost g q (asEntersTwoColorsChoices oid q)
+      { kind := .asEntersChooseTwoColors
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2,
+        object := some oid, player := some q } = .ok g := rfl
+  unfold chooseReplacement
+  rw [hpending]
+  simp only [hdec, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hres, Option.getD_some, hcost,
+    bind, Except.bind, pure, Except.pure, Except.isOk, Except.toBool]
+
+private theorem changes_replacementOrder_pending_cp (g : Game) (order : Array ReplacementId) :
+    g.changes #[.replacementOrder order, .pending .none] =
+      (g.change (.replacementOrder order)).change (.pending .none) := by
+  unfold changes
+  rw [← Array.foldl_toList]
+  rfl
+
+private theorem runUntilIdleOrPrompt_empty_tasks_eq_cp (g : Game)
+    (hover : g.over = false)
+    (hpending : g.pending = .none)
+    (hrand : g.afterRandom = .none)
+    (hprop : g.proposedSpell = none)
+    (htasks : g.tasks = #[])
+    (hconts : g.continuations = #[])
+    (hstops : g.taskStopDepths = #[])
+    (hbase : g.taskInsertBase = none)
+    (hpfe : g.pendingPfeCheck = #[]) :
+    g.runUntilIdleOrPrompt 0 = g := by
+  have hgBase : ({ g with taskInsertBase := none } : Game) = g := by
+    cases g with
+    | mk core sup base stops ckpts evs =>
+      simp only at hbase
+      subst hbase
+      rfl
+  have hstep : ∀ drain,
+      stepTrampolineOnceWith (g.pushStopDepth 0) drain = (g.pushStopDepth 0, true) := by
+    intro drain
+    have hOverPush : (g.pushStopDepth 0).over = false := hover
+    unfold stepTrampolineOnceWith
+    simp only [hOverPush, Bool.false_eq_true, ↓reduceIte]
+    unfold pushStopDepth activeStopDepth
+    simp [htasks, hstops]
+  unfold runUntilIdleOrPrompt
+  dsimp only
+  rw [hgBase]
+  rw [show runTrampolineLoopFuelWith (g.pushStopDepth 0) _ 24 = (g.pushStopDepth 0, true) by
+    unfold runTrampolineLoopFuelWith
+    rw [hstep]
+    rfl]
+  simp only [↓reduceIte]
+  unfold finishRunUntilIdleOrPromptWith pushStopDepth popStopDepth activeStopDepth
+  simp only [htasks, hstops, Array.back?_empty, Option.getD_none, Array.size_empty,
+    Nat.min_zero, Nat.max_self, Array.pop_push]
+  split
+  · cases g with
+    | mk core sup base stops ckpts evs =>
+      simp only at hbase hstops
+      subst hbase; subst hstops
+      rfl
+  · have hpopAll : g.popEmptyContinuationFrames = g := by
+      unfold popEmptyContinuationFrames
+      simp [hconts, popEmptyContinuationFramesAux]
+    have hgEq : ({ g with taskInsertBase := none, taskStopDepths := #[] } : Game) = g := by
+      cases g with
+      | mk core sup base stops ckpts evs =>
+        simp only at hbase hstops
+        subst hbase; subst hstops
+        rfl
+    have hbaseMap : (Option.map (remapTaskInsertBase #[] #[]) g.taskInsertBase : Option Nat) = none := by
+      rw [hbase]; rfl
+    have hpendBeq : (Pending.none == Pending.none) = true := rfl
+    have hrandBeq : (AfterRandom.none == AfterRandom.none) = true := rfl
+    simp only [hbaseMap, hgEq, hover, hpending, hrand, hpendBeq, hrandBeq, hpopAll,
+      Bool.not_false, Bool.and_true, ↓reduceIte]
+    rw [hprop]
+    simp only [Option.any_none, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+    unfold flushPendingPfeCheck
+    simp [hpfe]
+
+private theorem completeActiveResolutions_idle_eq_cp (g : Game)
+    (hover : g.over = false)
+    (hconts : g.continuations = #[])
+    (hstack : g.stack = #[]) :
+    g.completeActiveResolutions = g := by
+  unfold completeActiveResolutions
+  split
+  · rfl
+  · simp [hconts, hover, promptTriggerTargetsIfNeeded_of_stack_empty g hstack]
+
+private theorem logMsg_idle_fields_cp (g : Game) (msg : String) :
+    let g' := g.logMsg msg
+    g'.replacementOrder = g.replacementOrder ∧
+    g'.tasks = g.tasks ∧
+    g'.continuations = g.continuations ∧
+    g'.stack = g.stack ∧
+    g'.over = g.over ∧
+    g'.afterRandom = g.afterRandom ∧
+    g'.proposedSpell = g.proposedSpell ∧
+    g'.pendingMayCastFromExile = g.pendingMayCastFromExile ∧
+    g'.pendingFreeCopies = g.pendingFreeCopies ∧
+    g'.taskStopDepths = g.taskStopDepths ∧
+    g'.taskInsertBase = g.taskInsertBase ∧
+    g'.pendingPfeCheck = g.pendingPfeCheck :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem change_replOrd_idle_fields_cp (g : Game) (ord : Array ReplacementId) :
+    let g' := g.change (.replacementOrder ord)
+    g'.replacementOrder = ord ∧
+    g'.tasks = g.tasks ∧
+    g'.continuations = g.continuations ∧
+    g'.stack = g.stack ∧
+    g'.over = g.over ∧
+    g'.afterRandom = g.afterRandom ∧
+    g'.proposedSpell = g.proposedSpell ∧
+    g'.pendingMayCastFromExile = g.pendingMayCastFromExile ∧
+    g'.pendingFreeCopies = g.pendingFreeCopies ∧
+    g'.taskStopDepths = g.taskStopDepths ∧
+    g'.taskInsertBase = g.taskInsertBase ∧
+    g'.pendingPfeCheck = g.pendingPfeCheck :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem change_pending_idle_fields_cp (g : Game) (pend : Pending) :
+    let g' := g.change (.pending pend)
+    g'.pending = pend ∧
+    g'.replacementOrder = g.replacementOrder ∧
+    g'.tasks = g.tasks ∧
+    g'.continuations = g.continuations ∧
+    g'.stack = g.stack ∧
+    g'.over = g.over ∧
+    g'.afterRandom = g.afterRandom ∧
+    g'.proposedSpell = g.proposedSpell ∧
+    g'.pendingMayCastFromExile = g.pendingMayCastFromExile ∧
+    g'.pendingFreeCopies = g.pendingFreeCopies ∧
+    g'.taskStopDepths = g.taskStopDepths ∧
+    g'.taskInsertBase = g.taskInsertBase ∧
+    g'.pendingPfeCheck = g.pendingPfeCheck :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- CR 105.5 / 616.1e: On an idle pending two-colors replacement choice with empty
+`replacementOrder`, `Game.chooseReplacement` succeeds with `.ok gAfter`, clears
+`pending`, and installs `gAfter.replacementOrder = #[chosenId]`. -/
+theorem chooseReplacement_twoColors_valid_idle_order (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (idx : Nat) (hlt : idx < 10)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hdec : g.decidesFor p q = true)
+    (hord : g.replacementOrder = #[])
+    (htasks : g.tasks = #[])
+    (hconts : g.continuations = #[])
+    (hstack : g.stack = #[])
+    (hover : g.over = false)
+    (hrand : g.afterRandom = .none)
+    (hprop : g.proposedSpell = none)
+    (hexile : g.pendingMayCastFromExile = none)
+    (hfree : g.pendingFreeCopies = none)
+    (hstops : g.taskStopDepths = #[])
+    (hbase : g.taskInsertBase = none)
+    (hpfe : g.pendingPfeCheck = #[]) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    let chosenId : ReplacementId :=
+      { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some q }
+    ∃ gAfter,
+      g.chooseReplacement p chosenId = .ok gAfter ∧
+      gAfter.pending = .none ∧
+      gAfter.replacementOrder = #[chosenId] := by
+  dsimp only
+  have hres := resolveReplacementChoiceId_twoColors_valid g oid q idx hlt
+  dsimp only at hres
+  have hcost : applyReplacementChoiceCost g q (asEntersTwoColorsChoices oid q)
+      { kind := .asEntersChooseTwoColors
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).1
+          (allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)).2,
+        object := some oid, player := some q } = .ok g := rfl
+  let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+  let chosenId : ReplacementId :=
+    { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some q }
+  let msg := s!"{g.playerName q} chooses {pair.1.englishName} and {pair.2.englishName}"
+  have hlogEq : logReplacementChoiceSelection g q chosenId = g.logMsg msg := rfl
+  have hf0 := logMsg_idle_fields_cp g msg
+  have hf1 := change_replOrd_idle_fields_cp (g.logMsg msg) #[chosenId]
+  have hf2 := change_pending_idle_fields_cp ((g.logMsg msg).change (.replacementOrder #[chosenId])) .none
+  generalize hgLog : g.logMsg msg = gLog at hlogEq hf0 hf1 hf2 ⊢
+  generalize hgMid : gLog.change (.replacementOrder #[chosenId]) = gMid at hf1 hf2 ⊢
+  generalize hg1 : gMid.change (.pending .none) = g1 at hf2 ⊢
+  rcases hf0 with ⟨f0ord, f0t, f0c, f0s, f0o, f0r, f0p, f0e, f0f, f0st, f0b, f0pf⟩
+  rcases hf1 with ⟨f1ord, f1t, f1c, f1s, f1o, f1r, f1p, f1e, f1f, f1st, f1b, f1pf⟩
+  rcases hf2 with ⟨f2pend, f2ord, f2t, f2c, f2s, f2o, f2r, f2p, f2e, f2f, f2st, f2b, f2pf⟩
+  have hg1Pend : g1.pending = .none := f2pend
+  have hg1Ord : g1.replacementOrder = #[chosenId] := f2ord.trans f1ord
+  have hg1Tasks : g1.tasks = #[] := (f2t.trans (f1t.trans f0t)).trans htasks
+  have hg1Conts : g1.continuations = #[] := (f2c.trans (f1c.trans f0c)).trans hconts
+  have hg1Stack : g1.stack = #[] := (f2s.trans (f1s.trans f0s)).trans hstack
+  have hg1Over : g1.over = false := (f2o.trans (f1o.trans f0o)).trans hover
+  have hg1Rand : g1.afterRandom = .none := (f2r.trans (f1r.trans f0r)).trans hrand
+  have hg1Prop : g1.proposedSpell = none := (f2p.trans (f1p.trans f0p)).trans hprop
+  have hg1Ex : g1.pendingMayCastFromExile = none := (f2e.trans (f1e.trans f0e)).trans hexile
+  have hg1Fr : g1.pendingFreeCopies = none := (f2f.trans (f1f.trans f0f)).trans hfree
+  have hg1Stops : g1.taskStopDepths = #[] := (f2st.trans (f1st.trans f0st)).trans hstops
+  have hg1Base : g1.taskInsertBase = none := (f2b.trans (f1b.trans f0b)).trans hbase
+  have hg1Pfe : g1.pendingPfeCheck = #[] := (f2pf.trans (f1pf.trans f0pf)).trans hpfe
+  refine ⟨g1, ?_, hg1Pend, hg1Ord⟩
+  unfold chooseReplacement
+  rw [hpending]
+  simp only [hdec, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hres, Option.getD_some, hcost,
+    bind, Except.bind, pure, Except.pure]
+  have hbaseOrd : (gLog.replacementOrder.filter (· != chosenId)).push chosenId = #[chosenId] := by
+    rw [f0ord, hord]; rfl
+  have hpop : g1.popEmptyTopContinuationFrames = g1 := by
+    unfold popEmptyTopContinuationFrames
+    simp [hg1Conts, popEmptyTopContinuationFramesAux]
+  have hrun : g1.runUntilIdleOrPrompt 0 = g1 :=
+    runUntilIdleOrPrompt_empty_tasks_eq_cp g1 hg1Over hg1Pend hg1Rand hg1Prop hg1Tasks hg1Conts
+      hg1Stops hg1Base hg1Pfe
+  have hcomp : g1.completeActiveResolutions = g1 :=
+    completeActiveResolutions_idle_eq_cp g1 hg1Over hg1Conts hg1Stack
+  have hpendBeq : (Pending.none == Pending.none) = true := rfl
+  have hrandBeq : (AfterRandom.none == AfterRandom.none) = true := rfl
+  rw [hlogEq, hbaseOrd, changes_replacementOrder_pending_cp, hgMid, hg1, hpop, hrun]
+  simp only [hg1Over, hg1Pend, hg1Rand, hg1Prop, hg1Ex, hg1Fr, hcomp, hpendBeq, hrandBeq,
+    Option.isSome_none, Bool.or_self, Bool.and_false, Bool.false_eq_true,
+    Bool.and_true, Bool.false_or, ↓reduceIte]
+
+/-- CR 105.5 / 616.1e: On `g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q)`,
+`Game.applyActionFor p (.chooseMode idx)` for `idx < 10` indexes the `idx`-th color pair
+from `allTenColorPairs` and delegates directly to `Game.chooseReplacement`. -/
+theorem applyActionFor_chooseMode_twoColors_lt_ten (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (idx : Nat) (hlt : idx < 10)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q)) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    g.applyActionFor p (.chooseMode idx) =
+      g.chooseReplacement p
+        { kind := .asEntersChooseTwoColors pair.1 pair.2, object := some oid, player := some q } := by
+  have hget := (asEntersTwoColorsChoices_getElem?_lt oid q idx hlt).1
+  unfold applyActionFor
+  rw [hpending]
+  dsimp only
+  split
+  · rename_i hodd
+    exfalso
+    rw [Array.any_eq_true] at hodd
+    rcases hodd with ⟨i, hi, hm⟩
+    simp only [asEntersTwoColorsChoices, Array.getElem_map] at hm
+    cases hm
+  · rw [hget]
+
+/-- CR 105.5 / 616.1e: On a pending two-colors replacement choice, `Action.chooseMode idx`
+succeeds for every `idx < 10` (with `g.decidesFor p q = true`), selecting two distinct
+colors that form a valid color pair (`isColorPair = true`). -/
+theorem applyActionFor_chooseMode_twoColors_lt_ten_ok (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (idx : Nat) (hlt : idx < 10)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hdec : g.decidesFor p q = true) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    (g.applyActionFor p (.chooseMode idx)).isOk = true ∧
+    pair.1 ≠ pair.2 ∧
+    (ColorSet.ofList [pair.1, pair.2]).isColorPair = true := by
+  have hinfo := asEntersTwoColorsChoices_getElem?_lt oid q idx hlt
+  rw [applyActionFor_chooseMode_twoColors_lt_ten g p q oid idx hlt hpending]
+  exact ⟨chooseReplacement_twoColors_valid_ok g p q oid idx hlt hpending hdec,
+    hinfo.2.1, hinfo.2.2⟩
+
+/-- CR 105.5 / 616.1e: On a pending two-colors replacement choice, `Action.chooseMode idx`
+for any out-of-range index `idx ≥ 10` is rejected (`"No such choice"`). -/
+theorem applyActionFor_chooseMode_twoColors_ge_ten_error (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (idx : Nat) (hge : 10 ≤ idx)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q)) :
+    g.applyActionFor p (.chooseMode idx) = .error "No such choice" := by
+  have hnone := asEntersTwoColorsChoices_getElem?_ge oid q idx hge
+  unfold applyActionFor
+  rw [hpending]
+  dsimp only
+  split
+  · rename_i hodd
+    exfalso
+    rw [Array.any_eq_true] at hodd
+    rcases hodd with ⟨i, hi, hm⟩
+    simp only [asEntersTwoColorsChoices, Array.getElem_map] at hm
+    cases hm
+  · rw [hnone]; rfl
+
+/-- CR 105.5 / 616.1e: Declining (`Action.decline`) a pending two-colors replacement
+choice is rejected (`"Not time to decline"`). -/
+theorem applyActionFor_decline_twoColors_error (g : Game) (p q : PlayerId)
+    (oid : ObjectId)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q)) :
+    g.applyActionFor p .decline = .error "Not time to decline" := by
+  unfold applyActionFor
+  rw [hpending]
+  dsimp only
+  split
+  · rename_i id hfind
+    exfalso
+    have hmem := (Array.find?_eq_some_iff_getElem.mp hfind)
+    rcases hmem with ⟨hpred, i, hi, hidEq, _⟩
+    rw [← hidEq] at hpred
+    simp only [asEntersTwoColorsChoices, Array.getElem_map] at hpred
+    cases hpred
+  · unfold decline
+    rw [hpending]
+    rfl
+
+/-- CR 105.5 / 616.1e: Submitting `Action.chooseReplacement badId` for any
+`ReplacementId` not among the ten offered `asEntersTwoColorsChoices oid q` is rejected. -/
+theorem applyActionFor_chooseReplacement_twoColors_not_offered_error (g : Game)
+    (p q : PlayerId) (oid : ObjectId) (badId : ReplacementId)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hnot : (asEntersTwoColorsChoices oid q).contains badId = false) :
+    (g.applyActionFor p (.chooseReplacement badId)).isOk = false := by
+  unfold applyActionFor
+  exact chooseReplacement_twoColors_not_offered_error g p q oid badId hpending hnot
+
+/-- CR 105.5 / 616.1e: Submitting `Action.chooseReplacement` with the same color twice
+(`.asEntersChooseTwoColors c c`) is rejected. -/
+theorem applyActionFor_chooseReplacement_twoColors_same_color_error (g : Game)
+    (p q : PlayerId) (oid : ObjectId) (c : Color)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q)) :
+    (g.applyActionFor p (.chooseReplacement
+      { kind := .asEntersChooseTwoColors c c, object := some oid, player := some q })).isOk = false :=
+  applyActionFor_chooseReplacement_twoColors_not_offered_error g p q oid _ hpending
+    (asEntersTwoColorsChoices_not_contains_same_color oid q c)
+
+private theorem rawActor_chooseReplacement_cp (g : Game) (q : PlayerId)
+    (choices : Array ReplacementId)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q choices)
+    (hlive : g.stillInGame q = true) :
+    g.rawActor = some q := by
+  unfold rawActor
+  simp [hover, hpending, hlive]
+
+private theorem applyAction_chooseMode_chooseReplacement_cp (g : Game) (caller q : PlayerId)
+    (choices : Array ReplacementId) (idx : Nat)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q choices)
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller (.chooseMode idx) = g.applyActionFor q (.chooseMode idx) := by
+  have hraw := rawActor_chooseReplacement_cp g q choices hover hpending hlive
+  unfold applyAction
+  simp [hover, hraw, hdec, bind, Except.bind, pure, Except.pure]
+
+private theorem applyAction_decline_chooseReplacement_cp (g : Game) (caller q : PlayerId)
+    (choices : Array ReplacementId)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q choices)
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller .decline = g.applyActionFor q .decline := by
+  have hraw := rawActor_chooseReplacement_cp g q choices hover hpending hlive
+  unfold applyAction
+  simp [hover, hraw, hdec, bind, Except.bind, pure, Except.pure]
+
+private theorem applyAction_chooseRepl_chooseReplacement_cp (g : Game) (caller q : PlayerId)
+    (choices : Array ReplacementId) (id : ReplacementId)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q choices)
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller (.chooseReplacement id) = g.applyActionFor q (.chooseReplacement id) := by
+  have hraw := rawActor_chooseReplacement_cp g q choices hover hpending hlive
+  unfold applyAction
+  simp [hover, hraw, hdec, bind, Except.bind, pure, Except.pure]
+
+/-- CR 105.5 / 616.1e: Through top-level `Game.applyAction`, `Action.chooseMode idx`
+succeeds for every `idx < 10` on a pending two-colors replacement choice. -/
+theorem applyAction_chooseMode_twoColors_lt_ten_ok (g : Game) (caller q : PlayerId)
+    (oid : ObjectId) (idx : Nat) (hlt : idx < 10)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true)
+    (hselfDec : g.decidesFor q q = true) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    (g.applyAction caller (.chooseMode idx)).isOk = true ∧
+    pair.1 ≠ pair.2 ∧
+    (ColorSet.ofList [pair.1, pair.2]).isColorPair = true := by
+  rw [applyAction_chooseMode_chooseReplacement_cp g caller q _ idx hover hpending hlive hdec]
+  exact applyActionFor_chooseMode_twoColors_lt_ten_ok g q q oid idx hlt hpending hselfDec
+
+/-- CR 105.5 / 616.1e: Through top-level `Game.applyAction`, `Action.chooseMode idx`
+for `idx ≥ 10` is rejected (`"No such choice"`). -/
+theorem applyAction_chooseMode_twoColors_ge_ten_error (g : Game) (caller q : PlayerId)
+    (oid : ObjectId) (idx : Nat) (hge : 10 ≤ idx)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller (.chooseMode idx) = .error "No such choice" := by
+  rw [applyAction_chooseMode_chooseReplacement_cp g caller q _ idx hover hpending hlive hdec]
+  exact applyActionFor_chooseMode_twoColors_ge_ten_error g q q oid idx hge hpending
+
+/-- CR 105.5 / 616.1e: Through top-level `Game.applyAction`, `Action.decline` on a
+pending two-colors replacement choice is rejected (`"Not time to decline"`). -/
+theorem applyAction_decline_twoColors_error (g : Game) (caller q : PlayerId)
+    (oid : ObjectId)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller .decline = .error "Not time to decline" := by
+  rw [applyAction_decline_chooseReplacement_cp g caller q _ hover hpending hlive hdec]
+  exact applyActionFor_decline_twoColors_error g q q oid hpending
+
+/-- CR 105.5 / 616.1e: Through top-level `Game.applyAction`, `Action.chooseReplacement badId`
+is rejected for any `badId` not among the ten offered `asEntersTwoColorsChoices oid q`. -/
+theorem applyAction_chooseReplacement_twoColors_not_offered_error (g : Game)
+    (caller q : PlayerId) (oid : ObjectId) (badId : ReplacementId)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices oid q))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true)
+    (hnot : (asEntersTwoColorsChoices oid q).contains badId = false) :
+    (g.applyAction caller (.chooseReplacement badId)).isOk = false := by
+  rw [applyAction_chooseRepl_chooseReplacement_cp g caller q _ badId hover hpending hlive hdec]
+  exact applyActionFor_chooseReplacement_twoColors_not_offered_error g q q oid badId hpending hnot
+
+/-- CR 105.5 / 614.1c / 616.1e: End-to-end connection from `Action.chooseMode idx`
+(`idx < 10`) on `Pending.chooseReplacement` through `applyActionFor` /
+`chooseReplacement` into the CR 616.1 ETB replacement loop (`runReplacementLoop` over
+`collectEtbSelfInteractive` + `applyEtbCandidateChoice`): choosing mode `idx` records
+`chosenId` in `gAfter.replacementOrder`, and re-running the ETB replacement loop with
+`gAfter.replacementOrder` applies the `idx`-th color pair `(c1, c2)` and records
+`chosenColors = ColorSet.ofList [c1, c2]` with `isColorPair = true` and `count = 2`. -/
+theorem applyActionFor_chooseMode_twoColors_applies_colorPair
+    (g board : Game) (p q : PlayerId) (st0 : EtbLoopState) (curBf : GameObject)
+    (preBfOk : GameObject → Bool) (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
+    (idx : Nat) (hlt : idx < 10)
+    (hpending : g.pending = .chooseReplacement q (asEntersTwoColorsChoices st0.cur.id q))
+    (hdec : g.decidesFor p q = true)
+    (hlive : g.stillInGame q = true)
+    (hord : g.replacementOrder = #[])
+    (htasks : g.tasks = #[])
+    (hconts : g.continuations = #[])
+    (hstack : g.stack = #[])
+    (hover : g.over = false)
+    (hrand : g.afterRandom = .none)
+    (hprop : g.proposedSpell = none)
+    (hexile : g.pendingMayCastFromExile = none)
+    (hfree : g.pendingFreeCopies = none)
+    (hstops : g.taskStopDepths = #[])
+    (hbase : g.taskInsertBase = none)
+    (hpfe : g.pendingPfeCheck = #[])
+    (hface : st0.cur.status.faceDown = false)
+    (hnotBattle : board.isBattle curBf = false)
+    (hdev1 : board.devourValues curBf = #[])
+    (hdev2 : board.devourLandValues curBf = #[])
+    (hdev3 : board.devourFoodValues curBf = #[])
+    (hriot : board.riotCount curBf = 0)
+    (hunleash : (mkEtbStackKeywordBoard g board st0.cur originStackId? KeywordAbility.isUnleash).unleashCount curBf = 0)
+    (hbuddy : (board.currentKeywords curBf).contains (.simple (.playtest .buddyList)) = false)
+    (hamp : (mkEtbStackKeywordBoard g board st0.cur originStackId? KeywordAbility.isAmplify).amplifyValues curBf = #[])
+    (hunchosen : st0.cur.status.chosenColors.isColorless = true) :
+    let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+    ∃ gAfter,
+      g.applyActionFor p (.chooseMode idx) = .ok gAfter ∧
+      gAfter.pending = .none ∧
+      let res := g.runReplacementLoop st0
+        (fun st curApplied curOrder =>
+          (st, (collectEtbSelfInteractive g board st.cur curBf q #[.asEntersChoose .twoColors]
+            curApplied curOrder preBfOk originStackId? coEnteringIds #[]).map fun s =>
+              ((ReplacementOrPrevention.replacement s).toCandidate, s)))
+        (fun st _ spec => applyEtbCandidateChoice st spec.kind)
+        (applied := #[]) (order := gAfter.replacementOrder)
+      res.choice? = none ∧
+      res.state.cur.status.chosenColors = ColorSet.ofList [pair.1, pair.2] ∧
+      res.state.cur.status.chosenColors.isColorPair = true ∧
+      res.state.cur.status.chosenColors.count = 2 := by
+  dsimp only
+  rw [applyActionFor_chooseMode_twoColors_lt_ten g p q st0.cur.id idx hlt hpending]
+  rcases chooseReplacement_twoColors_valid_idle_order g p q st0.cur.id idx hlt hpending
+      hdec hord htasks hconts hstack hover hrand hprop hexile hfree hstops hbase hpfe with
+    ⟨gAfter, hok, hpend', hord'⟩
+  refine ⟨gAfter, hok, hpend', ?_⟩
+  rw [hord']
+  exact runReplacementLoop_twoColors_with_order_applies_colorPair g board st0 curBf q
+    preBfOk originStackId? coEnteringIds idx hlt hlive hface hnotBattle hdev1 hdev2 hdev3
+    hriot hunleash hbuddy hamp hunchosen
 
 /-- CR 105.5 / 734.1: Proposal-reversal remapping preserves the chosen color pair
 `(c1, c2)` while remapping `oid`. -/
@@ -2075,6 +3572,272 @@ theorem concrete_chosenColorsMatchingCount_witness :
       EvalExpr.evalValueFromObjViews_chosenColorsMatchingCount_pair ops ({} : Game) env .candidate
         (.live cSpell) [] sealChosen .white .blue (by decide) hsrc hchosen]
     simp only [EvalExpr.viewColorsWith, ops, cSpell, mkBfObj, mkTestCard_colors_cp]; decide
+
+/-- Concrete witness for both `InspectAction.takeOnePerExactColorPair` inspect entry
+points (`execPlayer (.inspectLibrary ...)` on a `.topCards` source — *Niv-Mizzet
+Reborn* — and `finishRevealUntilAction` on a `.revealUntil` source): both invoke
+`stepTakeOnePerExactColorPair` with `allTenColorPairs`. -/
+theorem concrete_inspectLibrary_takeOnePerExactColorPair_witness :
+    let p0 : PlayerId := ⟨0⟩
+    let wu1 := mkLibObj 1 p0 (mkTestCard "Azorius 1" [.white, .blue])
+    let wu2 := mkLibObj 2 p0 (mkTestCard "Azorius 2" [.white, .blue])
+    let br1 := mkLibObj 3 p0 (mkTestCard "Rakdos 1" [.black, .red])
+    let monoG := mkLibObj 4 p0 (mkTestCard "Mono Green" [.green])
+    let objs : Array GameObject := #[wu1, wu2, br1, monoG]
+    let libIds : Array ObjectId := #[⟨1⟩, ⟨2⟩, ⟨3⟩, ⟨4⟩]
+    let g0 : Game :=
+      { players := #[{ id := ⟨0⟩, name := "Alice", library := libIds },
+                     { id := ⟨1⟩, name := "Bob" }]
+        objects := objs
+        stateIndex :=
+          { objSlots := #[0, 1, 2, 3, 4]
+            objCount := 4
+            battlefieldIds := #[]
+            commandIds := #[] }
+        nextObjectId := 5
+        activePlayer := ⟨0⟩
+        priority := ⟨0⟩
+        step := .precombatMain }
+    let ctx : InterpCtx := { controller := p0 }
+    let spec : InspectLibrarySpec :=
+      { source := .topCards .you (.const 10) false
+        action := .takeOnePerExactColorPair (.hand .controller)
+        rest := .leaveInPlace }
+    let looked := g0.scryLookedIds p0 10
+    let gLooked := g0.logLookAtTop p0 looked.size looked
+    execPlayer g0 ctx (.inspectLibrary spec) =
+      (gLooked.stepTakeOnePerExactColorPair p0 allTenColorPairs looked #[]
+        (.hand .controller) .leaveInPlace (interpCause g0 ctx), none, #[]) ∧
+    finishRevealUntilAction g0 (interpEnv g0 ctx) ctx #[(p0, libIds, #[])]
+        (.takeOnePerExactColorPair (.hand .controller)) .leaveInPlace (some p0)
+        (.gameRule .triggeredAbility) =
+      (g0.stepTakeOnePerExactColorPair p0 allTenColorPairs libIds #[]
+        (.hand .controller) .leaveInPlace (.gameRule .triggeredAbility), none, #[]) := by
+  intro p0 wu1 wu2 br1 monoG objs libIds g0 ctx spec looked gLooked
+  have hpe : (EvalExpr.evalPlayer g0 (interpEnv g0 ctx) .you)[0]?.getD ctx.controller = p0 := by
+    unfold EvalExpr.evalPlayer EvalExpr.evalPlayerWith
+    rfl
+  have hve : (EvalExpr.evalValue g0 (interpEnv g0 ctx) (.const 10)).toNat = 10 := by
+    unfold EvalExpr.evalValue EvalExpr.evalValueWith EvalExpr.defaultEvalFuel
+    rw [EvalExpr.evalValueFuel.eq_def]
+    rfl
+  have hlive : g0.stillInGame ((EvalExpr.evalPlayer g0 (interpEnv g0 ctx) .you)[0]?.getD ctx.controller) = true := by
+    rw [hpe]; decide
+  have hn : (EvalExpr.evalValue g0 (interpEnv g0 ctx) (.const 10)).toNat ≠ 0 := by
+    rw [hve]; decide
+  have hlooked : (g0.scryLookedIds ((EvalExpr.evalPlayer g0 (interpEnv g0 ctx) .you)[0]?.getD ctx.controller)
+      (EvalExpr.evalValue g0 (interpEnv g0 ctx) (.const 10)).toNat).isEmpty = false := by
+    rw [hpe, hve]; decide
+  constructor
+  · have h := execPlayer_inspectLibrary_topCards_takeOnePerExactColorPair g0 ctx spec
+      .you (.const 10) false (.hand .controller) rfl rfl hlive hn hlooked
+    simpa only [hpe, hve, looked, gLooked, Bool.false_eq_true, ↓reduceIte] using h
+  · rw [finishRevealUntilAction_takeOnePerExactColorPair]
+    simp only [← Array.foldl_toList, Array.toList_map, List.map_cons, List.map_nil,
+      List.foldl_cons, List.foldl_nil, Array.append_empty, Array.empty_append]
+    rfl
+
+private theorem isBattle_clean_artifact_cp (g : Game) (o : GameObject)
+    (heff : g.activeEffects = #[])
+    (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
+    (hlki : o.isLkiSnapshot = false)
+    (hzone : o.zone = .battlefield)
+    (hphased : o.status.phasedOut = false)
+    (hbestow : o.status.bestowed = false)
+    (hatt : o.attachedTo = none)
+    (hfd : o.status.faceDown = false)
+    (hroom : o.printed.isRoomCard = false)
+    (hkw : o.printed.keywords = #[])
+    (hsa : o.printed.staticAbilities = #[])
+    (hct : o.status.chosenCardType = none)
+    (htypes : o.printed.types = #[.artifact]) :
+    g.isBattle o = false := by
+  have hls : g.layerSummary = {} := by unfold layerSummary; simp [heff]
+  have honBf : o.isOnBattlefield = true := by
+    unfold GameObject.isOnBattlefield; simp [hzone, hphased]; rfl
+  have hfast : g.fastBaseCard false o = o.printed := by
+    unfold fastBaseCard; simp [hfd, hroom]
+  have hreconf : g.isReconfiguredAttached o false = false := by
+    unfold isReconfiguredAttached; simp [hatt]
+  have hhas : ∀ pred, g.hasAnyL4StaticMatching o pred false = false := by
+    intro pred
+    unfold hasAnyL4StaticMatching
+    simp [hbf, hcmd, hfast, hkw, hsa, CardDef.hasSimpleKeyword, KeywordAbility.hasSimple]
+  unfold isBattle hasType types
+  simp only [hlki, isBestowAura, hbestow, honBf, hls, hreconf, hhas, hfast,
+    hfd, hsa, hct, htypes, CardDef.hasProtectionFromChosenCardType, hkw,
+    Bool.false_and, Bool.false_or,
+    Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
+    EvalExpr.array_contains_eq_any_cp, ← Array.any_toList]
+  decide
+
+private theorem currentKeywords_clean_artifact_cp (g : Game) (o : GameObject)
+    (heff : g.activeEffects = #[])
+    (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
+    (hscan : scanLayer6Board g {} #[] #[] .keywords o false = {})
+    (hevs : g.events = #[])
+    (hix : g.stateIndex = {})
+    (hlki : o.isLkiSnapshot = false)
+    (hzone : o.zone = .battlefield)
+    (hfd : o.status.faceDown = false)
+    (hsusp : o.status.suspected = false)
+    (hcnts : o.status.counters = #[])
+    (hkw : o.printed.keywords = #[])
+    (hsa : o.printed.staticAbilities = #[])
+    (hroom : o.printed.isRoomCard = false)
+    (hnoStackAb : isStackAbilityObj o = false) :
+    g.currentKeywords o = #[] := by
+  have hls : g.layerSummary = {} := by unfold layerSummary; simp [heff]
+  have hbc : g.baseCard o = o.printed := by
+    unfold baseCard copiableValues unmaskedCopiableValues isFaceDownMasked isFaceDownExiled
+    simp [hls, hlki, hfd, hzone, hroom]
+  have hoTcs : g.evalLayer3 o = #[] := by
+    unfold evalLayer3; simp [hls]
+  have hself : evalLayer6SelfPending g o false true true false false #[] = #[] := by
+    unfold evalLayer6SelfPending isFaceDownMasked castForBlitzFast castForDashFast
+    simp [hfd, hcnts, hsusp, hevs, hix]
+  have hne : (Layer6Mode.keywords != Layer6Mode.statics) = true := rfl
+  have hneFull : (Layer6Mode.keywords == Layer6Mode.full) = false := rfl
+  have heqKw : (Layer6Mode.keywords == Layer6Mode.keywords) = true := rfl
+  have hprep_props :
+      let prep := evalLayer6Prepare g .keywords
+        (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed
+      prep.pending = #[] ∧ prep.isMaskedOrStripped = false ∧
+      prep.trackKw = true ∧ prep.oTcs = #[] := by
+    unfold evalLayer6Prepare evalLayer6PrepareCore
+    simp only [hls, hbf, hcmd, hnoStackAb, hscan, hoTcs, hne, hneFull, heqKw, hfd, hsa, hself,
+      isFaceDownMasked, Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or,
+      Bool.not_false, Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Array.foldl_empty,
+      and_self]
+  rcases hprep_props with ⟨hpending, hmasked, htrack, htcs⟩
+  unfold currentKeywords evalLayer6Aux evalLayer6Step evalLayer6FromPrepared
+  simp only [hlki, hbc, Bool.false_eq_true, ↓reduceIte]
+  unfold runLayer6Entries
+  rw [hpending]
+  simp only [Array.isEmpty_empty, ↓reduceIte]
+  have hinitKw :
+      (mkLayer6InitState .keywords
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).trackKw
+        o o.printed
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).oTcs
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).intrinsicLandMana
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).mappedOwnStatics
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).isMaskedOrStripped
+        (0, 0)).kw = #[] := by
+    rw [htrack, htcs, hmasked]
+    unfold mkLayer6InitState resolveProtectionKeywords
+    simp [hkw]
+  generalize mkLayer6InitState .keywords
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).trackKw
+        o o.printed
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).oTcs
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).intrinsicLandMana
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).mappedOwnStatics
+        (evalLayer6Prepare g .keywords (some (fun need m x => evalLayer6Aux g need m 1 x)) o o.printed).isMaskedOrStripped
+        (0, 0) = initSt at hinitKw ⊢
+  unfold finalizeLayer6State
+  have hne1 : (Layer6Mode.keywords == Layer6Mode.statics) = false := rfl
+  have hne2 : (Layer6Mode.keywords != Layer6Mode.full) = true := rfl
+  simp only [hinitKw, Array.isEmpty_empty, Bool.not_true, Bool.and_false,
+    hne1, hne2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+
+/-- Concrete end-to-end witness for player-facing `Action.chooseMode` on
+`Pending.chooseReplacement` for `"As this permanent enters, choose two colors"`
+(*Seal of the Guildpact*):
+- `selectNextReplacementStep` on the ten collected candidates opens
+  `.needChoice p0 (asEntersTwoColorsChoices ⟨1⟩ p0) #[]`;
+- through `Game.applyAction`, every `Action.chooseMode idx` for `idx < 10` succeeds,
+  installs `replacementOrder`, and re-running the ETB loop records a valid color pair
+  (`chosenColors = ColorSet.ofList [c1, c2]`, `isColorPair = true`, `count = 2`);
+- `Action.chooseMode 10`, `Action.decline`, `Action.chooseReplacement` with same-color
+  `(.white, .white)`, and `Action.chooseReplacement` with non-offered `.asEntersChooseColor .white`
+  are all rejected. -/
+theorem concrete_asEntersTwoColors_chooseMode_witness :
+    let p0 : PlayerId := ⟨0⟩
+    let sealBase := mkBfObj 1 p0 (mkTestCard "Seal" [] .artifact)
+    let st0 : EtbLoopState := { cur := sealBase }
+    let choices := asEntersTwoColorsChoices ⟨1⟩ p0
+    let gPend : Game :=
+      { players := #[{ id := ⟨0⟩, name := "Alice" }, { id := ⟨1⟩, name := "Bob" }]
+        objects := #[]
+        nextObjectId := 2
+        activePlayer := ⟨0⟩
+        priority := ⟨0⟩
+        step := .precombatMain
+        pending := .chooseReplacement p0 choices }
+    gPend.selectNextReplacementStep (asEntersTwoColorsCandidates ⟨1⟩ p0) #[] #[] =
+      .needChoice p0 choices #[] ∧
+    (∀ idx : Nat, ∀ hlt : idx < 10,
+      let pair := allTenColorPairs[idx]'(by simpa [allTenColorPairs_size] using hlt)
+      ∃ gAfter,
+        gPend.applyAction p0 (.chooseMode idx) = .ok gAfter ∧
+        gAfter.pending = .none ∧
+        let res := gPend.runReplacementLoop st0
+          (fun st curApplied curOrder =>
+            (st, (collectEtbSelfInteractive gPend gPend st.cur sealBase p0 #[.asEntersChoose .twoColors]
+              curApplied curOrder (fun _ => true) none #[] #[]).map fun s =>
+                ((ReplacementOrPrevention.replacement s).toCandidate, s)))
+          (fun st _ spec => applyEtbCandidateChoice st spec.kind)
+          (applied := #[]) (order := gAfter.replacementOrder)
+        res.choice? = none ∧
+        res.state.cur.status.chosenColors = ColorSet.ofList [pair.1, pair.2] ∧
+        res.state.cur.status.chosenColors.isColorPair = true ∧
+        res.state.cur.status.chosenColors.count = 2) ∧
+    gPend.applyAction p0 (.chooseMode 10) = .error "No such choice" ∧
+    gPend.applyAction p0 .decline = .error "Not time to decline" ∧
+    (gPend.applyAction p0 (.chooseReplacement
+      { kind := .asEntersChooseTwoColors .white .white, object := some ⟨1⟩, player := some p0 })).isOk = false ∧
+    (gPend.applyAction p0 (.chooseReplacement
+      { kind := .asEntersChooseColor .white, object := some ⟨1⟩, player := some p0 })).isOk = false := by
+  intro p0 sealBase st0 choices gPend
+  have hlive : gPend.stillInGame p0 = true := by decide
+  have hdec : gPend.decidesFor p0 p0 = true := by
+    unfold decidesFor controllingPlayerOf?
+    simp [gPend]; rfl
+  have hbf : gPend.battlefield = #[] := by
+    unfold battlefield zoneObjects StateIndex.zoneIds?; simp [gPend]
+  have hcmd : gPend.zoneObjects .command = #[] := by
+    unfold zoneObjects StateIndex.zoneIds?; simp [gPend]
+  have hscan : scanLayer6Board gPend {} #[] #[] .keywords sealBase false = {} := by
+    unfold scanLayer6Board
+    simp [gPend, sealBase, mkBfObj]
+  have hnotBattle : gPend.isBattle sealBase = false :=
+    isBattle_clean_artifact_cp gPend sealBase rfl hbf hcmd rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  have hkw : gPend.currentKeywords sealBase = #[] :=
+    currentKeywords_clean_artifact_cp gPend sealBase rfl hbf hcmd hscan rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  have hdev1 : gPend.devourValues sealBase = #[] := by
+    unfold devourValues; rw [hkw]; rfl
+  have hdev2 : gPend.devourLandValues sealBase = #[] := by
+    unfold devourLandValues; rw [hkw]; rfl
+  have hdev3 : gPend.devourFoodValues sealBase = #[] := by
+    unfold devourFoodValues; rw [hkw]; rfl
+  have hriot : gPend.riotCount sealBase = 0 := by
+    unfold riotCount; rw [hkw]; rfl
+  have hunleash : (mkEtbStackKeywordBoard gPend gPend sealBase none KeywordAbility.isUnleash).unleashCount sealBase = 0 := by
+    unfold mkEtbStackKeywordBoard unleashCount; dsimp only; rw [hkw]; rfl
+  have hbuddy : (gPend.currentKeywords sealBase).contains (.simple (.playtest .buddyList)) = false := by
+    rw [hkw, EvalExpr.array_contains_eq_any_cp, ← Array.any_toList]; rfl
+  have hamp : (mkEtbStackKeywordBoard gPend gPend sealBase none KeywordAbility.isAmplify).amplifyValues sealBase = #[] := by
+    unfold mkEtbStackKeywordBoard amplifyValues; dsimp only; rw [hkw]; rfl
+  have hnotColor : choices.contains { kind := .asEntersChooseColor .white, object := some ⟨1⟩, player := some p0 } = false := by
+    rw [EvalExpr.array_contains_eq_any_cp]
+    apply asEntersTwoColorsChoices_any_false_cp
+    intro pair _
+    exact replId_beq_twoColors_false_of_ne_kind_cp (.asEntersChooseColor .white)
+      (some ⟨1⟩) none (some p0) none none 0 pair.1 pair.2 ⟨1⟩ p0 rfl
+  refine ⟨selectNextReplacementStep_twoColors_no_order_needChoice gPend ⟨1⟩ p0 hlive, ?_, ?_, ?_, ?_, ?_⟩
+  · intro idx hlt
+    rw [applyAction_chooseMode_chooseReplacement_cp gPend p0 p0 choices idx rfl rfl hlive hdec]
+    exact applyActionFor_chooseMode_twoColors_applies_colorPair gPend gPend p0 p0 st0 sealBase
+      (fun _ => true) none #[] idx hlt rfl hdec hlive rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl hnotBattle hdev1 hdev2 hdev3 hriot hunleash hbuddy hamp rfl
+  · exact applyAction_chooseMode_twoColors_ge_ten_error gPend p0 p0 ⟨1⟩ 10 (by decide) rfl rfl hlive hdec
+  · exact applyAction_decline_twoColors_error gPend p0 p0 ⟨1⟩ rfl rfl hlive hdec
+  · exact applyAction_chooseReplacement_twoColors_not_offered_error gPend p0 p0 ⟨1⟩ _ rfl rfl hlive hdec
+      (asEntersTwoColorsChoices_not_contains_same_color ⟨1⟩ p0 .white)
+  · exact applyAction_chooseReplacement_twoColors_not_offered_error gPend p0 p0 ⟨1⟩ _ rfl rfl hlive hdec hnotColor
 
 end Game
 

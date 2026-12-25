@@ -2806,7 +2806,7 @@ any leftover cards via `rest`. -/
        none,
        #[.afterChoosePileSplitter pileChooser looked chosenDest otherDest cause])
 
-@[noinline] private def execInspectTopCards (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+@[noinline] def execInspectTopCards (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (chooser? : Option PlayerId) (spec : InspectLibrarySpec)
     (whoExpr : PlayerExpr) (countExpr : ValueExpr) (reveal : Bool)
     (cause : EventCause) : Game × Option StepOutcome × Array InterpCont :=
@@ -3043,7 +3043,7 @@ any leftover cards via `rest`. -/
          #[.onObjectsChoice (.extrapolateReveal revealer spec.chooser)])
   | _ => (g, none, #[])
 
-@[noinline] private def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+@[noinline] def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : InspectLibrarySpec) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
   let chooser? := (EvalExpr.evalPlayer g env spec.chooser).find? g.stillInGame
