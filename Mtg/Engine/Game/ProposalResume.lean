@@ -43,28 +43,35 @@ def exileZemoBoastCards (g : Game) (p : PlayerId) (abilityId : ObjectId)
   g.runMoveBatch remainingIds (.exileFromGraveyard p)
     (some (EventCause.costPayment .exile p (some abilityId)))
 
-/-- CR 103.3: shuffle remaining libraries, then draw opening hands. -/
-partial def continueOpeningShufflesWith (g : Game) (drain : TrampolineDrain) (next : Nat) : Game :=
-  if next >= g.players.size then
-    Id.run do
-      let mut g := g.changes #[.pregameRandom .none, .pending .none]
-      for pl in g.players do
-        if g.stillInGame pl.id then
-          let handSz := ((g.findPlayer? pl.id).map (·.startingHandSize)).getD pl.startingHandSize
-          g := g.draw pl.id handSz
-            (cause := some (.gameRule .openingHandDraw))
-      return g.beginMulliganRoundWith drain
-  else
-    let p : PlayerId := ⟨next⟩
-    if !g.stillInGame p then
-      continueOpeningShufflesWith g drain (next + 1)
+/-- Fueled total loop for CR 103.3 opening library shuffles. -/
+def continueOpeningShufflesFuelWith (g : Game) (drain : TrampolineDrain) (next : Nat) :
+    Nat → Game
+  | 0 => g
+  | fuel + 1 =>
+    if next >= g.players.size then
+      Id.run do
+        let mut g := g.changes #[.pregameRandom .none, .pending .none]
+        for pl in g.players do
+          if g.stillInGame pl.id then
+            let handSz := ((g.findPlayer? pl.id).map (·.startingHandSize)).getD pl.startingHandSize
+            g := g.draw pl.id handSz
+              (cause := some (.gameRule .openingHandDraw))
+        return g.beginMulliganRoundWith drain
     else
-      let g := (g.change (.pregameRandom (.openingShuffles (next + 1)))).shuffleLibrary p
-      match g.pendingRandom? with
-      | some _ => g
-      | none =>
-        let g := g.change (.pregameRandom .none)
-        continueOpeningShufflesWith g drain (next + 1)
+      let p : PlayerId := ⟨next⟩
+      if !g.stillInGame p then
+        continueOpeningShufflesFuelWith g drain (next + 1) fuel
+      else
+        let g := (g.change (.pregameRandom (.openingShuffles (next + 1)))).shuffleLibrary p
+        match g.pendingRandom? with
+        | some _ => g
+        | none =>
+          let g := g.change (.pregameRandom .none)
+          continueOpeningShufflesFuelWith g drain (next + 1) fuel
+
+/-- CR 103.3: shuffle remaining libraries, then draw opening hands. -/
+def continueOpeningShufflesWith (g : Game) (drain : TrampolineDrain) (next : Nat) : Game :=
+  continueOpeningShufflesFuelWith g drain next (g.players.size - next + 1)
 
 def popEmptyContinuationFramesAux (g : Game) : Nat → Game
   | 0 => g
