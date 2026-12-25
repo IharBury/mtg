@@ -4,6 +4,7 @@ import Mtg.Engine.Game.Movement
 import Mtg.Engine.Game.Costs
 import Mtg.Engine.Game.Library
 import Mtg.Engine.Game.Interpreter.MoveZoneHelpers
+import Mtg.Engine.Game.Interpreter.Player
 import Mtg.Engine.Proofs.Primitives
 import Mtg.Engine.Proofs.RulesCoreBase
 
@@ -68,7 +69,11 @@ Giant per-player library/hand/graveyard isolation), and event-reducer replay:
      `moveOneObject_hand_independent_of_toWho`,
      `moveOneObject_hand_nonStack_eq_returnToHand`,
      `moveOneObject_hand_stack_eq_returnStackSpell`,
-     `moveOneObject_library_nonBottomChoice_independent_of_whose`.
+     `moveOneObject_library_nonBottomChoice_independent_of_whose`,
+     `stepTakeOnePerCardType_move_hand_independent_of_toWho`,
+     `stepTakeOnePerCardType_move_library_independent_of_whose`,
+     `stepTakeOnePerExactColorPair_move_hand_independent_of_toWho`,
+     `stepTakeOnePerExactColorPair_move_library_independent_of_whose`.
 -/
 
 namespace Mtg.Engine
@@ -1201,6 +1206,52 @@ theorem moveOneObject_library_nonBottomChoice_independent_of_whose (g : Game) (e
   unfold moveOneObject
   simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   rw [finishLibraryPlacement_independent_of_whose g env o whose1 whose2 pos verb mods cause]
+
+/-- CR 400.3: In its final move phase (`remainingTypes = #[]`), `stepTakeOnePerCardType`
+moving chosen cards to `.hand toWho` is completely independent of `toWho` (both destination
+zone and log message always use `o.owner`). -/
+theorem stepTakeOnePerCardType_move_hand_independent_of_toWho (g : Game) (p : PlayerId)
+    (revealedIds takenIds : Array ObjectId) (toWho1 toWho2 : DestOwnerSpec)
+    (rest : RestPlacement) (cause : EventCause) :
+    g.stepTakeOnePerCardType p #[] revealedIds takenIds (.hand toWho1) rest cause =
+      g.stepTakeOnePerCardType p #[] revealedIds takenIds (.hand toWho2) rest cause := by
+  unfold stepTakeOnePerCardType
+  rfl
+
+/-- CR 400.3: In its final move phase (`remainingTypes = #[]`), `stepTakeOnePerCardType`
+moving chosen cards to `.library whose pos opt` is completely independent of `whose`
+(both destination zone and log message always use `o.owner`). -/
+theorem stepTakeOnePerCardType_move_library_independent_of_whose (g : Game) (p : PlayerId)
+    (revealedIds takenIds : Array ObjectId) (whose1 whose2 : DestOwnerSpec)
+    (pos1 pos2 : LibraryPosSpec) (opt1 opt2 : Bool)
+    (rest : RestPlacement) (cause : EventCause) :
+    g.stepTakeOnePerCardType p #[] revealedIds takenIds (.library whose1 pos1 opt1) rest cause =
+      g.stepTakeOnePerCardType p #[] revealedIds takenIds (.library whose2 pos2 opt2) rest cause := by
+  unfold stepTakeOnePerCardType
+  rfl
+
+/-- CR 400.3: In its final move phase (`remainingPairs = #[]`), `stepTakeOnePerExactColorPair`
+moving chosen cards to `.hand toWho` is completely independent of `toWho` (both destination
+zone and log message always use `o.owner`). -/
+theorem stepTakeOnePerExactColorPair_move_hand_independent_of_toWho (g : Game) (p : PlayerId)
+    (revealedIds takenIds : Array ObjectId) (toWho1 toWho2 : DestOwnerSpec)
+    (rest : RestPlacement) (cause : EventCause) :
+    g.stepTakeOnePerExactColorPair p #[] revealedIds takenIds (.hand toWho1) rest cause =
+      g.stepTakeOnePerExactColorPair p #[] revealedIds takenIds (.hand toWho2) rest cause := by
+  unfold stepTakeOnePerExactColorPair
+  rfl
+
+/-- CR 400.3: In its final move phase (`remainingPairs = #[]`), `stepTakeOnePerExactColorPair`
+moving chosen cards to `.library whose pos opt` is completely independent of `whose`
+(both destination zone and log message always use `o.owner`). -/
+theorem stepTakeOnePerExactColorPair_move_library_independent_of_whose (g : Game) (p : PlayerId)
+    (revealedIds takenIds : Array ObjectId) (whose1 whose2 : DestOwnerSpec)
+    (pos1 pos2 : LibraryPosSpec) (opt1 opt2 : Bool)
+    (rest : RestPlacement) (cause : EventCause) :
+    g.stepTakeOnePerExactColorPair p #[] revealedIds takenIds (.library whose1 pos1 opt1) rest cause =
+      g.stepTakeOnePerExactColorPair p #[] revealedIds takenIds (.library whose2 pos2 opt2) rest cause := by
+  unfold stepTakeOnePerExactColorPair
+  rfl
 
 end Game
 end Mtg.Engine

@@ -1417,16 +1417,20 @@ theorem stepTakeOnePerExactColorPair_single_one_takes (g : Game) (p : PlayerId)
           let nm := g0.name o
           let dstZone : Zone :=
             match dest with
-            | .hand .owner => .hand o.owner
-            | .hand _ => .hand p
+            | .hand _ => .hand o.owner
             | .exile => .exile
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library .owner _ _ => .library o.owner
-            | .library _ _ _ => .library p
+            | .library _ _ _ => .library o.owner
           let (g', _) := g0.move cid dstZone none (actor := some p) (cause := some cause)
-          g'.logMsg s!"{g'.playerName p} puts {nm} into {if dstZone == .hand p then "their hand" else toString dstZone}"
+          let destText :=
+            match dstZone with
+            | .hand q => if q == p then "their hand" else s!"{g'.playerName q}'s hand"
+            | .library q => if q == p then "their library" else s!"{g'.playerName q}'s library"
+            | .graveyard q => if q == p then "their graveyard" else s!"{g'.playerName q}'s graveyard"
+            | _ => toString dstZone
+          g'.logMsg s!"{g'.playerName p} puts {nm} into {destText}"
         | none => g0) := by
   have hrest : (RestPlacement.leaveInPlace != RestPlacement.leaveInPlace) = false := rfl
   unfold stepTakeOnePerExactColorPair

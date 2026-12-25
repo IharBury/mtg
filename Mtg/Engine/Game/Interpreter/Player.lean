@@ -809,18 +809,23 @@ def stepTakeOnePerCardType (g : Game) (p : PlayerId)
       for cid in takenIds do
         if let some o := g.findObject? cid then
           let nm := g.name o
+          -- CR 400.3: a card can enter only its owner's hand, graveyard, or library.
           let dstZone : Zone :=
             match dest with
-            | .hand .owner => .hand o.owner
-            | .hand _ => .hand p
+            | .hand _ => .hand o.owner
             | .exile => .exile
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library .owner _ _ => .library o.owner
-            | .library _ _ _ => .library p
+            | .library _ _ _ => .library o.owner
           let (g', _) := g.move cid dstZone none (actor := some p) (cause := some cause)
-          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {if dstZone == .hand p then "their hand" else toString dstZone}"
+          let destText :=
+            match dstZone with
+            | .hand q => if q == p then "their hand" else s!"{g'.playerName q}'s hand"
+            | .library q => if q == p then "their library" else s!"{g'.playerName q}'s library"
+            | .graveyard q => if q == p then "their graveyard" else s!"{g'.playerName q}'s graveyard"
+            | _ => toString dstZone
+          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {destText}"
       return g
   let restIds := revealedIds.filter fun id =>
     !takenIds.contains id && (g.findObject? id).isSome
@@ -876,18 +881,23 @@ def stepTakeOnePerExactColorPair (g : Game) (p : PlayerId)
       for cid in takenIds do
         if let some o := g.findObject? cid then
           let nm := g.name o
+          -- CR 400.3: a card can enter only its owner's hand, graveyard, or library.
           let dstZone : Zone :=
             match dest with
-            | .hand .owner => .hand o.owner
-            | .hand _ => .hand p
+            | .hand _ => .hand o.owner
             | .exile => .exile
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library .owner _ _ => .library o.owner
-            | .library _ _ _ => .library p
+            | .library _ _ _ => .library o.owner
           let (g', _) := g.move cid dstZone none (actor := some p) (cause := some cause)
-          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {if dstZone == .hand p then "their hand" else toString dstZone}"
+          let destText :=
+            match dstZone with
+            | .hand q => if q == p then "their hand" else s!"{g'.playerName q}'s hand"
+            | .library q => if q == p then "their library" else s!"{g'.playerName q}'s library"
+            | .graveyard q => if q == p then "their graveyard" else s!"{g'.playerName q}'s graveyard"
+            | _ => toString dstZone
+          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {destText}"
       return g
   let restIds := revealedIds.filter fun id =>
     !takenIds.contains id && (g.findObject? id).isSome

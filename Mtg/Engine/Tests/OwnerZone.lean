@@ -762,4 +762,58 @@ private def ozCastTargetSpell (g : Game) (caster : PlayerId) (spell : CardDef) (
   ozInGraveyard g3 p0 "2HG Destroyed" && !ozInGraveyard g3 p1 "2HG Destroyed" &&
   ozReplayOk g3
 
+-- 6c. Inspect helpers `stepTakeOnePerCardType` and `stepTakeOnePerExactColorPair`:
+--     P0 (`Chandra`) takes P1-owned cards with `.hand (.player .you)` or `.library (.player .you) .top false`:
+--     each card enters P1's (`Nissa`'s) corresponding zone AND the log names `Nissa`'s hand/library
+--     (while taking P0's own cards still logs `"their hand"` / `"their library"`).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let cause : EventCause := .gameRule .spellCast
+  let wuCard (name : String) : CardDef :=
+    { ozVanilla name with manaCost := ManaCost.ofColors [.white, .blue] }
+  let oppHandCard := wuCard "Opp Revealed"
+  let oppLibCard := wuCard "Opp Lib"
+  let ownHandCard := wuCard "Own Revealed"
+  let ownLibCard := wuCard "Own Lib"
+  let (g0, o1) := ozMain.allocObject oppHandCard p1 (.library p1) none
+  let (g0, o2) := g0.allocObject oppLibCard p1 (.library p1) none
+  let (g0, o3) := g0.allocObject ownHandCard p0 (.library p0) none
+  let (g0, o4) := g0.allocObject ownLibCard p0 (.library p0) none
+  let p0Nm := g0.playerName p0
+  let p1Nm := g0.playerName p1
+  -- (i) `stepTakeOnePerCardType`
+  let gCtHand := g0.stepTakeOnePerCardType p0 #[] #[o1.id, o3.id] #[o1.id, o3.id]
+    (.hand (.player .you)) .leaveInPlace cause
+  let gCtLib := g0.stepTakeOnePerCardType p0 #[] #[o2.id, o4.id] #[o2.id, o4.id]
+    (.library (.player .you) .top false) .leaveInPlace cause
+  let ctOk :=
+    ozInHand gCtHand p1 "Opp Revealed" && !ozInHand gCtHand p0 "Opp Revealed" &&
+    ozInHand gCtHand p0 "Own Revealed" && !ozInHand gCtHand p1 "Own Revealed" &&
+    gCtHand.log.contains s!"{p0Nm} puts Opp Revealed into {p1Nm}'s hand" &&
+    !gCtHand.log.contains s!"{p0Nm} puts Opp Revealed into their hand" &&
+    gCtHand.log.contains s!"{p0Nm} puts Own Revealed into their hand" &&
+    ozInLibrary gCtLib p1 "Opp Lib" && !ozInLibrary gCtLib p0 "Opp Lib" &&
+    ozInLibrary gCtLib p0 "Own Lib" && !ozInLibrary gCtLib p1 "Own Lib" &&
+    gCtLib.log.contains s!"{p0Nm} puts Opp Lib into {p1Nm}'s library" &&
+    gCtLib.log.contains s!"{p0Nm} puts Own Lib into their library" &&
+    ozReplayOk gCtHand && ozReplayOk gCtLib
+  -- (ii) `stepTakeOnePerExactColorPair` (both auto-take on single pair and direct move phase)
+  let gCpHand := g0.stepTakeOnePerExactColorPair p0 #[(.white, .blue)] #[o1.id] #[]
+    (.hand (.player .you)) .leaveInPlace cause
+  let gCpLib := g0.stepTakeOnePerExactColorPair p0 #[(.white, .blue)] #[o2.id] #[]
+    (.library (.player .you) .top false) .leaveInPlace cause
+  let gCpOwn := g0.stepTakeOnePerExactColorPair p0 #[(.white, .blue)] #[o3.id] #[]
+    (.hand (.player .you)) .leaveInPlace cause
+  let cpOk :=
+    ozInHand gCpHand p1 "Opp Revealed" && !ozInHand gCpHand p0 "Opp Revealed" &&
+    gCpHand.log.contains s!"{p0Nm} puts Opp Revealed into {p1Nm}'s hand" &&
+    !gCpHand.log.contains s!"{p0Nm} puts Opp Revealed into their hand" &&
+    ozInLibrary gCpLib p1 "Opp Lib" && !ozInLibrary gCpLib p0 "Opp Lib" &&
+    gCpLib.log.contains s!"{p0Nm} puts Opp Lib into {p1Nm}'s library" &&
+    ozInHand gCpOwn p0 "Own Revealed" &&
+    gCpOwn.log.contains s!"{p0Nm} puts Own Revealed into their hand" &&
+    ozReplayOk gCpHand && ozReplayOk gCpLib && ozReplayOk gCpOwn
+  ctOk && cpOk
+
 end Mtg.Engine.Tests.OwnerZone
