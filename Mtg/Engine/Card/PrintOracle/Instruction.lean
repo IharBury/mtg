@@ -1849,7 +1849,7 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
 private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
     (op : PlayerOp) (anaphor0 : Array Nat) : String :=
   match op with
-  | .drawCards who amt upTo =>
+  | .drawCards who amt upTo revealDrawn =>
     let upToS := if upTo then "up to " else ""
     let base :=
       match amt with
@@ -1879,7 +1879,13 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
         match who with
         | .you => s!"draw {upToS}{cardsS}"
         | p => s!"{printPlayerRef ctx targets p anaphor0} draws {upToS}{cardsS}"
-    applyCap ctx base
+    let revS :=
+      if !revealDrawn then ""
+      else
+        let verb := if who == .you then "reveal" else "reveals"
+        let pron := if amt == .const 1 then "it" else "them"
+        s!" and {verb} {pron}"
+    applyCap ctx (base ++ revS)
   | .scry who amt =>
     let base := match who with
       | .you => s!"scry {printVal ctx amt}"
@@ -4801,10 +4807,9 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         if v == v1 && v == v2 && v == v3 && zs == .graveyardOf .you && m1 == {} && m2 == {} then
           some "choose a card at random in your graveyard. If it's a creature card, put it onto the battlefield. Otherwise, put it into your hand"
         else none
-      | .player (.drawCards .you (.const 1) false),
-        .seq #[.player (.reveal .you (.stepObjects v1) none false false),
-               .permanent (.modifyCounters (.remove (some .loyalty) (.exact (.objectStat .manaValue (.stepObjects v2))) false 0) .this none)] =>
-        if v == v1 && v == v2 then
+      | .player (.drawCards .you (.const 1) false true),
+        .permanent (.modifyCounters (.remove (some .loyalty) (.exact (.objectStat .manaValue (.stepObjects v1))) false 0) .this none) =>
+        if v == v1 then
           some "draw a card and reveal it. Remove a number of loyalty counters equal to that card's mana value from this permanent"
         else none
       | .player (.inspectLibrary { source := .topCards .you (.const 1) true, action := .none, rest := .leaveInPlace, .. }),

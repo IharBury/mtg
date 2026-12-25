@@ -3459,9 +3459,53 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       #[.afterRandomIndex (.rollDie roller effSides cause (count - 1) 0 0 0)]
     (g1, conts)
 
+/-- True when `c` was produced by applying at least one replacement effect on top of `base`
+(CR 121.6c, Jace, Mirror Mage ruling 14051). -/
+private def causeWasReplacedFrom (base : EventCause) : EventCause → Bool
+  | .replaced _ inner => inner == base || causeWasReplacedFrom base inner
+  | _ => false
+
+/-- CR 121.6c (*Jace, Mirror Mage* ruling 14051): finalize `"draw a card and reveal it"`.
+If any replacement effect modified the draw (even if replaced by one or more card draws),
+no card is revealed and an empty `StepOutcome` (`{}`) is returned so downstream references
+to the drawn card do nothing. Otherwise, reveal each unmodified drawn card and bind them
+in `StepOutcome.objects`. -/
+def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
+    (effCause : EventCause) : Game × StepOutcome := Id.run do
+  let slice := g.events.extract (min startIdx g.events.size) g.events.size
+  let wasReplaced := slice.any fun e =>
+    match e.change with
+    | .rules _ => e.cause?.any (causeWasReplacedFrom effCause)
+    | .engine _ => false
+  if wasReplaced then
+    return (g, {})
+  let mut g := g
+  let mut allIds : Array ObjectId := #[]
+  let mut drewPlayers : Array PlayerId := #[]
+  for p in pids do
+    let pIds : Array ObjectId := slice.filterMap fun e =>
+      if e.cause? == some effCause then
+        match e.change with
+        | .rules (.zone (.moved _ after (.library _) (.hand q) (.draw _ _) _ _ _)) =>
+          if q == p then after.id else none
+        | _ => none
+      else none
+    if !pIds.isEmpty then
+      g := g.record (GameEvent.revealed g.turnNumber p pIds (cause := some effCause))
+      g := pIds.foldl (fun g id =>
+        match g.findObject? id with
+        | some c => g.logMsg s!"{g.playerName p} reveals {g.name c}"
+        | none => g) g
+      allIds := allIds ++ pIds
+      if !drewPlayers.contains p then
+        drewPlayers := drewPlayers.push p
+  if allIds.isEmpty then
+    return (g, {})
+  return (g, { objects := allIds, players := drewPlayers, movedCount := allIds.size, succeeded := true })
+
 @[noinline] private def execPlayerDrawCardsFor (g : Game) (ctx : InterpCtx) (env : EvalEnv)
     (whoExpr : PlayerExpr) (rawPids : Array PlayerId) (amtExpr : ValueExpr) (upTo : Bool)
-    (cause : EventCause) :
+    (revealDrawn : Bool) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
   let pids :=
     if rawPids.size > 1 then g.apnapOrder.filter rawPids.contains
@@ -3500,15 +3544,22 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       let startIdx := g.events.size
       let effCause := if ctx.drawReplApplied.isEmpty then cause else ctx.drawReplCause?.getD cause
       let g1 := pids.foldl (fun g p => g.draw p n (cause := some effCause) (applied := ctx.drawReplApplied)) g
-      let drewPlayers := pids.filter fun p =>
-        (g1.events.extract startIdx g1.events.size).any fun e =>
-          match e.change with
-          | .rules (.zone (.moved _ _ (.library _) (.hand q) (.draw _ _) _ _ _)) => q == p
-          | _ => false
-      (g1, some { players := drewPlayers, succeeded := !drewPlayers.isEmpty }, #[])
+      if revealDrawn then
+        if g1.drawPaused then
+          (g1, none, #[.ext (.afterDrawReveal pids startIdx effCause)])
+        else
+          let (g2, ov) := finishDrawReveal g1 pids startIdx effCause
+          (g2, some ov, #[])
+      else
+        let drewPlayers := pids.filter fun p =>
+          (g1.events.extract startIdx g1.events.size).any fun e =>
+            match e.change with
+            | .rules (.zone (.moved _ _ (.library _) (.hand q) (.draw _ _) _ _ _)) => q == p
+            | _ => false
+        (g1, some { players := drewPlayers, succeeded := !drewPlayers.isEmpty }, #[])
 
 @[noinline] private def execPlayerDrawCards (g : Game) (ctx : InterpCtx) (env : EvalEnv)
-    (whoExpr : PlayerExpr) (amtExpr : ValueExpr) (upTo : Bool) (cause : EventCause) :
+    (whoExpr : PlayerExpr) (amtExpr : ValueExpr) (upTo : Bool) (revealDrawn : Bool) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
   match whoExpr with
   | .chosenBy whoSel _ pf =>
@@ -3518,7 +3569,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
     if legal.isEmpty then
       (g, some { players := #[], succeeded := false }, #[])
     else if h1 : legal.size = 1 then
-      execPlayerDrawCardsFor g ctx env whoExpr #[legal[0]'(by omega)] amtExpr upTo cause
+      execPlayerDrawCardsFor g ctx env whoExpr #[legal[0]'(by omega)] amtExpr upTo revealDrawn cause
     else
       let selector := ((EvalExpr.evalPlayer g env whoSel).find? g.stillInGame).getD ctx.controller
       let freshVar : VarId := ⟨9000 + env.stepEnv.size⟩
@@ -3526,9 +3577,9 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
         (.chooseOption (.player legal none "choose a player"))
         s!"{g.playerName selector} chooses a player"
       (g1, none, #[.bindClose freshVar g.events.size ctx.oneShotEffectId
-        (.player (.drawCards (.stepPlayers freshVar) amtExpr upTo))])
+        (.player (.drawCards (.stepPlayers freshVar) amtExpr upTo revealDrawn))])
   | _ =>
-    execPlayerDrawCardsFor g ctx env whoExpr (EvalExpr.evalPlayer g env whoExpr) amtExpr upTo cause
+    execPlayerDrawCardsFor g ctx env whoExpr (EvalExpr.evalPlayer g env whoExpr) amtExpr upTo revealDrawn cause
 
 @[noinline] private def execPlayerExplore (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (objsExpr : ObjectExpr) (timesExpr : ValueExpr) (cause : EventCause) :
@@ -4033,8 +4084,8 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
-  | .drawCards whoExpr amtExpr upTo =>
-    execPlayerDrawCards g ctx env whoExpr amtExpr upTo cause
+  | .drawCards whoExpr amtExpr upTo revealDrawn =>
+    execPlayerDrawCards g ctx env whoExpr amtExpr upTo revealDrawn cause
   | .scry whoExpr amtExpr =>
     let n := (EvalExpr.evalValue g env amtExpr).toNat
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
@@ -4127,7 +4178,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             (src.status.chosenDigits.set idx (d, true) hidx, true)
           else (src.status.chosenDigits, false)
       let g := if crossed then g.changeObject src.id (.chosenDigits digits') else g
-      let (g, _, drawConts) := execPlayerDrawCards g ctx env .you (.const 1) false cause
+      let (g, _, drawConts) := execPlayerDrawCards g ctx env .you (.const 1) false false cause
       let allCrossed := !digits'.isEmpty && digits'.all Prod.snd
       if allCrossed then
         let (gWin, ov?, winConts) := execPlayerSetStatus g env .you .winGame none cause

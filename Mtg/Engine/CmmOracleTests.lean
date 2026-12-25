@@ -693,6 +693,15 @@ private def testThoughtReflectionCmm : CardDef :=
     "If you would draw a card, draw two cards instead."
   ]
 
+private def testDredgeCmm : CardDef :=
+  fromOracle [
+    "Grave Dredger CMM",
+    "{1}{G}",
+    "Creature — Plant",
+    "1/1",
+    "Dredge 2"
+  ]
+
 private def testHasteBearCmm : CardDef :=
   fromOracle [
     "Swift Runner CMM",
@@ -1156,6 +1165,11 @@ private def testUntapArtCmm : CardDef :=
 /-! ### 14. Jace, Mirror Mage (14051, 14067, 14265, 14266, 14308, 14316) -/
 
 #guard
+  let countRevealsSince (g : Game) (idx : Nat) : Nat :=
+    ((g.events.extract idx g.events.size).filter fun e =>
+      match e.change with
+      | .rules (.player (.revealed ..)) => true
+      | _ => false).size
   let g0 := setLibraryTopCmm (withBlueMana (addToHand cmmMain jaceMirrorMage ⟨0⟩) ⟨0⟩ 5) ⟨0⟩ #[grizzlyBears]
   let jaceC := handCardNamed g0 ⟨0⟩ "Jace, Mirror Mage"
   -- Cast Jace kicked (announceKicker true)!
@@ -1167,13 +1181,67 @@ private def testUntapArtCmm : CardDef :=
   let kickedCopyOk := jaces.size == 2 &&
     orig?.any (fun o => o.status.loyaltyCounters == 4 && g2.hasSupertype o .legendary) &&
     tok?.any (fun o => o.status.loyaltyCounters == 1 && !g2.hasSupertype o .legendary)
-  -- Activate original Jace's `0:` ability -> draws Grizzly Bears (MV 2) and removes 2 loyalty counters (4 -> 2)!
+  -- Unmodified `0:` ability -> draws and reveals Grizzly Bears (MV 2), removes 2 loyalty counters (4 -> 2)!
+  let evBeforeUnmod := g2.events.size
   let g3 := match orig? with
     | some orig => Idle.settle (mustApply g2 ⟨0⟩ (.activate orig.id 1)) 20
     | none => g2
   let zeroAbilityOk := orig?.any (fun o => (g3.object! o.id).status.loyaltyCounters == 2) &&
-    hasInHandCmm g3 ⟨0⟩ "Grizzly Bears"
-  kickedCopyOk && zeroAbilityOk
+    hasInHandCmm g3 ⟨0⟩ "Grizzly Bears" && countRevealsSince g3 evBeforeUnmod == 1
+  -- Ruling 14051 (Thought Reflection): draw replaced by 2 draws -> NO card revealed, NO loyalty removed!
+  let gTR0 := setLibraryTopCmm (addPermanent (addPlaneswalkerCmm cmmMain jaceMirrorMage ⟨0⟩)
+    testThoughtReflectionCmm ⟨0⟩ ⟨0⟩) ⟨0⟩ #[grizzlyBears, mountain]
+  let jaceTR := namedPermanent gTR0 "Jace, Mirror Mage"
+  let evBeforeTR := gTR0.events.size
+  let gTR1 := Idle.settle (mustApply gTR0 ⟨0⟩ (.activate jaceTR.id 1)) 20
+  let thoughtReflSkipsRevealAndLoss :=
+    (gTR1.player ⟨0⟩).hand.size == 2 &&
+    hasInHandCmm gTR1 ⟨0⟩ "Grizzly Bears" && hasInHandCmm gTR1 ⟨0⟩ "Mountain" &&
+    countRevealsSince gTR1 evBeforeTR == 0 &&
+    (gTR1.object! jaceTR.id).status.loyaltyCounters == 4
+  -- Ruling 14051 (two Thought Reflections -> interactive chooseReplacement pause -> 4 draws, 0 reveals, 0 loyalty lost)!
+  let gTR2_0 := setLibraryTopCmm (addPermanent (addPermanent (addPlaneswalkerCmm cmmMain jaceMirrorMage ⟨0⟩)
+    testThoughtReflectionCmm ⟨0⟩ ⟨0⟩) testThoughtReflectionCmm ⟨0⟩ ⟨0⟩) ⟨0⟩
+    #[grizzlyBears, mountain, forest, testElfCmm]
+  let jaceTR2 := namedPermanent gTR2_0 "Jace, Mirror Mage"
+  let evBeforeTR2 := gTR2_0.events.size
+  let gTR2_1 := passBoth (mustApply gTR2_0 ⟨0⟩ (.activate jaceTR2.id 1))
+  let gTR2_2 := match gTR2_1.pending with
+    | .chooseReplacement p cs =>
+      match cs[0]? with
+      | some rid => Idle.settle (mustApply gTR2_1 p (.chooseReplacement rid)) 25
+      | none => gTR2_1
+    | _ => gTR2_1
+  let dualReflSkipsRevealAndLoss :=
+    (gTR2_2.player ⟨0⟩).hand.size == 4 &&
+    countRevealsSince gTR2_2 evBeforeTR2 == 0 &&
+    (gTR2_2.object! jaceTR2.id).status.loyaltyCounters == 4
+  -- Ruling 14051 (interactive Dredge): accepting Dredge skips reveal & loyalty loss; declining reveals & removes loyalty!
+  let gDr0 := setLibraryTopCmm (addToGraveyard (addPlaneswalkerCmm cmmMain jaceMirrorMage ⟨0⟩)
+    testDredgeCmm ⟨0⟩) ⟨0⟩ #[grizzlyBears, mountain, forest]
+  let jaceDr := namedPermanent gDr0 "Jace, Mirror Mage"
+  let evBeforeDr := gDr0.events.size
+  let gDrPrompt := passBoth (mustApply gDr0 ⟨0⟩ (.activate jaceDr.id 1))
+  let gDrAccept := match gDrPrompt.pending with
+    | .chooseReplacement p cs =>
+      match cs.find? (fun rid => match rid.kind with | .dredgeDraw .. => true | _ => false) with
+      | some rid => Idle.settle (mustApply gDrPrompt p (.chooseReplacement rid)) 25
+      | none => gDrPrompt
+    | _ => gDrPrompt
+  let gDrDecline := match gDrPrompt.pending with
+    | .chooseReplacement p cs =>
+      match cs.find? (fun rid => rid.kind == .declineDredgeDraw) with
+      | some rid => Idle.settle (mustApply gDrPrompt p (.chooseReplacement rid)) 25
+      | none => gDrPrompt
+    | _ => gDrPrompt
+  let dredgeAcceptOk := hasInHandCmm gDrAccept ⟨0⟩ "Grave Dredger CMM" &&
+    countRevealsSince gDrAccept evBeforeDr == 0 &&
+    (gDrAccept.object! jaceDr.id).status.loyaltyCounters == 4
+  let dredgeDeclineOk := hasInHandCmm gDrDecline ⟨0⟩ "Grizzly Bears" &&
+    countRevealsSince gDrDecline evBeforeDr == 1 &&
+    (gDrDecline.object! jaceDr.id).status.loyaltyCounters == 2
+  kickedCopyOk && zeroAbilityOk && thoughtReflSkipsRevealAndLoss &&
+    dualReflSkipsRevealAndLoss && dredgeAcceptOk && dredgeDeclineOk
 
 /-! ### 15. Abundant Harvest: choose land vs. nonland -/
 

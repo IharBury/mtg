@@ -696,6 +696,9 @@ inductive InterpContExt where
   /-- Resolution choice of two distinct players: after choosing `first`, pick a distinct second player. -/
   | chooseSecondPlayerStep (first : PlayerId) (remaining : Array PlayerId) (cause : EventCause)
       (delivered? : Option PlayerId := none)
+  /-- CR 121.6c (Jace, Mirror Mage ruling 14051): finalize `"draw a card and reveal it"` after a
+  paused draw completes, revealing and binding drawn cards iff no replacement effect modified the draw. -/
+  | afterDrawReveal (pids : Array PlayerId) (startIdx : Nat) (effCause : EventCause)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/

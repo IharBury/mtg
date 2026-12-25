@@ -1736,7 +1736,7 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               if let some (iA, bA, ctx1) := parseSingleClause qp ctx lhsA then
                 if let some (who, ctx2) := parsePlayerWithCtx ctx1 whoStr then
                   if let some (iB0, _, ctx3) := parseSingleClause qp { ctx2 with lastPlayer? := some who } mayAct then
-                    let iB := match iB0 with | .player (.drawCards .you n upTo) => .player (.drawCards who n upTo) | other => other
+                    let iB := match iB0 with | .player (.drawCards .you n upTo rev) => .player (.drawCards who n upTo rev) | other => other
                     if let some (iC, _, ctx4) := parseSingleClause qp { ctx3 with lastPlayer? := some who } ifDoBody then
                       let (vA?, ctx5) := if bA then let (v, c) := ctx4.allocVar; (some v, c) else (none, ctx4)
                       return some {
@@ -9452,19 +9452,18 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
         let exI : Instruction := .moveZone (.diff (.linkedObjects .this) (.stepObjects vTok)) .exile .exile {}
         return some { ctx := ctx1, steps := steps.push (some vTok, tokI) |>.push (none, exI), idx := idx + 2 }
 
-  -- 6. `Jace, Mirror Mage` (0): draw a card and reveal it; remove loyalty counters equal to its mana value from this permanent
+  -- 6. `Jace, Mirror Mage` (0): draw a card and reveal it (CR 121.6c); remove loyalty counters equal to its mana value from this permanent
   if sLow == "draw a card and reveal it" then
     if h1 : idx + 1 < sents.size then
       let s1 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 1]'(by omega)) cardName "this permanent"))
       if s1 == "remove a number of loyalty counters equal to that card's mana value from this permanent" ||
           s1 == "remove a number of loyalty counters equal to that card's mana value from this planeswalker" then
         let (vDraw, ctx1) := ctx.allocVar
-        let drawI : Instruction := .player (.drawCards .you (.const 1))
-        let revI : Instruction := .player (.reveal .you (.stepObjects vDraw))
+        let drawI : Instruction := .player (.drawCards .you (.const 1) false true)
         let remI : Instruction := .permanent (.modifyCounters (.remove (some .loyalty) (.exact (.objectStat .manaValue (.stepObjects vDraw)))) .this)
         return some {
           ctx := { ctx1 with lastSubject? := some (.stepObjects vDraw) }
-          steps := steps.push (some vDraw, drawI) |>.push (none, revI) |>.push (none, remI)
+          steps := steps.push (some vDraw, drawI) |>.push (none, remI)
           idx := idx + 2
         }
 

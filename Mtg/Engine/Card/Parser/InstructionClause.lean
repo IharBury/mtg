@@ -1023,7 +1023,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           let shouldBind :=
             match si with
             | .life _ => sb && laterRefsLife
-            | .player (.drawCards _ .eventAmount _) | .create (.tokens _ .eventAmount _ _) =>
+            | .player (.drawCards _ .eventAmount _ _) | .create (.tokens _ .eventAmount _ _) =>
               sb && laterRefsAction
             | .player (.drawCards ..) =>
               sb && (curCtx.lastActionVar?.isNone || laterRefsDraw)

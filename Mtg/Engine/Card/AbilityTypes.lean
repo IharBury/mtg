@@ -1640,7 +1640,7 @@ deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726). -/
 inductive PlayerOp where
-  | drawCards (who : PlayerExpr) (amount : ValueExpr) (upTo : Bool := false)
+  | drawCards (who : PlayerExpr) (amount : ValueExpr) (upTo : Bool := false) (revealDrawn : Bool := false)
   | scry (who : PlayerExpr) (amount : ValueExpr)
   | surveil (who : PlayerExpr) (amount : ValueExpr)
   /-- CR 701.29a: `who` looks at the top `amount` cards of an opponent's library, then

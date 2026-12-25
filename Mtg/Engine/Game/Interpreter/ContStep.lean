@@ -3693,6 +3693,10 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
     | none =>
       let (g1, st') := deliverStepOutcomeOverride g stack { players := #[], succeeded := false }
       (g1, { ctx, queue, pc, stack := st' })
+  | .afterDrawReveal pids startIdx effCause =>
+    let (g1, ov) := finishDrawReveal g pids startIdx effCause
+    let (g2, st') := deliverStepOutcomeOverride g1 stack ov
+    (g2, { ctx, queue, pc, stack := st' })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

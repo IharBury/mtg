@@ -1086,7 +1086,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .leftOrRight => .leftOrRight
 
 def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
-  | .drawCards w a ut => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut
+  | .drawCards w a ut rev => .drawCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a) ut rev
   | .scry w a => .scry (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .surveil w a => .surveil (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
   | .fateseal w a => .fateseal (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr a)
