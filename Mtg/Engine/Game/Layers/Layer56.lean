@@ -65,6 +65,9 @@ def scopeMatches (g : Game) (scope : ObjectScope) (o : GameObject)
       kw.any (fun k => !curKw.contains k)
   | .permanentsOfSubtype p s =>
     phasingOk && o.isOnBattlefield && g.controlledBy o p && g.hasSubtype o s
+  | .chooseColorCommander p =>
+    phasingOk && o.isCommander && o.owner == p && !isFaceDownMasked o && !isFaceDownExiled o &&
+      o.printed.rulebreaker? == some .chooseCommanderColor
 
 /-- True when `o` currently has `SimpleKeyword` `sk` in Layer 6 (CR 613.1f). -/
 def hasSimpleKeyword (g : Game) (o : GameObject) (sk : SimpleKeyword) : Bool :=

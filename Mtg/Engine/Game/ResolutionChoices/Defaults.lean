@@ -314,7 +314,7 @@ namespace Game
     else
       .chooseMode (idxs.headD zeroIdx).val
 
-@[noinline] private def defaultChooseOptionAction (g : Game) (p : PlayerId)
+@[noinline] def defaultChooseOptionAction (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (forAgent : Bool) : Action :=
   match kind with
   | .mode target available _ =>
@@ -354,6 +354,7 @@ namespace Game
     if opponents.isEmpty then .decline else .chooseMode 0
   | .color manaLeft _ _ addSpec =>
     if manaLeft > 0 && addSpec.options.isEmpty then .decline else .chooseMode 0
+  | .chooseCommanderColor .. => .chooseMode 0
   | .counterKind tid kinds _ chosen .. =>
     let validIdx? := kinds.findIdx? fun k =>
       let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size

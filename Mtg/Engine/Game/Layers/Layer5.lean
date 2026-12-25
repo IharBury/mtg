@@ -37,7 +37,7 @@ def staticHasColorMod (ab : StaticAbility) : Bool :=
       | _ => false
   | _ => false
 
-@[noinline] private def evalLayer5Slow (g : Game) (peerColorOf : GameObject → ColorSet)
+@[noinline] def evalLayer5Slow (g : Game) (peerColorOf : GameObject → ColorSet)
     (o : GameObject) (initCols : ColorSet) (hasCopy hasActiveCol hasStaticCol : Bool)
     (bf cmds : Array GameObject) : ColorSet :=
   let bc := g.baseCard o
@@ -48,6 +48,9 @@ def staticHasColorMod (ab : StaticAbility) : Bool :=
     | .creaturesWithout kw =>
       o.isOnBattlefield && g.isCreature o && kw.any (fun k => o.status.faceDown || !bc.keywords.contains k)
     | .permanentsOfSubtype p s => o.isOnBattlefield && g.controlledBy o p && g.hasSubtype o s
+    | .chooseColorCommander p =>
+      o.isCommander && o.owner == p && !isFaceDownMasked o && !isFaceDownExiled o &&
+        o.printed.rulebreaker? == some .chooseCommanderColor
   let isStrippedL4 (x : GameObject) : Bool :=
     x.isOnBattlefield && (g.evalLayer4Full x).strippedRulesTextByBasicLandSet
   let applyStep (cur : ColorSet) (e : Layer5Entry) : ColorSet :=
@@ -138,10 +141,12 @@ def staticHasColorMod (ab : StaticAbility) : Bool :=
             }
         | _ => pure ()
     if raw.isEmpty then return initCols
-    let sorted := raw.qsort fun a b =>
-      if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
-      else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
-      else a.idx < b.idx
+    let sorted :=
+      if raw.size < 2 then raw
+      else raw.qsort fun a b =>
+        if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+        else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+        else a.idx < b.idx
     let mut rem := sorted
     let mut cur := initCols
     for _ in [0:sorted.size] do

@@ -1312,6 +1312,7 @@ def evalLayer4FinishWith (g : Game) (partyOf : PartySizeOracle) (o : GameObject)
         cur.1.contains .creature && kw.any (fun k => !prep.bc.keywords.contains k)
       | .effScope (.permanentsOfSubtype p s) =>
         g.controlledBy o p && (effectiveSubs cur.1 cur.2.1).contains s
+      | .effScope (.chooseColorCommander _) => false
       | .staticScope src srcCtrl cond? flt =>
         let partyAt (p : PlayerId) : Nat := partyOf p (some (o.id, cur))
         let zoneOk := flt.zones.zones.isEmpty || flt.zones.zones.contains .battlefield
@@ -1709,6 +1710,7 @@ with post-Layer-4 `Game.partySize`. -/
           entry.cur.1.contains .creature && kw.any (fun k => !entry.bc.keywords.contains k)
         | .effScope (.permanentsOfSubtype p s) =>
           g.controlledBy entry.obj p && (effectiveSubs entry.cur.1 entry.cur.2.1).contains s
+        | .effScope (.chooseColorCommander _) => false
         | .staticScope src srcCtrl cond? flt =>
           let partyAt (p : PlayerId) : Nat := partySizeOfBoard st p none
           let partyOf : PartySizeOracle := fun p cur? => partySizeOfBoard st p cur?
