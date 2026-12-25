@@ -29,7 +29,7 @@ with **CR 105.2–105.3**, **CR 305.7**, **CR 406.3a**, **CR 604.3 / 613.1c,e,f 
    & Color Indicator Union Semantics (`ManaSymbol.colorContribution`,
    `ManaCost.colors`, `CardDef.colors`, `CardDef.roomActiveCardDef`,
    `CardDef.prototypedCardDef`, `Game.fusedCardDef?`)**:
-   - `ManaSymbol.colorContribution_colored`,
+   - `ManaSymbol.colorContribution_colored_eq`,
      `ManaSymbol.colorContribution_hybrid`,
      `ManaSymbol.colorContribution_colorlessHybrid`,
      `ManaSymbol.colorContribution_twobrid`,
@@ -79,8 +79,8 @@ with **CR 105.2–105.3**, **CR 305.7**, **CR 406.3a**, **CR 604.3 / 613.1c,e,f 
      `ColorSetMod.apply_set_replaces_colorIndicator`,
      `ColorSetMod.apply_add_unions_colorIndicator`,
      `ColorSetMod.apply_remove_diffs_colorIndicator`,
-     `Game.snapshot_colors_eq`,
-     `Game.colors_lkiEventObjectAsGameObject_snapshot`.
+     `Game.snapshot_colors_eq_colors`,
+     `Game.colors_lkiEventObjectAsGameObject_snapshot_eq`.
 5. **CR 903.4 / CR 204.2 — Commander Color Identity Integration
    (`CardDef.faceColorIdentity`, `CardDef.colorIdentity`,
    `faceFullColorIdentity`, `cardFullColorIdentity`)**:
@@ -1052,7 +1052,7 @@ end Parser
 namespace ManaSymbol
 
 /-- CR 202.2a: Each colored mana symbol contributes exactly its color. -/
-theorem colorContribution_colored (c : Color) :
+theorem colorContribution_colored_eq (c : Color) :
     (ManaSymbol.colored c).colorContribution = ColorSet.singleton c := rfl
 
 /-- CR 202.2d: A two-color hybrid mana symbol contributes both of its colors. -/
@@ -1977,7 +1977,7 @@ theorem colors_colorIndicator_invariant_under_layer6_abilityRemoval (g : Game) (
   exact hres
 
 /-- CR 113.7a / CR 613.1e: `Game.snapshot g o` directly records `g.colors o`. -/
-theorem snapshot_colors_eq (g : Game) (o : GameObject) :
+theorem snapshot_colors_eq_colors (g : Game) (o : GameObject) :
     (g.snapshot o).colors = g.colors o := rfl
 
 private theorem colors_lkiEventObjectAsGameObject_ci (g : Game) (eo : EventObject)
@@ -1988,7 +1988,7 @@ private theorem colors_lkiEventObjectAsGameObject_ci (g : Game) (eo : EventObjec
 
 /-- CR 113.7a / CR 608.2h / CR 613.1e: Round-tripping any object through `Game.snapshot` and
 `lkiEventObjectAsGameObject` preserves `g.colors o` identically. -/
-theorem colors_lkiEventObjectAsGameObject_snapshot (g : Game) (o : GameObject)
+theorem colors_lkiEventObjectAsGameObject_snapshot_eq (g : Game) (o : GameObject)
     (prepared : Option Bool := none) :
     g.colors (lkiEventObjectAsGameObject (g.snapshot o) prepared) = g.colors o :=
   colors_lkiEventObjectAsGameObject_ci g (g.snapshot o) prepared
