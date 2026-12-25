@@ -967,8 +967,8 @@ namespace Mtg.Engine
     putHandTxt.contains "Put a card from your hand" && !putHandTxt.contains "put a from" &&
     asEntersArt == "As this artifact enters, choose a creature type." &&
     castChosen.contains "a spell of the chosen type" && !castChosen.contains "spell spell" &&
-    cantAtkJaceOnly.contains "can't attack Jace you control" && !cantAtkJaceOnly.contains "you or" &&
-    cantAtkYouOrJace.contains "can't attack you or Jace you control" &&
+    cantAtkJaceOnly.contains "can't attack Jaces you control" && !cantAtkJaceOnly.contains "you or" &&
+    cantAtkYouOrJace.contains "can't attack you or Jaces you control" &&
     emblemTxt.contains "During your turn," && emblemTxt.contains "only if this card is exiled" &&
     nonEotCantBlock.contains "until your next turn" && !nonEotCantBlock.contains "this turn" &&
     costModAb.contains "During your turn," && costModAb.contains "first boast ability" &&
@@ -1057,6 +1057,33 @@ namespace Mtg.Engine
       .not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) })
     ])
     { plural := false, capitalize := false }
+  let allWalls : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasSubtype (.literal .wall)))
+  }
+  let allEquipment : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasSubtype (.literal .equipment)))
+  }
+  let allSpacecraft : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasSubtype (.literal .spacecraft)))
+  }
+  let allOutlaws : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.isKind .outlaw))
+  }
+  let allGoblinsOrElves : Effect := {
+    body := Instruction.destroy (.inZones .battlefield
+      (.any #[.hasSubtype (.literal .goblin), .hasSubtype (.literal .elf)]))
+  }
+  let allHumanSoldiers : Effect := {
+    body := Instruction.destroy (.inZones .battlefield
+      (.all #[.hasSubtype (.literal .human), .hasSubtype (.literal .soldier)]))
+  }
+  let allDragonCreatures : Effect := {
+    body := Instruction.destroy (.inZones .battlefield
+      (.all #[.hasSubtype (.literal .dragon), .hasType .creature]))
+  }
+  let wallSing := toOracleStr
+    (ObjectPred.hasSubtype (.literal .wall))
+    { plural := false, capitalize := false }
   allCreatures.toOracle { capitalize := true } == "Destroy all creatures" &&
     allCreatures.toNotation == "destroy all creatures" &&
     allOtherCreatures.toOracle { capitalize := true } == "Destroy all other creatures" &&
@@ -1085,7 +1112,15 @@ namespace Mtg.Engine
       "Destroy all creatures you don't control that were dealt damage this turn" &&
     noFateCountersEff.toOracle { capitalize := true } ==
       "Destroy all nonland permanents with no fate counters on them" &&
-    notEnchantedSing == "creature that isn't enchanted"
+    notEnchantedSing == "creature that isn't enchanted" &&
+    allWalls.toOracle { capitalize := true } == "Destroy all Walls" &&
+    allEquipment.toOracle { capitalize := true } == "Destroy all Equipment" &&
+    allSpacecraft.toOracle { capitalize := true } == "Destroy all Spacecraft" &&
+    allOutlaws.toOracle { capitalize := true } == "Destroy all outlaws" &&
+    allGoblinsOrElves.toOracle { capitalize := true } == "Destroy all Goblins or Elves" &&
+    allHumanSoldiers.toOracle { capitalize := true } == "Destroy all Human Soldiers" &&
+    allDragonCreatures.toOracle { capitalize := true } == "Destroy all Dragon creatures" &&
+    wallSing == "Wall"
 
 end Mtg.Engine
 

@@ -84,7 +84,7 @@ private structure PredPartAcc where
   colorMods : List String := []
   nonTypeMods : List String := []
   superMods : List String := []
-  subtypeMods : List String := []
+  subtypeMods : List (String × String) := []
   typeWords : List String := []
   ctrlSuffix : List String := []
   withClauses : List String := []
@@ -131,8 +131,10 @@ private structure PredPartAcc where
     else acc.ctrlSuffix
   let subtypeParts :=
     if headNoun.isEmpty && ctx.plural then
-      acc.subtypeMods.map fun s => if s == "outlaw" then "outlaws" else s
-    else acc.subtypeMods
+      match acc.subtypeMods.reverse with
+      | [] => []
+      | (_, plur) :: revInit => revInit.reverse.map Prod.fst ++ [plur]
+    else acc.subtypeMods.map Prod.fst
   let parts :=
     acc.preMods ++ acc.colorMods ++ acc.nonTypeMods ++ acc.superMods ++ subtypeParts ++
       headNoun ++ ctrlParts ++ zoneSuffix ++ withSuffix ++ withoutSuffix ++ acc.thatClauses
@@ -588,10 +590,13 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       .hasSubtype (.literal .forest)] then
     { acc with withClauses := acc.withClauses ++ ["a basic land type"] }
   else if ps.all (fun | .hasSubtype (.literal _) => true | _ => false) then
-    let ss := ps.toList.filterMap (fun
+    let ssSing := ps.toList.filterMap (fun
       | .hasSubtype (.literal s) => some s.englishName
       | _ => none)
-    { acc with subtypeMods := acc.subtypeMods ++ [orJoin ss] }
+    let ssPlur := ps.toList.filterMap (fun
+      | .hasSubtype (.literal s) => some s.pluralName
+      | _ => none)
+    { acc with subtypeMods := acc.subtypeMods ++ [(orJoin ssSing, orJoin ssPlur)] }
   else if ps.all (fun | .hasKeyword _ => true | _ => false) then
     let ks := ps.toList.filterMap (fun
       | .hasKeyword k => some k.oracleName
@@ -761,7 +766,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   else match inner with
   | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [s!"non{c.englishName}"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
-  | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s!"non-{s.englishName}"] }
+  | .hasSubtype (.literal s) =>
+    { acc with subtypeMods := acc.subtypeMods ++ [(s!"non-{s.englishName}", s!"non-{s.pluralName}")] }
   | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
     { acc with thatClauses := acc.thatClauses ++
         [if ctx.plural then "that aren't of the chosen type" else "that isn't of the chosen type"] }
@@ -1068,7 +1074,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .cardTypeCount op n =>
     { acc with thatClauses := acc.thatClauses ++ [s!"with {renderCmpBound op (englishNumber n)} card types"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s.oracleWord] }
-  | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s.englishName] }
+  | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [(s.englishName, s.pluralName)] }
   | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
     { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
   | .hasType t =>
@@ -1086,7 +1092,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .hasSacrificeAddColorless => { acc with withClauses := acc.withClauses ++ ["\"Sacrifice this permanent: Add {C}.\""] }
   | .isKind .familiar =>
     { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that are familiar" else "that's familiar"] }
-  | .isKind .outlaw => { acc with subtypeMods := acc.subtypeMods ++ ["outlaw"] }
+  | .isKind .outlaw => { acc with subtypeMods := acc.subtypeMods ++ [("outlaw", "outlaws")] }
   | .isKind .nameless =>
     { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that don't have a name" else "that doesn't have a name"] }
   | .isKind .hasTapActivatedAbility =>
