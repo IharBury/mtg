@@ -586,6 +586,7 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
           g.changeProposal (.altCostSpec remLibAlt?)
         else g
       let g := if prop.flashbackCostSpec?.isSome then g.changeProposal (.flashbackCostSpec none) else g
+      let g := if prop.additionalChoiceCostSpec?.isSome then g.changeProposal (.additionalChoiceCostSpec none) else g
       let remLibEnt? : Option CostSpec :=
         prop.entwinePendingCostSpec?.bind fun entCs =>
           let libItems := entCs.items.filter fun | .mill _ => true | _ => false
@@ -614,6 +615,7 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
         { prop with
           altCostSpec? := remLibAlt?
           flashbackCostSpec? := none
+          additionalChoiceCostSpec? := none
           entwinePendingCostSpec? := remLibEnt?
           escalatePendingCostSpec? := remLibEsc?
           buybackPendingCostSpec? := remLibBb? }
@@ -1087,50 +1089,69 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
     | .behold =>
       let runChooseObjectCost (g : Game) : Except String Game := do
         let some propCur := g.proposedSpell | return g
-        let mandChoose? : Option (Nat × Array ObjectFilter) :=
+        let env : EvalEnv := { controller := propCur.caster, sourceId := some propCur.spellId }
+        let choiceSpec? : Option (Nat × Array ObjectId × Bool) :=
           if propCur.chooseObjectCostDone then none
           else
-            match g.findObject? propCur.spellId with
-            | none => none
-            | some sp =>
-              (g.additionalCostsFor sp (g.baseCard sp)).findSome? fun ac =>
-                if !ac.optional && !ac.repeatable then
-                  ac.cost.items.findSome? fun
-                    | .chooseObject (.count (.const n)) filters => some (n.toNat, filters)
-                    | .chooseObject _ filters => some (1, filters)
-                    | _ => none
-                else none
-        match mandChoose? with
+            let fromBranch? : Option (Nat × Array ObjectId × Bool) :=
+              propCur.additionalChoiceCostSpec?.bind fun cs =>
+                cs.items.findSome? fun
+                  | .chooseObject cnt filters =>
+                    some (g.costCountSpecNeed env cnt,
+                      g.chooseObjectCostCandidates propCur.caster propCur.spellId filters, false)
+                  | .reveal cnt pred =>
+                    some (g.costCountSpecNeed env cnt,
+                      g.revealHandCostCandidates propCur.caster propCur.spellId pred, true)
+                  | _ => none
+            fromBranch?.orElse fun _ =>
+              match g.findObject? propCur.spellId with
+              | none => none
+              | some sp =>
+                (g.additionalCostsFor sp (g.baseCard sp)).findSome? fun ac =>
+                  if !ac.optional && !ac.repeatable then
+                    ac.cost.items.findSome? fun
+                      | .chooseObject cnt filters =>
+                        some (g.costCountSpecNeed env cnt,
+                          g.chooseObjectCostCandidates propCur.caster propCur.spellId filters, false)
+                      | _ => none
+                  else none
+        match choiceSpec? with
         | none =>
           g.finishProposedSpellCostsWith drain .sneak grantPriority (drainResCast := drainResCast)
-        | some (need, filters) =>
-          let env : EvalEnv := { controller := propCur.caster, sourceId := some propCur.spellId }
-          let cands : Array ObjectId := Id.run do
-            let mut out : Array ObjectId := #[]
-            for f in filters do
-              for v in EvalExpr.evalObjects g env f.toExpr do
-                if let .live o := v then
-                  if o.id != propCur.spellId && !out.contains o.id then
-                    out := out.push o.id
-            return out
+        | some (need, cands, isReveal) =>
           if cands.size < need then
             g.reverseProposedSpell?With drain (resumeContinuation := true)
           else if cands.size == need then
             let g := g.changeProposals #[.chosenCostObjects cands, .chooseObjectCostDone true]
+            let g :=
+              if isReveal then
+                g.record (GameEvent.revealed g.turnNumber propCur.caster cands
+                  (cause := some (.costPayment .reveal propCur.caster (some propCur.spellId))))
+              else g
             let g := g.record (GameEvent.announced g.turnNumber propCur.spellId
               (costs := cands.map AdditionalCostChoice.chosenObject))
             let names := String.intercalate ", " (cands.toList.map fun cid => (g.findObject? cid).map g.name |>.getD "object")
-            let g := g.logMsg s!"{g.playerName propCur.caster} chooses {names} as an additional cost"
+            let g :=
+              if isReveal then
+                g.logMsg s!"{g.playerName propCur.caster} reveals {names} from their hand as an additional cost"
+              else
+                g.logMsg s!"{g.playerName propCur.caster} chooses {names} as an additional cost"
             g.finishProposedSpellCostsWith drain .sneak grantPriority (drainResCast := drainResCast)
           else
+            let promptStr :=
+              if isReveal then s!"reveal {need} card(s) from your hand as an additional cost"
+              else s!"choose {need} object(s) as an additional cost"
+            let logStr :=
+              if isReveal then s!"{g.playerName propCur.caster} must reveal {need} card(s) from their hand as an additional cost"
+              else s!"{g.playerName propCur.caster} must choose {need} object(s) as an additional cost"
             let g := g.changes #[
               .pending (.resolutionChoice propCur.caster (.chooseObjects {
                 candidates := cands
-                prompt := s!"choose {need} object(s) as an additional cost"
+                prompt := promptStr
                 policy := .range need need false
-                action := .chooseSpellCostObject propCur.spellId grantPriority })),
+                action := .chooseSpellCostObject propCur.spellId grantPriority isReveal })),
               .consecutivePasses 0]
-            return g.logMsg s!"{g.playerName propCur.caster} must choose {need} object(s) as an additional cost"
+            return g.logMsg logStr
       if prop.needsBehold.isSome then
         match g.payBeholdForProposed prop (grantPriority := grantPriority) with
         | .ok g =>
@@ -1697,6 +1718,8 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
         extraPicks := extraPicks ++ costPicksOfCostSpec flashNonBeholdLife
       if prop.needsForage then
         extraPicks := extraPicks.push (.custom .forage)
+      if let some addCs := prop.additionalChoiceCostSpec? then
+        extraPicks := extraPicks ++ costPicksOfEntwineWithX addCs chosenX
       if let some minMv := prop.needsCollectEvidence then
         extraPicks := extraPicks.push
           (.custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
@@ -2017,6 +2040,7 @@ private def ProposalStage.rank : ProposalStage → Nat
       prop.escalatePendingCostSpec?.isNone &&
       prop.buybackPendingCostSpec?.isNone &&
       prop.conspireTapIds.isEmpty && (prop.origPerm.bind (·.extraCost?)).isNone &&
+      prop.additionalChoiceCostSpec?.isNone &&
       !hasMandChooseObj && !hasMandCollectEvidence then
     match g.findObject? prop.spellId with
     | some spellObj => (g.becomeCastWith drain p spellObj).resumeAfterBecomeCastWith drain

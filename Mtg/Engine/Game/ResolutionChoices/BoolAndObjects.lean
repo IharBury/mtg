@@ -1046,8 +1046,11 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     let noun := if emOpt.fromQuality?.isSome then "permanent" else "creature"
     let cite := if emOpt.fromQuality?.isSome then "CR 702.119b" else "CR 702.119a"
     throw s!"Must choose a {noun} to sacrifice for emerge ({cite})"
-  | .chooseSpellCostObject _ _ =>
-    throw "Must choose object(s) as an additional cost (CR 601.2h)"
+  | .chooseSpellCostObject _ _ isReveal =>
+    if isReveal then
+      throw "Must reveal card(s) from your hand as an additional cost (CR 601.2h)"
+    else
+      throw "Must choose object(s) as an additional cost (CR 601.2h)"
   | .choosePreUnattach _ =>
     throw "Must choose an attached Equipment to unattach (CR 601.2b)"
   | .discardChain .. | .discardFromRevealedHand .. | .createTokenCopy .. | .payPickThen .. =>
@@ -1359,15 +1362,24 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
       .proposal (.cost newCost)]
     let g := g.logMsg s!"{g.playerName p} chooses {sacName} to sacrifice for emerge ({cite})"
     return g.advanceProposalWindow .afterAdditionalCost
-  | .chooseSpellCostObject spellId grantPriority =>
+  | .chooseSpellCostObject spellId grantPriority isReveal =>
     let g := g.changes #[
       .pending .none,
       .proposal (.chosenCostObjects ids),
       .proposal (.chooseObjectCostDone true)]
+    let g :=
+      if isReveal then
+        g.record (GameEvent.revealed g.turnNumber p ids
+          (cause := some (.costPayment .reveal p (some spellId))))
+      else g
     let g := g.record (GameEvent.announced g.turnNumber spellId
       (costs := ids.map AdditionalCostChoice.chosenObject))
     let names := String.intercalate ", " (ids.toList.map fun cid => (g.findObject? cid).map g.name |>.getD "object")
-    let g := g.logMsg s!"{g.playerName p} chooses {names} as an additional cost"
+    let g :=
+      if isReveal then
+        g.logMsg s!"{g.playerName p} reveals {names} from their hand as an additional cost"
+      else
+        g.logMsg s!"{g.playerName p} chooses {names} as an additional cost"
     g.finishProposedSpellCosts .sneak grantPriority
   | .choosePreUnattach _ =>
     let some eqId := ids[0]?
@@ -1687,7 +1699,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     answerChooseObjectsPutFromHand g p tapped isArtifact ids
   | .chooseAdditionalSacrifice _ | .chooseCasualtySacrifice _ _ | .chooseBargainSacrifice _ | .chooseConspireTap _
   | .chooseSpellBlight _ _ | .chooseEscalateTap _ | .chooseEscalateDiscard _
-  | .chooseEmergeSacrifice _ _ | .chooseSpellCostObject _ _ | .choosePreUnattach _ =>
+  | .chooseEmergeSacrifice _ _ | .chooseSpellCostObject .. | .choosePreUnattach _ =>
     answerChooseObjectsProposalPick g p spec.action ids
   | .chooseBlightTarget _ amount cause tail blighted =>
     let some cid := ids[0]? | throw s!"Choose a creature you control to blight {amount}"

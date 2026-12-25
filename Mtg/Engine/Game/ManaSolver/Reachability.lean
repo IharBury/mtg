@@ -330,8 +330,10 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
         let src := gSneak.findObject? excludeId
         let isSpellSrc (s : GameObject) : Bool :=
           s.zone == .stack && (prop.spellId != excludeId || prop.kind == .spell)
-        let pred? := src.bind fun s =>
-          if isSpellSrc s then gSneak.spellSacrificeCostPredFor? s (gSneak.baseCard s) else none
+        let pred? :=
+          (if prop.spellId == excludeId && prop.kind == .spell then prop.sacrificeOtherPred? else none).orElse fun _ =>
+            src.bind fun s =>
+              if isSpellSrc s then gSneak.spellSacrificeCostPredFor? s (gSneak.baseCard s) else none
         let sacOk :=
           !prop.needsSacrificeOther ||
             match pred? with

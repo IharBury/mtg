@@ -670,8 +670,9 @@ inductive ObjectChoiceAction where
   | chooseEscalateDiscard (spellId : ObjectId)
   /-- Choose a creature or `[quality]` permanent to sacrifice for Emerge (CR 702.119a–c). -/
   | chooseEmergeSacrifice (spellId : ObjectId) (emergeOpt : EmergeOption)
-  /-- Choose object(s) to pay a spell's `CostItem.chooseObject` additional cost (Close Encounter, CR 601.2h). -/
-  | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true)
+  /-- Choose object(s) to pay a spell's `CostItem.chooseObject` or `CostItem.reveal`
+  additional cost (Close Encounter, Monstrous Emergence, Thunderherd Migration, CR 601.2h). -/
+  | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true) (isReveal : Bool := false)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
   | choosePreUnattach (spellId : ObjectId)
   /-- Opponent chooses cards from a revealed search (`allFound`) to move to `chosenDest` (`chosenMods`);

@@ -1129,9 +1129,7 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
         if branches.any Game.isManaAdditionalBranch then
           some (.chooseAdditionalCost (g.additionalCostChoosesGeneric p prop))
         else
-          let pickIdx :=
-            (branches.findIdx? (g.additionalCostBranchPayable p prop)).getD 0
-          some (.chooseMode pickIdx)
+          (branches.findIdx? (g.additionalCostBranchPayable p prop)).map .chooseMode
       | none => some .pass
     | .assignCombatDamage _ _ => some (.assignCombatDamage #[])
     | .chooseLegend q name ids =>

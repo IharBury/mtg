@@ -2358,12 +2358,16 @@ or `mode <n>`), and omitting `pay-extra` when no branch is a mana payment. -/
         let phrase := cs.toInlinePhrase
         (s!"mode {i + 1}", if phrase.isEmpty then "choose this additional cost" else phrase)
     let rawEntries : List (Nat × String × String) :=
-      (List.finRange branches.size).map fun i =>
-        let (cmd, desc) := branchEntry i.val branches[i.val]
-        (i.val, cmd, desc)
+      (List.finRange branches.size).filterMap fun i =>
+        let cs := branches[i.val]
+        if Game.isSupportedAdditionalBranch cs then
+          let (cmd, desc) := branchEntry i.val cs
+          some (i.val, cmd, desc)
+        else none
     let entries : List (String × String) :=
       if rawEntries.isEmpty then
-        [("pay-extra", "pay extra mana as an additional cost")]
+        if branches.isEmpty then [("pay-extra", "pay extra mana as an additional cost")]
+        else []
       else
         let (_, accRev) :=
           rawEntries.foldl (fun (seen, acc) (i, cmd, desc) =>

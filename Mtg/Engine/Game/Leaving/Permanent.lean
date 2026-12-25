@@ -442,7 +442,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseObjects { action := .chooseEscalateTap _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseEscalateDiscard _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseEmergeSacrifice _ _, .. })
-  | .resolutionChoice q (.chooseObjects { action := .chooseSpellCostObject _ _, .. })
+  | .resolutionChoice q (.chooseObjects { action := .chooseSpellCostObject .., .. })
   | .resolutionChoice q (.chooseObjects { action := .choosePreUnattach _, .. })
   | .resolutionChoice q (.chooseOption (.flashbackCost _))
   | .resolutionChoice q (.chooseOption (.harmonizeCost _))

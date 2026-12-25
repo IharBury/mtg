@@ -3099,6 +3099,44 @@ def freeCloudAfterDeath : Game :=
   -- Titania-style discard-or-{2} choice still shows both `discard` and `pay-extra`.
   let gDiscOrMana := makeChooseAdd (mkAddSpell "Discard Or Mana" (.discard (.exact 1) .hand))
   let discOrManaBlk := (additionalCostChoiceBlock gDiscOrMana).getD ""
+  -- Exile / reveal / choose-object / dual-sacrifice additional-cost prompts list every supported branch.
+  let soaringDef : CardDef :=
+    fromOracle [
+      "Soaring Stoneglider",
+      "{2}{W}",
+      "Creature — Elephant Cleric",
+      "4/3",
+      "As an additional cost to cast this spell, exile two cards from your graveyard or pay {1}{W}.",
+      "Flying, vigilance"
+    ]
+  let soaringBlk := (additionalCostChoiceBlock (makeChooseAdd soaringDef)).getD ""
+  let thunderherdDef : CardDef :=
+    fromOracle [
+      "Thunderherd Migration",
+      "{1}{G}",
+      "Sorcery",
+      "As an additional cost to cast this spell, reveal a Dinosaur card from your hand or pay {1}.",
+      "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+    ]
+  let thunderherdBlk := (additionalCostChoiceBlock (makeChooseAdd thunderherdDef)).getD ""
+  let monstrousDef : CardDef :=
+    fromOracle [
+      "Monstrous Emergence",
+      "{1}{G}",
+      "Sorcery",
+      "As an additional cost to cast this spell, choose a creature you control or reveal a creature card from your hand.",
+      "Monstrous Emergence deals damage equal to the power of the creature you chose or the card you revealed to target creature."
+    ]
+  let monstrousBlk := (additionalCostChoiceBlock (makeChooseAdd monstrousDef)).getD ""
+  let lethalDef : CardDef :=
+    fromOracle [
+      "Lethal Throwdown",
+      "{B}",
+      "Sorcery",
+      "As an additional cost to cast this spell, sacrifice a creature or sacrifice a modified creature.",
+      "Destroy target creature or planeswalker. If the modified creature was sacrificed, draw a card."
+    ]
+  let lethalBlk := (additionalCostChoiceBlock (makeChooseAdd lethalDef)).getD ""
   let addBlocksOk :=
     mentions forageBlk "pay-extra" && mentions forageBlk "forage" &&
     mentions (snapshot gForage) forageBlk &&
@@ -3110,7 +3148,17 @@ def freeCloudAfterDeath : Game :=
     mentions duskBlk "  pay-life   pay 4 life" &&
     !mentions duskBlk "pay-extra" &&
     mentions (snapshot gDusk) duskBlk &&
-    mentions discOrManaBlk "discard" && mentions discOrManaBlk "pay-extra"
+    mentions discOrManaBlk "discard" && mentions discOrManaBlk "pay-extra" &&
+    mentions soaringBlk "mode 1" && mentions soaringBlk "exile two cards from your graveyard" &&
+    mentions soaringBlk "pay-extra" && mentions soaringBlk "{1}{W}" &&
+    mentions thunderherdBlk "mode 1" && mentions thunderherdBlk "reveal a Dinosaur card from your hand" &&
+    mentions thunderherdBlk "pay-extra" && mentions thunderherdBlk "{1}" &&
+    mentions monstrousBlk "mode 1" && mentions monstrousBlk "choose a creature you control" &&
+    mentions monstrousBlk "mode 2" && mentions monstrousBlk "reveal a creature card from your hand" &&
+    !mentions monstrousBlk "pay-extra" &&
+    mentions lethalBlk "sacrifice" && mentions lethalBlk "sacrifice a creature" &&
+    mentions lethalBlk "mode 2" && mentions lethalBlk "sacrifice a modified creature" &&
+    !mentions lethalBlk "pay-extra"
   -- 2. Alternative-cast choice block (Morph, Evoke, freeColorless, fallback).
   let morphDef : CardDef := {
     grizzlyBears with
