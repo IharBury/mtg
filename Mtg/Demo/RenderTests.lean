@@ -2622,7 +2622,26 @@ def freeCloudAfterDeath : Game :=
     (fun o => o.name == "Hill Giant" || o.name == "Forest")
     "a card" .hand (count := 2) (alsoOutside := true) (distinctNames := true)
   let ctrlSearchBlock := (librarySearchBlock gCtrlSearch (some p1)).getD ""
+  -- Mid-search control (already-open `alsoOutside` search when Nissa takes control):
+  -- header count reflects only the 1 legal library Forest (not 2), sideboard Hill Giant
+  -- is hidden and rejected by `choose` under CR 724.5b, library Forest can still be chosen,
+  -- and `Agent.choose` picks only the library Forest.
+  let gMidCtrlSearch := gSearch.createEffect (.playerControl p1 p0)
+  let midCtrlBlock := (librarySearchBlock gMidCtrlSearch (some p1)).getD ""
+  let midCtrlHdr := header gMidCtrlSearch (some p1)
   let libId := (g0.player p0).library[0]!
+  let midCtrlOutsideRejected :=
+    match applyInteractiveAction gMidCtrlSearch p1 "choose" [toString hillOutId] with
+    | .error msg => mentions msg "CR 724.5b"
+    | .ok _ => false
+  let midCtrlLibOk :=
+    match applyInteractiveAction gMidCtrlSearch p1 "choose" [toString libId] with
+    | .ok gDone => (gDone.handObjects p0).any (·.name == "Forest")
+    | .error _ => false
+  let midCtrlAgentOk :=
+    match Agent.choose gMidCtrlSearch p1 with
+    | some (.choosePermanents ids) => ids == #[libId]
+    | _ => false
   let gOrder := g0.change (.pending (.resolutionChoice p0
     (.orderObjects #[libId] (.library p0) "order the cards on top of your library" true)))
   let selfOrder := (objectChoiceBlock gOrder (some p0)).getD ""
@@ -2635,6 +2654,14 @@ def freeCloudAfterDeath : Game :=
     mentions ctrlSearchBlock "Forest" &&
     !mentions ctrlSearchBlock "Hill Giant" &&
     !mentions ctrlSearchBlock "Eligible outside the game:" &&
+    mentions midCtrlBlock "Forest" &&
+    !mentions midCtrlBlock "Hill Giant" &&
+    !mentions midCtrlBlock "Eligible outside the game:" &&
+    mentions midCtrlHdr "of 1 card(s)" &&
+    !mentions midCtrlHdr "of 2 card(s)" &&
+    midCtrlOutsideRejected &&
+    midCtrlLibOk &&
+    midCtrlAgentOk &&
     mentions selfOrder "Chandra: order the cards on top of your library" &&
     mentions selfOrder "choose <id>... (last card on top)" &&
     mentions selfOrder s!"{libId} Forest" &&

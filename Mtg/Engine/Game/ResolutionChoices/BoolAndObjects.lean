@@ -1405,6 +1405,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
   | .resumeInterp =>
     return (g.deliverObjectsChoice ids).finishResolutionChoice
   | .finishSearch dest after kind noneEligible shufflesLibrary libraryOwner? exileRest searchZones exileForCtrl? searcher? =>
+    if ids.any (fun id => (g.findObject? id).any (g.isControlledOutsideForbidden p spec)) then
+      throw s!"{g.playerName p} cannot choose cards from outside the game while controlled by another player (CR 724.5b)"
     return (g.finishLibrarySearch p ids dest after kind (noneEligible := noneEligible)
       (shufflesLibrary := shufflesLibrary) (libraryOwner? := libraryOwner?) (exileRest := exileRest)
       (searchZones := searchZones) (exileForController? := exileForCtrl?)
@@ -1414,6 +1416,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
   | .finishSearchOppDest searcher libOwner allFound chosenDest chosenMods restDest restMods shufflesLibrary after cause =>
     return (g.finishLibrarySearchOppDest p searcher libOwner ids allFound chosenDest chosenMods restDest restMods shufflesLibrary after cause).finishResolutionChoice
   | .finishSearchDual secondPred dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? firstFound? =>
+    if ids.any (fun id => (g.findObject? id).any (g.isControlledOutsideForbidden p spec)) then
+      throw s!"{g.playerName p} cannot choose cards from outside the game while controlled by another player (CR 724.5b)"
     match firstFound? with
     | some firstIds =>
       let combined := firstIds ++ ids
@@ -1739,6 +1743,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
       | _, _ => g
     return g1.finishResolutionChoice
   | .finishSearchMulti remPreds foundSoFar dest after kind shufflesLibrary libOwner? exileRest searchZones exileForCtrl? searcher? =>
+    if ids.any (fun id => (g.findObject? id).any (g.isControlledOutsideForbidden p spec)) then
+      throw s!"{g.playerName p} cannot choose cards from outside the game while controlled by another player (CR 724.5b)"
     return (stepSearchMulti g (searcher?.getD p) remPreds (foundSoFar ++ ids) dest after kind
       shufflesLibrary libOwner? exileRest searchZones exileForCtrl?).finishResolutionChoice
   | .putCounterPerColor ctrl pred kind winIf? remCols chosenDistinct cause srcId? =>

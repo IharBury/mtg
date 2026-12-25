@@ -744,7 +744,7 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
     | none => none
     | some sdi =>
       let who := g.playerName p
-      let eligible := spec.candidates
+      let eligible := g.liveObjectCandidates p spec
       let count := match spec.policy with | .range _ hi _ _ => hi | _ => 1
       let kind := sdi.kind
       let isHandOnly := !sdi.shufflesLibrary && sdi.zones == #[.hand]
@@ -784,6 +784,8 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           some <| String.intercalate "\n"
             ([s!"{who} searches outside the game for {kind} (library is not shuffled):",
               hint] ++ lines)
+        else if viewer.any (fun vp => g.controllingPlayerOf? p == some vp) then
+          some s!"{who} is searching outside the game for {kind} (hidden)\n  decline  finish searching (cannot choose cards from outside the game under CR 724.5b)"
         else
           some s!"{who} is searching outside the game for {kind} (hidden)"
       else if canSeeSearch g viewer p then
@@ -792,6 +794,8 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           | .finishSearch _ _ _ _ _ lo? _ _ _ s? => lo?.getD (s?.getD p)
           | _ => p
         let lib := ((g.findPlayer? libOwner).map (·.library)).getD #[]
+        let canSearchOutside :=
+          isOutsideOrLib && g.canChooseOutsideGame ((g.controllingPlayerOf? p).getD p) libOwner
         let handEligible :=
           if isHandOrLib then
             eligible.filter (fun id => (g.findObject? id).any (·.zone == .hand libOwner))
@@ -801,7 +805,7 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
             eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard libOwner))
           else #[]
         let outEligible :=
-          if isOutsideOrLib && (viewer == none || viewer == some libOwner) then
+          if canSearchOutside && (viewer == none || viewer == some libOwner) then
             eligible.filter (fun id => (g.findObject? id).any (·.zone == .outside libOwner))
           else #[]
         let hint :=
@@ -835,9 +839,9 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           if lib.isEmpty then [libHeader, "    (empty)"]
           else libHeader :: lib.toList.map (searchLibraryCardLine g eligible)
         let zoneLabel :=
-          if isGyOrLib && isOutsideOrLib then "library, graveyard, and outside the game"
+          if isGyOrLib && canSearchOutside then "library, graveyard, and outside the game"
           else if isGyOrLib then "library and graveyard"
-          else if isOutsideOrLib then "library and outside the game"
+          else if canSearchOutside then "library and outside the game"
           else "library"
         let title :=
           if eligible.isEmpty then
@@ -1198,7 +1202,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .chooseObjects spec =>
     match spec.searchDisplay? with
     | some sdi =>
-      let eligible := spec.candidates
+      let eligible := g.liveObjectCandidates p spec
       let count := match spec.policy with | .range _ hi _ _ => hi | _ => 1
       let kind := sdi.kind
       if !sdi.shufflesLibrary && sdi.zones == #[ZoneKind.hand] then
@@ -1679,9 +1683,18 @@ def objectChoiceBlock (g : Game) (viewer : Option PlayerId := none) : Option Str
     if spec.searchDisplay?.isSome then none
     else
       let live := g.liveObjectCandidates p spec
-      if live.isEmpty then none
+      let who := g.playerName p
+      if live.isEmpty then
+        let hasForbiddenOutside :=
+          spec.candidates.any fun id =>
+            (g.findObject? id).any (g.isControlledOutsideForbidden p spec)
+        if hasForbiddenOutside then
+          if viewer.any (fun vp => g.controllingPlayerOf? p == some vp) && objectChoiceCanDecline spec then
+            some <| s!"{who}: {spec.prompt} (hidden)\n  decline (cannot choose cards from outside the game under CR 724.5b)"
+          else
+            some s!"{who}: {spec.prompt} (hidden)"
+        else none
       else
-        let who := g.playerName p
         if canSeeObjectChoice g viewer p spec live then
           let hint := s!"  {objectChoiceHint spec live.size}"
           let lines := live.toList.map fun id => s!"  {objectChoiceCandidateLine g id}"
