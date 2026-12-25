@@ -2457,5 +2457,42 @@ def freeCloudAfterDeath : Game :=
     !mentions h1 "1=Bob" &&
     !mentions h1 "voted for"
 
+-- Hallowed Fountain (shock land): playing it pauses in `.chooseReplacement` and
+-- renders `replacementChoiceBlock` (used by `printPendingPrompt` and `snapshot`)
+-- showing `accept` to pay 2 life and `decline` to enter tapped; fallback when
+-- unresolvable uses `"it"`, and empty choices return `none`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := addToHand (skipTo started .precombatMain 40) hallowedFountain p0
+  let hf := handCardNamed g0 p0 "Hallowed Fountain"
+  let gPlayed := mustApply g0 p0 (.playLand hf.id)
+  let block := (replacementChoiceBlock gPlayed).getD ""
+  let snap := snapshot gPlayed
+  let hdr := header gPlayed
+  let gLow0 := g0.loseLife p0 19
+  let hfLow := handCardNamed gLow0 p0 "Hallowed Fountain"
+  let gLowPlayed := mustApply gLow0 p0 (.playLand hfLow.id)
+  let gSynthetic : Game := afterDraw.change (.pending (.chooseReplacement p0 #[
+    { kind := .entersUntappedPayLife 2, object := some ⟨999⟩, player := some p0 },
+    { kind := .entersTappedDeclinePayLife, object := some ⟨999⟩, player := some p0 }]))
+  let gEmpty : Game := afterDraw.change (.pending (.chooseReplacement p0 #[]))
+  let gColor : Game := afterDraw.change (.pending (.chooseReplacement p0 #[
+    { kind := .asEntersChooseColor .white, object := some ⟨999⟩, player := some p0 },
+    { kind := .asEntersChooseColor .blue, object := some ⟨999⟩, player := some p0 }]))
+  let colorBlock := (replacementChoiceBlock gColor).getD ""
+  mentions hdr "[pay 2 life (accept), or it enters tapped (decline) (Chandra)]" &&
+    mentions block "Chandra may pay 2 life as Hallowed Fountain enters:" &&
+    mentions block "accept   pay 2 life so it enters untapped" &&
+    mentions block "decline  let it enter tapped" &&
+    mentions snap "Chandra may pay 2 life as Hallowed Fountain enters:" &&
+    mentions snap "accept   pay 2 life so it enters untapped" &&
+    mentions snap "decline  let it enter tapped" &&
+    gLowPlayed.pending == .none &&
+    (replacementChoiceBlock gLowPlayed).isNone &&
+    mentions ((replacementChoiceBlock gSynthetic).getD "") "Chandra may pay 2 life as it enters:" &&
+    (replacementChoiceBlock gEmpty).isNone &&
+    mentions colorBlock "mode 1  white" &&
+    mentions colorBlock "mode 2  blue"
+
 end Mtg.Demo.RenderTestsB
 end

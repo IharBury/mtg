@@ -4670,6 +4670,40 @@ def fatesealIdNamed (name : String) : String :=
         ((gBot.player ⟨1⟩).library[0]?.map fun id => (gBot.object! id).name) ==
           some "Grizzly Bears"
   Tests.mentions block "mode 1" && Tests.mentions block "mode 2" && topOk && bottomOk
+
+-- Interactive Hallowed Fountain play: `play <id>` prompts `replacementChoiceBlock`
+-- with `accept` (pay 2 life, enters untapped) and `decline` (enters tapped).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 := Tests.addToHand Tests.afterDraw hallowedFountain p0
+  let hf := Tests.handCardNamed g0 p0 "Hallowed Fountain"
+  let beforeLog := g0.log.size
+  match applyInteractiveAsActor g0 "play" [toString hf.id] with
+  | .error _ => false
+  | .ok gPlayed =>
+    let playLogs := gPlayed.log.extract beforeLog gPlayed.log.size
+    let block := (replacementChoiceBlock gPlayed).getD ""
+    let acceptOk :=
+      match applyInteractiveAsActor gPlayed "accept" [] with
+      | .error _ => false
+      | .ok gAcc =>
+        gAcc.pending == .none &&
+          (replacementChoiceBlock gAcc).isNone &&
+          (gAcc.player p0).life == (g0.player p0).life - 2 &&
+          gAcc.battlefield.any (fun o => o.name == "Hallowed Fountain" && !o.status.tapped)
+    let declineOk :=
+      match applyInteractiveAsActor gPlayed "decline" [] with
+      | .error _ => false
+      | .ok gDecl =>
+        gDecl.pending == .none &&
+          (replacementChoiceBlock gDecl).isNone &&
+          (gDecl.player p0).life == (g0.player p0).life &&
+          gDecl.battlefield.any (fun o => o.name == "Hallowed Fountain" && o.status.tapped)
+    playLogs.any (fun s => Tests.mentions s "plays Hallowed Fountain") &&
+      Tests.mentions block "Chandra may pay 2 life as Hallowed Fountain enters:" &&
+      Tests.mentions block "accept" &&
+      Tests.mentions block "decline" &&
+      acceptOk && declineOk
 end MtgDemoCheck4
 
 /-! ## Consolidated from `Check5.lean` -/
