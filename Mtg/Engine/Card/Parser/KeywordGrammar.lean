@@ -320,6 +320,7 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
       ("reconfigure", KeywordAbility.reconfigure),
       ("recover", KeywordAbility.recover),
       ("fortify", KeywordAbility.fortify),
+      ("aura swap", KeywordAbility.auraSwap),
       ("mutate", KeywordAbility.mutate),
       ("equipment swap", fun c => KeywordAbility.playtest (.equipmentSwap c)),
       ("shackle", fun c => KeywordAbility.playtest (.shackle c)),

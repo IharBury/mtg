@@ -493,6 +493,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
       s!"{solvedPfx}{baseDot} {String.intercalate " " limParts}"
   else if ab.isFortify then
     KeywordAbility.toOracleStr { capitalize := true } (.fortify ab.cost)
+  else if ab.isAuraSwap then
+    KeywordAbility.toOracleStr { capitalize := true } (.auraSwap ab.cost)
   else
   match ab.typecyclingLabel? with
   | some t => s!"{t}cycling {ab.cost.mana}"

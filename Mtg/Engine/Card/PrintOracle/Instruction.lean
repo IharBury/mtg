@@ -1624,6 +1624,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"host {printObjRef ctx targets creature anaphor0} at {printObjRef ctx targets realm anaphor0}"
   | .swapEquipmentWithHand equip =>
     applyCap ctx s!"exchange {printObjRef ctx targets equip anaphor0} with an Equipment card in your hand"
+  | .swapAuraWithHand aura =>
+    applyCap ctx s!"exchange {printObjRef ctx targets aura anaphor0} with an Aura card in your hand"
   | .spellEntersWithCounters spell ctrs cnt? =>
     match cnt? with
     | some nExpr =>
@@ -2782,7 +2784,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .grantKeywords ks keepAura =>
     let auraS := if keepAura then ". This effect doesn't remove this Aura" else ""
     let hasQuotedKw := ks.any fun
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs | .escape cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs | .auraSwap cs | .escape cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let kwText :=
       if hasQuotedKw then renderKeywordsAndWards ks

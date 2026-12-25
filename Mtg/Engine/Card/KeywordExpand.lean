@@ -551,6 +551,9 @@ def expand : KeywordAbility → ExpandedKeyword
   -- Activate only as a sorcery.")
   | .fortify cost =>
     { activatedAbilities := #[ActivatedAbility.fortifyAbility cost] }
+  -- CR 702.65a: Aura swap [cost] ("[Cost]: You may exchange this permanent with an Aura card in your hand.")
+  | .auraSwap cost =>
+    { activatedAbilities := #[ActivatedAbility.auraSwapAbility cost] }
   -- CR 702.29a / 702.29e: Cycling / Typecycling [cost] (hand-zone activated ability)
   | .cycling typeFilter? cost =>
     { activatedAbilities := #[cyclingActivatedAbility typeFilter? cost] }

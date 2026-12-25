@@ -189,6 +189,7 @@ def applyLayer6Removal (trackKw isOnBf : Bool) (rem : AbilityRemoval)
         | .buyback c1, .buyback c2 => c1.items.isEmpty || c1 == c2
         | .recover c1, .recover c2 => c1.items.isEmpty || c1 == c2
         | .fortify c1, .fortify c2 => c1.items.isEmpty || c1 == c2
+        | .auraSwap c1, .auraSwap c2 => c1.items.isEmpty || c1 == c2
         | .freerunning c1, .freerunning c2 => c1.items.isEmpty || c1 == c2
         | .surge c1, .surge c2 => c1.items.isEmpty || c1 == c2
         | .offspring c1, .offspring c2 => c1.items.isEmpty || c1 == c2

@@ -1516,6 +1516,189 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     (cause : EventCause) : Game :=
   objs.foldl (fun acc o => acc.detainPermanent controller o cause) g
 
+/-- Prospective face-up battlefield representation of `handCard` entering under `ctrl`'s control
+during CR 702.65a–b Aura swap legality checks (CR 303.4d,f,i / 614.12 / 712.8a). Uses a fresh
+`ObjectId` so object-scoped effects on `handCard.id` do not interfere while global Layer 4/5/6
+continuous effects still apply. -/
+def auraSwapProbe (g : Game) (ctrl : PlayerId) (src handCard : GameObject) : GameObject :=
+  { handCard with
+    id := ⟨g.nextObjectId⟩
+    zone := .battlefield
+    controller := some ctrl
+    defaultController := some ctrl
+    attachedTo := src.attachedTo
+    attachedToPlayer := src.attachedToPlayer
+    status := { handCard.status with faceDown := false, phasedOut := false } }
+
+/-- True when permanent `src` satisfies the source half of CR 702.65a–b Aura swap for `ctrl`:
+`ctrl` is still in the game (CR 800.4a), `src` is phased-in on the battlefield (CR 702.26b),
+and `ctrl` owns `src` so `src` can legally enter `ctrl`'s hand (CR 400.3 / 701.12d / 702.65b). -/
+def auraSwapCanExchangeSource (g : Game) (ctrl : PlayerId) (src : GameObject) : Bool :=
+  g.stillInGame ctrl && src.isOnBattlefield && src.owner == ctrl
+
+/-- Legal permanent/object hosts for an unattached CR 702.65a Aura swap entering via CR 303.4f,
+excluding `srcId` itself because `srcId` leaves the battlefield simultaneously. -/
+def auraSwapUnattachedObjHosts (g : Game) (srcId : ObjectId) (probeAura : GameObject) :
+    Array GameObject :=
+  g.objects.filter fun h =>
+    h.id != srcId && g.auraObjCanEnchant h probeAura
+
+/-- Legal living player hosts for an unattached CR 702.65a Aura swap entering via CR 303.4f. -/
+def auraSwapUnattachedPlayerHosts (g : Game) (probeAura : GameObject) : Array PlayerId :=
+  g.players.filterMap fun pl =>
+    if g.auraObjCanEnchantPlayer pl.id probeAura then some pl.id else none
+
+/-- True when `probe` can legally enter attached to `(attachObj?, attachPlayer?)` (excluding
+`srcId` itself, CR 303.4d,i / 702.16c / 702.65b). -/
+def auraSwapProbeLegalAttachment (g : Game) (srcId : ObjectId) (probe : GameObject)
+    (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId) : Bool :=
+  match attachObj?, attachPlayer? with
+  | some hostId, none =>
+    match g.findObject? hostId with
+    | some host => host.id != srcId && g.auraObjCanEnchant host probe
+    | none => false
+  | none, some hostP =>
+    g.auraObjCanEnchantPlayer hostP probe
+  | _, _ => false
+
+/-- True when `handCard` is an Aura card in `ctrl`'s hand that can legally complete CR 702.65a–b
+Aura swap with `src` (evaluated while `src` is still on the battlefield). -/
+def auraSwapHandCardLegal (g : Game) (ctrl : PlayerId) (src handCard : GameObject) : Bool :=
+  if !g.auraSwapCanExchangeSource ctrl src then false
+  else if handCard.zone != Zone.hand ctrl || !isDiscardableCard handCard then false
+  else if !g.hasSubtype handCard .aura then false
+  else
+    let probe := g.auraSwapProbe ctrl src handCard
+    if !g.isAura probe || g.isCreature probe || g.isBattle probe || g.isInstantOrSorcery probe then
+      false
+    else
+      match src.attachedTo, src.attachedToPlayer with
+      | some hostId, _ =>
+        match g.findObject? hostId with
+        | some host => host.id != src.id && g.auraObjCanEnchant host probe
+        | none => false
+      | none, some hostP =>
+        g.auraObjCanEnchantPlayer hostP probe
+      | none, none =>
+        !(g.auraSwapUnattachedObjHosts src.id probe).isEmpty ||
+          !(g.auraSwapUnattachedPlayerHosts probe).isEmpty
+
+/-- All Aura card IDs in `ctrl`'s hand that can legally complete CR 702.65a–b Aura swap with `src`. -/
+def auraSwapCandidates (g : Game) (ctrl : PlayerId) (src : GameObject) : Array ObjectId :=
+  if !g.auraSwapCanExchangeSource ctrl src then #[]
+  else
+    let handIds := (g.findPlayer? ctrl).map (·.hand) |>.getD #[]
+    handIds.filter fun hid =>
+      (g.findObject? hid).any (g.auraSwapHandCardLegal ctrl src ·)
+
+/-- Execute the simultaneous CR 702.65a–b / CR 701.12a,e exchange of `srcId` on the battlefield
+with `handCardId` in `ctrl`'s hand attached to `(attachObj?, attachPlayer?)` inside a single
+`withBatchCoreReturn` batch. Returns `(g, false)` with no state change when either half of the
+exchange cannot be completed (CR 702.65b). -/
+def executeAuraSwap (g : Game) (ctrl : PlayerId) (srcId handCardId : ObjectId)
+    (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId)
+    (cause : EventCause) : Game × Bool :=
+  match g.findObject? srcId, g.findObject? handCardId with
+  | some src, some handCard =>
+    if !g.auraSwapHandCardLegal ctrl src handCard then (g, false)
+    else
+      let attachmentMatchesSrc : Bool :=
+        match src.attachedTo, src.attachedToPlayer with
+        | some hostId, _ => attachObj? == some hostId && attachPlayer?.isNone
+        | none, some hostP => attachObj?.isNone && attachPlayer? == some hostP
+        | none, none => true
+      let probe := g.auraSwapProbe ctrl src handCard
+      if !attachmentMatchesSrc || !g.auraSwapProbeLegalAttachment src.id probe attachObj? attachPlayer? then
+        (g, false)
+      else
+        let srcName := g.name src
+        let handName := g.name handCard
+        g.withBatchCoreReturn (some cause) fun g =>
+          let preBf := g.battlefield
+          let (g1, _) := g.move handCardId .battlefield (some ctrl)
+            (verb := some .put) (actor := some ctrl)
+            (preBattlefield := some preBf)
+            (attachedTo := attachObj?) (attachedToPlayer := attachPlayer?)
+            (cause := some cause)
+          if g1.sbaPaused then
+            let g2 := g1.chainWork
+              (.move srcId (.hand ctrl) none (some .returnToHand) (some ctrl) none false
+                false none false false false #[] none 0 true none none none none true none #[]
+                (some cause))
+            (g2, true)
+          else
+            let handStayed := (g1.findObject? handCardId).any (·.zone == Zone.hand ctrl)
+            if handStayed then (g1, false)
+            else
+              let (g2, _) := g1.move srcId (.hand ctrl) none
+                (verb := some .returnToHand) (actor := some ctrl) (cause := some cause)
+              (g2.logMsg s!"{g2.playerName ctrl} exchanges {srcName} with {handName}", true)
+  | _, _ => (g, false)
+
+/-- Complete a chosen CR 702.65a Aura swap pick (`handCardId` for `srcId`): execute immediately
+when `src` is attached (CR 701.12e) or has a unique legal host under CR 303.4f, or prompt `ctrl`
+to choose a legal host when `src` is unattached and multiple legal hosts exist. -/
+def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : ObjectId)
+    (cause : EventCause) : Game × Array InterpCont × Option Bool :=
+  match g.findObject? srcId, g.findObject? handCardId with
+  | some src, some handCard =>
+    if !g.auraSwapHandCardLegal ctrl src handCard then (g, #[], some false)
+    else
+      match src.attachedTo, src.attachedToPlayer with
+      | some hostId, _ =>
+        let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId (some hostId) none cause
+        (g1, #[], some ok)
+      | none, some hostP =>
+        let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId none (some hostP) cause
+        (g1, #[], some ok)
+      | none, none =>
+        let probe := g.auraSwapProbe ctrl src handCard
+        let objHosts := g.auraSwapUnattachedObjHosts src.id probe
+        let plHosts := g.auraSwapUnattachedPlayerHosts probe
+        match objHosts.size, plHosts.size with
+        | 0, 0 => (g, #[], some false)
+        | 1, 0 =>
+          match objHosts[0]? with
+          | some h =>
+            let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId (some h.id) none cause
+            (g1, #[], some ok)
+          | none => (g, #[], some false)
+        | 0, 1 =>
+          match plHosts[0]? with
+          | some hp =>
+            let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId none (some hp) cause
+            (g1, #[], some ok)
+          | none => (g, #[], some false)
+        | _, 0 =>
+          let hostIds := objHosts.map (·.id)
+          let g1 := g.beginResolutionChoice ctrl
+            (.chooseObjects {
+              candidates := hostIds
+              prompt := s!"choose a permanent for {g.name handCard} to enchant"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .resumeInterp
+              autoResolveOnSingle := true
+            })
+            s!"{g.playerName ctrl} chooses what {g.name handCard} will enchant"
+          (g1, #[.onObjectsChoice (.auraSwapAttachObj srcId handCardId cause)], none)
+        | 0, _ =>
+          let g1 := g.beginResolutionChoice ctrl
+            (.chooseOption (.player plHosts none s!"choose a player for {g.name handCard} to enchant"))
+            s!"{g.playerName ctrl} chooses a player for {g.name handCard} to enchant"
+          (g1, #[.ext (.auraSwapAttachPlayer srcId handCardId cause)], none)
+        | _, _ =>
+          let hostIds := objHosts.map (·.id)
+          let labels := objHosts.map g.name ++ plHosts.map g.playerName
+          let avail := (List.range labels.size).toArray
+          let prompt := String.intercalate ", "
+            ((List.range labels.size).map fun i => s!"{i} = {labels[i]?.getD ""}")
+          let g1 := g.beginResolutionChoice ctrl
+            (.chooseOption (.mode .interp avail s!"choose what {g.name handCard} will enchant: {prompt}"))
+            s!"{g.playerName ctrl} chooses what {g.name handCard} will enchant"
+          (g1, #[.ext (.auraSwapAttachAny srcId handCardId hostIds plHosts cause)], none)
+  | _, _ => (g, #[], some false)
+
 @[noinline] private def execPermanentMisc (g : Game) (ctx : InterpCtx) (env : EvalEnv)
     (cause : EventCause) (op : PermanentOp) : Game × Array InterpCont :=
   match op with
@@ -2045,6 +2228,25 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
             | none => g
           | _, _ => g
     (g1, #[])
+  | .swapAuraWithHand auraExpr =>
+    let srcs := (resolveLiveObjects g env auraExpr).filter (g.auraSwapCanExchangeSource ctx.controller)
+    match srcs[0]? with
+    | none => (g, #[])
+    | some src =>
+      let cands := g.auraSwapCandidates ctx.controller src
+      if cands.isEmpty then (g, #[])
+      else
+        let g1 := g.beginResolutionChoice ctx.controller
+          (.chooseObjects {
+            candidates := cands
+            prompt := s!"may exchange {g.name src} with an Aura card in your hand (choose a card or decline)"
+            policy := .range 0 1 false
+            defaultPick := .decline
+            action := .resumeInterp
+            liveZone? := some .hand
+          })
+          s!"{g.playerName ctx.controller} may exchange {g.name src} with an Aura card in their hand"
+        (g1, #[.onObjectsChoice (.auraSwapPick src.id cause)])
   | .spellEntersWithCounters spellExpr counters count? =>
     let spells := (resolveLiveObjects g env spellExpr).filter (·.zone == .stack)
     -- Evaluate `count?` at resolution time using LKI if the source already left the battlefield

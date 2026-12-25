@@ -131,6 +131,11 @@ only as a sorcery. Distinct from equip abilities (CR 301.6). -/
 def isFortify (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .fortify
 
+/-- An aura swap ability (CR 702.65a): optionally exchange this permanent with an Aura card
+in your hand. Instant-speed, untargeted, battlefield-only activated ability. -/
+def isAuraSwap (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .auraSwap
+
 /-- A reconfigure attach or unattach ability (CR 702.151a). -/
 def isReconfigure (ab : ActivatedAbility) : Bool :=
   ab.tag? == some .reconfigureAttach || ab.tag? == some .reconfigureUnattach
@@ -319,6 +324,17 @@ def fortifyAbility (cost : CostSpec) : ActivatedAbility :=
     }
     timing := .sorcery
     tag? := some .fortify }
+
+/-- The aura swap activated ability of a permanent with Aura swap `[cost]` (CR 702.65a–b):
+`"[Cost]: You may exchange this permanent with an Aura card in your hand."`
+Instant-speed, untargeted, battlefield-only activated ability (CR 113.6 / 602.2 / 702.65a). -/
+def auraSwapAbility (cost : CostSpec) : ActivatedAbility :=
+  { cost
+    effect := {
+      body := .permanent (.swapAuraWithHand .this)
+    }
+    timing := .instant
+    tag? := some .auraSwap }
 
 /-- The reinforce activated ability of a card with Reinforce `N`/`X`—`[cost]` (CR 702.77a–b;
 `some n` = `Reinforce N—[cost]`, `none` = `Reinforce X—[cost]`, e.g. Swell of Courage):

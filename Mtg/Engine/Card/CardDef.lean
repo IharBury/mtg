@@ -273,6 +273,14 @@ def fortifyCosts (c : CardDef) : Array CostSpec :=
 def hasFortify (c : CardDef) : Bool :=
   KeywordAbility.hasFortify c.keywords
 
+/-- All printed Aura swap `CostSpec`s on `c` (CR 702.65a). -/
+def auraSwapCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.auraSwapCosts c.keywords
+
+/-- True when `c` has any printed Aura swap keyword ability (CR 702.65a). -/
+def hasAuraSwap (c : CardDef) : Bool :=
+  KeywordAbility.hasAuraSwap c.keywords
+
 /-- All printed Freerunning `CostSpec`s on `c` (CR 702.173a). -/
 def freerunningCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.freerunningCosts c.keywords

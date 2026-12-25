@@ -1236,7 +1236,7 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     | some (.move origId dest controller verb actor faceDown? tapped attacking attackingTarget
         nightBack returnedAsArtifact onlyFoodArtifact extraEntersWith libraryPosition
         fromStackTime applyHope preBattlefield isCopy overridePrinted adventurerCard
-        summoningSick attachedTo enterMods cause lkiController? _ coEnteringIds etbResume?) =>
+        summoningSick attachedTo enterMods cause lkiController? _ coEnteringIds etbResume? _) =>
       if revId == origId || coEnteringIds.contains revId then false
       else
         match g.enteringMoveAmplifyChoice? origId dest controller verb actor faceDown? tapped

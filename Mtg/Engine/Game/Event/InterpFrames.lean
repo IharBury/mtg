@@ -475,6 +475,10 @@ inductive InterpObjectsAction where
   then destroy all unchosen creatures in `allPoolIds` simultaneously. -/
   | onePerPlayerKeepDestroyRest (chooser : PlayerId) (remainingPlayers : Array PlayerId)
       (allPoolIds : Array ObjectId) (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause)
+  /-- CR 702.65a–b (Aura swap): controller optionally picked an Aura card in hand to exchange with `srcId`. -/
+  | auraSwapPick (srcId : ObjectId) (cause : EventCause)
+  /-- CR 702.65a / 303.4f (Aura swap on unattached permanent): controller chose a permanent host for `handCardId`. -/
+  | auraSwapAttachObj (srcId handCardId : ObjectId) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- APNAP simultaneous multi-player choice mode for `InterpCont.collectPlayersChoice` (CR 101.4). -/
@@ -666,6 +670,12 @@ inductive InterpContExt where
   control of `objects`, install the Layer 2 control effect for `dur`. -/
   | gainControlChosenPlayer (objects : Array ObjectId) (dur : EffectDuration) (cause : EventCause)
       (chosen? : Option PlayerId := none)
+  /-- CR 702.65a / 303.4f (Aura swap on unattached permanent): controller chose a player host for `handCardId`. -/
+  | auraSwapAttachPlayer (srcId handCardId : ObjectId) (cause : EventCause)
+      (chosen? : Option PlayerId := none)
+  /-- CR 702.65a / 303.4f (Aura swap on unattached permanent): controller chose among permanent and player hosts. -/
+  | auraSwapAttachAny (srcId handCardId : ObjectId) (objHosts : Array ObjectId) (plHosts : Array PlayerId)
+      (cause : EventCause) (chosenIdx? : Option Nat := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/

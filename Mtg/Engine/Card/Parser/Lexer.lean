@@ -249,7 +249,7 @@ private def isRulesEmDashPrefix (head : String) : Bool :=
     low == "ninjutsu" || low == "blitz" || low == "dash" || low == "spectacle" ||
     low == "transfigure" || low == "transmute" ||
     low == "scavenge" || low == "freerunning" || low == "surge" || low == "offspring" || low == "prowl" ||
-    low == "madness" || low == "emerge" || low == "disturb" || low == "level up" || low == "reconfigure" || low == "recover" || low == "fortify" ||
+    low == "madness" || low == "emerge" || low == "disturb" || low == "level up" || low == "reconfigure" || low == "recover" || low == "fortify" || low == "aura swap" ||
     low == "equipment swap" || low == "shackle" || low == "library ninjutsu" ||
     low == "multicleave" || low == "assist kicker" || low == "flashforward" ||
     low == "host" || low == "teach" || low == "negamorph" ||

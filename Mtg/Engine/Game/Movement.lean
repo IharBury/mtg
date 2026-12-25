@@ -1791,7 +1791,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
         isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-        lkiController? skipUnattachIds coEnteringIds etbResume?),
+        lkiController? skipUnattachIds coEnteringIds etbResume? attachedToPlayer),
      id)
   else
   match g.findObject? id with
@@ -1896,7 +1896,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? skipUnattachIds coEnteringIds savedEtbResume?),
+            lkiController? skipUnattachIds coEnteringIds savedEtbResume? attachedToPlayer),
          (id, none, false))
       | none =>
       let preDiscardArr? :=
@@ -1911,7 +1911,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? skipUnattachIds coEnteringIds arr.etbResume?
+            lkiController? skipUnattachIds coEnteringIds arr.etbResume? attachedToPlayer
         let discP := (arr.fresh.controller.orElse fun _ => controller).getD old.owner
         let discCause := arr.finalCause.getD (cause.getD (.gameRule .spellCast))
         match g.runAsEntersDiscardsCore discP none arr.discardCardsOnEnter arr.discardKeywordPool #[] discCause resumeMove with

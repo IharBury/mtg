@@ -1040,6 +1040,11 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     (effAb.cost.payLife == 0 || (g.findPlayer? p).any (·.life > (effAb.cost.payLife : Int))) &&
     -- Don't spend mana re-equipping or re-fortifying an already-attached permanent.
     !((ab.isEquip || ab.isFortify) && o.attachedTo.isSome) &&
+    -- Don't activate Aura swap unless a legal hand Aura has strictly higher mana value
+    -- (prevents wasted mana and infinite back-and-forth swap loops between Auras).
+    !(ab.isAuraSwap &&
+      !(g.auraSwapCandidates p o).any fun hid =>
+        (g.findObject? hid).any fun hc => g.objectManaValue hc > g.objectManaValue o) &&
     -- Spend {4}{T} on Rogue's Passage only after attackers are declared.
     !(ab.effect == Effect.targetCantBeBlockedThisTurn &&
       !(g.permanentsOf p).any (fun c => g.isCreature c && c.status.attacking)) &&
@@ -1176,6 +1181,25 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
             else b) first
           some (.chooseMode best.1)
         | none => some (g.defaultChoiceAction p choice (forAgent := true))
+      | .chooseObjects spec =>
+        match g.topInterp?.bind (fun st => st.stack.back?) with
+        | some (.onObjectsChoice (.auraSwapPick srcId _) none) =>
+          let srcMv := ((g.findObject? srcId).map g.objectManaValue).getD 0
+          let best? : Option (ObjectId × Nat) :=
+            (g.liveObjectCandidates p spec).foldl (fun best? hid =>
+              match g.findObject? hid with
+              | some hc =>
+                let mv := g.objectManaValue hc
+                if mv > srcMv then
+                  match best? with
+                  | none => some (hid, mv)
+                  | some (_, bestMv) => if mv > bestMv then some (hid, mv) else best?
+                else best?
+              | none => best?) none
+          match best? with
+          | some (hid, _) => some (.choosePermanents #[hid])
+          | none => some .decline
+        | _ => some (g.defaultChoiceAction p choice (forAgent := true))
       | _ => some (g.defaultChoiceAction p choice (forAgent := true))
     | .chooseReplacement _ choices =>
       (g.defaultReplacementId p choices (payLifeIfSafe := true)).map Action.chooseReplacement

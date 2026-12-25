@@ -640,10 +640,14 @@ def renderKeywordsAndWards (ks : Array KeywordAbility) : String :=
         if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
         else if cs.isEmpty then "fortify"
         else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
+      | .auraSwap cs =>
+        if cs.isManaOnly && !cs.isEmpty then KeywordAbility.toOracleStr { capitalize := false } k
+        else if cs.isEmpty then "aura swap"
+        else s!"\"{KeywordAbility.toOracleStr { capitalize := true } k}\""
       | _ => KeywordAbility.toOracleStr { capitalize := false } k
     let isSpecial : KeywordAbility → Bool
       | .ward _ => true
-      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .escape cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs => !cs.isManaOnly || cs.isEmpty
+      | .outlast cs | .reinforce _ cs | .transfigure cs | .transmute cs | .escape cs | .scavenge cs | .offspring cs | .reconfigure cs | .recover cs | .fortify cs | .auraSwap cs => !cs.isManaOnly || cs.isEmpty
       | _ => false
     let nonSpecial := ks.filter (!isSpecial ·)
     let specials := ks.filter isSpecial
@@ -666,7 +670,7 @@ def finishRuleClause (isStatic : Bool) (s : String) : String :=
 
 def activationTagWord : ActivationMechanicTag → String
   | .powerUp => "power-up" | .exhaust => "exhaust" | .boast => "boast"
-  | .equip _ => "equip" | .fortify => "fortify" | .cycling _ => "cycling" | .crew _ => "crew"
+  | .equip _ => "equip" | .fortify => "fortify" | .auraSwap => "aura swap" | .cycling _ => "cycling" | .crew _ => "crew"
   | .saddle _ => "saddle" | .station => "station" | .loyalty => "loyalty"
   | .outlast => "outlast" | .ninjutsu => "ninjutsu" | .commanderNinjutsu => "commander ninjutsu"
   | .reinforce _ => "reinforce" | .transfigure => "transfigure" | .transmute => "transmute" | .scavenge => "scavenge"

@@ -184,7 +184,7 @@ def modalSpec? : Instruction → Option ModalSpec
   | .chooseModes spec => some spec
   | _ => none
 
-private def couldAddManaFold : AstFold Bool := {
+def couldAddManaFold : AstFold Bool := {
   expr := { shortCircuit := id }
   onInstruction := fun instr acc =>
     acc || match instr with

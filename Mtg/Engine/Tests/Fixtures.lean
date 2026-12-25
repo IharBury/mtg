@@ -73,6 +73,7 @@ import Mtg.Engine.Tests.InstantSorceryNoBf
 import Mtg.Engine.Tests.Phasing
 import Mtg.Engine.Tests.WorldRule
 import Mtg.Engine.Tests.Haunt
+import Mtg.Engine.Tests.AuraSwap
 
 /-!
 # Engine Test Fixtures
