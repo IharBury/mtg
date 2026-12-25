@@ -1899,7 +1899,7 @@ theorem applyZoneCreatedEvent_forMirrodinRebel (g : Game) (eo : EventObject) (p 
   have hcard : adjustTokenCardDef true eo.toCardDef = forMirrodinRebelPrinted := by
     simp [EventObject.toCardDef, hprinted, adjustTokenCardDef, forMirrodinRebelPrinted]
   simp only [hzone, howner, hctrl, hdefCtrl, htok, htapped, hphased, hfd, hatk, hcnts,
-    Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_fm]
+    Zone.toOwnerZone_battlefield, Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_fm]
   exact ⟨_, mem_putObject_objects_fm g _, rfl, rfl, rfl, rfl, rfl, hcard, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 603.3a / CR 702.163a: Putting a For Mirrodin! triggered ability onto the stack via

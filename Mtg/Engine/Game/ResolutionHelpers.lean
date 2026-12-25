@@ -302,7 +302,9 @@ def movePublicCardsToHandLoop (g : Game) (p : PlayerId) (remainingIds : Array Ob
     (pendingCard : Option (ObjectId × String) := none)
     (requirePublicZone : Bool := true) : Game :=
   g.runMoveBatch remainingIds (.publicToHand p maxLeft playerPutsStyle requirePublicZone)
-    cause (pendingCard.map fun (cid, nm) => (cid, p, nm))
+    cause (pendingCard.map fun (cid, nm) =>
+      let destOwner := ((g.findObject? (g.followMoved cid)).map (·.owner)).getD p
+      (cid, destOwner, nm))
 
 /-- True when permanent `id` was actually destroyed (CR 701.8a–c): its departure
 `ZoneEvent.moved` moved it from `.battlefield` with verb `.destroy`. Indestructible

@@ -5146,26 +5146,28 @@ private def gDepLand0 :=
 
 private def gDepLand := gDepLand0.applyEffect p0 exploreSelfEff #[] (sourceId := some stolenObj.id)
 
--- CR 400.3: top card of p0's library owned by p1 goes to p1's hand (land) or p1's graveyard (nonland)
-private def gOwnBase := addPermanent g0 bear p0 p0
+-- CR 400.3: attempting to move `p1`'s card onto `p0`'s library redirects it to `p1`'s library
+-- (`p0`'s library is untouched); `p1` exploring a stolen creature (`p0`-owned, `p1`-controlled)
+-- then moves `p1`'s top land/nonland into `p1`'s hand/graveyard without touching `p0`'s zones.
+private def gOwnBase := addPermanent g0 bear p0 p1
 
-private def ownExplorer := (gOwnBase.permanentsOf p0).find? (·.name == bear.name) |>.get!
+private def ownExplorer := (gOwnBase.permanentsOf p1).find? (·.name == bear.name) |>.get!
 
 private def gOwnLand0 :=
   let g := addPermanent gOwnBase forest p1 p1
   let topId := g.battlefield.back!.id
   (g.move topId (.library p0) none (libraryPosition := some .top)).1
 
-private def gOwnLand := gOwnLand0.applyEffect p0 exploreSelfEff #[] (sourceId := some ownExplorer.id)
+private def gOwnLand := gOwnLand0.applyEffect p1 exploreSelfEff #[] (sourceId := some ownExplorer.id)
 
 private def gOwnNonland0 :=
   let g := addPermanent gOwnBase bear p1 p1
   let topId := g.battlefield.back!.id
   (g.move topId (.library p0) none (libraryPosition := some .top)).1
 
-private def gOwnNonland := gOwnNonland0.applyEffect p0 exploreSelfEff #[] (sourceId := some ownExplorer.id)
+private def gOwnNonland := gOwnNonland0.applyEffect p1 exploreSelfEff #[] (sourceId := some ownExplorer.id)
 
-private def gOwnNonlandAccept := mustApply gOwnNonland p0 .accept
+private def gOwnNonlandAccept := mustApply gOwnNonland p1 .accept
 
 -- 5. TokenSpec.copyOf: copies real object's copiable values + CR 707.9 mods (including 707.9d CDA strip);
 --    nonexistent object creates no tokens (CR 111.12); instant/sorcery copy creates no tokens unless
@@ -5422,12 +5424,14 @@ private def gMayTokAccept := mustApply gMayTok0 p0 .accept
     (gDepNonlandAccept.player p0).library.size == p0LibSizeBefore &&
     (gDepLand.player p1).hand.size == p1HandBefore + 1 &&
     gDepLand.pending == .none &&
+    (gOwnLand0.player p0).library == (gOwnBase.player p0).library &&
+    ((gOwnLand0.player p1).library.back?.map fun id => (gOwnLand0.object! id).name) == some forest.name &&
     (gOwnLand.player p1).hand.size == p1HandBeforeOwn + 1 &&
     (gOwnLand.player p0).hand.size == p0HandBeforeOwn &&
-    gOwnLand.log.any (·.contains "'s hand") &&
+    (gOwnNonland0.player p0).library == (gOwnBase.player p0).library &&
+    ((gOwnNonland0.player p1).library.back?.map fun id => (gOwnNonland0.object! id).name) == some bear.name &&
     (gOwnNonlandAccept.player p1).graveyard.size == p1GyBeforeOwn + 1 &&
-    (gOwnNonlandAccept.player p0).graveyard.size == p0GyBeforeOwn &&
-    gOwnNonlandAccept.log.any (·.contains "'s graveyard")
+    (gOwnNonlandAccept.player p0).graveyard.size == p0GyBeforeOwn
   mustHold "2b.exploreCr70144" exploreCr70144Ok
 
 #guard

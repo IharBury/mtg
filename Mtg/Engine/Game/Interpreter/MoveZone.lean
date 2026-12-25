@@ -667,15 +667,31 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       (g, cont?.toArray)
   else
     match dest with
-    | .library whose .bottomRandom false =>
-      let ids := targets.map (·.id)
-      match targets[0]? with
-      | some t0 =>
-        let dstP := resolveDestPlayer g env t0 whose
-        (g.requestOrderInto ids (.library dstP)
-          s!"{g.playerName dstP} puts those cards on the bottom of their library in a random order"
-          (cause := some cause), #[])
-      | none => (g, #[])
+    | .library _whose .bottomRandom false =>
+      -- CR 400.3: each object goes to its owner's library in a random order per owner (CR 101.4 APNAP).
+      let ownerOrder : Array PlayerId :=
+        targets.foldl (fun acc o => if acc.contains o.owner then acc else acc.push o.owner)
+          (g.apnapPlayers.filter fun p => targets.any (·.owner == p))
+      let groups : Array (PlayerId × Array ObjectId) :=
+        ownerOrder.filterMap fun owner =>
+          let oids := (targets.filter (·.owner == owner)).map (·.id)
+          if oids.isEmpty then none else some (owner, oids)
+      let g' := Id.run do
+        let mut g := g
+        for h : idx in [0:groups.size] do
+          let (owner, oids) := groups[idx]'h.upper
+          let msg :=
+            if oids.size == 1 then
+              let nm := (oids[0]?.bind g.findObject?).map g.name |>.getD "a card"
+              s!"{g.playerName owner} puts {nm} on the bottom of their library in a random order"
+            else
+              s!"{g.playerName owner} puts those cards on the bottom of their library in a random order"
+          if g.pending != .none then
+            g := g.chainWork (.requestOrderInto oids (.library owner) msg (cause := some cause))
+          else
+            g := g.requestOrderInto oids (.library owner) msg (cause := some cause)
+        return g
+      (g', #[])
     | _ =>
       g.withBatchReturn (some cause) fun g =>
         execMoveLoopStep g env ctx (targets.map (·.id)) dest verb mods cause

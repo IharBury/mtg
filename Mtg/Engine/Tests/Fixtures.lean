@@ -76,6 +76,7 @@ import Mtg.Engine.Tests.Phasing
 import Mtg.Engine.Tests.WorldRule
 import Mtg.Engine.Tests.Haunt
 import Mtg.Engine.Tests.AuraSwap
+import Mtg.Engine.Tests.OwnerZone
 
 /-!
 # Engine Test Fixtures
