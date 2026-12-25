@@ -709,50 +709,116 @@ def libraryPlacementBlock (g : Game) : Option String :=
       "  mode 2  put on the bottom of your library"
   | _ => none
 
+/-- Information about the topmost entering-battlefield work step when
+`g.pending` is `.chooseReplacement` (CR 614.1c / 616.1). Face-down entries omit
+`name?` and `card?` so hidden card identities are never leaked. -/
+private structure EnteringTaskInfo where
+  name? : Option String
+  card? : Option CardDef
+  alreadyTapped : Bool
+
+private def enteringTaskInfo? (g : Game) : Option EnteringTaskInfo :=
+  g.tasks.findSomeRev? fun
+    | .work (.move (id := origId) (dest := .battlefield) (faceDown? := faceDown?)
+        (tapped := tapped) (transformed := transformed) (overridePrinted := overridePrinted?)
+        (enterMods := enterMods) (etbResume? := etbResume?) ..) =>
+      let isFd := faceDown? == some true ||
+        enterMods.contains .faceDown || enterMods.contains .manifest ||
+        enterMods.contains .cloak || enterMods.contains .faceDownForest ||
+        enterMods.contains .faceDownCyberman
+      let alreadyTapped := tapped || etbResume?.any (fun (st, _) => st.cur.status.tapped)
+      if isFd then
+        some { name? := none, card? := none, alreadyTapped }
+      else
+        let card? : Option CardDef :=
+          (etbResume?.map (fun (st, _) => st.cur.printed)).orElse fun _ =>
+            overridePrinted?.orElse fun _ =>
+              match g.findObject? origId with
+              | some o =>
+                if transformed then
+                  some (o.printed.otherFace.getD (g.baseCard o))
+                else if o.zone == .exile && o.status.faceDown then
+                  some (g.unmaskedCopiableValues o)
+                else
+                  some (g.baseCard o)
+              | none => none
+        let name? : Option String :=
+          match etbResume? with
+          | some (st, _) => some st.cur.printed.name
+          | none =>
+            match overridePrinted? with
+            | some c => some c.name
+            | none =>
+              match g.findObject? origId with
+              | some o =>
+                if transformed then
+                  some ((o.printed.otherFace.map (·.name)).getD (g.name o))
+                else if o.zone == .exile && o.status.faceDown then
+                  some (g.unmaskedCopiableValues o).name
+                else
+                  some (g.name o)
+              | none => none
+        some { name?, card?, alreadyTapped }
+    | .work (.createToken (card := card) (tapped := tapped) (etbResume? := etbResume?) ..) =>
+      let alreadyTapped := tapped || etbResume?.any (fun (st, _) => st.cur.status.tapped)
+      let c := (etbResume?.map (fun (st, _) => st.cur.printed)).getD card
+      some { name? := some s!"{c.name} (token)", card? := some c, alreadyTapped }
+    | .work (.conjureCards (cards := cards) (destZone := .battlefield) (tapped := tapped)
+        (etbResume? := etbResume?) ..) =>
+      let alreadyTapped := tapped || etbResume?.any (fun (st, _) => st.cur.status.tapped)
+      let c? := (etbResume?.map (fun (st, _) => st.cur.printed)).orElse fun _ => cards[0]?
+      some { name? := c?.map (·.name), card? := c?, alreadyTapped }
+    | _ => none
+
 /-- Public name of the permanent or card currently pausing on an ETB
 replacement choice (CR 614.1c / 616.1), avoiding hidden face-down names. -/
 private def enteringReplacementName? (g : Game) (choices : Array ReplacementId) : Option String :=
-  let fromTask? : Option String :=
-    g.tasks.findSomeRev? fun
-      | .work (.move (id := origId) (dest := .battlefield) (faceDown? := faceDown?)
-          (transformed := transformed) (overridePrinted := overridePrinted?)
-          (enterMods := enterMods) ..) =>
-        let isFd := faceDown? == some true ||
-          enterMods.contains .faceDown || enterMods.contains .manifest ||
-          enterMods.contains .cloak || enterMods.contains .faceDownForest ||
-          enterMods.contains .faceDownCyberman
-        if isFd then none
-        else
-          match overridePrinted? with
-          | some c => some c.name
-          | none =>
-            match g.findObject? origId with
-            | some o =>
-              if transformed then
-                some ((o.printed.otherFace.map (·.name)).getD (g.name o))
-              else if o.zone == .exile && o.status.faceDown then
-                some (g.unmaskedCopiableValues o).name
-              else
-                some (g.name o)
-            | none => none
-      | .work (.createToken _ card ..) =>
-        some s!"{card.name} (token)"
-      | .work (.conjureCards _ cards .battlefield ..) =>
-        cards[0]?.map (·.name)
-      | _ => none
-  fromTask?.orElse fun _ =>
+  ((enteringTaskInfo? g).bind (·.name?)).orElse fun _ =>
     choices.findSome? fun c =>
       c.object.bind g.findObject? |>.map g.nameWithToken
 
+/-- True when the entering permanent is already marked tapped (e.g. by Root Maze
+or an instruction putting it onto the battlefield tapped). -/
+private def enteringAlreadyTapped (g : Game) : Bool :=
+  (enteringTaskInfo? g).any (·.alreadyTapped)
+
+/-- Printed `(power, toughness, keyword)` options for an `.asEntersChoosePtAndKeyword`
+replacement (e.g. Corrupted Shapeshifter). -/
+private def ptAndKeywordOptionsOf (g : Game) (choices : Array ReplacementId) :
+    Array (Int × Int × KeywordAbility) :=
+  let card? : Option CardDef :=
+    ((enteringTaskInfo? g).bind (·.card?)).orElse fun _ =>
+      choices.findSome? fun c =>
+        c.object.bind g.findObject? |>.map g.baseCard
+  match card? with
+  | none => #[]
+  | some c =>
+    (c.staticAbilities.findSome? fun ab =>
+      match ab with
+      | .replacement _ spec =>
+        spec.flatten.findSome? fun
+          | .asEntersChoosePtAndKeyword opts => some opts
+          | _ => none
+      | _ => none).getD #[]
+
 /-- Human-readable label for one `mode <n>` option in `replacementChoiceBlock`. -/
-private def describeReplacementChoice (g : Game) (c : ReplacementId) : String :=
+private def describeReplacementChoice (g : Game) (choices : Array ReplacementId)
+    (c : ReplacementId) : String :=
   match c.kind with
   | .asEntersChooseColor col => col.englishName.toLower
   | .asEntersChooseTwoColors c1 c2 => s!"{c1.englishName.toLower} and {c2.englishName.toLower}"
   | .asEntersBuddyList sub => sub.englishName
+  | .asEntersChooseCreatureType sub => sub.englishName
   | .asEntersChooseCardType ct => ct.oracleWord
   | .asEntersChooseBasicLandType sub => sub.englishName
   | .asEntersChooseAnchor anch => anch
+  | .asEntersChooseNumber nv => toString nv
+  | .asEntersChooseCardName nm => nm
+  | .asEntersChooseOdd odd => if odd then "odd" else "even"
+  | .asEntersChoosePtAndKeyword idx =>
+    match (ptAndKeywordOptionsOf g choices)[idx]? with
+    | some (p0, t0, kw) => s!"{p0}/{t0} {ToOracle.toOracle {} kw}"
+    | none => s!"option {idx + 1}"
   | .entersWithSagaLoreChoice n => s!"chapter {n}"
   | .riotPlusOneCounter _ => "+1/+1 counter"
   | .riotHaste _ => "haste"
@@ -763,6 +829,17 @@ private def describeReplacementChoice (g : Game) (c : ReplacementId) : String :=
     | .player pid => g.playerName pid
     | .planeswalker oid | .battle oid => objectRef g oid
   | .asEntersAttachAura hid => objectRef g hid
+  | .entersUntappedPayLife n => s!"pay {n} life"
+  | .entersTappedDeclinePayLife => "don't pay life (enter tapped)"
+  | .entersTappedSelf => "enter tapped"
+  | .entersTappedGlobal =>
+    match c.grantor.bind g.findObject? with
+    | some src => s!"{objectRef g src.id} (enter tapped)"
+    | none => "enter tapped"
+  | .entersUntapped =>
+    match c.grantor.bind g.findObject? with
+    | some src => s!"{objectRef g src.id} (enter untapped)"
+    | none => "enter untapped"
   | .dredgeDraw cid n =>
     let nm := ((g.findObject? cid).map g.name).getD "card"
     s!"dredge {n} ({nm})"
@@ -779,7 +856,7 @@ private def describeReplacementChoice (g : Game) (c : ReplacementId) : String :=
 
 private def replacementModeLines (g : Game) (choices : Array ReplacementId) : String :=
   let lines := (List.finRange choices.size).map fun i =>
-    s!"  mode {i.val + 1}  {describeReplacementChoice g choices[i.val]}"
+    s!"  mode {i.val + 1}  {describeReplacementChoice g choices choices[i.val]}"
   String.intercalate "\n" lines
 
 /-- Snapshot and prompt section for a pending replacement-effect choice
@@ -791,25 +868,45 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
     if choices.isEmpty then none
     else
       let who := g.playerName p
+      let taskInfo? := enteringTaskInfo? g
       let subject := (enteringReplacementName? g choices).getD "it"
+      let alreadyTapped := taskInfo?.any (·.alreadyTapped)
       if let some n := choices.findSome? (fun c =>
           match c.kind with | .entersUntappedPayLife n => some n | _ => none) then
-        some <|
-          s!"{who} may pay {n} life as {subject} enters:\n" ++
-          s!"  accept   pay {n} life so it enters untapped\n" ++
-          "  decline  let it enter tapped"
+        if alreadyTapped then
+          some <|
+            s!"{who} may pay {n} life as {subject} enters (it will enter tapped either way):\n" ++
+            s!"  accept   pay {n} life (still enters tapped)\n" ++
+            "  decline  let it enter tapped"
+        else
+          some <|
+            s!"{who} may pay {n} life as {subject} enters (if you don't, it enters tapped):\n" ++
+            s!"  accept   pay {n} life\n" ++
+            "  decline  let it enter tapped"
       else if choices.any (fun c => c.kind == .entersTappedDeclineBehold) then
         let sub := (choices.findSome? (fun c =>
           match c.kind with | .entersUntappedBehold _ s => some s.englishName | _ => none)).getD "card"
-        some <|
-          s!"{who} may behold a {sub} as {subject} enters:\n" ++
-          s!"  choose <id>  behold that {sub} so it enters untapped (or accept)\n" ++
-          "  decline      let it enter tapped"
+        if alreadyTapped then
+          some <|
+            s!"{who} may behold a {sub} as {subject} enters (it will enter tapped either way):\n" ++
+            s!"  choose <id>  behold that {sub} (or accept; still enters tapped)\n" ++
+            "  decline      let it enter tapped"
+        else
+          some <|
+            s!"{who} may behold a {sub} as {subject} enters (if you don't, it enters tapped):\n" ++
+            s!"  choose <id>  behold that {sub} (or accept)\n" ++
+            "  decline      let it enter tapped"
       else if choices.any (fun c => c.kind == .entersTappedDeclineRevealHand) then
-        some <|
-          s!"{who} may reveal a matching card from hand as {subject} enters:\n" ++
-          "  choose <id>  reveal that card so it enters untapped (or accept)\n" ++
-          "  decline      let it enter tapped"
+        if alreadyTapped then
+          some <|
+            s!"{who} may reveal a matching card from hand as {subject} enters (it will enter tapped either way):\n" ++
+            "  choose <id>  reveal that card (or accept; still enters tapped)\n" ++
+            "  decline      let it enter tapped"
+        else
+          some <|
+            s!"{who} may reveal a matching card from hand as {subject} enters (if you don't, it enters tapped):\n" ++
+            "  choose <id>  reveal that card (or accept)\n" ++
+            "  decline      let it enter tapped"
       else if choices.any (fun c => c.kind == .declineMayEnterTappedGetCounters) then
         let ctrDesc :=
           match choices.findSome? (fun c =>
@@ -819,7 +916,7 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
         some <|
           s!"{who} may have {subject} enter tapped:\n" ++
           s!"  accept   enter tapped{ctrDesc}\n" ++
-          "  decline  enter untapped"
+          "  decline  don't enter tapped for this ability"
       else if choices.any (fun c => c.kind == .declineEntersAsCopy) then
         let eot :=
           if choices.any (fun c => match c.kind with | .entersAsCopyCreatureUntilEot _ => true | _ => false) then
@@ -868,6 +965,8 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
         some <|
           s!"{who} chooses a creature type as {subject} enters:\n" ++
           "  name <type>"
+      else if choices.any (fun c => match c.kind with | .asEntersChooseCreatureType _ => true | _ => false) then
+        some <| s!"{who} chooses a creature type as {subject} enters:\n{replacementModeLines g choices}"
       else if choices.any (fun c => c.kind == .asEntersChooseCardNamePrompt) then
         some <|
           s!"{who} names a nonland card as {subject} enters:\n" ++
@@ -881,6 +980,10 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
           s!"{who} chooses even or odd as {subject} enters:\n" ++
           "  mode 1  even\n" ++
           "  mode 2  odd"
+      else if choices.any (fun c => match c.kind with | .asEntersChooseNumber _ => true | _ => false) then
+        some <| s!"{who} chooses a number as {subject} enters:\n{replacementModeLines g choices}"
+      else if choices.any (fun c => match c.kind with | .asEntersChoosePtAndKeyword _ => true | _ => false) then
+        some <| s!"{who} chooses base power/toughness and keyword as {subject} enters:\n{replacementModeLines g choices}"
       else if choices.any (fun c => match c.kind with | .asEntersChooseColor _ => true | _ => false) then
         some <| s!"{who} chooses a color as {subject} enters:\n{replacementModeLines g choices}"
       else if choices.any (fun c => match c.kind with | .asEntersChooseTwoColors _ _ => true | _ => false) then
@@ -911,7 +1014,14 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
           "  accept   replace the tokens\n" ++
           "  decline  create the normal tokens"
       else
-        some <| s!"{who} chooses which replacement effect applies next (CR 616.1):\n{replacementModeLines g choices}"
+        let title :=
+          match taskInfo?.bind (·.name?) with
+          | some nm => s!"{who} chooses which replacement effect applies next as {nm} enters (CR 616.1):"
+          | none =>
+            match choices.findSome? (fun (c : ReplacementId) => c.object.bind g.findObject? |>.map g.nameWithToken) with
+            | some nm => s!"{who} chooses which replacement effect applies next for {nm} (CR 616.1):"
+            | none => s!"{who} chooses which replacement effect applies next (CR 616.1):"
+        some <| s!"{title}\n{replacementModeLines g choices}"
   | _ => none
 
 /-- One card shown while searching a zone (CR 701.23a). Cards matching the
@@ -1461,32 +1571,55 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
 @[noinline] private def chooseReplacementHeaderTag (g : Game) (p : PlayerId)
     (choices : Array ReplacementId) : String :=
   let who := g.playerName p
+  let alreadyTapped := enteringAlreadyTapped g
+  let modeRange := if choices.isEmpty then "0 choices" else s!"mode 1–{choices.size}"
   if let some n := choices.findSome? (fun (c : ReplacementId) =>
       match c.kind with | .entersUntappedPayLife n => some n | _ => none) then
-    s!" [pay {n} life (accept), or it enters tapped (decline) ({who})]"
+    if alreadyTapped then
+      s!" [pay {n} life (accept; still enters tapped), or decline ({who})]"
+    else
+      s!" [pay {n} life (accept), or it enters tapped (decline) ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.entersTappedDeclineBehold) then
-    s!" [behold to enter untapped (choose <id> / accept), or enter tapped (decline) ({who})]"
+    if alreadyTapped then
+      s!" [may behold (choose <id> / accept; still enters tapped), or decline ({who})]"
+    else
+      s!" [may behold (choose <id> / accept), or it enters tapped (decline) ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.entersTappedDeclineRevealHand) then
-    s!" [reveal a matching land from hand to enter untapped (choose <id> / accept), or enter tapped (decline) ({who})]"
+    if alreadyTapped then
+      s!" [may reveal a matching card from hand (choose <id> / accept; still enters tapped), or decline ({who})]"
+    else
+      s!" [may reveal a matching card from hand (choose <id> / accept), or it enters tapped (decline) ({who})]"
+  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.declineMayEnterTappedGetCounters) then
+    s!" [may enter tapped (accept), or decline ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.declineEntersAsCopy) then
     if choices.any (fun c => match c.kind with | .entersAsCopyCreatureUntilEot _ => true | _ => false) then
       s!" [may enter as a copy of a creature until end of turn (choose <id> / accept), or decline ({who})]"
     else
       s!" [may enter as a copy (choose <id> / accept), or decline ({who})]"
   else if choices.any (fun c => match c.kind with | .entersTappedAndAttacking (some _) => true | _ => false) then
-    s!" [choose who/what the entering creature is attacking (mode <n>, {who})]"
+    s!" [choose who/what the entering creature is attacking ({modeRange}, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseColor _ => true | _ => false) then
-    s!" [choose a color as it enters: 0 white, 1 blue, 2 black, 3 red, 4 green ({who})]"
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match choices[i.val].kind with
+      | .asEntersChooseColor col => some s!"mode {i.val + 1} {col.englishName.toLower}"
+      | _ => none
+    s!" [choose a color as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseTwoColors _ _ => true | _ => false) then
-    s!" [choose two colors as it enters (mode 0–{choices.size - 1}, {who})]"
+    s!" [choose two colors as it enters ({modeRange}, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersBuddyList _ => true | _ => false) then
     let opts := (List.finRange choices.size).filterMap fun i =>
-      match (choices[i.val]).kind with
-      | .asEntersBuddyList sub => some s!"{i.val} {sub.englishName}"
+      match choices[i.val].kind with
+      | .asEntersBuddyList sub => some s!"mode {i.val + 1} {sub.englishName}"
       | _ => none
     s!" [choose a creature type to write on your buddy list as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCreatureTypePrompt) then
     s!" [choose a creature type as it enters: name <type> ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChooseCreatureType _ => true | _ => false) then
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match choices[i.val].kind with
+      | .asEntersChooseCreatureType sub => some s!"mode {i.val + 1} {sub.englishName}"
+      | _ => none
+    s!" [choose a creature type as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then
     s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .unleashDecline _ => true | _ => false) then
@@ -1495,28 +1628,52 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [reveal a matching card from hand for amplify (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .entersRemovingAllCounters ids => ids.isEmpty | _ => false) then
     s!" [remove all counters from a permanent (choose <id>), or decline to finish ({who})]"
+  else if choices.any (fun (c : ReplacementId) => match c.kind with | .entersExilingCardsForCounters ids => ids.isEmpty | _ => false) then
+    s!" [exile a card as it enters (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .entersDiscardingForKeywordCounters ids => ids.isEmpty | _ => false) then
     s!" [discard a matching card as it enters (choose <id>), or decline to finish ({who})]"
+  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.declineAsEntersBounceForCounters) then
+    s!" [may return a permanent to its owner's hand as it enters (choose <id>), or decline ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseCardNamePrompt) then
     s!" [name a nonland card as it enters: name <card name> ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseAnyCardNamePrompt) then
     s!" [name a card as it enters: name <card name> ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseOdd _ => true | _ => false) then
-    s!" [choose even (0) or odd (1) as it enters ({who})]"
+    s!" [choose even (mode 1) or odd (mode 2) as it enters ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChooseNumber _ => true | _ => false) then
+    s!" [choose a number as it enters ({modeRange}, {who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChoosePtAndKeyword _ => true | _ => false) then
+    let opts := (List.finRange choices.size).map fun i =>
+      s!"mode {i.val + 1} {describeReplacementChoice g choices choices[i.val]}"
+    s!" [choose base P/T and keyword as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseCardType _ => true | _ => false) then
-    s!" [choose a card type as it enters ({who})]"
+    s!" [choose a card type as it enters ({modeRange}, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseBasicLandType _ => true | _ => false) then
-    s!" [choose a basic land type as it enters ({who})]"
+    s!" [choose a basic land type as it enters ({modeRange}, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseAnchor _ => true | _ => false) then
-    s!" [choose Mardu (0) or Jeskai (1) as it enters ({who})]"
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match choices[i.val].kind with
+      | .asEntersChooseAnchor anch => some s!"{anch} (mode {i.val + 1})"
+      | _ => none
+    s!" [choose {String.intercalate " or " opts} as it enters ({who})]"
   else if choices.any (fun c => match c.kind with | .entersWithSagaLoreChoice _ => true | _ => false) then
     let opts := (List.finRange choices.size).filterMap fun i =>
-      match (choices[i.val]).kind with
-      | .entersWithSagaLoreChoice n => some s!"chapter {n} ({i.val})"
+      match choices[i.val].kind with
+      | .entersWithSagaLoreChoice n => some s!"chapter {n} (mode {i.val + 1})"
       | _ => none
     s!" [read ahead: choose starting chapter: {String.intercalate ", " opts} ({who})]"
+  else if choices.any (fun c => match c.kind with | .riotPlusOneCounter _ | .riotHaste _ => true | _ => false) then
+    s!" [choose riot option ({modeRange}, {who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChooseProtector _ => true | _ => false) then
+    s!" [choose a protector as it enters ({modeRange}, {who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChoosePlayer _ => true | _ => false) then
+    s!" [choose a player as it enters ({modeRange}, {who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersAttachAura _ => true | _ => false) then
+    s!" [choose what to attach it to (choose <id> / {modeRange}, {who})]"
+  else if choices.any (fun c => c.kind == .declineReplaceTokens) then
+    s!" [may replace the created tokens (accept), or decline ({who})]"
   else
-    s!" [choose which replacement effect applies next ({choices.size} choices, CR 616.1, {who})]"
+    s!" [choose which replacement effect applies next ({modeRange}, CR 616.1, {who})]"
 
 @[noinline] private def pendingHeaderTag (g : Game) (viewer : Option PlayerId) : String :=
   match g.pending with

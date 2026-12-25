@@ -4700,7 +4700,8 @@ def fatesealIdNamed (name : String) : String :=
           (gDecl.player p0).life == (g0.player p0).life &&
           gDecl.battlefield.any (fun o => o.name == "Hallowed Fountain" && o.status.tapped)
     playLogs.any (fun s => Tests.mentions s "plays Hallowed Fountain") &&
-      Tests.mentions block "Chandra may pay 2 life as Hallowed Fountain enters:" &&
+      Tests.mentions block "Chandra may pay 2 life as Hallowed Fountain enters (if you don't, it enters tapped):" &&
+      !Tests.mentions block "so it enters untapped" &&
       Tests.mentions block "accept" &&
       Tests.mentions block "decline" &&
       acceptOk && declineOk

@@ -2,10 +2,13 @@ import Mtg.Engine.Tests.Builders
 import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Demo.Render
 import Mtg.Engine.Catalog.MarvelSuperHeroes
+import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.RealityFracture
+import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.StarTrek
+import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Tests.RealityFractureFixtures
 import Mtg.Engine.Tests.RulingFixtures
 import Mtg.Demo.Shortcuts
@@ -2238,13 +2241,17 @@ def freeCloudAfterDeath : Game :=
     !mentions zoneP1 "Secret Foretold Spell" &&
     mentions zoneP1 "face-down exiled card"
 
--- CR 702.155a: Read ahead prompt labels each mode with its actual starting chapter number (not 0-based chapter index).
+-- CR 702.155a: Read ahead prompt labels each 1-based `mode <n>` with its actual starting chapter number.
 #guard
   let gReadAhead : Game := afterDraw.change (.pending (.chooseReplacement ⟨0⟩ #[
     { kind := .entersWithSagaLoreChoice 1, object := some ⟨99⟩ },
     { kind := .entersWithSagaLoreChoice 2, object := some ⟨99⟩ },
     { kind := .entersWithSagaLoreChoice 3, object := some ⟨99⟩ }]))
-  mentions (header gReadAhead) "read ahead: choose starting chapter: chapter 1 (0), chapter 2 (1), chapter 3 (2)"
+  let raBlock := (replacementChoiceBlock gReadAhead).getD ""
+  mentions (header gReadAhead) "read ahead: choose starting chapter: chapter 1 (mode 1), chapter 2 (mode 2), chapter 3 (mode 3)" &&
+    mentions raBlock "mode 1  chapter 1" &&
+    mentions raBlock "mode 2  chapter 2" &&
+    mentions raBlock "mode 3  chapter 3"
 
 -- CR 702.38a: Amplify prompt header shows reveal-from-hand instructions.
 #guard
@@ -2459,8 +2466,11 @@ def freeCloudAfterDeath : Game :=
 
 -- Hallowed Fountain (shock land): playing it pauses in `.chooseReplacement` and
 -- renders `replacementChoiceBlock` (used by `printPendingPrompt` and `snapshot`)
--- showing `accept` to pay 2 life and `decline` to enter tapped; fallback when
--- unresolvable uses `"it"`, and empty choices return `none`.
+-- showing `accept` to pay 2 life and `decline` to enter tapped without falsely
+-- promising untapped entry; with Root Maze on the battlefield it notes that the
+-- land still enters tapped; low life skips the prompt; synthetic fallback uses
+-- `"it"`; empty choices return `none`; and 1-based `mode` numbering is aligned
+-- across both `header` and `replacementChoiceBlock`.
 #guard
   let p0 : PlayerId := ⟨0⟩
   let g0 := addToHand (skipTo started .precombatMain 40) hallowedFountain p0
@@ -2469,6 +2479,17 @@ def freeCloudAfterDeath : Game :=
   let block := (replacementChoiceBlock gPlayed).getD ""
   let snap := snapshot gPlayed
   let hdr := header gPlayed
+  let gRoot0 := addPermanent g0 rootMaze p0 p0
+  let hfRoot := handCardNamed gRoot0 p0 "Hallowed Fountain"
+  let gRootPlayed := mustApply gRoot0 p0 (.playLand hfRoot.id)
+  let rootBlock := (replacementChoiceBlock gRootPlayed).getD ""
+  let rootHdr := header gRootPlayed
+  let rootAcceptTapped :=
+    match applyInteractiveAsActor gRootPlayed "accept" [] with
+    | .ok gAcc =>
+      (gAcc.player p0).life == (gRoot0.player p0).life - 2 &&
+        gAcc.battlefield.any (fun o => o.name == "Hallowed Fountain" && o.status.tapped)
+    | .error _ => false
   let gLow0 := g0.loseLife p0 19
   let hfLow := handCardNamed gLow0 p0 "Hallowed Fountain"
   let gLowPlayed := mustApply gLow0 p0 (.playLand hfLow.id)
@@ -2480,19 +2501,116 @@ def freeCloudAfterDeath : Game :=
     { kind := .asEntersChooseColor .white, object := some ⟨999⟩, player := some p0 },
     { kind := .asEntersChooseColor .blue, object := some ⟨999⟩, player := some p0 }]))
   let colorBlock := (replacementChoiceBlock gColor).getD ""
+  let colorHdr := header gColor
+  let gOdd : Game := afterDraw.change (.pending (.chooseReplacement p0 #[
+    { kind := .asEntersChooseOdd true, object := some ⟨999⟩, player := some p0 },
+    { kind := .asEntersChooseOdd false, object := some ⟨999⟩, player := some p0 }]))
+  let gAnchor : Game := afterDraw.change (.pending (.chooseReplacement p0 #[
+    { kind := .asEntersChooseAnchor "Mardu", object := some ⟨999⟩, player := some p0 },
+    { kind := .asEntersChooseAnchor "Jeskai", object := some ⟨999⟩, player := some p0 }]))
+  let gTwoColor : Game := afterDraw.change (.pending (.chooseReplacement p0 #[
+    { kind := .asEntersChooseTwoColors .white .blue, object := some ⟨999⟩, player := some p0 },
+    { kind := .asEntersChooseTwoColors .red .green, object := some ⟨999⟩, player := some p0 }]))
+  let gBuddy : Game := afterDraw.change (.pending (.chooseReplacement p0 #[
+    { kind := .asEntersBuddyList .elf, object := some ⟨999⟩, player := some p0 },
+    { kind := .asEntersBuddyList .goblin, object := some ⟨999⟩, player := some p0 }]))
   mentions hdr "[pay 2 life (accept), or it enters tapped (decline) (Chandra)]" &&
-    mentions block "Chandra may pay 2 life as Hallowed Fountain enters:" &&
-    mentions block "accept   pay 2 life so it enters untapped" &&
+    mentions block "Chandra may pay 2 life as Hallowed Fountain enters (if you don't, it enters tapped):" &&
+    mentions block "accept   pay 2 life" &&
+    !mentions block "so it enters untapped" &&
     mentions block "decline  let it enter tapped" &&
-    mentions snap "Chandra may pay 2 life as Hallowed Fountain enters:" &&
-    mentions snap "accept   pay 2 life so it enters untapped" &&
-    mentions snap "decline  let it enter tapped" &&
+    mentions snap "Chandra may pay 2 life as Hallowed Fountain enters (if you don't, it enters tapped):" &&
+    mentions rootBlock "Chandra may pay 2 life as Hallowed Fountain enters (it will enter tapped either way):" &&
+    mentions rootBlock "accept   pay 2 life (still enters tapped)" &&
+    !mentions rootBlock "enters untapped" &&
+    mentions rootHdr "[pay 2 life (accept; still enters tapped), or decline (Chandra)]" &&
+    rootAcceptTapped &&
     gLowPlayed.pending == .none &&
     (replacementChoiceBlock gLowPlayed).isNone &&
-    mentions ((replacementChoiceBlock gSynthetic).getD "") "Chandra may pay 2 life as it enters:" &&
+    mentions ((replacementChoiceBlock gSynthetic).getD "") "Chandra may pay 2 life as it enters (if you don't, it enters tapped):" &&
     (replacementChoiceBlock gEmpty).isNone &&
     mentions colorBlock "mode 1  white" &&
-    mentions colorBlock "mode 2  blue"
+    mentions colorBlock "mode 2  blue" &&
+    mentions colorHdr "[choose a color as it enters: mode 1 white, mode 2 blue (Chandra)]" &&
+    !mentions colorHdr "0 white" &&
+    mentions (header gOdd) "[choose even (mode 1) or odd (mode 2) as it enters (Chandra)]" &&
+    mentions (header gAnchor) "[choose Mardu (mode 1) or Jeskai (mode 2) as it enters (Chandra)]" &&
+    mentions (header gTwoColor) "[choose two colors as it enters (mode 1–2, Chandra)]" &&
+    mentions (header gBuddy) "[choose a creature type to write on your buddy list as it enters: mode 1 Elf, mode 2 Goblin (Chandra)]"
+
+-- Number and P/T+keyword as-enters replacements (Talion, Nyota Uhura, Corrupted Shapeshifter)
+-- and generic CR 616.1 fallback include the entering permanent's name and distinct labels.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let base := skipTo started .precombatMain 40
+  -- 1. Talion, the Kindly Lord (`choose a number between 1 and 10`):
+  let gTal0 := ((addToHand base talionTheKindlyLord p0)
+    |>.addMana p0 .colorless 2 |>.addMana p0 (.colored .blue) 1 |>.addMana p0 (.colored .black) 1)
+  let tal := handCardNamed gTal0 p0 "Talion, the Kindly Lord"
+  let gTalCast := mustApply (mustApply gTal0 p0 (.cast tal.id)) p0 .pay
+  let gTalPrompt := mustApply (mustApply gTalCast p0 .pass) p1 .pass
+  let talBlock := (replacementChoiceBlock gTalPrompt).getD ""
+  let talPickOk :=
+    match applyInteractiveAsActor gTalPrompt "mode" ["2"] with
+    | .ok gDone =>
+      (namedPermanent gDone "Talion, the Kindly Lord").status.chosenNumber == some 2
+    | .error _ => false
+  -- 2. Nyota Uhura, Communications (`choose a number between 0 and 10`):
+  let gUh0 := ((addToHand base nyotaUhuraCommunications p0)
+    |>.addMana p0 .colorless 1 |>.addMana p0 (.colored .white) 1 |>.addMana p0 (.colored .blue) 1)
+  let uh := handCardNamed gUh0 p0 "Nyota Uhura, Communications"
+  let gUhCast := mustApply (mustApply gUh0 p0 (.cast uh.id)) p0 .pay
+  let gUhPrompt := mustApply (mustApply gUhCast p0 .pass) p1 .pass
+  let uhBlock := (replacementChoiceBlock gUhPrompt).getD ""
+  let uhPickOk :=
+    match applyInteractiveAsActor gUhPrompt "mode" ["1"] with
+    | .ok gDone =>
+      (namedPermanent gDone "Nyota Uhura, Communications").status.chosenNumber == some 0
+    | .error _ => false
+  -- 3. Corrupted Shapeshifter (`3/3 flying`, `2/5 vigilance`, `0/12 defender`):
+  let gCs0 := ((addToHand base corruptedShapeshifter p0)
+    |>.addMana p0 .colorless 3 |>.addMana p0 (.colored .blue) 1)
+  let cs := handCardNamed gCs0 p0 "Corrupted Shapeshifter"
+  let gCsCast := mustApply (mustApply gCs0 p0 (.cast cs.id)) p0 .pay
+  let gCsPrompt := mustApply (mustApply gCsCast p0 .pass) p1 .pass
+  let csBlock := (replacementChoiceBlock gCsPrompt).getD ""
+  let csHdr := header gCsPrompt
+  let csPickOk :=
+    match applyInteractiveAsActor gCsPrompt "mode" ["0"] with
+    | .ok _ => false
+    | .error _ =>
+      match applyInteractiveAsActor gCsPrompt "mode" ["2"] with
+      | .ok gDone =>
+        let perm := namedPermanent gDone "Corrupted Shapeshifter"
+        gDone.snapshotPT perm == (2, 5) && (gDone.effectiveKeywords perm).contains (.simple .vigilance)
+      | .error _ => false
+  -- 4. Generic CR 616.1 fallback with an entering move task includes the entering permanent's name:
+  let gGen0 := addToHand base hallowedFountain p0
+  let hfGen := handCardNamed gGen0 p0 "Hallowed Fountain"
+  let gGenPlay := mustApply gGen0 p0 (.playLand hfGen.id)
+  let gGen := gGenPlay.change (.pending (.chooseReplacement p0 #[
+    { kind := .entersWithPlusOneCounters, object := some ⟨999⟩, player := some p0 },
+    { kind := .entersWithShield, object := some ⟨999⟩, player := some p0 }]))
+  let genBlock := (replacementChoiceBlock gGen).getD ""
+  mentions talBlock "Chandra chooses a number as Talion, the Kindly Lord enters:" &&
+    mentions talBlock "mode 1  1" &&
+    mentions talBlock "mode 10  10" &&
+    !mentions talBlock "apply this replacement effect" &&
+    mentions (header gTalPrompt) "[choose a number as it enters (mode 1–10, Chandra)]" &&
+    talPickOk &&
+    mentions uhBlock "Chandra chooses a number as Nyota Uhura, Communications enters:" &&
+    mentions uhBlock "mode 1  0" &&
+    mentions uhBlock "mode 11  10" &&
+    uhPickOk &&
+    mentions csBlock "Chandra chooses base power/toughness and keyword as Corrupted Shapeshifter enters:" &&
+    mentions csBlock "mode 1  3/3 flying" &&
+    mentions csBlock "mode 2  2/5 vigilance" &&
+    mentions csBlock "mode 3  0/12 defender" &&
+    !mentions csBlock "apply this replacement effect" &&
+    mentions csHdr "mode 1 3/3 flying, mode 2 2/5 vigilance, mode 3 0/12 defender" &&
+    csPickOk &&
+    mentions genBlock "Chandra chooses which replacement effect applies next as Hallowed Fountain enters (CR 616.1):"
 
 end Mtg.Demo.RenderTestsB
 end
