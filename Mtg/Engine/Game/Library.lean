@@ -548,49 +548,74 @@ def requestShuffle (g : Game) (p : PlayerId) (after : AfterRandom := .none) : Ga
     if after != .none then g.withContinuationFrame run
     else run g
 
-/-- Pause-safe loop for `moveIdsInOrder`, tracking `placedCount` of cards that
-actually entered `dest` across `Pending.chooseReplacement` pauses so
-`LibraryPosition.fromTop` offsets stay accurate and arrival logs emit when at
-least one card was placed (CR 401.4 / 616.1). -/
+/-- Look up how many cards have already been placed at the bottom of `owner`'s
+library in `moveIdsInOrderLoop` relative to primary player `primary` (CR 400.3 / 401.4). -/
+def ownerPlacedCount (primary owner : PlayerId) (placedCount : Nat)
+    (extraPlaced : Array (PlayerId × Nat)) : Nat :=
+  if owner == primary then placedCount
+  else (extraPlaced.find? (·.1 == owner)).map (·.2) |>.getD 0
+
+/-- Increment the placed count for `owner?` inside `(placedCount, extraPlaced)`
+relative to primary player `primary?` (`some p` when `dest = .library p`, CR 400.3 / 401.4). -/
+def bumpOwnerPlacedCount (primary? owner? : Option PlayerId)
+    (placedCount : Nat) (extraPlaced : Array (PlayerId × Nat)) :
+    Nat × Array (PlayerId × Nat) :=
+  match primary?, owner? with
+  | some p, some q =>
+    if q == p then (placedCount + 1, extraPlaced)
+    else
+      match extraPlaced.findIdx? (·.1 == q) with
+      | some idx =>
+        let prev := (extraPlaced[idx]?.map (·.2)).getD 0
+        (placedCount, extraPlaced.setIfInBounds idx (q, prev + 1))
+      | none => (placedCount, extraPlaced.push (q, 1))
+  | _, _ => (placedCount + 1, extraPlaced)
+
+/-- Pause-safe loop for `moveIdsInOrder`, tracking `placedCount` (for `dest`'s primary
+player) and per-owner `extraPlaced` counts (CR 400.3) across `Pending.chooseReplacement`
+pauses so `LibraryPosition.fromTop` offsets stay accurate for every owner and arrival
+logs emit when at least one card was placed (CR 400.3 / 401.4 / 616.1). -/
 def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
     (log : String := "") (cause : Option EventCause := none)
     (placedCount : Nat := 0)
-    (prevMoved : Option (ObjectId × Zone) := none) : Game :=
+    (prevMoved : Option (ObjectId × Zone) := none)
+    (extraPlaced : Array (PlayerId × Nat) := #[]) : Game :=
   let isPaused (g : Game) : Bool :=
     match g.pending with
     | .chooseReplacement .. | .chooseLegend .. => true
     | _ => false
   if isPaused g then
     g.chainWork
-      (.finishPostStep (.moveIdsInOrderLoop ids dest log cause placedCount prevMoved))
+      (.finishPostStep (.moveIdsInOrderLoop ids dest log cause placedCount prevMoved extraPlaced))
   else
-  let placedCount :=
+  let primary? : Option PlayerId :=
+    match dest with | .library p => some p | _ => none
+  let (placedCount, extraPlaced) :=
     match prevMoved with
     | some (prevId, z) =>
-      if (g.followMovedToZone? prevId (· == z)).isSome then placedCount + 1
-      else placedCount
-    | none => placedCount
+      if (g.followMovedToZone? prevId (· == z)).isSome then
+        bumpOwnerPlacedCount primary? z.owner? placedCount extraPlaced
+      else (placedCount, extraPlaced)
+    | none => (placedCount, extraPlaced)
   if match dest with
     | .outside p => !g.stillInGame p
     | _ => false then
-    if !log.isEmpty && placedCount > 0 then g.logMsg log else g
+    if !log.isEmpty && (placedCount > 0 || extraPlaced.any (·.2 > 0)) then g.logMsg log else g
   else
   match dest with
   | .library p =>
     Id.run do
       let mut g := g
       let mut placed := placedCount
-      let mut extraPlaced : Array (PlayerId × Nat) := #[]
-      let mut anyPlaced : Bool := placedCount > 0
+      let mut extraPlaced := extraPlaced
+      let mut anyPlaced : Bool := placedCount > 0 || extraPlaced.any (·.2 > 0)
       for h : i in [0:ids.size] do
         let id := ids[i]'h.upper
         let effOwner := match g.findObject? id with | some o => o.owner | none => p
         if !g.stillInGame effOwner then
           continue
         let effDest : Zone := .library effOwner
-        let ownerPlaced : Nat :=
-          if effOwner == p then placed
-          else (extraPlaced.find? (·.1 == effOwner)).map (·.2) |>.getD 0
+        let ownerPlaced : Nat := ownerPlacedCount p effOwner placed extraPlaced
         let libSize := ((g.findPlayer? effOwner).map (fun pl => (pl.library.filter (· != id)).size)).getD 0
         let pos : LibraryPosition :=
           if ownerPlaced == 0 then .bottom
@@ -600,16 +625,14 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
         if isPaused g then
           let rem := ids.extract (i + 1) ids.size
           g := g.chainWork
-            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, effDest))))
+            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, effDest)) extraPlaced))
           return g
         if (g.followMovedToZone? id (· == effDest)).isSome then
           anyPlaced := true
-          if effOwner == p then
-            placed := placed + 1
-          else
-            match extraPlaced.findIdx? (·.1 == effOwner) with
-            | some idx => extraPlaced := extraPlaced.setIfInBounds idx (effOwner, ownerPlaced + 1)
-            | none => extraPlaced := extraPlaced.push (effOwner, 1)
+          let (placed', extraPlaced') :=
+            bumpOwnerPlacedCount (some p) (some effOwner) placed extraPlaced
+          placed := placed'
+          extraPlaced := extraPlaced'
       if !log.isEmpty && (anyPlaced || (ids.isEmpty && prevMoved.isNone && g.stillInGame p)) then
         g := g.logMsg log
       return g
@@ -632,7 +655,7 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
         if isPaused g then
           let rem := ids.extract (i + 1) ids.size
           g := g.chainWork
-            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, effDest))))
+            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, effDest)) extraPlaced))
           return g
         if (g.followMovedToZone? id (· == effDest)).isSome then
           placed := placed + 1

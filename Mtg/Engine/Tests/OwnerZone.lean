@@ -816,4 +816,68 @@ private def ozCastTargetSpell (g : Game) (caster : PlayerId) (spell : CardDef) (
     ozReplayOk gCpHand && ozReplayOk gCpLib && ozReplayOk gCpOwn
   ctOk && cpOk
 
+-- 6d. Pause-safe mixed-owner `moveIdsInOrder` / `moveIdsInOrderLoop` (CR 400.3 / 401.4 / 616.1):
+--     (i) P0-owned `Mix A` & `Mix C` in exile, P0-owned `Mix B` on stack with two competing
+--         `exileInsteadOfStackLeave` replacements; `moveIdsInOrder #[A, B, C] (.library p1)`
+--         places A on bottom of P0's library, pauses on B carrying `extraPlaced = #[(p0, 1)]`,
+--         and after choosing a replacement (exiling B) places C above A so P0's bottom is `[Mix A, Mix C]`,
+--         matching the unpaused `#[A, C]` control.
+--     (ii) Resuming `moveIdsInOrderLoop` when a paused P0-owned card DID arrive in `.library p0`
+--          bumps P0's per-owner offset (not P1's `placedCount`), so subsequent P0-owned `Mix C`
+--          sits above `[Mix A, Mix B]` while P1-owned `Mix D1` lands at index 0 (`.bottom`) of P1's library!
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let cause : EventCause := .gameRule .spellCast
+  let (g0, oA) := ozMain.allocObject (ozVanilla "Mix A") p0 .exile none
+  let (g0, oB) := g0.allocObject (ozVanilla "Mix B") p0 .stack (some p0)
+  let (g0, oC) := g0.allocObject (ozVanilla "Mix C") p0 .exile none
+  let (g0, oD1) := g0.allocObject (ozVanilla "Mix D1") p1 .exile none
+  let p1LibBefore := (g0.player p1).library
+  -- Unpaused control: `#[A, C]` into `.library p1` puts `[Mix A, Mix C]` at bottom of P0's library
+  let gCtrl := g0.moveIdsInOrder #[oA.id, oC.id] (.library p1) (cause := some cause) (log := "ordered")
+  let ctrlBottomOk :=
+    ((gCtrl.player p0).library[0]?.map fun id => (gCtrl.object! id).printed.name) == some "Mix A" &&
+    ((gCtrl.player p0).library[1]?.map fun id => (gCtrl.object! id).printed.name) == some "Mix C"
+  -- Competing replacements on `oB`:
+  let ridA : ReplacementId := { kind := .flashbackExile, object := some oB.id }
+  let ridB : ReplacementId := { kind := .beamMeUpExile, object := some oB.id }
+  let gRepl0 :=
+    (g0.createEffect (.replacement {
+        id := ridA, source := some oB.id, controller := some p0, affectedPlayer := p0,
+        kind := .exileInsteadOfStackLeave (some oB.id) }) (cause := some cause)).createEffect
+      (.replacement {
+        id := ridB, source := some oB.id, controller := some p0, affectedPlayer := p0,
+        kind := .exileInsteadOfStackLeave (some oB.id) }) (cause := some cause)
+  let gPaused := gRepl0.moveIdsInOrder #[oA.id, oB.id, oC.id] (.library p1)
+    (cause := some cause) (log := "ordered")
+  let pausedOk := match gPaused.pending with
+    | .chooseReplacement ch cs => ch == p0 && cs.contains ridA && cs.contains ridB
+    | _ => false
+  let gResumed := mustApply gPaused p0 (.chooseReplacement ridA)
+  let pauseOrderOk :=
+    pausedOk &&
+    gResumed.pending == .none &&
+    ozInExile gResumed "Mix B" &&
+    ((gResumed.player p0).library[0]?.map fun id => (gResumed.object! id).printed.name) == some "Mix A" &&
+    ((gResumed.player p0).library[1]?.map fun id => (gResumed.object! id).printed.name) == some "Mix C" &&
+    (gResumed.player p1).library == p1LibBefore &&
+    gResumed.log.contains "ordered" &&
+    ozReplayOk gResumed
+  -- (ii) Simulate resuming after paused P0-owned `oB` arrived in `.library p0` following `oA`:
+  let (gPre, _) := g0.move oA.id (.library p0) none (libraryPosition := some .bottom) (cause := some cause)
+  let libSzAfterA := (gPre.player p0).library.size
+  let (gPre, _) := gPre.move oB.id (.library p0) none
+    (libraryPosition := some (.fromTop (libSzAfterA - 1))) (cause := some cause)
+  let gResumedArrived := gPre.moveIdsInOrderLoop #[oC.id, oD1.id] (.library p1) "ordered-arrived"
+    (some cause) 0 (some (oB.id, .library p0)) #[(p0, 1)]
+  let arrivedOrderOk :=
+    ((gResumedArrived.player p0).library[0]?.map fun id => (gResumedArrived.object! id).printed.name) == some "Mix A" &&
+    ((gResumedArrived.player p0).library[1]?.map fun id => (gResumedArrived.object! id).printed.name) == some "Mix B" &&
+    ((gResumedArrived.player p0).library[2]?.map fun id => (gResumedArrived.object! id).printed.name) == some "Mix C" &&
+    ((gResumedArrived.player p1).library[0]?.map fun id => (gResumedArrived.object! id).printed.name) == some "Mix D1" &&
+    gResumedArrived.log.contains "ordered-arrived" &&
+    ozReplayOk gResumedArrived
+  ctrlBottomOk && pauseOrderOk && arrivedOrderOk
+
 end Mtg.Engine.Tests.OwnerZone

@@ -73,7 +73,13 @@ Giant per-player library/hand/graveyard isolation), and event-reducer replay:
      `stepTakeOnePerCardType_move_hand_independent_of_toWho`,
      `stepTakeOnePerCardType_move_library_independent_of_whose`,
      `stepTakeOnePerExactColorPair_move_hand_independent_of_toWho`,
-     `stepTakeOnePerExactColorPair_move_library_independent_of_whose`.
+     `stepTakeOnePerExactColorPair_move_library_independent_of_whose`,
+     `ownerPlacedCount_primary`,
+     `bumpOwnerPlacedCount_primary`,
+     `bumpOwnerPlacedCount_other_preserves_primary`,
+     `bumpOwnerPlacedCount_other_empty`,
+     `ownerPlacedCount_bump_other_empty`,
+     `moveIdsInOrderLoop_paused_preserves_extraPlaced`.
 -/
 
 namespace Mtg.Engine
@@ -1252,6 +1258,81 @@ theorem stepTakeOnePerExactColorPair_move_library_independent_of_whose (g : Game
       g.stepTakeOnePerExactColorPair p #[] revealedIds takenIds (.library whose2 pos2 opt2) rest cause := by
   unfold stepTakeOnePerExactColorPair
   rfl
+
+private theorem playerId_beq_self_oz (p : PlayerId) : (p == p) = true := by
+  cases p with
+  | mk i => exact Nat.beq_refl i
+
+private theorem playerId_beq_false_of_ne_oz {q p : PlayerId} (hne : q ≠ p) :
+    (q == p) = false := by
+  cases q with
+  | mk iq =>
+    cases p with
+    | mk ip =>
+      have hnat : iq ≠ ip := fun h => hne (congrArg PlayerId.mk h)
+      exact show (iq == ip) = false from beq_false_of_ne hnat
+
+/-- CR 400.3 / 401.4: Looking up the primary player's placed count returns `placedCount`. -/
+theorem ownerPlacedCount_primary (p : PlayerId) (placedCount : Nat)
+    (extraPlaced : Array (PlayerId × Nat)) :
+    ownerPlacedCount p p placedCount extraPlaced = placedCount := by
+  unfold ownerPlacedCount
+  simp [playerId_beq_self_oz]
+
+/-- CR 400.3 / 401.4: Incrementing the primary player's placed count increments
+`placedCount` and leaves `extraPlaced` untouched. -/
+theorem bumpOwnerPlacedCount_primary (p : PlayerId) (placedCount : Nat)
+    (extraPlaced : Array (PlayerId × Nat)) :
+    bumpOwnerPlacedCount (some p) (some p) placedCount extraPlaced =
+      (placedCount + 1, extraPlaced) := by
+  unfold bumpOwnerPlacedCount
+  simp [playerId_beq_self_oz]
+
+/-- CR 400.3 / 401.4: Incrementing a non-primary owner `q ≠ p`'s placed count
+never modifies `p`'s primary `placedCount`. -/
+theorem bumpOwnerPlacedCount_other_preserves_primary (p q : PlayerId) (hne : q ≠ p)
+    (placedCount : Nat) (extraPlaced : Array (PlayerId × Nat)) :
+    (bumpOwnerPlacedCount (some p) (some q) placedCount extraPlaced).1 = placedCount := by
+  unfold bumpOwnerPlacedCount
+  have hbeq : (q == p) = false := playerId_beq_false_of_ne_oz hne
+  simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
+  split <;> rfl
+
+/-- CR 400.3 / 401.4: Bumping a non-primary owner `q ≠ p` from empty `extraPlaced`
+records `#[(q, 1)]` without altering `placedCount`. -/
+theorem bumpOwnerPlacedCount_other_empty (p q : PlayerId) (hne : q ≠ p)
+    (placedCount : Nat) :
+    bumpOwnerPlacedCount (some p) (some q) placedCount #[] = (placedCount, #[(q, 1)]) := by
+  unfold bumpOwnerPlacedCount
+  have hbeq : (q == p) = false := playerId_beq_false_of_ne_oz hne
+  simp [hbeq]
+
+/-- CR 400.3 / 401.4: After bumping a non-primary owner `q ≠ p` once from empty
+`extraPlaced`, querying `q`'s offset yields `1` while `p`'s offset stays `placedCount`. -/
+theorem ownerPlacedCount_bump_other_empty (p q : PlayerId) (hne : q ≠ p)
+    (placedCount : Nat) :
+    let res := bumpOwnerPlacedCount (some p) (some q) placedCount #[]
+    ownerPlacedCount p q res.1 res.2 = 1 ∧ ownerPlacedCount p p res.1 res.2 = placedCount := by
+  rw [bumpOwnerPlacedCount_other_empty p q hne placedCount]
+  dsimp only
+  have hbeq : (q == p) = false := playerId_beq_false_of_ne_oz hne
+  refine ⟨?_, ownerPlacedCount_primary p placedCount #[(q, 1)]⟩
+  unfold ownerPlacedCount
+  simp [hbeq, playerId_beq_self_oz]
+
+/-- CR 400.3 / 616.1: When `moveIdsInOrderLoop` is invoked while already paused on
+`Pending.chooseReplacement`, it chains a `PostStep.moveIdsInOrderLoop` preserving
+both `placedCount` and per-owner `extraPlaced` verbatim. -/
+theorem moveIdsInOrderLoop_paused_preserves_extraPlaced (g : Game)
+    (ids : Array ObjectId) (dest : Zone) (log : String) (cause : Option EventCause)
+    (placedCount : Nat) (prevMoved : Option (ObjectId × Zone))
+    (extraPlaced : Array (PlayerId × Nat))
+    (chooser : PlayerId) (choices : Array ReplacementId)
+    (hpaused : g.pending = .chooseReplacement chooser choices) :
+    g.moveIdsInOrderLoop ids dest log cause placedCount prevMoved extraPlaced =
+      g.chainWork (.finishPostStep (.moveIdsInOrderLoop ids dest log cause placedCount prevMoved extraPlaced)) := by
+  unfold moveIdsInOrderLoop
+  simp [hpaused]
 
 end Game
 end Mtg.Engine

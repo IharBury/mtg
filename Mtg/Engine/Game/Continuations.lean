@@ -453,8 +453,8 @@ namespace Game
     g.transformPermanents actor remainingIds cause
   | .markNonManaCostPaid =>
     if g.proposedSpell.isSome then g.changeProposal (.choiceCostPaid true) else g
-  | .moveIdsInOrderLoop ids dest log cause placedCount prevMoved =>
-    g.moveIdsInOrderLoop ids dest log cause placedCount prevMoved
+  | .moveIdsInOrderLoop ids dest log cause placedCount prevMoved extraPlaced =>
+    g.moveIdsInOrderLoop ids dest log cause placedCount prevMoved extraPlaced
   | .millOpponentsOnly opponents n cause =>
     g.millOpponentsOnly opponents n cause
   | .gainLifePlayer p amount cause =>
