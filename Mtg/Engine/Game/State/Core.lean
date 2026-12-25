@@ -1360,6 +1360,7 @@ deriving Inhabited
           (cur.subtypes.contains s ||
             (cur.hasSimpleKeyword .changeling &&
               (cur.types.contains .creature || cur.types.contains .kindred) && !s.isNoncreature))
+      | .chooseColorCommander _ => false
     let sorted :=
       if copyRaw.size < 2 then copyRaw
       else copyRaw.qsort fun a b =>
@@ -1396,6 +1397,7 @@ deriving Inhabited
         (bc.subtypes.contains s ||
           (bc.hasSimpleKeyword .changeling &&
             (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
+    | .chooseColorCommander _ => false
   let sorted :=
     if raw.size < 2 then raw
     else raw.qsort fun a b =>

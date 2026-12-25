@@ -320,5 +320,65 @@ def afterBottomWith (g : Game) (drain : TrampolineDrain) (who : PlayerId) : Game
     (fun g rest => g.change (.mulliganToBottom rest))
     (·.beginMulliganRoundWith drain) (·.promptBottom)
 
+/-- Draw each living player's opening hand and start the CR 103.5 mulligan round. -/
+def drawOpeningHandsAndBeginMulligansWith (g : Game) (drain : TrampolineDrain) : Game :=
+  Id.run do
+    let mut g := g.changes #[.pregameRandom .none, .pending .none]
+    for pl in g.players do
+      if g.stillInGame pl.id then
+        let handSz := ((g.findPlayer? pl.id).map (·.startingHandSize)).getD pl.startingHandSize
+        g := g.draw pl.id handSz
+          (cause := some (.gameRule .openingHandDraw))
+    return g.beginMulliganRoundWith drain
+
+/-- Commanders in the command zone whose owner must choose a color before the game begins
+(`RulebreakerSpec.chooseCommanderColor`, e.g. *Clara Oswald*, CR 105.4 / 903.4b / 903.6),
+ordered in turn order from `g.startingPlayer`. -/
+def pregameCommanderColorCandidates (g : Game) : Array ObjectId :=
+  Id.run do
+    let mut ids : Array ObjectId := #[]
+    for pid in g.playersInOrderFrom g.startingPlayer (fun pl => g.stillInGame pl.id) do
+      for o in g.zoneObjects .command do
+        if o.isCommander && o.owner == pid &&
+            o.printed.rulebreaker? == some .chooseCommanderColor then
+          ids := ids.push o.id
+    return ids
+
+/-- Fueled total loop for CR 105.4 / 903.4b pre-game commander color choices:
+prompt the owner of the next eligible commander in `rest` (before opening hands are drawn),
+or draw opening hands and begin the CR 103.5 mulligan round once all choices are complete. -/
+def continuePregameCommanderColorsFuelWith (g : Game) (drain : TrampolineDrain)
+    (rest : Array ObjectId) : Nat → Game
+  | 0 => g.drawOpeningHandsAndBeginMulligansWith drain
+  | fuel + 1 =>
+    match rest[0]? with
+    | none => g.drawOpeningHandsAndBeginMulligansWith drain
+    | some cmdId =>
+      let more := rest.extract 1 rest.size
+      match g.findObject? cmdId with
+      | some o =>
+        if !g.stillInGame o.owner || !o.isCommander || o.zone != .command ||
+            o.printed.rulebreaker? != some .chooseCommanderColor then
+          continuePregameCommanderColorsFuelWith g drain more fuel
+        else
+          g.changes #[
+            .pregameRandom .none,
+            .pending (.resolutionChoice o.owner
+              (.chooseOption (.chooseCommanderColor cmdId more))) ]
+            |>.logMsg s!"{g.playerName o.owner} must choose a color for {g.name o} before the game begins (CR 105.4)"
+      | none =>
+        continuePregameCommanderColorsFuelWith g drain more fuel
+
+/-- Prompt for the next pre-game commander color choice (CR 105.4 / 903.4b), or draw
+opening hands and begin the CR 103.5 mulligan round when none remain. -/
+def continuePregameCommanderColorsWith (g : Game) (drain : TrampolineDrain)
+    (rest : Array ObjectId) : Game :=
+  continuePregameCommanderColorsFuelWith g drain rest (rest.size + 1)
+
+/-- Start pre-game commander color choices after opening shuffles and before opening hands
+are drawn (CR 103.2 / 105.4 / 903.4b). -/
+def beginPregameCommanderColorsWith (g : Game) (drain : TrampolineDrain) : Game :=
+  g.continuePregameCommanderColorsWith drain g.pregameCommanderColorCandidates
+
 end Game
 end Mtg.Engine

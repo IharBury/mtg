@@ -668,6 +668,7 @@ def layer6EntryApplies (g : Game) (o : GameObject) (oIsCreature : Bool)
     | .creaturesWithout kw =>
       oIsCreature && kw.any (fun k => !cur.kw.contains k)
     | .permanentsOfSubtype p s => o.isOnBattlefield && g.controlledBy o p && l4Subtypes.contains s
+    | .chooseColorCommander _ => false
   (!e.requiresRetainsBase || cur.retainsBase) &&
   (match e.requiresGrantedIdx? with
    | some gi => cur.activeGrantedIdx.contains gi

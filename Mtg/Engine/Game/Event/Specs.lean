@@ -79,6 +79,7 @@ inductive PlayerChange where
   | addBuddyListType (sub : CardSubtype)
   | hasTheBall (v : Bool)
   | lastChosenAnchor (v : Option String)
+  | addCommanderColorIdentity (c : Color)
 deriving Inhabited, BEq
 
 /-- One change to a `ProposedSpell` (CR 601.2f–h / 602.2b). -/
@@ -666,6 +667,9 @@ inductive ObjectScope where
   | creaturesWithout (k : Array KeywordAbility)
   /-- Permanents of subtype `s` controlled by `p` (CR 611.3). -/
   | permanentsOfSubtype (p : PlayerId) (s : CardSubtype)
+  /-- Commanders owned by `p` with `RulebreakerSpec.chooseCommanderColor`
+  (Clara Oswald, CR 105.4 / 903.4b): applies in all zones across zone changes. -/
+  | chooseColorCommander (p : PlayerId)
 deriving Inhabited, BEq
 
 /-- Abilities added by a Layer 6 effect (CR 613.1f). -/

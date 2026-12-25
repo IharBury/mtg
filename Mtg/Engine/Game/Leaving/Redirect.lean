@@ -1832,7 +1832,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer .. | .secretCouncilVotePlayer ..
   | .seventhDoctorGuess .. | .toymakerChooseNumber .. | .toymakerChooseOpponent .. | .toymakerOppGuess ..
   | .chooseNamedAnchor .. | .susanPlaneswalkOrder ..
-  | .secretBinaryChoiceDamage .. | .extraSurveil ..
+  | .secretBinaryChoiceDamage .. | .extraSurveil .. | .chooseCommanderColor ..
   | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. | .equipFreeAlt .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
@@ -2384,6 +2384,17 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
       redirectCombatLegendAfterLeave g p pending
     | .chooseReplacement .. | .payWard .. =>
       redirectChooseReplOrWardAfterLeave g p pending abortedProp rewindAbortedProp alreadyClearedProposalCkpt clearProp
+    | .resolutionChoice q (.chooseOption (.chooseCommanderColor cmdId rem)) =>
+      let rem' := rem.filter fun id =>
+        (g.findObject? id).any fun o =>
+          o.owner != p && g.stillInGame o.owner && o.isCommander && o.zone == .command &&
+            o.printed.rulebreaker? == some .chooseCommanderColor
+      if q == p then
+        let g := (clearPendingAndLocal g clearProp).continuePregameCommanderColorsWith drain rem'
+        (g, g.pending)
+      else if rem' != rem then
+        (g, .resolutionChoice q (.chooseOption (.chooseCommanderColor cmdId rem')))
+      else (g, pending)
     | .resolutionChoice q choice =>
       redirectResolutionChoiceAfterLeave g p q choice pending abortedProp clearProp preLeave?
     | .resolveRandom req =>

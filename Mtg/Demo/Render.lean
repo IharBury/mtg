@@ -1382,6 +1382,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .extraSurveil _ baseN rem chosenExtra =>
     let b0 := rem[0]?.getD 0
     s!"look at an additional {b0} card(s) while surveilling {baseN + chosenExtra} (accept/mode 1 or decline/mode 0)"
+  | .chooseCommanderColor cmdId _ =>
+    let nm := ((g.findObject? cmdId).map g.name).getD "commander"
+    s!"choose a color for {nm} before the game begins (CR 105.4): 0 white, 1 blue, 2 black, 3 red, 4 green"
   | .plotCost cardId options =>
     let cName := ((g.findObject? cardId).map g.name).getD "the card"
     let opts := renderIndexed options fun (mc, life) =>

@@ -1,6 +1,8 @@
 import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Game.Actions
 import Mtg.Engine.Game.Interpreter.ContStep
+import Mtg.Engine.Game.Start
+import Mtg.Engine.Proofs.RulesCoreBase
 import Mtg.Engine.Proofs.RulesFiveColors
 
 /-!
@@ -152,16 +154,24 @@ and complementing [`Proofs/RulesColorPairs.lean`](./RulesColorPairs.lean)
      `Game.applyAction_chooseMode_asEntersColor_lt_five_ok`,
      `Game.applyAction_chooseMode_asEntersColor_ge_five_error`,
      `Game.applyAction_decline_asEntersColor_error`,
+     `Game.applyAction_accept_asEntersColor_error`,
      `Game.applyAction_chooseName_asEntersColor_error`,
      `Game.applyAction_chooseReplacement_asEntersColor_not_offered_error`,
      `Game.applyActionFor_chooseMode_asEntersColor_applies_color`,
      `Game.applyActionFor_chooseMode_asEntersColorExcept_lt_four_ok`,
      `Game.applyActionFor_chooseMode_asEntersColorExcept_ge_four_error`,
      `Game.applyActionFor_chooseReplacement_asEntersColorExcept_excluded_error`,
+     `Game.applyActionFor_chooseReplacement_asEntersColorExcept_not_offered_error`,
      `Game.applyActionFor_decline_asEntersColorExcept_error`,
+     `Game.applyActionFor_accept_asEntersColorExcept_error`,
+     `Game.applyActionFor_chooseName_asEntersColorExcept_error`,
      `Game.applyAction_chooseMode_asEntersColorExcept_lt_four_ok`,
      `Game.applyAction_chooseMode_asEntersColorExcept_ge_four_error`,
      `Game.applyAction_chooseReplacement_asEntersColorExcept_excluded_error`,
+     `Game.applyAction_chooseReplacement_asEntersColorExcept_not_offered_error`,
+     `Game.applyAction_decline_asEntersColorExcept_error`,
+     `Game.applyAction_accept_asEntersColorExcept_error`,
+     `Game.applyAction_chooseName_asEntersColorExcept_error`,
      `Game.applyActionFor_chooseMode_asEntersColorExcept_applies_color`,
    - Proposal remapping, zone-change reset, face-down masking & snapshot:
      `remapProposalRepKind_asEntersChooseColor`,
@@ -170,10 +180,13 @@ and complementing [`Proofs/RulesColorPairs.lean`](./RulesColorPairs.lean)
      `materializeMovedObject_nonBattlefield_chosenColor`,
      `Game.snapshot_chosenColor`.
 
-5. **Downstream Runtime Evaluation of Chosen Colors (`EvalExprCore.lean`,
-   `EvalExpr.lean`, `Layer4.lean`, `CombatQueries.lean`, `Deck.lean`, CR 105.4
-   / 105.2c / 702.16b / 903.4)**:
-   - `EvalExpr.evalObjectPredWith_hasColor_chosenOnSource`,
+5. **Downstream Runtime Evaluation & Pre-Game Commander Color Choices
+   (`EvalExprCore.lean`, `EvalExpr.lean`, `Layer4.lean`, `Layer5.lean`,
+   `CombatQueries.lean`, `Deck.lean`, `Mulligans.lean`, `ProposalResume.lean`,
+   `ResolutionChoices/Option.lean`, `State/Changes.lean`, CR 105.4 / 105.2c /
+   103.2 / 613.1e / 702.16b / 708.2a / 903.4b)**:
+   - Downstream chosen-color evaluation:
+     `EvalExpr.evalObjectPredWith_hasColor_chosenOnSource`,
      `EvalExpr.evalObjectPredWith_hasColor_chosenOnSource_colorless_false`,
      `EvalExpr.evalObjectPredWith_hasColor_fromStep`,
      `EvalExpr.evalObjectPredWith_hasColor_fromStep_colorless_false`,
@@ -184,14 +197,45 @@ and complementing [`Proofs/RulesColorPairs.lean`](./RulesColorPairs.lean)
      `EvalExpr.evalManaPaletteWith_anyColor`,
      `EvalExpr.evalManaPaletteWith_chosenColorOnSource`,
      `EvalExpr.evalManaPaletteWith_chosenColorFromStep`,
-     `commanderColorIdentity_chooseCommanderColor_contains`.
+     `commanderColorIdentity_chooseCommanderColor_contains`,
+   - Pre-game commander color choice (`RulebreakerSpec.chooseCommanderColor` /
+     *Clara Oswald*, `OptionChoiceKind.chooseCommanderColor`,
+     `ObjectScope.chooseColorCommander`, `PlayerChange.addCommanderColorIdentity`):
+     `Game.continueOpeningShufflesFuelWith_done_eq_beginPregameCommanderColors`,
+     `Game.continuePregameCommanderColorsWith_empty`,
+     `Game.continuePregameCommanderColorsWith_opens_prompt`,
+     `Game.answerChooseOptionBasic_chooseCommanderColor_ok_iff`,
+     `Game.answerChooseOptionBasic_chooseCommanderColor_mode_lt_five`,
+     `Game.answerChooseOptionBasic_chooseCommanderColor_mode_ge_five_error`,
+     `Game.answerChooseOptionBasic_chooseCommanderColor_name_colorless_error`,
+     `Game.answerChooseOptionBasic_chooseCommanderColor_name_multicolored_error`,
+     `Game.answerChooseOptionBasic_chooseCommanderColor_decline_error`,
+     `Game.answerChooseOptionBasic_chooseCommanderColor_accept_error`,
+     `Game.answerChooseOption_chooseCommanderColor_ok_implies_five_color`,
+     `Game.answerResolutionChoice_chooseCommanderColor_wrong_player_error`,
+     `Game.answerResolutionChoice_chooseCommanderColor_ok_implies_five_color`,
+     `Game.applyActionFor_chooseCommanderColor_ok_implies_five_color`,
+     `Game.applyActionFor_decline_chooseCommanderColor_error`,
+     `Game.applyActionFor_accept_chooseCommanderColor_error`,
+     `Game.applyActionFor_chooseMode_ge_five_chooseCommanderColor_error`,
+     `Game.applyActionFor_chooseName_colorless_chooseCommanderColor_error`,
+     `Game.applyActionFor_chooseName_multicolored_chooseCommanderColor_error`,
+     `Game.applyAction_chooseCommanderColor_ok_implies_five_color`,
+     `Game.defaultChoiceAction_chooseCommanderColor_eq_mode_zero`,
+     `Player.applyChange_addCommanderColorIdentity_contains`,
+     `Player.applyChange_addCommanderColorIdentity_preserves`,
+     `Start.materializeSeat_allocates_chooseCommanderColor`,
+     `Game.colors_chooseColorCommander_all_zones`,
+     `Game.colors_chooseColorCommander_faceDown_colorless`,
+     `Game.colors_chooseColorCommander_nonMatching_unaffected`.
 
 6. **Concrete End-to-End Non-Vacuity Witnesses (CR 105.4)**:
    - `Game.concrete_execPlayer_choose_color_witness`,
      `Game.concrete_execPlayer_choose_colorOrColorless_witness`,
      `Game.concrete_execPlayer_addMana_anyColor_witness`,
      `Game.concrete_asEntersChooseColor_chooseMode_witness`,
-     `Game.concrete_asEntersChooseColorExcept_chooseMode_witness`.
+     `Game.concrete_asEntersChooseColorExcept_chooseMode_witness`,
+     `Game.concrete_pregame_chooseCommanderColor_witness`.
 -/
 
 namespace Mtg.Engine
@@ -3067,6 +3111,20 @@ theorem applyAction_decline_asEntersColor_error (g : Game) (caller q : PlayerId)
     hover hpending hlive hdec]
   exact applyActionFor_decline_asEntersColor_error g q q oid hpending
 
+/-- CR 105.4 / 616.1e: Through top-level `Game.applyAction`, `.accept` is rejected
+on a pending 5-color as-enters replacement choice. -/
+theorem applyAction_accept_asEntersColor_error (g : Game) (caller q : PlayerId)
+    (oid : ObjectId)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorChoices oid q))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller .accept = .error "Nothing to accept now" := by
+  rw [applyAction_chooseReplacement_reduce_cc g caller q _ .accept
+    ⟨(fun h => by cases h), ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩⟩
+    hover hpending hlive hdec]
+  exact applyActionFor_accept_asEntersColor_error g q q oid hpending
+
 /-- CR 105.4 / 616.1e: Through top-level `Game.applyAction`, `Action.chooseName nm`
 is rejected on a pending 5-color as-enters replacement choice. -/
 theorem applyAction_chooseName_asEntersColor_error (g : Game) (caller q : PlayerId)
@@ -3190,12 +3248,38 @@ theorem applyActionFor_chooseReplacement_asEntersColorExcept_excluded_error (g :
   chooseReplacement_colorFor_not_offered_error g (Color.all.filter (· != excluded)) p q oid _
     hpending (asEntersColorExceptChoices_not_contains_excluded oid q excluded)
 
+/-- CR 105.4 / 616.1e: On a pending 4-color `colorExcept excluded` replacement choice,
+directly submitting any non-offered `ReplacementId` is rejected. -/
+theorem applyActionFor_chooseReplacement_asEntersColorExcept_not_offered_error (g : Game)
+    (p q : PlayerId) (oid : ObjectId) (excluded : Color) (badId : ReplacementId)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded))
+    (hnot : (asEntersColorExceptChoices oid q excluded).contains badId = false) :
+    (g.applyActionFor p (.chooseReplacement badId)).isOk = false :=
+  chooseReplacement_colorFor_not_offered_error g (Color.all.filter (· != excluded)) p q oid badId
+    hpending hnot
+
 /-- CR 105.4 / 616.1e: Declining a pending `colorExcept excluded` replacement choice is rejected. -/
 theorem applyActionFor_decline_asEntersColorExcept_error (g : Game) (p q : PlayerId)
     (oid : ObjectId) (excluded : Color)
     (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded)) :
     g.applyActionFor p .decline = .error "Not time to decline" :=
   applyActionFor_decline_colorFor_error_cc g (Color.all.filter (· != excluded)) p q oid hpending
+
+/-- CR 105.4 / 616.1e: Accepting (`Action.accept`) a pending `colorExcept excluded`
+replacement choice is rejected. -/
+theorem applyActionFor_accept_asEntersColorExcept_error (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (excluded : Color)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded)) :
+    g.applyActionFor p .accept = .error "Nothing to accept now" :=
+  applyActionFor_accept_colorFor_error_cc g (Color.all.filter (· != excluded)) p q oid hpending
+
+/-- CR 105.4 / 616.1e: Submitting `Action.chooseName nm` (e.g. `"colorless"` or
+`"multicolored"`) on a pending `colorExcept excluded` replacement choice is rejected. -/
+theorem applyActionFor_chooseName_asEntersColorExcept_error (g : Game) (p q : PlayerId)
+    (oid : ObjectId) (excluded : Color) (nm : String)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded)) :
+    g.applyActionFor p (.chooseName nm) = .error "Nothing to choose now" :=
+  applyActionFor_chooseName_colorFor_error_cc g (Color.all.filter (· != excluded)) p q oid nm hpending
 
 /-- CR 105.4 / 616.1e: Through top-level `Game.applyAction`, `Action.chooseMode idx`
 for `idx < 4` succeeds on a pending `colorExcept excluded` choice. -/
@@ -3242,6 +3326,63 @@ theorem applyAction_chooseReplacement_asEntersColorExcept_excluded_error (g : Ga
     ⟨(fun h => by cases h), ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩⟩
     hover hpending hlive hdec]
   exact applyActionFor_chooseReplacement_asEntersColorExcept_excluded_error g q q oid excluded hpending
+
+/-- CR 105.4 / 616.1e: Through top-level `Game.applyAction`, any non-offered
+`ReplacementId` is rejected on a pending `colorExcept excluded` choice. -/
+theorem applyAction_chooseReplacement_asEntersColorExcept_not_offered_error (g : Game)
+    (caller q : PlayerId) (oid : ObjectId) (excluded : Color) (badId : ReplacementId)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true)
+    (hnot : (asEntersColorExceptChoices oid q excluded).contains badId = false) :
+    (g.applyAction caller (.chooseReplacement badId)).isOk = false := by
+  rw [applyAction_chooseReplacement_reduce_cc g caller q _ (.chooseReplacement badId)
+    ⟨(fun h => by cases h), ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩⟩
+    hover hpending hlive hdec]
+  exact applyActionFor_chooseReplacement_asEntersColorExcept_not_offered_error g q q oid excluded badId hpending hnot
+
+/-- CR 105.4 / 616.1e: Through top-level `Game.applyAction`, `.decline` is rejected
+on a pending `colorExcept excluded` replacement choice. -/
+theorem applyAction_decline_asEntersColorExcept_error (g : Game) (caller q : PlayerId)
+    (oid : ObjectId) (excluded : Color)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller .decline = .error "Not time to decline" := by
+  rw [applyAction_chooseReplacement_reduce_cc g caller q _ .decline
+    ⟨(fun h => by cases h), ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩⟩
+    hover hpending hlive hdec]
+  exact applyActionFor_decline_asEntersColorExcept_error g q q oid excluded hpending
+
+/-- CR 105.4 / 616.1e: Through top-level `Game.applyAction`, `.accept` is rejected
+on a pending `colorExcept excluded` replacement choice. -/
+theorem applyAction_accept_asEntersColorExcept_error (g : Game) (caller q : PlayerId)
+    (oid : ObjectId) (excluded : Color)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller .accept = .error "Nothing to accept now" := by
+  rw [applyAction_chooseReplacement_reduce_cc g caller q _ .accept
+    ⟨(fun h => by cases h), ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩⟩
+    hover hpending hlive hdec]
+  exact applyActionFor_accept_asEntersColorExcept_error g q q oid excluded hpending
+
+/-- CR 105.4 / 616.1e: Through top-level `Game.applyAction`, `Action.chooseName nm`
+is rejected on a pending `colorExcept excluded` replacement choice. -/
+theorem applyAction_chooseName_asEntersColorExcept_error (g : Game) (caller q : PlayerId)
+    (oid : ObjectId) (excluded : Color) (nm : String)
+    (hover : g.over = false)
+    (hpending : g.pending = .chooseReplacement q (asEntersColorExceptChoices oid q excluded))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    g.applyAction caller (.chooseName nm) = .error "Nothing to choose now" := by
+  rw [applyAction_chooseReplacement_reduce_cc g caller q _ (.chooseName nm)
+    ⟨(fun h => by cases h), ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩⟩
+    hover hpending hlive hdec]
+  exact applyActionFor_chooseName_asEntersColorExcept_error g q q oid excluded nm hpending
 
 /-- CR 105.4 / 614.1c / 616.1e: End-to-end connection from `Action.chooseMode idx`
 (`idx < 4`) on `Pending.chooseReplacement` for `colorExcept excluded` into
@@ -3541,6 +3682,1114 @@ theorem commanderColorIdentity_chooseCommanderColor_contains (commanders : Array
       rw [Array.any_eq_true]
       exact ⟨i, hi, by rw [hget]⟩
     exact hnot col hany rfl
+
+/-! #### Pre-Game Commander Color Choices (`OptionChoiceKind.chooseCommanderColor`, `ObjectScope.chooseColorCommander`, CR 105.4 / 103.2 / 903.4b / 613.1e) -/
+
+namespace Player
+
+/-- CR 105.4 / 903.4b: `PlayerChange.addCommanderColorIdentity col` inserts `col` into
+`Player.commanderColorIdentity`. -/
+theorem applyChange_addCommanderColorIdentity_contains (pl : Player) (col : Color) :
+    (pl.applyChange (.addCommanderColorIdentity col)).commanderColorIdentity.contains col = true := by
+  unfold applyChange
+  rw [ColorSet.insert_contains_iff]
+  simp
+
+/-- CR 105.4 / 903.4b: `PlayerChange.addCommanderColorIdentity col` preserves every color
+already present in `Player.commanderColorIdentity`. -/
+theorem applyChange_addCommanderColorIdentity_preserves (pl : Player) (col c : Color)
+    (h : pl.commanderColorIdentity.contains c = true) :
+    (pl.applyChange (.addCommanderColorIdentity col)).commanderColorIdentity.contains c = true := by
+  unfold applyChange
+  rw [ColorSet.insert_contains_iff]
+  simp [h]
+
+end Player
+
+namespace Game
+
+/-- CR 103.2 / 105.4 / 903.4b: Once opening library shuffles finish (`next ≥ g.players.size`),
+`continueOpeningShufflesFuelWith` transitions directly into `beginPregameCommanderColorsWith`
+before opening hands are drawn. -/
+theorem continueOpeningShufflesFuelWith_done_eq_beginPregameCommanderColors
+    (g : Game) (drain : TrampolineDrain) (next fuel : Nat)
+    (hge : next ≥ g.players.size) :
+    g.continueOpeningShufflesFuelWith drain next (fuel + 1) =
+      g.beginPregameCommanderColorsWith drain := by
+  unfold continueOpeningShufflesFuelWith
+  simp [hge]
+
+/-- CR 103.2 / 105.4: When no commanders need a pre-game color choice (`rest = #[]`),
+`continuePregameCommanderColorsWith` proceeds directly to drawing opening hands and
+beginning the CR 103.5 mulligan round. -/
+theorem continuePregameCommanderColorsWith_empty (g : Game) (drain : TrampolineDrain) :
+    g.continuePregameCommanderColorsWith drain #[] =
+      g.drawOpeningHandsAndBeginMulligansWith drain := rfl
+
+/-- CR 103.2 / 105.4 / 903.4b: For any live commander `o` in `.command` carrying
+`RulebreakerSpec.chooseCommanderColor` (e.g. *Clara Oswald*),
+`continuePregameCommanderColorsWith` opens a player-facing `Pending.resolutionChoice`
+with `OptionChoiceKind.chooseCommanderColor` for `o.owner` before opening hands are drawn. -/
+theorem continuePregameCommanderColorsWith_opens_prompt
+    (g : Game) (drain : TrampolineDrain) (cmdId : ObjectId) (more : Array ObjectId) (o : GameObject)
+    (hfind : g.findObject? cmdId = some o)
+    (hlive : g.stillInGame o.owner = true)
+    (hcmd : o.isCommander = true)
+    (hzone : o.zone = .command)
+    (hrb : o.printed.rulebreaker? = some .chooseCommanderColor) :
+    let g' := g.continuePregameCommanderColorsWith drain (#[cmdId] ++ more)
+    g'.pending = .resolutionChoice o.owner (.chooseOption (.chooseCommanderColor cmdId more)) ∧
+    g'.pregameRandom = .none := by
+  dsimp only
+  have hsz : (#[cmdId] ++ more).size = more.size + 1 := by simp [Nat.add_comm]
+  have hhead : (#[cmdId] ++ more)[0]? = some cmdId := by
+    rw [Array.getElem?_eq_getElem (by omega)]
+    simp [Array.getElem_append_left]
+  have hext : (#[cmdId] ++ more).extract 1 (#[cmdId] ++ more).size = more := by
+    apply Array.ext
+    · simp
+    · intro i hi1 hi2
+      simp
+  have hneZone : (o.zone != .command) = false := by rw [hzone]; decide
+  have hneRb : (o.printed.rulebreaker? != some .chooseCommanderColor) = false := by rw [hrb]; decide
+  have hcond : (!g.stillInGame o.owner || !o.isCommander || o.zone != .command ||
+      o.printed.rulebreaker? != some .chooseCommanderColor) = false := by
+    simp [hlive, hcmd, hneZone, hneRb]
+  have hres :
+      g.continuePregameCommanderColorsWith drain (#[cmdId] ++ more) =
+      ((g.changes #[
+        .pregameRandom .none,
+        .pending (.resolutionChoice o.owner (.chooseOption (.chooseCommanderColor cmdId more))) ])
+        |>.logMsg s!"{g.playerName o.owner} must choose a color for {g.name o} before the game begins (CR 105.4)") := by
+    unfold continuePregameCommanderColorsWith continuePregameCommanderColorsFuelWith
+    simp only [hhead, hext, hfind, hcond, Bool.false_eq_true, ↓reduceIte]
+  rw [hres]
+  have hlog : ∀ (st : Game) (msg : String),
+      (st.logMsg msg).pending = st.pending ∧
+      (st.logMsg msg).pregameRandom = st.pregameRandom := by
+    intro st msg
+    unfold Game.logMsg Game.change Game.applyEngineEvent
+    exact ⟨rfl, rfl⟩
+  have hpend : ∀ (st : Game) (pend : Pending),
+      (st.change (.pending pend)).pending = pend ∧
+      (st.change (.pending pend)).pregameRandom = st.pregameRandom := by
+    intro st pend
+    unfold Game.change Game.applyEngineEvent
+    exact ⟨rfl, rfl⟩
+  have hpre : ∀ (st : Game) (pr : PregameRandom),
+      (st.change (.pregameRandom pr)).pregameRandom = pr := by
+    intro st pr
+    unfold Game.change Game.applyEngineEvent
+    rfl
+  have hch : g.changes #[
+      .pregameRandom .none,
+      .pending (.resolutionChoice o.owner (.chooseOption (.chooseCommanderColor cmdId more))) ] =
+      (g.change (.pregameRandom .none)).change
+        (.pending (.resolutionChoice o.owner (.chooseOption (.chooseCommanderColor cmdId more)))) := rfl
+  rw [hch]
+  constructor
+  · rw [(hlog _ _).1, (hpend _ _).1]
+  · rw [(hlog _ _).2, (hpend _ _).2, hpre]
+
+/-- CR 105.4 / 903.4b: On `OptionChoiceKind.chooseCommanderColor`, `answerChooseOptionBasic`
+succeeds for every mode index `idx < 5`, inserting `Color.all[idx]` into `p`'s
+`commanderColorIdentity`, installing the indefinite Layer-5 `.chooseColorCommander p`
+color-setting effect, logging, and continuing `continuePregameCommanderColors rem`. -/
+theorem answerChooseOptionBasic_chooseCommanderColor_mode_lt_five (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (idx : Nat) (hlt : idx < 5) :
+    let col := Color.all[idx]'(by simpa [Color.all_length] using hlt)
+    let cmdName := ((g.findObject? cmdId).map g.name).getD "commander"
+    let g1 := g.changePlayer p (.addCommanderColorIdentity col)
+    let g2 := g1.createEffect
+      (.layered (.chooseColorCommander p) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite)
+      (cause := some (.gameRule .staticAbility)) (reconcileControl := false)
+    let g3 := g2.logMsg s!"{g2.playerName p} chooses {col.englishName} for {cmdName}"
+    g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) (.mode idx) =
+      .ok (g3.continuePregameCommanderColors rem) := by
+  have hltL : idx < Color.all.length := by simpa [Color.all_length] using hlt
+  have hget : Color.all[idx]? = some (Color.all[idx]'hltL) := List.getElem?_eq_getElem hltL
+  unfold answerChooseOptionBasic
+  dsimp only
+  rw [hget]
+  rfl
+
+/-- CR 105.4 / 903.4b: On `OptionChoiceKind.chooseCommanderColor`, `ChoiceAnswer.mode idx`
+with `idx ≥ 5` (including `5`) is rejected. -/
+theorem answerChooseOptionBasic_chooseCommanderColor_mode_ge_five_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (idx : Nat) (hge : 5 ≤ idx) :
+    g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) (.mode idx) =
+      .error "Choose white, blue, black, red, or green (0-4)" := by
+  have hnone : Color.all[idx]? = none :=
+    List.getElem?_eq_none (by rw [Color.all_length]; exact hge)
+  unfold answerChooseOptionBasic
+  dsimp only
+  rw [hnone]
+  rfl
+
+/-- CR 105.4 / 903.4b: On `OptionChoiceKind.chooseCommanderColor`, `"colorless"` (and all
+case/whitespace variants normalizing to `"colorless"`) is rejected. -/
+theorem answerChooseOptionBasic_chooseCommanderColor_name_colorless_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (s : String)
+    (hlow : s.trimAscii.toString.toLower = "colorless") :
+    g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) (.name s) =
+      .error "Choose a color" := by
+  have hnone : Color.all.find? (fun c => c.englishName.toLower == s.trimAscii.toString.toLower) = none := by
+    cases hf : Color.all.find? (fun c => c.englishName.toLower == s.trimAscii.toString.toLower) with
+    | none => rfl
+    | some col =>
+      have hcol := (Color.all_find_englishName_iff _ col).mp hf
+      rw [hlow] at hcol
+      exact absurd hcol.symm (Color.englishName_ne_colorless col)
+  unfold answerChooseOptionBasic
+  dsimp only
+  change (match Color.all.find? (fun c => c.englishName.toLower == s.trimAscii.toString.toLower) with
+    | none => Except.error "Choose a color"
+    | some col => _) = _
+  rw [hnone]
+
+/-- CR 105.4 / 903.4b: On `OptionChoiceKind.chooseCommanderColor`, `"multicolored"` (and all
+case/whitespace variants normalizing to `"multicolored"`) is rejected. -/
+theorem answerChooseOptionBasic_chooseCommanderColor_name_multicolored_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (s : String)
+    (hlow : s.trimAscii.toString.toLower = "multicolored") :
+    g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) (.name s) =
+      .error "Choose a color" := by
+  have hnone : Color.all.find? (fun c => c.englishName.toLower == s.trimAscii.toString.toLower) = none := by
+    cases hf : Color.all.find? (fun c => c.englishName.toLower == s.trimAscii.toString.toLower) with
+    | none => rfl
+    | some col =>
+      have hcol := (Color.all_find_englishName_iff _ col).mp hf
+      rw [hlow] at hcol
+      exact absurd hcol.symm (Color.englishName_ne_multicolored col)
+  unfold answerChooseOptionBasic
+  dsimp only
+  change (match Color.all.find? (fun c => c.englishName.toLower == s.trimAscii.toString.toLower) with
+    | none => Except.error "Choose a color"
+    | some col => _) = _
+  rw [hnone]
+
+/-- CR 105.4 / 903.4b: Declining `OptionChoiceKind.chooseCommanderColor` is rejected. -/
+theorem answerChooseOptionBasic_chooseCommanderColor_decline_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) :
+    g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) .decline =
+      .error "Choose a color (mode 0-4 or color name)" := rfl
+
+/-- CR 105.4 / 903.4b: Accepting (`ChoiceAnswer.accept`) `OptionChoiceKind.chooseCommanderColor`
+is rejected. -/
+theorem answerChooseOptionBasic_chooseCommanderColor_accept_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) :
+    g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) .accept =
+      .error "Choose a color (mode 0-4 or color name)" := rfl
+
+/-- CR 105.4 / 903.4b: Sound-and-complete characterization of `answerChooseOptionBasic` on
+`OptionChoiceKind.chooseCommanderColor`: accepted if and only if the answer selects one of
+the five WUBRG colors (by mode `0`..`4` or normalized color name). -/
+theorem answerChooseOptionBasic_chooseCommanderColor_ok_iff (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (answer : ChoiceAnswer) :
+    (g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) answer).isOk = true ↔
+      (∃ col : Color, answer = .mode col.wubrgIndex) ∨
+      (∃ s : String, ∃ col : Color, answer = .name s ∧
+        s.trimAscii.toString.toLower = col.englishName) := by
+  cases answer with
+  | mode idx =>
+    constructor
+    · intro hok
+      unfold answerChooseOptionBasic at hok
+      dsimp only at hok
+      cases hget : Color.all[idx]? with
+      | none =>
+        rw [hget] at hok
+        dsimp only at hok
+        cases hok
+      | some col =>
+        left
+        refine ⟨col, ?_⟩
+        have hlt : idx < Color.all.length :=
+          Nat.lt_of_not_ge fun hge => by
+            rw [List.getElem?_eq_none hge] at hget
+            cases hget
+        rw [List.getElem?_eq_getElem hlt, Option.some.injEq] at hget
+        subst hget
+        have hidx : (Color.all[idx]'hlt).wubrgIndex = idx := by
+          rcases (show idx = 0 ∨ idx = 1 ∨ idx = 2 ∨ idx = 3 ∨ idx = 4 by
+            rw [Color.all_length] at hlt; omega) with rfl | rfl | rfl | rfl | rfl <;> rfl
+        rw [hidx]
+    · rintro (⟨col, heq⟩ | ⟨_, _, hne, _⟩)
+      · injection heq with hidx
+        subst hidx
+        have hlt : col.wubrgIndex < 5 := by cases col <;> decide
+        rw [answerChooseOptionBasic_chooseCommanderColor_mode_lt_five g p cmdId rem col.wubrgIndex hlt]
+        rfl
+      · cases hne
+  | name s =>
+    constructor
+    · intro hok
+      unfold answerChooseOptionBasic at hok
+      dsimp only at hok
+      cases hfind : Color.all.find? (fun c : Color => c.englishName.toLower == s.trimAscii.toString.toLower) with
+      | none =>
+        change (match Color.all.find? (fun c : Color => c.englishName.toLower == s.trimAscii.toString.toLower) with
+          | none => Except.error "Choose a color"
+          | some col => _).isOk = true at hok
+        rw [hfind] at hok
+        cases hok
+      | some col =>
+        right
+        exact ⟨s, col, rfl, (Color.all_find_englishName_iff _ col).mp hfind⟩
+    · rintro (⟨_, hne⟩ | ⟨s', col, heq, hlow⟩)
+      · cases hne
+      · injection heq with hs
+        subst hs
+        have hfind : Color.all.find? (fun c : Color => c.englishName.toLower == s.trimAscii.toString.toLower) = some col :=
+          (Color.all_find_englishName_iff _ col).mpr hlow
+        unfold answerChooseOptionBasic
+        dsimp only
+        change (match Color.all.find? (fun c : Color => c.englishName.toLower == s.trimAscii.toString.toLower) with
+          | none => Except.error "Choose a color"
+          | some col => _).isOk = true
+        rw [hfind]
+        rfl
+  | accept =>
+    constructor
+    · intro h; unfold answerChooseOptionBasic at h; cases h
+    · rintro (⟨_, h⟩ | ⟨_, _, h, _⟩) <;> cases h
+  | decline =>
+    constructor
+    · intro h; unfold answerChooseOptionBasic at h; cases h
+    · rintro (⟨_, h⟩ | ⟨_, _, h, _⟩) <;> cases h
+  | objects ids =>
+    constructor
+    · intro h; unfold answerChooseOptionBasic at h; cases h
+    · rintro (⟨_, h⟩ | ⟨_, _, h, _⟩) <;> cases h
+  | discard id =>
+    constructor
+    · intro h; unfold answerChooseOptionBasic at h; cases h
+    · rintro (⟨_, h⟩ | ⟨_, _, h, _⟩) <;> cases h
+
+/-- CR 105.4 / 903.4b: Through `answerChooseOption`, any accepted answer to
+`OptionChoiceKind.chooseCommanderColor` must choose one of the five colors. -/
+theorem answerChooseOption_chooseCommanderColor_ok_implies_five_color (g g' : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (cmdId : ObjectId) (rem : Array ObjectId)
+    (answer : ChoiceAnswer)
+    (hok : g.answerChooseOption p resolvingForObj (.chooseCommanderColor cmdId rem) answer = .ok g') :
+    ∃ col : Color,
+      answer = .mode col.wubrgIndex ∨
+        ∃ s : String, answer = .name s ∧ s.trimAscii.toString.toLower = col.englishName := by
+  have hokB : (g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) answer).isOk = true := by
+    unfold answerChooseOption at hok
+    dsimp only at hok
+    rw [hok]; rfl
+  rcases (answerChooseOptionBasic_chooseCommanderColor_ok_iff g p cmdId rem answer).mp hokB with
+    ⟨col, hm⟩ | ⟨s, col, hn, hlow⟩
+  · exact ⟨col, Or.inl hm⟩
+  · exact ⟨col, Or.inr ⟨s, hn, hlow⟩⟩
+
+/-- CR 105.4 / 903.4b: Wrong players cannot answer a pending `chooseCommanderColor` prompt. -/
+theorem answerResolutionChoice_chooseCommanderColor_wrong_player_error (g : Game) (p q : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (answer : ChoiceAnswer) (hne : p ≠ q)
+    (hpending : g.pending = .resolutionChoice q (.chooseOption (.chooseCommanderColor cmdId rem))) :
+    g.answerResolutionChoice p answer = .error s!"Only {g.playerName q} may choose" := by
+  unfold answerResolutionChoice
+  have hpne : (p != q) = true := by
+    cases p with | mk a => cases q with | mk b =>
+      change (!(a == b)) = true
+      have hab : a ≠ b := fun h => hne (by subst h; rfl)
+      simp [hab]
+  rw [hpending]
+  simp [hpne, throw, throwThe, MonadExceptOf.throw, bind, Except.bind]
+
+/-- CR 105.4 / 903.4b: Through `answerResolutionChoice`, any accepted answer to a pending
+`chooseCommanderColor` prompt selects one of the five colors (never colorless or multicolored). -/
+theorem answerResolutionChoice_chooseCommanderColor_ok_implies_five_color (g g' : Game)
+    (p : PlayerId) (cmdId : ObjectId) (rem : Array ObjectId) (answer : ChoiceAnswer)
+    (hpending : g.pending = .resolutionChoice p (.chooseOption (.chooseCommanderColor cmdId rem)))
+    (hok : g.answerResolutionChoice p answer = .ok g') :
+    ∃ col : Color,
+      answer = .mode col.wubrgIndex ∨
+        ∃ s : String, answer = .name s ∧ s.trimAscii.toString.toLower = col.englishName := by
+  unfold answerResolutionChoice at hok
+  rw [hpending] at hok
+  have hpne : (p != p) = false := by
+    cases p with | mk n => change (!(n == n)) = false; simp
+  simp only [hpne, Bool.false_eq_true, ↓reduceIte] at hok
+  obtain ⟨g1, hok1, _⟩ := withFreshTaskScopeM_ok_elim_cc g g' _ hok
+  exact answerChooseOption_chooseCommanderColor_ok_implies_five_color _ g1 p _ cmdId rem answer hok1
+
+/-- CR 105.4 / 903.4b: Through `applyActionFor`, any accepted `Action.chooseMode` or
+`Action.chooseName` on a pending `chooseCommanderColor` prompt selects one of the five
+colors (never `"colorless"`, `"multicolored"`, or `idx ≥ 5`). -/
+theorem applyActionFor_chooseCommanderColor_ok_implies_five_color (g g' : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId)
+    (hpending : g.pending = .resolutionChoice p (.chooseOption (.chooseCommanderColor cmdId rem))) :
+    (∀ idx, g.applyActionFor p (.chooseMode idx) = .ok g' →
+      ∃ col : Color, idx = col.wubrgIndex ∧ idx < 5) ∧
+    (∀ s, g.applyActionFor p (.chooseName s) = .ok g' →
+      ∃ col : Color, s.trimAscii.toString.toLower = col.englishName ∧
+        s.trimAscii.toString.toLower ≠ "colorless" ∧
+        s.trimAscii.toString.toLower ≠ "multicolored") := by
+  constructor
+  · intro idx hok
+    unfold applyActionFor at hok
+    rw [hpending] at hok
+    obtain ⟨col, hkind⟩ :=
+      answerResolutionChoice_chooseCommanderColor_ok_implies_five_color g g' p cmdId rem
+        (.mode idx) hpending hok
+    rcases hkind with hm | ⟨_, hne, _⟩
+    · injection hm with hidx
+      exact ⟨col, hidx, by rw [hidx]; cases col <;> decide⟩
+    · cases hne
+  · intro s hok
+    unfold applyActionFor at hok
+    rw [hpending] at hok
+    obtain ⟨col, hkind⟩ :=
+      answerResolutionChoice_chooseCommanderColor_ok_implies_five_color g g' p cmdId rem
+        (.name s) hpending hok
+    rcases hkind with hne | ⟨s', hseq, hlow⟩
+    · cases hne
+    · injection hseq with hs
+      subst hs
+      exact ⟨col, hlow, by rw [hlow]; exact Color.englishName_ne_colorless col,
+        by rw [hlow]; exact Color.englishName_ne_multicolored col⟩
+
+private theorem answerChooseOption_chooseCommanderColor_eq_basic_cc (g : Game) (p : PlayerId)
+    (resolvingForObj : Option ObjectId) (cmdId : ObjectId) (rem : Array ObjectId)
+    (answer : ChoiceAnswer) :
+    g.answerChooseOption p resolvingForObj (.chooseCommanderColor cmdId rem) answer =
+      g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) answer := rfl
+
+/-- CR 105.4 / 903.4b: Declining a pending `chooseCommanderColor` prompt is rejected by `applyActionFor`. -/
+theorem applyActionFor_decline_chooseCommanderColor_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId)
+    (hpending : g.pending = .resolutionChoice p (.chooseOption (.chooseCommanderColor cmdId rem))) :
+    g.applyActionFor p .decline = .error "Choose a color (mode 0-4 or color name)" := by
+  unfold applyActionFor
+  rw [hpending]
+  unfold answerResolutionChoice
+  rw [hpending]
+  have hpne : (p != p) = false := by
+    cases p with | mk n => change (!(n == n)) = false; simp
+  simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+  exact withFreshTaskScopeM_error_cc g "Choose a color (mode 0-4 or color name)" _
+    ((answerChooseOption_chooseCommanderColor_eq_basic_cc _ p _ cmdId rem .decline).trans
+      (answerChooseOptionBasic_chooseCommanderColor_decline_error _ p cmdId rem))
+
+/-- CR 105.4 / 903.4b: Accepting (`Action.accept`) a pending `chooseCommanderColor` prompt is rejected by `applyActionFor`. -/
+theorem applyActionFor_accept_chooseCommanderColor_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId)
+    (hpending : g.pending = .resolutionChoice p (.chooseOption (.chooseCommanderColor cmdId rem))) :
+    g.applyActionFor p .accept = .error "Choose a color (mode 0-4 or color name)" := by
+  unfold applyActionFor
+  rw [hpending]
+  unfold answerResolutionChoice
+  rw [hpending]
+  have hpne : (p != p) = false := by
+    cases p with | mk n => change (!(n == n)) = false; simp
+  simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+  exact withFreshTaskScopeM_error_cc g "Choose a color (mode 0-4 or color name)" _
+    ((answerChooseOption_chooseCommanderColor_eq_basic_cc _ p _ cmdId rem .accept).trans
+      (answerChooseOptionBasic_chooseCommanderColor_accept_error _ p cmdId rem))
+
+/-- CR 105.4 / 903.4b: Out-of-range mode indices (`idx ≥ 5`) on a pending `chooseCommanderColor`
+prompt are rejected by `applyActionFor`. -/
+theorem applyActionFor_chooseMode_ge_five_chooseCommanderColor_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (idx : Nat) (hge : 5 ≤ idx)
+    (hpending : g.pending = .resolutionChoice p (.chooseOption (.chooseCommanderColor cmdId rem))) :
+    g.applyActionFor p (.chooseMode idx) =
+      .error "Choose white, blue, black, red, or green (0-4)" := by
+  unfold applyActionFor
+  rw [hpending]
+  unfold answerResolutionChoice
+  rw [hpending]
+  have hpne : (p != p) = false := by
+    cases p with | mk n => change (!(n == n)) = false; simp
+  simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+  exact withFreshTaskScopeM_error_cc g "Choose white, blue, black, red, or green (0-4)" _
+    ((answerChooseOption_chooseCommanderColor_eq_basic_cc _ p _ cmdId rem (.mode idx)).trans
+      (answerChooseOptionBasic_chooseCommanderColor_mode_ge_five_error _ p cmdId rem idx hge))
+
+/-- CR 105.4 / 903.4b: Naming `"colorless"` (any case/whitespace variant) on a pending
+`chooseCommanderColor` prompt is rejected by `applyActionFor`. -/
+theorem applyActionFor_chooseName_colorless_chooseCommanderColor_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (s : String)
+    (hlow : s.trimAscii.toString.toLower = "colorless")
+    (hpending : g.pending = .resolutionChoice p (.chooseOption (.chooseCommanderColor cmdId rem))) :
+    g.applyActionFor p (.chooseName s) = .error "Choose a color" := by
+  unfold applyActionFor
+  rw [hpending]
+  unfold answerResolutionChoice
+  rw [hpending]
+  have hpne : (p != p) = false := by
+    cases p with | mk n => change (!(n == n)) = false; simp
+  simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+  exact withFreshTaskScopeM_error_cc g "Choose a color" _
+    ((answerChooseOption_chooseCommanderColor_eq_basic_cc _ p _ cmdId rem (.name s)).trans
+      (answerChooseOptionBasic_chooseCommanderColor_name_colorless_error _ p cmdId rem s hlow))
+
+/-- CR 105.4 / 903.4b: Naming `"multicolored"` (any case/whitespace variant) on a pending
+`chooseCommanderColor` prompt is rejected by `applyActionFor`. -/
+theorem applyActionFor_chooseName_multicolored_chooseCommanderColor_error (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (s : String)
+    (hlow : s.trimAscii.toString.toLower = "multicolored")
+    (hpending : g.pending = .resolutionChoice p (.chooseOption (.chooseCommanderColor cmdId rem))) :
+    g.applyActionFor p (.chooseName s) = .error "Choose a color" := by
+  unfold applyActionFor
+  rw [hpending]
+  unfold answerResolutionChoice
+  rw [hpending]
+  have hpne : (p != p) = false := by
+    cases p with | mk n => change (!(n == n)) = false; simp
+  simp only [hpne, Bool.false_eq_true, ↓reduceIte]
+  exact withFreshTaskScopeM_error_cc g "Choose a color" _
+    ((answerChooseOption_chooseCommanderColor_eq_basic_cc _ p _ cmdId rem (.name s)).trans
+      (answerChooseOptionBasic_chooseCommanderColor_name_multicolored_error _ p cmdId rem s hlow))
+
+/-- CR 105.4 / 903.4b: Through top-level `Game.applyAction`, any accepted `Action.chooseMode`
+or `Action.chooseName` on a pending `chooseCommanderColor` prompt selects one of the five
+colors (never `"colorless"`, `"multicolored"`, or `idx ≥ 5`). -/
+theorem applyAction_chooseCommanderColor_ok_implies_five_color (g g' : Game) (caller q : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId)
+    (hover : g.over = false)
+    (hpending : g.pending = .resolutionChoice q (.chooseOption (.chooseCommanderColor cmdId rem)))
+    (hlive : g.stillInGame q = true)
+    (hdec : g.decidesFor caller q = true) :
+    (∀ idx, g.applyAction caller (.chooseMode idx) = .ok g' →
+      ∃ col : Color, idx = col.wubrgIndex ∧ idx < 5) ∧
+    (∀ s, g.applyAction caller (.chooseName s) = .ok g' →
+      ∃ col : Color, s.trimAscii.toString.toLower = col.englishName ∧
+        s.trimAscii.toString.toLower ≠ "colorless" ∧
+        s.trimAscii.toString.toLower ≠ "multicolored") := by
+  have hraw : g.rawActor = some q := by
+    unfold rawActor
+    simp [hover, hpending, hlive]
+  constructor
+  · intro idx hok
+    unfold applyAction at hok
+    simp only [hover, Bool.false_eq_true, ↓reduceIte, hraw, hdec,
+      bind, Except.bind] at hok
+    exact (applyActionFor_chooseCommanderColor_ok_implies_five_color g g' q cmdId rem hpending).1 idx hok
+  · intro s hok
+    unfold applyAction at hok
+    simp only [hover, Bool.false_eq_true, ↓reduceIte, hraw, hdec,
+      bind, Except.bind] at hok
+    exact (applyActionFor_chooseCommanderColor_ok_implies_five_color g g' q cmdId rem hpending).2 s hok
+
+/-- CR 105.4 / 903.4b: Default / AI selection (`defaultChoiceAction`) on a pending
+`chooseCommanderColor` prompt chooses `.chooseMode 0` (`.white`, one of the five colors). -/
+theorem defaultChoiceAction_chooseCommanderColor_eq_mode_zero (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) (forAgent : Bool) :
+    g.defaultChoiceAction p (.chooseOption (.chooseCommanderColor cmdId rem)) forAgent =
+      .chooseMode 0 := rfl
+
+private theorem effectPhasingAllows_chooseColorCommander_indefinite_cc (g : Game) (o : GameObject)
+    (eid : EffectId) (owner : PlayerId)
+    (hnonOneShot : (g.effectCreatedInfo? eid).all (fun info => !isOneShotEffectCause info.2) = true) :
+    g.effectPhasingAllows o eid (.chooseColorCommander owner) .indefinite = true := by
+  unfold effectPhasingAllows effectPhasingLockAllowsWith
+  cases hinfo : g.effectCreatedInfo? eid with
+  | none => rfl
+  | some info =>
+    rw [hinfo] at hnonOneShot
+    have hnotOne : isOneShotEffectCause info.2 = false := by
+      simpa [Option.all] using hnonOneShot
+    simp [EffectDuration.isTimedResolvingDuration, hnotOne]
+
+private theorem forIn'_range_one_id_cc {β : Type} (n : Nat) (hn : n = 1) (init : β)
+    (f : (i : Nat) → i ∈ [0:n] → β → Id (ForInStep β)) :
+    ForIn'.forIn' (m := Id) [0:n] init f =
+      match (f 0 (by subst hn; exact ⟨Nat.le_refl 0, Nat.zero_lt_one, by decide⟩) init).run with
+      | .done b => pure b
+      | .yield b => pure b := by
+  subst hn
+  change forIn' [0:1] init f = _
+  rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+  simp only [Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one,
+    List.range'_succ, List.range'_zero, List.forIn'_cons, List.forIn'_nil, Bind.bind, Pure.pure]
+  cases f 0 ⟨Nat.le_refl 0, Nat.zero_lt_one, by decide⟩ init <;> rfl
+
+private theorem forIn_range_one_id_cc {β : Type} (init : β)
+    (f : Nat → β → Id (ForInStep β)) :
+    ForIn.forIn (m := Id) [0:1] init f =
+      match (f 0 init).run with
+      | .done b => pure b
+      | .yield b => pure b := by
+  change forIn [0:1] init f = _
+  rw [Std.Legacy.Range.forIn_eq_forIn_range']
+  simp only [Std.Legacy.Range.size, Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one,
+    List.range'_succ, List.range'_zero, List.forIn_cons, List.forIn_nil, Bind.bind, Pure.pure]
+  cases f 0 init <;> rfl
+
+private theorem array_filter_singleton_true_cc {α : Type} (x : α) (p : α → Bool) (hp : p x = true) :
+    #[x].filter p = #[x] := by
+  rw [← Array.toList_inj, Array.toList_filter]; simp [hp]
+
+private theorem array_any_singleton_false_cc {α : Type} (x : α) (p : α → Bool) (hp : p x = false) :
+    #[x].any p 0 1 = false := by
+  change #[x].any p = false
+  rw [← Array.any_toList]; simp [hp]
+
+private theorem array_find?_singleton_true_cc {α : Type} (x : α) (p : α → Bool) (hp : p x = true) :
+    #[x].find? p = some x := by
+  unfold Array.find?
+  simp [List.forIn_toArray, hp]
+
+private theorem evalLayer5Slow_singleton_chooseColorCommander_cc
+    (g : Game) (peerColorOf : GameObject → ColorSet) (o : GameObject)
+    (initCols : ColorSet) (eid : EffectId) (owner : PlayerId) (col : Color)
+    (heff : g.activeEffects =
+      #[(eid, .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite)])
+    (hnonOneShot : (g.effectCreatedInfo? eid).all (fun info => !isOneShotEffectCause info.2) = true) :
+    let matchesCmd :=
+      o.isCommander && o.owner == owner && !isFaceDownMasked o && !isFaceDownExiled o &&
+        o.printed.rulebreaker? == some .chooseCommanderColor
+    g.evalLayer5Slow peerColorOf o initCols false true false g.battlefield (g.zoneObjects .command) =
+      if matchesCmd then ColorSet.singleton col else initCols := by
+  have hdur : g.durationActive .indefinite = true := by
+    unfold durationActive
+    rw [heff]
+    rfl
+  have hph : g.effectPhasingAllows o eid (.chooseColorCommander owner) .indefinite = true :=
+    effectPhasingAllows_chooseColorCommander_indefinite_cc g o eid owner hnonOneShot
+  have hsz1 : g.activeEffects.size = 1 := by rw [heff]; rfl
+  have hget0 : ∀ h0 : 0 < g.activeEffects.size, g.activeEffects[0]'h0 =
+      (eid, .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite) := by
+    intro h0
+    simp [heff]
+  unfold evalLayer5Slow
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [forIn'_range_one_id_cc g.activeEffects.size hsz1]
+  simp only [hget0, hdur, hph, Bool.and_true, ↓reduceIte, Id.run, Pure.pure, Bind.bind,
+    Array.push_empty, List.isEmpty_toArray, List.isEmpty_cons, List.size_toArray,
+    List.length_singleton, Bool.false_eq_true]
+  have hlt2 : (1 < 2) = true := by decide
+  simp only [hlt2, ↓reduceIte, List.size_toArray, List.length_singleton]
+  rw [forIn_range_one_id_cc]
+  cases hm : (o.isCommander && o.owner == owner && !isFaceDownMasked o && !isFaceDownExiled o &&
+      o.printed.rulebreaker? == some .chooseCommanderColor)
+  · simp only [Bool.false_eq_true, ↓reduceIte, Id.run, Pure.pure]
+    rfl
+  · simp only [↓reduceIte, Id.run, Pure.pure]
+    rw [array_filter_singleton_true_cc _ _ rfl]
+    simp only [List.size_toArray, List.length_singleton, Nat.zero_lt_one, ↓reduceDIte]
+    rw [array_find?_singleton_true_cc _ _ (by
+      rw [array_any_singleton_false_cc _ _ (by simp)]
+      rfl)]
+    simp only [Option.getD_some, ColorSetMod.apply]
+    cases col <;> rfl
+
+private theorem bf_any_staticCol_false_cc (g : Game) (f : GameObject → StaticAbility → Bool)
+    (hf : ∀ src ab, f src ab = true → staticHasColorMod ab = true)
+    (hbfNoStat : ∀ src ∈ g.battlefield.toList, src.status.faceDown = true ∨
+      ∀ ab ∈ (g.fastBaseCard false src).staticAbilities.toList, staticHasColorMod ab = false) :
+    g.battlefield.any (fun src =>
+      !src.status.faceDown &&
+        let bc := g.fastBaseCard false src
+        !bc.staticAbilities.isEmpty && bc.staticAbilities.any (f src)) = false := by
+  rw [← Array.any_toList, List.any_eq_false]
+  intro src hmem
+  rcases hbfNoStat src hmem with hfdS | hnoS
+  · simp [hfdS]
+  · simp only [Bool.and_eq_true, Bool.not_eq_true', not_and]
+    intro _ _ hany
+    rw [← Array.any_toList, List.any_eq_true] at hany
+    rcases hany with ⟨ab, habMem, habRes⟩
+    exact absurd (hf src ab habRes) (by rw [hnoS ab habMem]; decide)
+
+private theorem evalLayer5Step_chooseColorCommander_cc (g : Game)
+    (peerColorOf : GameObject → ColorSet) (o : GameObject)
+    (eid : EffectId) (owner : PlayerId) (col : Color)
+    (hlki : o.isLkiSnapshot = false)
+    (heff : g.activeEffects =
+      #[(eid, .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite)])
+    (hnonOneShot : (g.effectCreatedInfo? eid).all (fun info => !isOneShotEffectCause info.2) = true)
+    (hbfNoStat : ∀ src ∈ g.battlefield.toList, src.status.faceDown = true ∨
+      ∀ ab ∈ (g.fastBaseCard false src).staticAbilities.toList, staticHasColorMod ab = false)
+    (hcmdNoStat : ∀ src ∈ (g.zoneObjects .command).toList,
+      ∀ ab ∈ src.printed.staticAbilities.toList, staticHasColorMod ab = false) :
+    g.evalLayer5Step peerColorOf o =
+      if (o.isCommander && o.owner == owner && !isFaceDownMasked o && !isFaceDownExiled o &&
+          o.printed.rulebreaker? == some .chooseCommanderColor)
+      then ColorSet.singleton col else g.baseColorsL5 o := by
+  have hls : g.layerSummary = { hasColor := true } := by
+    unfold layerSummary; rw [heff]; rfl
+  have hcmdFalse : (g.zoneObjects .command).any (fun src =>
+      !src.printed.staticAbilities.isEmpty &&
+        isCommandActiveCard src src.printed &&
+        src.printed.staticAbilities.any staticHasColorMod) = false := by
+    rw [← Array.any_toList, List.any_eq_false]
+    intro src hmem
+    simp only [Bool.and_eq_true, Bool.not_eq_true', not_and]
+    intro _ hany
+    rw [← Array.any_toList, List.any_eq_true] at hany
+    rcases hany with ⟨ab, habMem, habRes⟩
+    exact absurd habRes (by rw [hcmdNoStat src hmem ab habMem]; decide)
+  unfold evalLayer5Step
+  simp only [hlki, Bool.false_eq_true, ↓reduceIte, hls]
+  rw [bf_any_staticCol_false_cc g _ (fun _ _ h => (Bool.and_eq_true _ _ |>.mp h).2) hbfNoStat, hcmdFalse]
+  simp only [Bool.or_false, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  exact evalLayer5Slow_singleton_chooseColorCommander_cc g peerColorOf o (g.baseColorsL5 o)
+    eid owner col heff hnonOneShot
+
+/-- CR 105.4 / 903.4b / 613.1e: Once a player chooses color `col` for their
+`RulebreakerSpec.chooseCommanderColor` commander (e.g. *Clara Oswald*), `Game.colors o`
+evaluates to `ColorSet.singleton col` in **every zone** (`.command`, `.stack`,
+`.battlefield`, `.graveyard`, `.exile`, `.hand`, `.library`, etc.) — making the commander
+monocolored of `col` and never colorless. -/
+theorem colors_chooseColorCommander_all_zones (g : Game) (o : GameObject)
+    (eid : EffectId) (owner : PlayerId) (col : Color)
+    (hlki : o.isLkiSnapshot = false)
+    (hcmd : o.isCommander = true)
+    (hown : o.owner = owner)
+    (hfd : isFaceDownMasked o = false)
+    (hfde : isFaceDownExiled o = false)
+    (hrb : o.printed.rulebreaker? = some .chooseCommanderColor)
+    (heff : g.activeEffects =
+      #[(eid, .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite)])
+    (hnonOneShot : (g.effectCreatedInfo? eid).all (fun info => !isOneShotEffectCause info.2) = true)
+    (hbfNoStat : ∀ src ∈ g.battlefield.toList, src.status.faceDown = true ∨
+      ∀ ab ∈ (g.fastBaseCard false src).staticAbilities.toList, staticHasColorMod ab = false)
+    (hcmdNoStat : ∀ src ∈ (g.zoneObjects .command).toList,
+      ∀ ab ∈ src.printed.staticAbilities.toList, staticHasColorMod ab = false) :
+    g.colors o = ColorSet.singleton col ∧
+    (g.colors o).isColorless = false ∧
+    (g.colors o).isMonocolored = true ∧
+    (g.colors o).contains col = true := by
+  have hcol : g.colors o = ColorSet.singleton col := by
+    unfold colors evalLayer5Aux
+    rw [evalLayer5Step_chooseColorCommander_cc g _ o eid owner col hlki heff hnonOneShot hbfNoStat hcmdNoStat]
+    have hownB : (o.owner == owner) = true := by
+      rw [hown]; cases owner with | mk n => exact beq_self_eq_true n
+    have hrbB : (o.printed.rulebreaker? == some .chooseCommanderColor) = true := by rw [hrb]; decide
+    simp [hcmd, hownB, hfd, hfde, hrbB]
+  refine ⟨hcol, ?_, ?_, ?_⟩
+  · rw [hcol]; cases col <;> decide
+  · rw [hcol]; cases col <;> decide
+  · rw [hcol]; cases col <;> decide
+
+/-- CR 105.4 / 708.2a: Even when a player chose a color for their `chooseCommanderColor`
+commander before the game begins, if that commander is face-down masked (`isFaceDownMasked o = true`),
+the `.chooseColorCommander` Layer-5 effect does not apply and it remains colorless. -/
+theorem colors_chooseColorCommander_faceDown_colorless (g : Game) (o : GameObject)
+    (eid : EffectId) (owner : PlayerId) (col : Color)
+    (hlki : o.isLkiSnapshot = false)
+    (hfd : isFaceDownMasked o = true)
+    (heff : g.activeEffects =
+      #[(eid, .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite)])
+    (hnonOneShot : (g.effectCreatedInfo? eid).all (fun info => !isOneShotEffectCause info.2) = true)
+    (hbfNoStat : ∀ src ∈ g.battlefield.toList, src.status.faceDown = true ∨
+      ∀ ab ∈ (g.fastBaseCard false src).staticAbilities.toList, staticHasColorMod ab = false)
+    (hcmdNoStat : ∀ src ∈ (g.zoneObjects .command).toList,
+      ∀ ab ∈ src.printed.staticAbilities.toList, staticHasColorMod ab = false) :
+    g.colors o = ColorSet.empty := by
+  unfold colors evalLayer5Aux
+  rw [evalLayer5Step_chooseColorCommander_cc g _ o eid owner col hlki heff hnonOneShot hbfNoStat hcmdNoStat]
+  simp [hfd, baseColorsL5, hlki]
+
+/-- CR 105.4 / 903.4b: Any object that is NOT a `chooseCommanderColor` commander owned by
+`owner` (such as a partner commander like *The Tenth Doctor*, a non-commander card, or an
+opponent's commander) is unaffected by `ObjectScope.chooseColorCommander owner`. -/
+theorem colors_chooseColorCommander_nonMatching_unaffected (g : Game) (o : GameObject)
+    (eid : EffectId) (owner : PlayerId) (col : Color)
+    (hlki : o.isLkiSnapshot = false)
+    (hnonMatch : o.isCommander = false ∨ o.owner ≠ owner ∨
+      o.printed.rulebreaker? ≠ some .chooseCommanderColor)
+    (heff : g.activeEffects =
+      #[(eid, .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite)])
+    (hnonOneShot : (g.effectCreatedInfo? eid).all (fun info => !isOneShotEffectCause info.2) = true)
+    (hbfNoStat : ∀ src ∈ g.battlefield.toList, src.status.faceDown = true ∨
+      ∀ ab ∈ (g.fastBaseCard false src).staticAbilities.toList, staticHasColorMod ab = false)
+    (hcmdNoStat : ∀ src ∈ (g.zoneObjects .command).toList,
+      ∀ ab ∈ src.printed.staticAbilities.toList, staticHasColorMod ab = false) :
+    g.colors o = g.baseColorsL5 o := by
+  have hmFalse : (o.isCommander && o.owner == owner && !isFaceDownMasked o && !isFaceDownExiled o &&
+      o.printed.rulebreaker? == some .chooseCommanderColor) = false := by
+    rcases hnonMatch with hnc | hno | hnr
+    · simp [hnc]
+    · have hownF : (o.owner == owner) = false := by
+        cases h1 : o.owner with | mk a => cases owner with | mk b =>
+          rw [h1] at hno
+          have hab : a ≠ b := fun h => hno (by subst h; rfl)
+          change (a == b) = false
+          simp [hab]
+      simp [hownF]
+    · have hrbF : (o.printed.rulebreaker? == some .chooseCommanderColor) = false := by
+        cases h1 : o.printed.rulebreaker? with
+        | none => decide
+        | some rb =>
+          rw [h1] at hnr
+          cases rb with
+          | chooseCommanderColor => exact absurd rfl hnr
+          | noMaxDeckSize => rfl
+          | anyColorIdentity _ _ => rfl
+          | extraColorFor _ _ => rfl
+      simp [hrbF]
+  unfold colors evalLayer5Aux
+  rw [evalLayer5Step_chooseColorCommander_cc g _ o eid owner col hlki heff hnonOneShot hbfNoStat hcmdNoStat]
+  simp [hmFalse]
+
+private structure SameCoreObjFields (a b : GameObject) : Prop where
+  id : a.id = b.id
+  owner : a.owner = b.owner
+  isCommander : a.isCommander = b.isCommander
+  zone : a.zone = b.zone
+  printed : a.printed = b.printed
+  isLkiSnapshot : a.isLkiSnapshot = b.isLkiSnapshot
+  faceDown : a.status.faceDown = b.status.faceDown
+
+private theorem sameCoreObjFields_refl (a : GameObject) : SameCoreObjFields a a :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem sameCoreObjFields_trans {a b c : GameObject}
+    (h1 : SameCoreObjFields a b) (h2 : SameCoreObjFields b c) :
+    SameCoreObjFields a c :=
+  ⟨h1.id.trans h2.id, h1.owner.trans h2.owner, h1.isCommander.trans h2.isCommander,
+   h1.zone.trans h2.zone, h1.printed.trans h2.printed, h1.isLkiSnapshot.trans h2.isLkiSnapshot,
+   h1.faceDown.trans h2.faceDown⟩
+
+private structure SameCoreState (g1 g2 : Game) : Prop where
+  players : g2.players = g1.players
+  result : g2.result = g1.result
+  activeEffects : g2.activeEffects = g1.activeEffects
+  events : g2.events = g1.events
+  stateIndex : g2.stateIndex = g1.stateIndex
+  nextEffectId : g2.nextEffectId = g1.nextEffectId
+  currentBatch : g2.currentBatch = g1.currentBatch
+  delayedTriggers : g2.delayedTriggers = g1.delayedTriggers
+  pendingPfeCheck : g2.pendingPfeCheck = g1.pendingPfeCheck
+  objsSize : g2.objects.size = g1.objects.size
+  objsCore : ∀ (k : Nat) (hk : k < g1.objects.size),
+    SameCoreObjFields g1.objects[k] (g2.objects[k]'(objsSize ▸ hk))
+
+private theorem sameCoreState_refl (g : Game) : SameCoreState g g :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => sameCoreObjFields_refl _⟩
+
+private theorem sameCoreState_trans {g1 g2 g3 : Game}
+    (h1 : SameCoreState g1 g2) (h2 : SameCoreState g2 g3) :
+    SameCoreState g1 g3 :=
+  { players := h2.players.trans h1.players
+    result := h2.result.trans h1.result
+    activeEffects := h2.activeEffects.trans h1.activeEffects
+    events := h2.events.trans h1.events
+    stateIndex := h2.stateIndex.trans h1.stateIndex
+    nextEffectId := h2.nextEffectId.trans h1.nextEffectId
+    currentBatch := h2.currentBatch.trans h1.currentBatch
+    delayedTriggers := h2.delayedTriggers.trans h1.delayedTriggers
+    pendingPfeCheck := h2.pendingPfeCheck.trans h1.pendingPfeCheck
+    objsSize := h2.objsSize.trans h1.objsSize
+    objsCore := fun k hk =>
+      sameCoreObjFields_trans (h1.objsCore k hk) (h2.objsCore k (h1.objsSize ▸ hk)) }
+
+private theorem setObjectAt_sameCoreState_cc (g : Game) (i : Nat) (o : GameObject)
+    (hi : i < g.objects.size) (hid : g.objects[i].id = o.id) (hzone : g.objects[i].zone = o.zone)
+    (hcore : SameCoreObjFields g.objects[i] o) :
+    SameCoreState g (g.setObjectAt i o hi hid hzone) :=
+  { players := rfl
+    result := rfl
+    activeEffects := rfl
+    events := rfl
+    stateIndex := rfl
+    nextEffectId := rfl
+    currentBatch := rfl
+    delayedTriggers := rfl
+    pendingPfeCheck := rfl
+    objsSize := by simp [setObjectAt]
+    objsCore := fun k hk => by
+      simp only [setObjectAt, Array.getElem_set]
+      split
+      · rename_i heq; subst heq; exact hcore
+      · exact sameCoreObjFields_refl _ }
+
+private theorem setPhasedFields_sameCoreState_cc (g : Game) (oid : ObjectId)
+    (pIdx? : Option Nat) (pCtrl? : Option PlayerId) :
+    SameCoreState g (setPhasedFields g oid pIdx? pCtrl?) := by
+  unfold setPhasedFields
+  split
+  · apply setObjectAt_sameCoreState_cc
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · exact sameCoreState_refl _
+
+private theorem updatePhasedOutTracking_sameCoreState_cc (g g1 : Game) (c : GameChange)
+    (evIdx? : Option Nat) :
+    SameCoreState g1 (updatePhasedOutTracking g g1 c evIdx?) := by
+  unfold updatePhasedOutTracking
+  split
+  · split
+    · exact setPhasedFields_sameCoreState_cc ..
+    · exact sameCoreState_refl _
+  · split
+    · exact sameCoreState_refl _
+    · dsimp only; split
+      · split
+        · exact setPhasedFields_sameCoreState_cc ..
+        · exact sameCoreState_trans (setPhasedFields_sameCoreState_cc ..)
+            (setPhasedFields_sameCoreState_cc ..)
+      · exact sameCoreState_trans (setPhasedFields_sameCoreState_cc ..)
+          (setPhasedFields_sameCoreState_cc ..)
+  · split
+    · exact sameCoreState_refl _
+    · exact sameCoreState_trans (setPhasedFields_sameCoreState_cc ..)
+        (setPhasedFields_sameCoreState_cc ..)
+  · split
+    · dsimp only; split
+      · exact setPhasedFields_sameCoreState_cc ..
+      · exact sameCoreState_trans (setPhasedFields_sameCoreState_cc ..)
+          (setPhasedFields_sameCoreState_cc ..)
+    · split
+      · exact setPhasedFields_sameCoreState_cc ..
+      · exact sameCoreState_refl _
+  · exact sameCoreState_refl _
+
+private theorem syncBattlefieldControlChanges_sameCoreState_cc (g2 : Game) (c : GameChange)
+    (preBf : Array (ObjectId × Option PlayerId)) (evIdx? : Option Nat := none) :
+    SameCoreState g2 (syncBattlefieldControlChanges g2 c preBf evIdx?) := by
+  unfold syncBattlefieldControlChanges
+  extract_lets nonInitMatId?
+  rw [← Array.foldl_toList]
+  generalize (g2.zoneObjects .battlefield).toList = xs
+  have hfold : ∀ (ls : List GameObject) (acc : Game),
+      SameCoreState g2 acc →
+      SameCoreState g2 (ls.foldl (syncBattlefieldControlChangesStep g2 nonInitMatId? preBf evIdx?) acc) := by
+    intro ls
+    induction ls with
+    | nil => intro acc h; exact h
+    | cons o' rest ih =>
+      intro acc hacc
+      simp only [List.foldl_cons]
+      apply ih
+      unfold syncBattlefieldControlChangesStep
+      extract_lets res sick' cc' echo' echoIdx'
+      split
+      · split
+        · refine sameCoreState_trans hacc ?_
+          apply setObjectAt_sameCoreState_cc
+          exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+        · exact hacc
+      · exact hacc
+  exact hfold xs g2 (sameCoreState_refl g2)
+
+private theorem applyChange_sameCoreState_step_cc (g : Game) (c : GameChange) (evIdx? : Option Nat) :
+    SameCoreState
+      (match c with
+       | .rules r => g.applyRulesEvent r evIdx?
+       | .engine e => g.applyEngineChange e evIdx?)
+      (g.applyChange c evIdx?) := by
+  unfold applyChange
+  extract_lets capturedExilePerms? mayAffectLayer2 preBf g1 g1' g2
+  have hg1' : SameCoreState g1 g1' := by
+    dsimp only [g1']
+    cases capturedExilePerms? with
+    | none => exact sameCoreState_refl g1
+    | some p =>
+      dsimp only
+      split
+      · apply setObjectAt_sameCoreState_cc
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · exact sameCoreState_refl g1
+  have hg2 : SameCoreState g1 g2 :=
+    sameCoreState_trans hg1' (updatePhasedOutTracking_sameCoreState_cc g g1' c evIdx?)
+  by_cases hmay : (!mayAffectLayer2) = true
+  · simp only [hmay, ↓reduceIte]; exact hg2
+  · simp only [hmay]
+    exact sameCoreState_trans hg2 (syncBattlefieldControlChanges_sameCoreState_cc g2 c preBf evIdx?)
+
+end Game
+
+namespace Start
+
+private theorem allocObject_preserves_coreInv_cc {g : Game} (card : CardDef) (pid : PlayerId)
+    (zone : Zone) (isCommander : Bool := false)
+    (hinv : g.CoreInv) :
+    (g.allocObject card pid zone (isCommander := isCommander)).1.CoreInv := by
+  unfold Game.allocObject
+  dsimp only
+  exact Game.change_materializeObject_preserves_coreInv _ none true hinv
+
+private theorem allocObject_command_has_commander_cc (g : Game) (card : CardDef) (pid : PlayerId)
+    (hinv : g.CoreInv) :
+    let res := g.allocObject card pid .command (isCommander := true)
+    res.1.findObject? res.2.id = some res.2 ∧
+      res.2.owner = pid ∧ res.2.isCommander = true ∧ res.2.zone = .command ∧ res.2.printed = card := by
+  dsimp only
+  let oid : ObjectId := ⟨g.nextObjectId⟩
+  let obj : GameObject := {
+    id := oid, printed := card, owner := pid, controller := none,
+    defaultController := none, zone := .command, status := {},
+    timestamp := g.timestamp + 1, isCommander := true
+  }
+  have hfind : (g.allocObject card pid .command (isCommander := true)).1.findObject?
+      (g.allocObject card pid .command (isCommander := true)).2.id =
+      some (g.allocObject card pid .command (isCommander := true)).2 := by
+    unfold Game.allocObject
+    dsimp only
+    rw [Game.object_id]
+    unfold Game.object
+    exact (Option.some_get (g.change_materializeObject_hasObject obj)).symm
+  have hmem : (g.allocObject card pid .command (isCommander := true)).2 ∈
+      (g.allocObject card pid .command (isCommander := true)).1.objects := by
+    unfold Game.findObject? at hfind
+    cases hidx : (g.allocObject card pid .command (isCommander := true)).1.findObjectIdx? _ with
+    | none => rw [hidx] at hfind; cases hfind
+    | some idx =>
+      rw [hidx] at hfind
+      exact Array.mem_of_getElem? hfind
+  have hidEq : (g.allocObject card pid .command (isCommander := true)).2.id = oid := by
+    unfold Game.allocObject
+    dsimp only
+    exact Game.object_id _ _ (g.change_materializeObject_hasObject obj)
+  have hnotOld : ∀ x ∈ g.objects, x.id ≠ oid := by
+    intro x hx heq
+    have hlt := hinv.objIdBounds x hx
+    have hraw : x.id.raw = g.nextObjectId := congrArg ObjectId.raw heq
+    omega
+  have hfindNone : g.findObject? oid = none := by
+    cases hf : g.findObject? oid with
+    | none => rfl
+    | some x =>
+      have hxm : x ∈ g.objects := by
+        unfold Game.findObject? at hf
+        cases hi : g.findObjectIdx? oid with
+        | none => rw [hi] at hf; cases hf
+        | some i => rw [hi] at hf; exact Array.mem_of_getElem? hf
+      have hxid : x.id = oid := Game.findObject?_get_id g oid x hf
+      exact absurd hxid (hnotOld x hxm)
+  have hresEq :
+      (g.allocObject card pid .command (isCommander := true)).2.owner = pid ∧
+      (g.allocObject card pid .command (isCommander := true)).2.isCommander = true ∧
+      (g.allocObject card pid .command (isCommander := true)).2.zone = .command ∧
+      (g.allocObject card pid .command (isCommander := true)).2.printed = card := by
+    let gPush := g.pushEvent (GameEvent.engine g.turnNumber (.materializeObject obj none true))
+    let fresh : GameObject := {
+      obj with
+      timestamp := if obj.timestamp == 0 then gPush.timestamp + 1 else obj.timestamp
+      defaultController := if obj.zone == .battlefield then obj.defaultController.orElse (fun _ => obj.controller) else none
+      attachedTo := if obj.zone == .battlefield then obj.attachedTo else none
+      chosenX := if obj.zone == .stack then obj.chosenX else none
+      entryEventIdx := some g.events.size
+    }
+    have hAllocEq : (g.allocObject card pid .command (isCommander := true)).1 =
+        gPush.applyChange (.engine (.materializeObject obj none true)) (some g.events.size) := by
+      unfold Game.allocObject Game.change Game.applyEngineEvent
+      dsimp only [GameEvent.change]
+      have hisInit : (true && (g.findObject? oid).isNone) = true := by rw [hfindNone]; rfl
+      change (g.pushEvent (GameEvent.engine g.turnNumber
+          (.materializeObject obj none (true && (g.findObject? oid).isNone)))).applyChange
+          (.engine (.materializeObject obj none (true && (g.findObject? oid).isNone)))
+          (some g.events.size) = _
+      rw [hisInit]
+    have hscs := Game.applyChange_sameCoreState_step_cc gPush
+      (.engine (.materializeObject obj none true)) (some g.events.size)
+    dsimp only at hscs
+    let g1 := gPush.applyEngineChange (.materializeObject obj none true) (some g.events.size)
+    have hg1Objs : g1.objects = (gPush.putObject fresh).objects := by
+      unfold g1 Game.applyEngineChange Game.applyObjectOrStackChange
+        Game.applyMaterializeObject Game.insertIntoZoneList
+      dsimp only [obj, fresh, gPush]
+      rfl
+    rw [hAllocEq] at hmem
+    rcases Array.mem_iff_getElem.mp hmem with ⟨k, hk, hgk⟩
+    have hk1 : k < g1.objects.size := hscs.objsSize ▸ hk
+    have hcore := hscs.objsCore k hk1
+    rw [hgk] at hcore
+    have hmem1 : g1.objects[k]'hk1 ∈ (gPush.putObject fresh).objects := by
+      rw [← hg1Objs]; exact Array.getElem_mem hk1
+    have hputMem : ∀ (st : Game) (newO o : GameObject),
+        o ∈ (st.putObject newO).objects → o ∈ st.objects ∨ o = newO := by
+      intro st newO o ho
+      unfold Game.putObject at ho
+      dsimp only at ho
+      split at ho
+      · dsimp only at ho
+        rcases Array.mem_or_eq_of_mem_set ho with h1 | rfl
+        · left; split at h1 <;> exact h1
+        · exact Or.inr rfl
+      · dsimp only at ho
+        rcases Array.mem_push.mp ho with h1 | rfl
+        · left; split at h1 <;> exact h1
+        · exact Or.inr rfl
+    rcases hputMem gPush fresh _ hmem1 with hold | heq
+    · have hid1 : (g1.objects[k]'hk1).id = oid := hcore.id.trans hidEq
+      exact absurd hid1 (hnotOld _ hold)
+    · rw [heq] at hcore
+      exact ⟨hcore.owner.symm, hcore.isCommander.symm, hcore.zone.symm, hcore.printed.symm⟩
+  exact ⟨hfind, hresEq.1, hresEq.2.1, hresEq.2.2.1, hresEq.2.2.2⟩
+
+/-- CR 105.4 / 903.6: When `Start.materializeSeat` succeeds for a seat whose final commander
+carries `RulebreakerSpec.chooseCommanderColor` (e.g. `#[claraOswald]` or
+`#[theTenthDoctor, claraOswald]`), the materialized game contains that commander in `.command`
+with `isCommander = true`, `owner = ⟨seatIdx⟩`, and `printed.rulebreaker? = some .chooseCommanderColor`,
+ready for `Game.continuePregameCommanderColorsWith_opens_prompt`. -/
+theorem materializeSeat_allocates_chooseCommanderColor {g g' : Game} {seatIdx : Nat}
+    {seat : Seat} {teamSize : Nat} {prefixCmds : Array CardDef} {clara : CardDef}
+    (hidx : seatIdx = g.players.size) (hinv : g.CoreInv)
+    (hcmds : seat.commanders = prefixCmds.push clara)
+    (hrb : clara.rulebreaker? = some .chooseCommanderColor)
+    (h : materializeSeat g seatIdx seat teamSize = .ok g') :
+    ∃ (cmdId : ObjectId) (o : GameObject),
+      g'.findObject? cmdId = some o ∧
+      o.owner = ⟨seatIdx⟩ ∧
+      o.isCommander = true ∧
+      o.zone = .command ∧
+      o.printed.rulebreaker? = some .chooseCommanderColor := by
+  unfold materializeSeat at h
+  by_cases hemp : seat.deck.isEmpty = true
+  · simp [hemp, throw, throwThe, MonadExceptOf.throw, bind, Except.bind] at h
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at h
+    cases hv : validateDeck g.format seat.deck with
+    | error e => simp [hv, throw, throwThe, MonadExceptOf.throw] at h
+    | ok u =>
+      simp only [hv] at h
+      have hfold : ∃ gBefore : Game,
+          gBefore.CoreInv ∧
+          g' = (gBefore.allocObject clara ⟨seatIdx⟩ .command (isCommander := true)).1 := by
+        have hbody : ∃ pl : Player,
+            pl.id = ⟨seatIdx⟩ ∧ pl.library = #[] ∧ pl.hand = #[] ∧ pl.graveyard = #[] ∧
+            g' = seat.commanders.foldl
+              (fun g cmd => (g.allocObject cmd ⟨seatIdx⟩ .command (isCommander := true)).1)
+              (seat.deck.foldl (fun g card => (g.allocObject card ⟨seatIdx⟩ (.library ⟨seatIdx⟩)).1)
+                (g.change (.addPlayer pl))) := by
+          cases hcomp : seat.companion with
+          | none =>
+            simp only [hcomp, pure, Except.pure, Except.ok.injEq] at h
+            exact ⟨_, rfl, rfl, rfl, rfl, h.symm⟩
+          | some comp =>
+            simp only [hcomp] at h
+            cases hvc : validateCompanion comp (seat.deck ++ seat.commanders) with
+            | error e => simp [hvc, throw, throwThe, MonadExceptOf.throw] at h
+            | ok u2 =>
+              simp only [hvc, pure, Except.pure, Except.ok.injEq] at h
+              exact ⟨_, rfl, rfl, rfl, rfl, h.symm⟩
+        rcases hbody with ⟨pl, hid, hlib, hhand, hgy, hg'⟩
+        have hinv1 : (g.change (.addPlayer pl)).CoreInv :=
+          Game.change_addPlayer_preserves_coreInv pl (by rw [hid]; exact hidx) hlib hhand hgy hinv
+        have hfoldLib : ∀ (cards : Array CardDef) (st : Game), st.CoreInv →
+            (cards.foldl (fun acc c => (acc.allocObject c ⟨seatIdx⟩ (.library ⟨seatIdx⟩)).1) st).CoreInv := by
+          intro cards st hst
+          rw [← Array.foldl_toList]
+          induction cards.toList generalizing st with
+          | nil => exact hst
+          | cons c rest ih =>
+            simp only [List.foldl_cons]
+            exact ih _ (allocObject_preserves_coreInv_cc c ⟨seatIdx⟩ (.library ⟨seatIdx⟩) false hst)
+        have hfoldCmd : ∀ (cards : Array CardDef) (st : Game), st.CoreInv →
+            (cards.foldl (fun acc c => (acc.allocObject c ⟨seatIdx⟩ .command (isCommander := true)).1) st).CoreInv := by
+          intro cards st hst
+          rw [← Array.foldl_toList]
+          induction cards.toList generalizing st with
+          | nil => exact hst
+          | cons c rest ih =>
+            simp only [List.foldl_cons]
+            exact ih _ (allocObject_preserves_coreInv_cc c ⟨seatIdx⟩ .command true hst)
+        have hinv2 := hfoldLib seat.deck _ hinv1
+        have hinv3 := hfoldCmd prefixCmds _ hinv2
+        rw [hcmds, Array.foldl_push] at hg'
+        exact ⟨_, hinv3, hg'⟩
+      rcases hfold with ⟨gBefore, hinvBefore, rfl⟩
+      have ⟨hfind, hown, hcmd, hzone, hpr⟩ :=
+        allocObject_command_has_commander_cc gBefore clara ⟨seatIdx⟩ hinvBefore
+      exact ⟨(gBefore.allocObject clara ⟨seatIdx⟩ .command (isCommander := true)).2.id,
+        (gBefore.allocObject clara ⟨seatIdx⟩ .command (isCommander := true)).2,
+        hfind, hown, hcmd, hzone, by rw [hpr]; exact hrb⟩
+
+end Start
 
 /-! ### Section 6: Concrete End-to-End Non-Vacuity Witnesses (CR 105.4) -/
 
@@ -4126,6 +5375,942 @@ theorem concrete_asEntersChooseColorExcept_chooseMode_witness :
       rfl rfl hlive hdec]
     exact applyActionFor_decline_asEntersColorExcept_error gPend p0 p0 ⟨1⟩ .green rfl
   · exact applyAction_chooseReplacement_asEntersColorExcept_excluded_error gPend p0 p0 ⟨1⟩ .green rfl rfl hlive hdec
+
+private def concreteClaraCard : CardDef :=
+  { name := "Clara Oswald"
+    manaCost := ManaCost.ofGeneric 6
+    supertypes := #[.legendary]
+    types := #[.creature]
+    subtypes := #[.human, .advisor]
+    power := some (.fixed 2)
+    toughness := some (.fixed 6)
+    staticAbilities := #[.ruleModifying none (.play (.rulebreaker .chooseCommanderColor))] }
+
+private def concreteDoctorCard : CardDef :=
+  { name := "The Tenth Doctor"
+    manaCost := { symbols := #[.generic 3, .colored .blue, .colored .red] }
+    supertypes := #[.legendary]
+    types := #[.creature]
+    subtypes := #[.timeLord, .doctor]
+    power := some (.fixed 3)
+    toughness := some (.fixed 5) }
+
+private def concreteDocObj : GameObject :=
+  { id := ⟨0⟩
+    printed := concreteDoctorCard
+    owner := ⟨0⟩
+    controller := none
+    defaultController := none
+    zone := .command
+    status := {}
+    timestamp := 1
+    isCommander := true }
+
+private def concreteClaraObj : GameObject :=
+  { id := ⟨1⟩
+    printed := concreteClaraCard
+    owner := ⟨0⟩
+    controller := none
+    defaultController := none
+    zone := .command
+    status := {}
+    timestamp := 2
+    isCommander := true }
+
+private def concretePregameBase : Game :=
+  { players := #[
+      { id := ⟨0⟩, name := "Alice", hasCommander := true,
+        commanderColorIdentity := ColorSet.ofList [.blue, .red] },
+      { id := ⟨1⟩, name := "Bob" }
+    ]
+    objects := #[concreteDocObj, concreteClaraObj]
+    nextObjectId := 2
+    startingPlayer := ⟨0⟩
+    activePlayer := ⟨0⟩
+    priority := ⟨0⟩
+    step := .untap }
+
+private structure SameGameView (g1 g2 : Game) : Prop where
+  players : g2.players = g1.players
+  result : g2.result = g1.result
+  activeEffects : g2.activeEffects = g1.activeEffects
+  objCount : g2.stateIndex.objCount = g1.stateIndex.objCount
+  currentBatch : g2.currentBatch = g1.currentBatch
+  delayedTriggers : g2.delayedTriggers = g1.delayedTriggers
+  pendingPfeCheck : g2.pendingPfeCheck = g1.pendingPfeCheck
+  objsSize : g2.objects.size = g1.objects.size
+  objsCore : ∀ (k : Nat) (hk : k < g1.objects.size),
+    SameCoreObjFields g1.objects[k] (g2.objects[k]'(objsSize ▸ hk))
+
+private theorem sameGameView_refl (g : Game) : SameGameView g g :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => sameCoreObjFields_refl _⟩
+
+private theorem sameGameView_trans {g1 g2 g3 : Game}
+    (h1 : SameGameView g1 g2) (h2 : SameGameView g2 g3) :
+    SameGameView g1 g3 :=
+  { players := h2.players.trans h1.players
+    result := h2.result.trans h1.result
+    activeEffects := h2.activeEffects.trans h1.activeEffects
+    objCount := h2.objCount.trans h1.objCount
+    currentBatch := h2.currentBatch.trans h1.currentBatch
+    delayedTriggers := h2.delayedTriggers.trans h1.delayedTriggers
+    pendingPfeCheck := h2.pendingPfeCheck.trans h1.pendingPfeCheck
+    objsSize := h2.objsSize.trans h1.objsSize
+    objsCore := fun k hk =>
+      sameCoreObjFields_trans (h1.objsCore k hk) (h2.objsCore k (h1.objsSize ▸ hk)) }
+
+private theorem sameGameView_of_sameCoreState {g1 g2 : Game} (h : SameCoreState g1 g2) :
+    SameGameView g1 g2 :=
+  { players := h.players
+    result := h.result
+    activeEffects := h.activeEffects
+    objCount := congrArg StateIndex.objCount h.stateIndex
+    currentBatch := h.currentBatch
+    delayedTriggers := h.delayedTriggers
+    pendingPfeCheck := h.pendingPfeCheck
+    objsSize := h.objsSize
+    objsCore := h.objsCore }
+
+private theorem pushEvent_objCount_cc (g : Game) (e : GameEvent) :
+    (g.pushEvent e).stateIndex.objCount = g.stateIndex.objCount := by
+  unfold pushEvent
+  dsimp only
+  split
+  · exact (StateIndex.recordEvent_objFields g.stateIndex e g.events.size).1
+  · exact (StateIndex.rebuildEvents_objFields g.stateIndex (g.events.push e)).1
+
+private theorem pushEvent_sameGameView_cc (g : Game) (e : GameEvent) :
+    SameGameView g (g.pushEvent e) :=
+  { players := rfl
+    result := rfl
+    activeEffects := rfl
+    objCount := pushEvent_objCount_cc g e
+    currentBatch := rfl
+    delayedTriggers := rfl
+    pendingPfeCheck := rfl
+    objsSize := rfl
+    objsCore := fun _ _ => sameCoreObjFields_refl _ }
+
+private theorem change_simple_fields_cc (st : Game) :
+    (∀ msg, SameGameView st (st.logMsg msg) ∧
+      (st.stateIndex.EventsValid st.events →
+        (st.logMsg msg).stateIndex.EventsValid (st.logMsg msg).events)) ∧
+    (∀ pend, SameGameView st (st.change (.pending pend)) ∧
+      (st.stateIndex.EventsValid st.events →
+        (st.change (.pending pend)).stateIndex.EventsValid (st.change (.pending pend)).events)) ∧
+    (∀ pr, SameGameView st (st.change (.pregameRandom pr)) ∧
+      (st.stateIndex.EventsValid st.events →
+        (st.change (.pregameRandom pr)).stateIndex.EventsValid (st.change (.pregameRandom pr)).events)) := by
+  refine ⟨fun msg => ?_, fun pend => ?_, fun pr => ?_⟩
+  · unfold Game.logMsg Game.change Game.applyEngineEvent
+    dsimp only [GameEvent.change]
+    let ev := GameEvent.engine st.turnNumber (.logMsg msg)
+    have hscs := applyChange_sameCoreState_step_cc (st.pushEvent ev) (.engine (.logMsg msg)) (some st.events.size)
+    dsimp only at hscs
+    have hvStep : SameGameView (st.pushEvent ev)
+        ((st.pushEvent ev).applyEngineChange (.logMsg msg) (some st.events.size)) := by
+      unfold applyEngineChange applyQueueLogPfeChange applyQueueLogChange
+      dsimp only
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => sameCoreObjFields_refl _⟩
+    have hevStep :
+        ((st.pushEvent ev).applyEngineChange (.logMsg msg) (some st.events.size)).events = (st.pushEvent ev).events ∧
+        ((st.pushEvent ev).applyEngineChange (.logMsg msg) (some st.events.size)).stateIndex = (st.pushEvent ev).stateIndex := by
+      unfold applyEngineChange applyQueueLogPfeChange applyQueueLogChange; exact ⟨rfl, rfl⟩
+    exact ⟨sameGameView_trans (pushEvent_sameGameView_cc st ev)
+        (sameGameView_trans hvStep (sameGameView_of_sameCoreState hscs)),
+      fun hev => by
+        rw [hscs.events, hscs.stateIndex, hevStep.1, hevStep.2]
+        exact pushEvent_preserves_eventsValid ev hev⟩
+  · unfold Game.change Game.applyEngineEvent
+    dsimp only [GameEvent.change]
+    let ev := GameEvent.engine st.turnNumber (.pending pend)
+    have hscs := applyChange_sameCoreState_step_cc (st.pushEvent ev) (.engine (.pending pend)) (some st.events.size)
+    dsimp only at hscs
+    have hvStep : SameGameView (st.pushEvent ev)
+        ((st.pushEvent ev).applyEngineChange (.pending pend) (some st.events.size)) := by
+      unfold applyEngineChange applyTurnPregameChange applyTurnPregameChangeA
+      dsimp only
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => sameCoreObjFields_refl _⟩
+    have hevStep :
+        ((st.pushEvent ev).applyEngineChange (.pending pend) (some st.events.size)).events = (st.pushEvent ev).events ∧
+        ((st.pushEvent ev).applyEngineChange (.pending pend) (some st.events.size)).stateIndex = (st.pushEvent ev).stateIndex := by
+      unfold applyEngineChange applyTurnPregameChange applyTurnPregameChangeA; exact ⟨rfl, rfl⟩
+    exact ⟨sameGameView_trans (pushEvent_sameGameView_cc st ev)
+        (sameGameView_trans hvStep (sameGameView_of_sameCoreState hscs)),
+      fun hev => by
+        rw [hscs.events, hscs.stateIndex, hevStep.1, hevStep.2]
+        exact pushEvent_preserves_eventsValid ev hev⟩
+  · unfold Game.change Game.applyEngineEvent
+    dsimp only [GameEvent.change]
+    let ev := GameEvent.engine st.turnNumber (.pregameRandom pr)
+    have hscs := applyChange_sameCoreState_step_cc (st.pushEvent ev) (.engine (.pregameRandom pr)) (some st.events.size)
+    dsimp only at hscs
+    have hvStep : SameGameView (st.pushEvent ev)
+        ((st.pushEvent ev).applyEngineChange (.pregameRandom pr) (some st.events.size)) := by
+      unfold applyEngineChange applyTurnPregameChange applyTurnPregameChangeA
+      dsimp only
+      exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => sameCoreObjFields_refl _⟩
+    have hevStep :
+        ((st.pushEvent ev).applyEngineChange (.pregameRandom pr) (some st.events.size)).events = (st.pushEvent ev).events ∧
+        ((st.pushEvent ev).applyEngineChange (.pregameRandom pr) (some st.events.size)).stateIndex = (st.pushEvent ev).stateIndex := by
+      unfold applyEngineChange applyTurnPregameChange applyTurnPregameChangeA; exact ⟨rfl, rfl⟩
+    exact ⟨sameGameView_trans (pushEvent_sameGameView_cc st ev)
+        (sameGameView_trans hvStep (sameGameView_of_sameCoreState hscs)),
+      fun hev => by
+        rw [hscs.events, hscs.stateIndex, hevStep.1, hevStep.2]
+        exact pushEvent_preserves_eventsValid ev hev⟩
+
+private theorem changePlayer_addCmdCi_fields_cc (st : Game) (p : PlayerId) (col : Color) :
+    let stMod := st.modifyPlayer p (fun pl => pl.applyChange (.addCommanderColorIdentity col))
+    let st' := st.changePlayer p (.addCommanderColorIdentity col)
+    SameGameView stMod st' ∧
+    (st.stateIndex.EventsValid st.events → st'.stateIndex.EventsValid st'.events) := by
+  dsimp only
+  unfold Game.changePlayer Game.change Game.applyEngineEvent
+  dsimp only [GameEvent.change]
+  let ev := GameEvent.engine st.turnNumber (.player p (.addCommanderColorIdentity col))
+  let gPush := st.pushEvent ev
+  have hscs := applyChange_sameCoreState_step_cc gPush
+    (.engine (.player p (.addCommanderColorIdentity col))) (some st.events.size)
+  dsimp only at hscs
+  have hstepEq : gPush.applyEngineChange (.player p (.addCommanderColorIdentity col)) (some st.events.size) =
+      gPush.modifyPlayer p (fun pl => pl.applyChange (.addCommanderColorIdentity col)) := by
+    unfold applyEngineChange applyObjectOrStackChange; rfl
+  have hstepView : SameGameView
+      (st.modifyPlayer p (fun pl => pl.applyChange (.addCommanderColorIdentity col)))
+      (gPush.applyEngineChange (.player p (.addCommanderColorIdentity col)) (some st.events.size)) := by
+    rw [hstepEq]
+    unfold modifyPlayer
+    have hpl : gPush.players = st.players := rfl
+    by_cases hlt : p.idx < st.players.size
+    · have hlt' : p.idx < gPush.players.size := hlt
+      simp only [hlt, hlt', ↓reduceDIte]
+      exact
+        { players := rfl
+          result := rfl
+          activeEffects := rfl
+          objCount := pushEvent_objCount_cc st ev
+          currentBatch := rfl
+          delayedTriggers := rfl
+          pendingPfeCheck := rfl
+          objsSize := rfl
+          objsCore := fun _ _ => sameCoreObjFields_refl _ }
+    · have hlt' : ¬ p.idx < gPush.players.size := hlt
+      simp only [hlt, hlt', ↓reduceDIte]
+      exact pushEvent_sameGameView_cc st ev
+  have hmodEv : ∀ (g : Game),
+      (g.modifyPlayer p (fun pl => pl.applyChange (.addCommanderColorIdentity col))).events = g.events ∧
+      (g.modifyPlayer p (fun pl => pl.applyChange (.addCommanderColorIdentity col))).stateIndex = g.stateIndex := by
+    intro g; unfold modifyPlayer; split <;> exact ⟨rfl, rfl⟩
+  exact ⟨sameGameView_trans hstepView (sameGameView_of_sameCoreState hscs),
+    fun hev => by
+      rw [hscs.events, hscs.stateIndex, hstepEq]
+      have hm := hmodEv gPush
+      rw [hm.1, hm.2]
+      exact pushEvent_preserves_eventsValid ev hev⟩
+
+private def LatestEffectCreated (g : Game) (eid : EffectId) (idx : Nat) (cause : EventCause) : Prop :=
+  g.stateIndex.EventsValid g.events ∧
+  ∃ (hi : idx < g.events.size) (t : Nat) (spec : ContinuousEffectSpec) (b : Option BatchId),
+    g.events[idx]'hi = .rules t (.continuousEffect (.created eid spec)) cause b ∧
+    ∀ (j : Nat) (hj : j < g.events.size), idx < j → ¬ StateIndex.isEffectCreatedEvent eid (g.events[j]'hj)
+
+private theorem latestEffectCreated_info_cc {g : Game} {eid : EffectId} {idx : Nat} {cause : EventCause}
+    (h : LatestEffectCreated g eid idx cause) :
+    g.effectCreatedInfo? eid = some (idx, cause) := by
+  rcases h with ⟨hev, hi, t, spec, b, hget, hmax⟩
+  have his : StateIndex.isEffectCreatedEvent eid (g.events[idx]'hi) :=
+    ⟨spec, by rw [hget]; rfl⟩
+  have hidx := hev.2.1 eid idx hi his hmax
+  unfold effectCreatedInfo?
+  dsimp only
+  rw [hidx]
+  simp only [hi, ↓reduceDIte, hget]
+  have hbeq : (eid == eid) = true := beq_self_eq_true eid.raw
+  simp [hbeq]
+
+private theorem pushEvent_preserves_latestEffectCreated_cc {g : Game} {eid : EffectId}
+    {idx : Nat} {cause : EventCause} (e : GameEvent)
+    (h : LatestEffectCreated g eid idx cause)
+    (hnot : ¬ StateIndex.isEffectCreatedEvent eid e) :
+    LatestEffectCreated (g.pushEvent e) eid idx cause := by
+  rcases h with ⟨hev, hi, t, spec, b, hget, hmax⟩
+  refine ⟨pushEvent_preserves_eventsValid e hev, by simp [pushEvent]; omega, t, spec, b, ?_, ?_⟩
+  · simp only [pushEvent, Array.getElem_push_lt hi]; exact hget
+  · intro j hj hgt
+    simp only [pushEvent, Array.size_push] at hj
+    by_cases hlt : j < g.events.size
+    · simp only [pushEvent, Array.getElem_push_lt hlt]
+      exact hmax j hlt hgt
+    · have hjeq : j = g.events.size := by omega
+      subst hjeq
+      simp only [pushEvent, Array.getElem_push_eq]
+      exact hnot
+
+private theorem sameCoreState_preserves_latestEffectCreated_cc {g1 g2 : Game} {eid : EffectId}
+    {idx : Nat} {cause : EventCause}
+    (hs : SameCoreState g1 g2) (h : LatestEffectCreated g1 eid idx cause) :
+    LatestEffectCreated g2 eid idx cause := by
+  rcases h with ⟨hev, hi, t, spec, b, hget, hmax⟩
+  have he : g2.events = g1.events := hs.events
+  have hix : g2.stateIndex = g1.stateIndex := hs.stateIndex
+  refine ⟨by rw [he, hix]; exact hev, by rw [he]; exact hi, t, spec, b, ?_, ?_⟩
+  · simp only [he]; exact hget
+  · intro j hj hgt
+    simp only [he] at hj ⊢
+    exact hmax j hj hgt
+
+private theorem battlefield_eq_empty_of_noBf_cc (g : Game)
+    (hcnt0 : g.stateIndex.objCount = 0)
+    (hszPos : g.objects.size ≠ 0)
+    (hnoBf : ∀ (k : Nat) (hk : k < g.objects.size), g.objects[k].zone ≠ .battlefield) :
+    g.battlefield = #[] := by
+  have hz : g.zoneObjects .battlefield = #[] := by
+    unfold zoneObjects
+    have hne : (g.stateIndex.objCount == g.objects.size) = false := by
+      rw [hcnt0]; exact beq_false_of_ne (Ne.symm hszPos)
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    rw [← Array.toList_inj, Array.toList_filter, List.filter_eq_nil_iff]
+    intro o ho
+    rcases Array.mem_iff_getElem.mp (Array.mem_toList_iff.mp ho) with ⟨k, hk, rfl⟩
+    have hneq := hnoBf k hk
+    cases hzk : g.objects[k].zone <;> simp [Zone.kind, hzk] at hneq ⊢ <;> decide
+  unfold battlefield
+  rw [hz]
+  rfl
+
+private theorem pushInBatch_waitingTriggers_cc (batchId : BatchId) (st : Game)
+    (wts : Array WaitingTrigger) (eid : EffectId) (idx : Nat) (cause : EventCause) :
+    let st' := pushInBatch batchId st (GameEvent.engine st.turnNumber (.waitingTriggers wts))
+    SameGameView st st' ∧
+    (LatestEffectCreated st eid idx cause → LatestEffectCreated st' eid idx cause) := by
+  dsimp only
+  unfold pushInBatch
+  dsimp only [GameEvent.change]
+  let ev := GameEvent.engine st.turnNumber (.waitingTriggers wts)
+  let gPre : Game := { st.pushEvent ev with nextBatchId := st.nextBatchId }
+  have hscs := applyChange_sameCoreState_step_cc gPre (.engine (.waitingTriggers wts)) (some st.events.size)
+  dsimp only at hscs
+  have hvStep : SameGameView st (gPre.applyEngineChange (.waitingTriggers wts) (some st.events.size)) := by
+    unfold applyEngineChange applyQueueLogPfeChange applyQueueLogChange
+    dsimp only
+    exact
+      { players := rfl
+        result := rfl
+        activeEffects := rfl
+        objCount := pushEvent_objCount_cc st ev
+        currentBatch := rfl
+        delayedTriggers := rfl
+        pendingPfeCheck := rfl
+        objsSize := rfl
+        objsCore := fun _ _ => sameCoreObjFields_refl _ }
+  refine ⟨sameGameView_trans hvStep (sameGameView_of_sameCoreState hscs), fun hl => ?_⟩
+  have hl1 : LatestEffectCreated (gPre.applyEngineChange (.waitingTriggers wts) (some st.events.size)) eid idx cause := by
+    unfold applyEngineChange applyQueueLogPfeChange applyQueueLogChange
+    dsimp only
+    exact pushEvent_preserves_latestEffectCreated_cc ev hl (by rintro ⟨_, h⟩; cases h)
+  exact sameCoreState_preserves_latestEffectCreated_cc hscs hl1
+
+private theorem recordTriggeredWithOrigin_cc (st : Game) (src : EventObject)
+    (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId)
+    (eid : EffectId) (idx : Nat) (cause : EventCause) :
+    let st' := st.recordTriggeredWithOrigin src ctrl ab origin
+    SameGameView st st' ∧
+    (LatestEffectCreated st eid idx cause → LatestEffectCreated st' eid idx cause) := by
+  dsimp only
+  unfold recordTriggeredWithOrigin
+  dsimp only [GameEvent.change, GameEvent.triggered, GameEvent.withBatch]
+  let ev := (GameEvent.triggered st.turnNumber src ctrl ab origin).withBatch origin
+  let gPre : Game := { st.pushEvent ev with nextBatchId := max st.nextBatchId (origin.raw + 1) }
+  have hscs := applyChange_sameCoreState_step_cc gPre
+    (.rules (.triggerQueue (.triggered src ctrl ab origin))) (some st.events.size)
+  dsimp only at hscs
+  have hvStep : SameGameView st
+      (gPre.applyRulesEvent (.triggerQueue (.triggered src ctrl ab origin)) (some st.events.size)) := by
+    unfold applyRulesEvent applyTriggerQueueEvent
+    dsimp only
+    exact
+      { players := rfl
+        result := rfl
+        activeEffects := rfl
+        objCount := pushEvent_objCount_cc st ev
+        currentBatch := rfl
+        delayedTriggers := rfl
+        pendingPfeCheck := rfl
+        objsSize := rfl
+        objsCore := fun _ _ => sameCoreObjFields_refl _ }
+  refine ⟨sameGameView_trans hvStep (sameGameView_of_sameCoreState hscs), fun hl => ?_⟩
+  have hl1 : LatestEffectCreated
+      (gPre.applyRulesEvent (.triggerQueue (.triggered src ctrl ab origin)) (some st.events.size)) eid idx cause := by
+    unfold applyRulesEvent applyTriggerQueueEvent
+    dsimp only
+    exact pushEvent_preserves_latestEffectCreated_cc ev hl (by rintro ⟨_, h⟩; cases h)
+  exact sameCoreState_preserves_latestEffectCreated_cc hscs hl1
+
+private theorem closeBatch_noBf_noRingBearer_cc (g : Game) (pre : GameSnapshot)
+    (batchId : BatchId) (ev : GameEvent) (eid : EffectId) (eff : ContinuousEffectSpec)
+    (idx : Nat) (cause : EventCause)
+    (hcnt0 : g.stateIndex.objCount = 0)
+    (hszPos : g.objects.size ≠ 0)
+    (hnoBf : ∀ (k : Nat) (hk : k < g.objects.size), g.objects[k].zone ≠ .battlefield)
+    (hrb : ∀ pl ∈ g.players.toList, pl.ringBearerId = none)
+    (hdt : g.delayedTriggers = #[])
+    (hch : ev.change = .rules (.continuousEffect (.created eid eff)))
+    (hlat : LatestEffectCreated g eid idx cause) :
+    let g' := g.closeBatch pre batchId #[ev]
+    SameGameView g g' ∧ LatestEffectCreated g' eid idx cause := by
+  have hbf : g.battlefield = #[] := battlefield_eq_empty_of_noBf_cc g hcnt0 hszPos hnoBf
+  have hdesig : g.players.foldl (closeBatchPlayerDesignations batchId) g = g := by
+    rw [← Array.foldl_toList]
+    have hstep : ∀ pl : Player, closeBatchPlayerDesignations batchId g pl = g := by
+      intro pl
+      have hst : g.controlsStoried pl.id = false := by
+        unfold controlsStoried permanentsOf; rw [hbf]; simp
+      have hasc : g.controlsAscend pl.id = false := by
+        unfold controlsAscend permanentsOf; rw [hbf]; simp
+      unfold closeBatchPlayerDesignations
+      simp [hst, hasc]
+    have hfold : ∀ ls : List Player, ls.foldl (closeBatchPlayerDesignations batchId) g = g := by
+      intro ls; induction ls with
+      | nil => rfl
+      | cons pl rest ih => simp only [List.foldl_cons, hstep pl, ih]
+    exact hfold g.players.toList
+  have hring : g.players.foldl (closeBatchRingBearer batchId) g = g := by
+    rw [← Array.foldl_toList]
+    have hfold : ∀ ls : List Player, (∀ pl ∈ ls, pl.ringBearerId = none) →
+        ls.foldl (closeBatchRingBearer batchId) g = g := by
+      intro ls; induction ls with
+      | nil => intro _; rfl
+      | cons pl rest ih =>
+        intro hall
+        have hpl : pl.ringBearerId = none := hall pl (List.mem_cons_self ..)
+        simp only [List.foldl_cons]
+        have h1 : closeBatchRingBearer batchId g pl = g := by
+          unfold closeBatchRingBearer; rw [hpl]
+        rw [h1]
+        exact ih (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+    exact hfold g.players.toList hrb
+  have hcomb : g.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) g = g := by
+    rw [hbf]; rfl
+  have hconsDel : ∀ (xs : Array (PlayerId × DelayedTriggerKind × EventCause)),
+      xs.foldl (closeBatchConsumeDelayed batchId) g = g := by
+    intro xs
+    rw [← Array.foldl_toList]
+    induction xs.toList with
+    | nil => rfl
+    | cons item rest ih =>
+      simp only [List.foldl_cons]
+      have h1 : closeBatchConsumeDelayed batchId g item = g := by
+        unfold closeBatchConsumeDelayed; rw [hdt]; rfl
+      rw [h1]; exact ih
+  have henqStep : ∀ (preW : Array WaitingTrigger) (wts : List WaitingTrigger)
+      (st0 : Game × Array WaitingTrigger × Array (ObjectId × TriggeredAbility)),
+      SameGameView g st0.1 → LatestEffectCreated st0.1 eid idx cause →
+      let st1 := wts.foldl (closeBatchEnqueueStep batchId preW) st0
+      SameGameView g st1.1 ∧ LatestEffectCreated st1.1 eid idx cause := by
+    intro preW wts
+    induction wts with
+    | nil => intro st0 hv hl; exact ⟨hv, hl⟩
+    | cons wt rest ih =>
+      intro st0 hv hl
+      simp only [List.foldl_cons]
+      apply ih
+      · unfold closeBatchEnqueueStep
+        dsimp only
+        split
+        · split
+          · exact hv
+          · exact sameGameView_trans hv (pushInBatch_waitingTriggers_cc batchId st0.1 _ eid idx cause).1
+        · exact sameGameView_trans hv (recordTriggeredWithOrigin_cc st0.1 _ wt.controller wt.ability batchId eid idx cause).1
+      · unfold closeBatchEnqueueStep
+        dsimp only
+        split
+        · split
+          · exact hl
+          · exact (pushInBatch_waitingTriggers_cc batchId st0.1 _ eid idx cause).2 hl
+        · exact (recordTriggeredWithOrigin_cc st0.1 _ wt.controller wt.ability batchId eid idx cause).2 hl
+  have henqWait : ∀ (st0 : Game) (q : Array WaitingTrigger),
+      SameGameView g st0 → LatestEffectCreated st0 eid idx cause →
+      SameGameView g (st0.enqueueWaitingTriggers q) ∧
+      LatestEffectCreated (st0.enqueueWaitingTriggers q) eid idx cause := by
+    intro st0 q hv hl
+    unfold enqueueWaitingTriggers
+    dsimp only
+    split
+    · exact ⟨hv, hl⟩
+    · let q' := q.filter (fun wt => st0.stillInGame wt.controller)
+      let e := GameEvent.engine st0.turnNumber (.enqueueWaitingTriggers q')
+      have hv1 : SameGameView st0 ((st0.pushEvent e).applyEngineChange (.enqueueWaitingTriggers q')) := by
+        unfold applyEngineChange applyQueueLogPfeChange applyQueueLogChange
+        dsimp only
+        split
+        · exact pushEvent_sameGameView_cc st0 e
+        · exact
+            { players := rfl
+              result := rfl
+              activeEffects := rfl
+              objCount := pushEvent_objCount_cc st0 e
+              currentBatch := rfl
+              delayedTriggers := rfl
+              pendingPfeCheck := rfl
+              objsSize := rfl
+              objsCore := fun _ _ => sameCoreObjFields_refl _ }
+      have hl1 : LatestEffectCreated ((st0.pushEvent e).applyEngineChange (.enqueueWaitingTriggers q')) eid idx cause := by
+        unfold applyEngineChange applyQueueLogPfeChange applyQueueLogChange
+        dsimp only
+        split <;> exact pushEvent_preserves_latestEffectCreated_cc e hl (by rintro ⟨_, h⟩; cases h)
+      exact ⟨sameGameView_trans hv hv1, hl1⟩
+  have hworld : ∀ (st0 : Game), SameGameView g st0 →
+      closeBatchWorldSupertypes pre batchId #[ev] st0 = st0 := by
+    intro st0 hv
+    have hbf0 : st0.battlefield = #[] :=
+      battlefield_eq_empty_of_noBf_cc st0 (hv.objCount.trans hcnt0) (by rw [hv.objsSize]; exact hszPos)
+        (fun k hk => by
+          have hk' : k < g.objects.size := hv.objsSize ▸ hk
+          have hcore := hv.objsCore k hk'
+          rw [← hcore.zone]
+          exact hnoBf k hk')
+    unfold closeBatchWorldSupertypes
+    rw [hbf0]
+    rw [← Array.any_toList]
+    simp [hch]
+  unfold closeBatch
+  simp only [List.isEmpty_toArray, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte]
+  rw [hdesig, hring, hcomb]
+  split
+  · rw [hworld g (sameGameView_refl g)]
+    exact ⟨sameGameView_refl g, hlat⟩
+  · rw [hconsDel]
+    rw [← Array.foldl_toList]
+    let wtsList := ((matchTriggers pre g #[ev]).filter (fun wt => g.stillInGame wt.controller)).toList
+    have hmid := henqStep g.waitingTriggers wtsList (g, #[], #[]) (sameGameView_refl g) hlat
+    dsimp only at hmid
+    split
+    · rw [hworld _ hmid.1]
+      exact hmid
+    · have hafter := henqWait _
+        (List.foldl (closeBatchEnqueueStep batchId g.waitingTriggers) (g, #[], #[]) wtsList).2.1
+        hmid.1 hmid.2
+      rw [hworld _ hafter.1]
+      exact hafter
+
+private theorem createEffect_chooseColorCommander_fields_cc (st : Game) (owner : PlayerId) (col : Color)
+    (hev : st.stateIndex.EventsValid st.events)
+    (hcb : st.currentBatch = none)
+    (hdt : st.delayedTriggers = #[])
+    (hpfe : st.pendingPfeCheck = #[])
+    (hcnt0 : st.stateIndex.objCount = 0)
+    (hszPos : st.objects.size ≠ 0)
+    (hnoBf : ∀ (k : Nat) (hk : k < st.objects.size), st.objects[k].zone ≠ .battlefield)
+    (hrb : ∀ pl ∈ st.players.toList, pl.ringBearerId = none) :
+    let eff : ContinuousEffectSpec :=
+      .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite
+    let st' := st.createEffect eff (cause := some (.gameRule .staticAbility)) (reconcileControl := false)
+    SameGameView { st with activeEffects := st.activeEffects.push (⟨st.nextEffectId⟩, eff) } st' ∧
+    st'.effectCreatedInfo? ⟨st.nextEffectId⟩ = some (st.events.size, .gameRule .staticAbility) := by
+  dsimp only
+  let eff : ContinuousEffectSpec :=
+    .layered (.chooseColorCommander owner) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite
+  let eid : EffectId := ⟨st.nextEffectId⟩
+  let bid : BatchId := ⟨st.nextBatchId⟩
+  let ev : GameEvent := .rules st.turnNumber (.continuousEffect (.created eid eff)) (.gameRule .staticAbility) (some bid)
+  let g0 : Game := { st with currentBatch := some (bid, none) }
+  let gPush : Game := g0.pushEvent ev
+  let gPre : Game := { gPush with
+    nextBatchId := max gPush.nextBatchId (bid.raw + 1)
+    currentBatch := some (bid, none) }
+  let g1 : Game := gPre.applyRulesEvent (.continuousEffect (.created eid eff)) (some st.events.size)
+  let gApply : Game := gPre.applyChange (.rules (.continuousEffect (.created eid eff))) (some st.events.size)
+  let g2 : Game := { gApply with currentBatch := none }
+  let g3 : Game := g2.closeBatch st bid #[ev]
+  have hstep : st.createEffect eff (cause := some (.gameRule .staticAbility)) (reconcileControl := false) =
+      if g3.suppressInteractiveReplay then g3
+      else g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork) := by
+    unfold Game.createEffect Game.createEffectWith Game.record Game.applyEvent
+    simp only [hcb, GameEvent.effectCreated, applySingleRulesEventInBatch, resolveCauseInBatch]
+    rfl
+  have hscs : SameCoreState g1 gApply :=
+    applyChange_sameCoreState_step_cc gPre (.rules (.continuousEffect (.created eid eff))) (some st.events.size)
+  have hlatPush : LatestEffectCreated gPush eid st.events.size (.gameRule .staticAbility) := by
+    refine ⟨pushEvent_preserves_eventsValid ev hev, by simp [gPush, g0, pushEvent],
+      st.turnNumber, eff, some bid, ?_, ?_⟩
+    · simp [gPush, g0, pushEvent, ev]
+    · intro j hj hgt
+      simp only [gPush, g0, pushEvent, Array.size_push] at hj
+      omega
+  have hlatApply : LatestEffectCreated gApply eid st.events.size (.gameRule .staticAbility) :=
+    sameCoreState_preserves_latestEffectCreated_cc hscs hlatPush
+  have hcnt2 : g2.stateIndex.objCount = 0 := by
+    change gApply.stateIndex.objCount = 0
+    rw [hscs.stateIndex]
+    exact (pushEvent_objCount_cc g0 ev).trans hcnt0
+  have hsz2 : g2.objects.size = st.objects.size := hscs.objsSize
+  have hnoBf2 : ∀ (k : Nat) (hk : k < g2.objects.size), g2.objects[k].zone ≠ .battlefield := by
+    intro k hk
+    have hk' : k < st.objects.size := hsz2 ▸ hk
+    have hcore := hscs.objsCore k hk'
+    rw [← hcore.zone]
+    exact hnoBf k hk'
+  have hpl2 : g2.players = st.players := hscs.players
+  have hdt2 : g2.delayedTriggers = #[] := hscs.delayedTriggers.trans hdt
+  have hpf2 : g2.pendingPfeCheck = #[] := hscs.pendingPfeCheck.trans hpfe
+  have ⟨hv3, hlat3⟩ := closeBatch_noBf_noRingBearer_cc g2 st bid ev eid eff st.events.size (.gameRule .staticAbility)
+    hcnt2 (by omega) hnoBf2 (by rw [hpl2]; exact hrb) hdt2 rfl hlatApply
+  have hpf3 : g3.pendingPfeCheck = #[] := hv3.pendingPfeCheck.trans hpf2
+  have hflush : g3.flushPendingPfeCheck (keepStillPlayable := g3.hasPendingPfeWork) = g3 := by
+    unfold flushPendingPfeCheck; simp [hpf3]
+  have hfinal : st.createEffect eff (cause := some (.gameRule .staticAbility)) (reconcileControl := false) = g3 := by
+    rw [hstep]
+    split
+    · rfl
+    · exact hflush
+  rw [hfinal]
+  have hv2 : SameGameView { st with activeEffects := st.activeEffects.push (eid, eff) } g2 :=
+    { players := hscs.players
+      result := hscs.result
+      activeEffects := hscs.activeEffects
+      objCount := by rw [hcnt2, hcnt0]
+      currentBatch := hcb.symm
+      delayedTriggers := hscs.delayedTriggers
+      pendingPfeCheck := hscs.pendingPfeCheck
+      objsSize := hscs.objsSize
+      objsCore := hscs.objsCore }
+  exact ⟨sameGameView_trans hv2 hv3, latestEffectCreated_info_cc hlat3⟩
+
+private theorem baseColorsL5_noCopy_noCda_cc (g : Game) (o : GameObject)
+    (hnoCopy : g.layerSummary.hasCopy = false)
+    (hlki : o.isLkiSnapshot = false)
+    (hfd : isFaceDownMasked o = false)
+    (hfde : isFaceDownExiled o = false)
+    (hnotRoom : o.printed.isRoomCard = false)
+    (hnoStat : o.printed.staticAbilities = #[]) :
+    g.baseColorsL5 o = o.printed.colors := by
+  have hbc : g.baseCard o = o.printed := by
+    unfold baseCard copiableValues unmaskedCopiableValues
+    simp [hlki, hfd, hfde, hnoCopy, hnotRoom]
+  unfold baseColorsL5
+  simp [hlki, hfd, hfde, hbc, hnoStat]
+
+private theorem answerChooseOptionBasic_chooseCommanderColor_black_cc (g : Game) (p : PlayerId)
+    (cmdId : ObjectId) (rem : Array ObjectId) :
+    let gPostCi := g.changePlayer p (.addCommanderColorIdentity .black)
+    let gPostEff := gPostCi.createEffect
+      (.layered (.chooseColorCommander p) (.colors .set (ColorSet.singleton .black) ColorSet.empty) .indefinite)
+      (cause := some (.gameRule .staticAbility)) (reconcileControl := false)
+    let cmdName := ((g.findObject? cmdId).map g.name).getD "commander"
+    let gPostLog := gPostEff.logMsg s!"{gPostEff.playerName p} chooses black for {cmdName}"
+    g.answerChooseOptionBasic p (.chooseCommanderColor cmdId rem) (.mode 2) =
+      .ok (gPostLog.continuePregameCommanderColors rem) := by
+  have h := answerChooseOptionBasic_chooseCommanderColor_mode_lt_five g p cmdId rem 2 (by decide)
+  have hcol : Color.all[2]'(by decide) = .black := rfl
+  have hstr : ∀ (a b : String),
+      s!"{a} chooses {Color.black.englishName} for {b}" = s!"{a} chooses black for {b}" := by
+    intro a b
+    simp only [Color.englishName, String.append_assoc]
+    congr 1
+  dsimp only at h ⊢
+  rw [hcol, hstr] at h
+  exact h
+
+/-- CR 105.4 / 103.2 / 903.4b / 613.1e: Concrete end-to-end pre-game witness for
+*The Tenth Doctor* + *Clara Oswald* (`RulebreakerSpec.chooseCommanderColor`):
+(1) `continueOpeningShufflesFuelWith` transitions at shuffle completion into
+`beginPregameCommanderColorsWith` and opens
+`Pending.resolutionChoice ⟨0⟩ (.chooseOption (.chooseCommanderColor ⟨1⟩ #[]))`
+before opening hands are drawn (`hand.size = 0`);
+(2) top-level `Game.applyAction` rejects `"colorless"`, `"Colorless"`, `"multicolored"`,
+`"Multicolored"`, `.decline`, `.accept`, `.chooseMode 5`, and wrong player `⟨1⟩`;
+(3) accepting Black (`idx = 2`) via `answerChooseOptionBasic` inserts `.black` into
+Player 0's `commanderColorIdentity` (yielding `{U, R, B}`, matching
+`Deck.commanderColorIdentity`), installs the indefinite Layer-5 `.chooseColorCommander ⟨0⟩`
+effect making Clara Oswald monocolored Black across `.command`, `.stack`, `.battlefield`,
+and `.graveyard` (while staying colorless face-down and leaving *The Tenth Doctor* `{U, R}`),
+and advances via `continuePregameCommanderColors #[]`. -/
+theorem concrete_pregame_chooseCommanderColor_witness :
+    let p0 : PlayerId := ⟨0⟩
+    let p1 : PlayerId := ⟨1⟩
+    let g0 := concretePregameBase.continueOpeningShufflesFuelWith trampolineDrain 2 1
+    g0.pending = .resolutionChoice p0 (.chooseOption (.chooseCommanderColor ⟨1⟩ #[])) ∧
+    g0.pregameRandom = .none ∧
+    ((g0.findPlayer? p0).map (·.hand.size)) = some 0 ∧
+    g0.applyAction p0 (.chooseName "colorless") = .error "Choose a color" ∧
+    g0.applyAction p0 (.chooseName "Colorless") = .error "Choose a color" ∧
+    g0.applyAction p0 (.chooseName "multicolored") = .error "Choose a color" ∧
+    g0.applyAction p0 (.chooseName "Multicolored") = .error "Choose a color" ∧
+    g0.applyAction p0 .decline = .error "Choose a color (mode 0-4 or color name)" ∧
+    g0.applyAction p0 .accept = .error "Choose a color (mode 0-4 or color name)" ∧
+    g0.applyAction p0 (.chooseMode 5) = .error "Choose white, blue, black, red, or green (0-4)" ∧
+    g0.answerResolutionChoice p1 (.mode 2) = .error s!"Only {g0.playerName p0} may choose" ∧
+    (let gPostCi := g0.changePlayer p0 (.addCommanderColorIdentity .black)
+     let gPostEff := gPostCi.createEffect
+       (.layered (.chooseColorCommander p0) (.colors .set (ColorSet.singleton .black) ColorSet.empty) .indefinite)
+       (cause := some (.gameRule .staticAbility)) (reconcileControl := false)
+     let cmdName := ((g0.findObject? ⟨1⟩).map g0.name).getD "commander"
+     let gPostLog := gPostEff.logMsg s!"{gPostEff.playerName p0} chooses black for {cmdName}"
+     g0.answerChooseOptionBasic p0 (.chooseCommanderColor ⟨1⟩ #[]) (.mode 2) =
+       .ok (gPostLog.continuePregameCommanderColors #[]) ∧
+     ((gPostEff.findPlayer? p0).map (·.commanderColorIdentity)) =
+       some (ColorSet.ofList [.blue, .red, .black]) ∧
+     gPostEff.colors concreteClaraObj = ColorSet.singleton .black ∧
+     gPostEff.colors { concreteClaraObj with zone := .stack } = ColorSet.singleton .black ∧
+     gPostEff.colors { concreteClaraObj with zone := .battlefield } = ColorSet.singleton .black ∧
+     gPostEff.colors { concreteClaraObj with zone := .graveyard p0 } = ColorSet.singleton .black ∧
+     gPostEff.colors { concreteClaraObj with zone := .battlefield, status := { concreteClaraObj.status with faceDown := true } } =
+       ColorSet.empty ∧
+     gPostEff.colors concreteDocObj = ColorSet.ofList [.blue, .red]) := by
+  intro p0 p1 g0
+  have hpord : concretePregameBase.playersInOrderFrom concretePregameBase.startingPlayer
+      (fun pl => concretePregameBase.stillInGame pl.id) = #[⟨0⟩, ⟨1⟩] := by
+    unfold playersInOrderFrom
+    simp only [Std.Legacy.Range.forIn'_eq_forIn'_range', Std.Legacy.Range.size,
+      concretePregameBase, List.size_toArray, List.length_cons, List.length_nil,
+      Nat.sub_zero, Nat.add_sub_cancel, Nat.div_one, List.range'_succ, List.range'_zero,
+      List.forIn'_cons, List.forIn'_nil, Id.run, Pure.pure, Bind.bind]
+    rfl
+  have hcmds0 : concretePregameBase.zoneObjects .command = #[concreteDocObj, concreteClaraObj] := rfl
+  have hrbDoc : concreteDocObj.printed.rulebreaker? = none := by
+    unfold concreteDocObj concreteDoctorCard CardDef.rulebreaker?
+    rw [← Array.findSome?_toList]
+    rfl
+  have hrb1 : concreteClaraObj.printed.rulebreaker? = some .chooseCommanderColor := by
+    unfold concreteClaraObj concreteClaraCard CardDef.rulebreaker?
+    rw [← Array.findSome?_toList]
+    dsimp only [List.toList_toArray, List.findSome?_cons]
+    unfold RuleModification.flatten
+    rw [← Array.findSome?_toList]
+    rfl
+  have hcand : concretePregameBase.pregameCommanderColorCandidates = #[⟨1⟩] := by
+    unfold pregameCommanderColorCandidates
+    rw [hpord, hcmds0]
+    simp only [List.forIn_toArray, List.forIn_cons, List.forIn_nil, Id.run, Pure.pure, Bind.bind,
+      hrbDoc, hrb1]
+    rfl
+  have hfind1Idx : concretePregameBase.findObjectIdx? ⟨1⟩ = some 1 := by
+    unfold findObjectIdx?
+    change concretePregameBase.objects.findIdx? (fun x => x.id == ⟨1⟩) = some 1
+    rw [Array.findIdx?_eq_some_iff_getElem]
+    exact ⟨by decide, rfl, fun j hj => by
+      cases j with
+      | zero => simp [concretePregameBase, concreteDocObj]; decide
+      | succ k => omega⟩
+  have hfind1 : concretePregameBase.findObject? ⟨1⟩ = some concreteClaraObj := by
+    unfold findObject?; rw [hfind1Idx]; rfl
+  have hlive0 : concretePregameBase.stillInGame p0 = true := rfl
+  have hg0Eq : g0 = concretePregameBase.continuePregameCommanderColorsWith trampolineDrain (#[⟨1⟩] ++ #[]) := by
+    dsimp only [g0]
+    rw [continueOpeningShufflesFuelWith_done_eq_beginPregameCommanderColors concretePregameBase trampolineDrain 2 0 (by decide)]
+    unfold beginPregameCommanderColorsWith
+    rw [hcand]
+    rfl
+  have ⟨hpend0, hpre0⟩ :=
+    continuePregameCommanderColorsWith_opens_prompt concretePregameBase trampolineDrain ⟨1⟩ #[] concreteClaraObj
+      hfind1 hlive0 rfl rfl hrb1
+  rw [← hg0Eq] at hpend0 hpre0
+  have hg0Exact : g0 =
+      (((concretePregameBase.change (.pregameRandom .none)).change
+        (.pending (.resolutionChoice p0 (.chooseOption (.chooseCommanderColor ⟨1⟩ #[])))))
+        |>.logMsg s!"{concretePregameBase.playerName p0} must choose a color for {concretePregameBase.name concreteClaraObj} before the game begins (CR 105.4)") := by
+    rw [hg0Eq]
+    unfold continuePregameCommanderColorsWith continuePregameCommanderColorsFuelWith
+    have hhead : (#[(⟨1⟩ : ObjectId)] ++ (#[] : Array ObjectId))[0]? = some ⟨1⟩ := rfl
+    have hcond : (!concretePregameBase.stillInGame concreteClaraObj.owner || !concreteClaraObj.isCommander ||
+        concreteClaraObj.zone != .command || concreteClaraObj.printed.rulebreaker? != some .chooseCommanderColor) = false := by
+      simp [hrb1]; decide
+    simp only [hhead, hfind1, hcond, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  let gPreStep := concretePregameBase.change (.pregameRandom .none)
+  let gPendStep := gPreStep.change (.pending (.resolutionChoice p0 (.chooseOption (.chooseCommanderColor ⟨1⟩ #[]))))
+  have ⟨hv1, hev1⟩ := (change_simple_fields_cc concretePregameBase).2.2 .none
+  have ⟨hv2, hev2⟩ := (change_simple_fields_cc gPreStep).2.1 (.resolutionChoice p0 (.chooseOption (.chooseCommanderColor ⟨1⟩ #[])))
+  have ⟨hv3, hev3⟩ := (change_simple_fields_cc gPendStep).1
+    s!"{concretePregameBase.playerName p0} must choose a color for {concretePregameBase.name concreteClaraObj} before the game begins (CR 105.4)"
+  have hvG0 : SameGameView concretePregameBase g0 := by
+    rw [hg0Exact]; exact sameGameView_trans hv1 (sameGameView_trans hv2 hv3)
+  have hevG0 : g0.stateIndex.EventsValid g0.events := by
+    rw [hg0Exact]; exact hev3 (hev2 (hev1 StateIndex.empty_eventsValid))
+  have hg0Players : g0.players = concretePregameBase.players := hvG0.players
+  have hg0Over : g0.over = false := by unfold Game.over; rw [hvG0.result]; rfl
+  have hg0ActiveEff : g0.activeEffects = #[] := hvG0.activeEffects
+  have hg0Cnt0 : g0.stateIndex.objCount = 0 := hvG0.objCount
+  have hg0ObjSz : g0.objects.size = 2 := hvG0.objsSize
+  have hg0Obj0 : SameCoreObjFields concreteDocObj (g0.objects[0]'(by omega)) :=
+    hvG0.objsCore 0 (by decide)
+  have hg0Obj1 : SameCoreObjFields concreteClaraObj (g0.objects[1]'(by omega)) :=
+    hvG0.objsCore 1 (by decide)
+  have hliveG0 : g0.stillInGame p0 = true := by
+    unfold stillInGame HasPlayer playerOf
+    simp [hg0Players, concretePregameBase, p0]
+  have hdecG0 : g0.decidesFor p0 p0 = true := by
+    unfold decidesFor controllingPlayerOf?; rw [hg0ActiveEff]; rfl
+  have hpend0' : g0.pending = .resolutionChoice p0 (.chooseOption (.chooseCommanderColor ⟨1⟩ #[])) := hpend0
+  have hrawG0 : g0.rawActor = some p0 := by
+    unfold rawActor
+    simp only [hg0Over, Bool.false_eq_true, ↓reduceIte, hpend0', hliveG0]
+    rfl
+  have happEq : ∀ a : Action,
+      (match a with | .concede | .supplyOrder _ | .supplyIndex _ => False | _ => True) →
+      g0.applyAction p0 a = g0.applyActionFor p0 a := by
+    intro a ha
+    unfold applyAction
+    simp only [hg0Over, Bool.false_eq_true, ↓reduceIte, hrawG0, hdecG0, bind, Except.bind]
+    cases a <;> first | exact False.elim ha | rfl
+  have hhand0 : ((g0.findPlayer? p0).map (·.hand.size)) = some 0 := by
+    unfold findPlayer? HasPlayer playerOf
+    simp [hg0Players, concretePregameBase, p0]
+  have hlow_c1 : "colorless".trimAscii.toString.toLower = "colorless" :=
+    trimAscii_toString_toLower_eq_no_ws_cc "colorless" "colorless" (by decide) (by decide)
+  have hlow_c2 : "Colorless".trimAscii.toString.toLower = "colorless" :=
+    trimAscii_toString_toLower_eq_no_ws_cc "Colorless" "colorless" (by decide) (by decide)
+  have hlow_m1 : "multicolored".trimAscii.toString.toLower = "multicolored" :=
+    trimAscii_toString_toLower_eq_no_ws_cc "multicolored" "multicolored" (by decide) (by decide)
+  have hlow_m2 : "Multicolored".trimAscii.toString.toLower = "multicolored" :=
+    trimAscii_toString_toLower_eq_no_ws_cc "Multicolored" "multicolored" (by decide) (by decide)
+  refine ⟨hpend0', hpre0, hhand0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [happEq _ trivial]; exact applyActionFor_chooseName_colorless_chooseCommanderColor_error g0 p0 ⟨1⟩ #[] "colorless" hlow_c1 hpend0'
+  · rw [happEq _ trivial]; exact applyActionFor_chooseName_colorless_chooseCommanderColor_error g0 p0 ⟨1⟩ #[] "Colorless" hlow_c2 hpend0'
+  · rw [happEq _ trivial]; exact applyActionFor_chooseName_multicolored_chooseCommanderColor_error g0 p0 ⟨1⟩ #[] "multicolored" hlow_m1 hpend0'
+  · rw [happEq _ trivial]; exact applyActionFor_chooseName_multicolored_chooseCommanderColor_error g0 p0 ⟨1⟩ #[] "Multicolored" hlow_m2 hpend0'
+  · rw [happEq _ trivial]; exact applyActionFor_decline_chooseCommanderColor_error g0 p0 ⟨1⟩ #[] hpend0'
+  · rw [happEq _ trivial]; exact applyActionFor_accept_chooseCommanderColor_error g0 p0 ⟨1⟩ #[] hpend0'
+  · rw [happEq _ trivial]; exact applyActionFor_chooseMode_ge_five_chooseCommanderColor_error g0 p0 ⟨1⟩ #[] 5 (Nat.le_refl 5) hpend0'
+  · exact answerResolutionChoice_chooseCommanderColor_wrong_player_error g0 p1 p0 ⟨1⟩ #[] (.mode 2) (by decide) hpend0'
+  · intro gPostCi gPostEff cmdName gPostLog
+    have hmode2 : g0.answerChooseOptionBasic p0 (.chooseCommanderColor ⟨1⟩ #[]) (.mode 2) =
+        .ok (gPostLog.continuePregameCommanderColors #[]) :=
+      answerChooseOptionBasic_chooseCommanderColor_black_cc g0 p0 ⟨1⟩ #[]
+    have ⟨hvCi, hevCiFn⟩ := changePlayer_addCmdCi_fields_cc g0 p0 .black
+    have hmodCiPlayers :
+        (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).players =
+        concretePregameBase.players.set 0 ((concretePregameBase.players[0]'(by decide)).applyChange (.addCommanderColorIdentity .black)) (by decide) := by
+      unfold Game.modifyPlayer
+      simp only [hg0Players]
+      rfl
+    have hplCi : gPostCi.players =
+        concretePregameBase.players.set 0 ((concretePregameBase.players[0]'(by decide)).applyChange (.addCommanderColorIdentity .black)) (by decide) :=
+      hvCi.players.trans hmodCiPlayers
+    have hmodCiFields :
+        (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).activeEffects = g0.activeEffects ∧
+        (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).stateIndex.objCount = g0.stateIndex.objCount ∧
+        (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).currentBatch = g0.currentBatch ∧
+        (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).delayedTriggers = g0.delayedTriggers ∧
+        (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).pendingPfeCheck = g0.pendingPfeCheck ∧
+        (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).objects = g0.objects := by
+      unfold Game.modifyPlayer; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    have haeCi : gPostCi.activeEffects = #[] := hvCi.activeEffects.trans (hmodCiFields.1.trans hg0ActiveEff)
+    have hcntCi : gPostCi.stateIndex.objCount = 0 := hvCi.objCount.trans (hmodCiFields.2.1.trans hg0Cnt0)
+    have hszCi : gPostCi.objects.size = 2 := by
+      rw [hvCi.objsSize, hmodCiFields.2.2.2.2.2, hg0ObjSz]
+    have hobjCi : ∀ (k : Nat) (hk : k < g0.objects.size),
+        SameCoreObjFields (g0.objects[k]'hk) (gPostCi.objects[k]'(by omega)) := by
+      intro k hk
+      have hcore := hvCi.objsCore k (by rw [hmodCiFields.2.2.2.2.2]; exact hk)
+      have heq : (g0.modifyPlayer p0 (fun pl => pl.applyChange (.addCommanderColorIdentity .black))).objects[k]'(by
+          rw [hmodCiFields.2.2.2.2.2]; exact hk) = g0.objects[k]'hk := by
+        unfold Game.modifyPlayer; split <;> rfl
+      rw [heq] at hcore
+      exact hcore
+    have hnoBfCi : ∀ (k : Nat) (hk : k < gPostCi.objects.size), gPostCi.objects[k].zone ≠ .battlefield := by
+      intro k hk
+      have hk0 : k < g0.objects.size := by omega
+      rw [← (hobjCi k hk0).zone]
+      have hk2 : k < 2 := by omega
+      cases k with
+      | zero => rw [← hg0Obj0.zone]; decide
+      | succ k' =>
+        cases k' with
+        | zero => rw [← hg0Obj1.zone]; decide
+        | succ _ => omega
+    have hrbCi : ∀ pl ∈ gPostCi.players.toList, pl.ringBearerId = none := by
+      rw [hplCi]
+      intro pl hmem
+      simp [concretePregameBase, Player.applyChange] at hmem
+      rcases hmem with rfl | rfl <;> rfl
+    have ⟨hvEff, hinfoEff⟩ :=
+      createEffect_chooseColorCommander_fields_cc gPostCi p0 .black
+        (hevCiFn hevG0)
+        (hvCi.currentBatch.trans (hmodCiFields.2.2.1.trans hvG0.currentBatch))
+        (hvCi.delayedTriggers.trans (hmodCiFields.2.2.2.1.trans hvG0.delayedTriggers))
+        (hvCi.pendingPfeCheck.trans (hmodCiFields.2.2.2.2.1.trans hvG0.pendingPfeCheck))
+        hcntCi (by omega) hnoBfCi hrbCi
+    have hciEq : ((gPostEff.findPlayer? p0).map (·.commanderColorIdentity)) =
+        some (ColorSet.ofList [.blue, .red, .black]) := by
+      have hplEff : gPostEff.players = gPostCi.players := hvEff.players
+      unfold findPlayer? HasPlayer playerOf
+      simp [hplEff, hplCi, concretePregameBase, Player.applyChange, ColorSet.ofList, ColorSet.insert, p0]
+    have heffList : gPostEff.activeEffects =
+        #[(⟨gPostCi.nextEffectId⟩, ContinuousEffectSpec.layered (.chooseColorCommander p0)
+          (.colors .set (ColorSet.singleton .black) ColorSet.empty) .indefinite)] := by
+      rw [hvEff.activeEffects, haeCi]
+      rfl
+    have hnonOne : (gPostEff.effectCreatedInfo? ⟨gPostCi.nextEffectId⟩).all (fun info => !isOneShotEffectCause info.2) = true := by
+      rw [hinfoEff]
+      rfl
+    have hcntEff : gPostEff.stateIndex.objCount = 0 := hvEff.objCount.trans hcntCi
+    have hszEff : gPostEff.objects.size = 2 := hvEff.objsSize.trans hszCi
+    have hnoBfEff : ∀ (k : Nat) (hk : k < gPostEff.objects.size), gPostEff.objects[k].zone ≠ .battlefield := by
+      intro k hk
+      have hk' : k < gPostCi.objects.size := hvEff.objsSize ▸ hk
+      rw [← (hvEff.objsCore k hk').zone]
+      exact hnoBfCi k hk'
+    have hbfEmpty : gPostEff.battlefield = #[] :=
+      battlefield_eq_empty_of_noBf_cc gPostEff hcntEff (by omega) hnoBfEff
+    have hbfNoStat : ∀ src ∈ gPostEff.battlefield.toList, src.status.faceDown = true ∨
+        ∀ ab ∈ (gPostEff.fastBaseCard false src).staticAbilities.toList, staticHasColorMod ab = false := by
+      rw [hbfEmpty]; intro _ hm; cases hm
+    have hcmdNoStat : ∀ src ∈ (gPostEff.zoneObjects .command).toList,
+        ∀ ab ∈ src.printed.staticAbilities.toList, staticHasColorMod ab = false := by
+      unfold zoneObjects
+      have hne : (gPostEff.stateIndex.objCount == gPostEff.objects.size) = false := by
+        rw [hcntEff]; exact beq_false_of_ne (by omega)
+      simp only [hne, Bool.false_eq_true, ↓reduceIte, Array.toList_filter, List.mem_filter]
+      intro src ⟨hmem, _⟩ ab hab
+      rcases Array.mem_iff_getElem.mp (Array.mem_toList_iff.mp hmem) with ⟨k, hk, rfl⟩
+      have hkCi : k < gPostCi.objects.size := hvEff.objsSize ▸ hk
+      have hk0 : k < g0.objects.size := by omega
+      have hpr := (sameCoreObjFields_trans (hobjCi k hk0) (hvEff.objsCore k hkCi)).printed
+      rw [← hpr] at hab
+      have hk2 : k < 2 := by omega
+      cases k with
+      | zero =>
+        rw [← hg0Obj0.printed] at hab
+        simp [concreteDocObj, concreteDoctorCard] at hab
+      | succ k' =>
+        cases k' with
+        | zero =>
+          rw [← hg0Obj1.printed] at hab
+          simp [concreteClaraObj, concreteClaraCard] at hab
+          subst hab
+          rfl
+        | succ _ => omega
+    have hdocBase : gPostEff.baseColorsL5 concreteDocObj = ColorSet.ofList [.blue, .red] := by
+      have hlsEff : gPostEff.layerSummary = { hasColor := true } := by
+        unfold layerSummary; rw [heffList]; rfl
+      have hbase := baseColorsL5_noCopy_noCda_cc gPostEff concreteDocObj
+        (by rw [hlsEff]) rfl rfl rfl rfl rfl
+      rw [hbase]
+      unfold concreteDocObj concreteDoctorCard CardDef.colors KeywordAbility.hasDevoid KeywordAbility.hasSimple
+      simp [ManaCost.colors, CardDef.splitFaces, ManaSymbol.colorContribution, ColorSet.union,
+        ColorSet.singleton, ColorSet.empty, ColorSet.ofList, ColorSet.insert]
+      rfl
+    refine ⟨hmode2, hciEq,
+      (colors_chooseColorCommander_all_zones gPostEff concreteClaraObj ⟨gPostCi.nextEffectId⟩ p0 .black
+        rfl rfl rfl rfl rfl hrb1 heffList hnonOne hbfNoStat hcmdNoStat).1,
+      (colors_chooseColorCommander_all_zones gPostEff { concreteClaraObj with zone := .stack }
+        ⟨gPostCi.nextEffectId⟩ p0 .black
+        rfl rfl rfl rfl rfl hrb1 heffList hnonOne hbfNoStat hcmdNoStat).1,
+      (colors_chooseColorCommander_all_zones gPostEff { concreteClaraObj with zone := .battlefield }
+        ⟨gPostCi.nextEffectId⟩ p0 .black
+        rfl rfl rfl rfl rfl hrb1 heffList hnonOne hbfNoStat hcmdNoStat).1,
+      (colors_chooseColorCommander_all_zones gPostEff { concreteClaraObj with zone := .graveyard p0 }
+        ⟨gPostCi.nextEffectId⟩ p0 .black
+        rfl rfl rfl rfl rfl hrb1 heffList hnonOne hbfNoStat hcmdNoStat).1,
+      colors_chooseColorCommander_faceDown_colorless gPostEff
+        { concreteClaraObj with zone := .battlefield, status := { concreteClaraObj.status with faceDown := true } }
+        ⟨gPostCi.nextEffectId⟩ p0 .black
+        rfl rfl heffList hnonOne hbfNoStat hcmdNoStat,
+      (colors_chooseColorCommander_nonMatching_unaffected gPostEff concreteDocObj
+        ⟨gPostCi.nextEffectId⟩ p0 .black
+        rfl (Or.inr (Or.inr (by rw [hrbDoc]; intro h; cases h))) heffList hnonOne hbfNoStat hcmdNoStat).trans hdocBase⟩
 
 end Game
 
