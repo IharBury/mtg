@@ -142,32 +142,38 @@ namespace ManaUnit
 
 theorem spendPriorityTier_isSome_iff (u : ManaUnit) (spend : ManaSpend) :
     (u.spendPriorityTier spend).isSome = true ↔
-      ∀ r, u.restriction = some r → r.allows spend = true := by
+      spend.allowsManaType u.mana = true ∧
+        ∀ r, u.restriction = some r → r.allows spend = true := by
   unfold spendPriorityTier
-  cases hrestr : u.restriction with
-  | none =>
-    dsimp only
-    constructor
-    · intro _ _ hr; cases hr
-    · intro _
-      split
-      · rfl
-      · split
-        · rfl
-        · split <;> rfl
-  | some r =>
-    dsimp only
-    cases hallows : r.allows spend with
-    | false =>
-      simp [hallows]
-    | true =>
-      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  cases hallow : spend.allowsManaType u.mana with
+  | false =>
+    simp
+  | true =>
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, true_and]
+    cases hrestr : u.restriction with
+    | none =>
+      dsimp only
       constructor
-      · intro _ r' hr'
-        cases hr'
-        exact hallows
+      · intro _ _ hr; cases hr
       · intro _
-        split <;> rfl
+        split
+        · rfl
+        · split
+          · rfl
+          · split <;> rfl
+    | some r =>
+      dsimp only
+      cases hallows : r.allows spend with
+      | false =>
+        simp [hallows]
+      | true =>
+        simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        constructor
+        · intro _ r' hr'
+          cases hr'
+          exact hallows
+        · intro _
+          split <;> rfl
 
 end ManaUnit
 
@@ -230,6 +236,7 @@ private theorem option_orElse_eq_some {α : Type} {a b : Option α} {x : α}
     exact Or.inl h
 
 private theorem tierPred_imp_spendPriorityTier (u : ManaUnit) (spend : ManaSpend)
+    (hallow : spend.allowsManaType u.mana = true)
     (h : (u.restriction == some .cantPayGeneric && !spend.forGeneric) = true ∨
          (match u.restriction with | some r => r.isNarrow && r.allows spend | none => false) = true ∨
          (match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false) = true ∨
@@ -239,6 +246,7 @@ private theorem tierPred_imp_spendPriorityTier (u : ManaUnit) (spend : ManaSpend
          u.restriction.isNone = true) :
     (u.spendPriorityTier spend).isSome = true := by
   rw [ManaUnit.spendPriorityTier_isSome_iff]
+  refine ⟨hallow, ?_⟩
   intro r hr
   rw [hr] at h
   simp only [Option.isNone_some, Bool.false_and, Bool.false_eq_true, or_false] at h
@@ -260,8 +268,9 @@ private theorem spendPriorityTier_forGeneric_imp (u : ManaUnit) (spend : ManaSpe
     (h : (u.spendPriorityTier { spend with forGeneric := true }).isSome = true) :
     (u.spendPriorityTier spend).isSome = true := by
   rw [ManaUnit.spendPriorityTier_isSome_iff] at h ⊢
+  refine ⟨h.1, ?_⟩
   intro r hr
-  have hfg := h r hr
+  have hfg := h.2 r hr
   cases r with
   | cantPayGeneric => simp [ManaSpendRestriction.allows] at hfg
   | onlyForAbilities ab =>
@@ -287,37 +296,45 @@ theorem spendOneUnit?_sound (p : ManaPool) (t : ManaType) (spend : ManaSpend)
     (h : p.spendOneUnit? t spend = some (p', u)) :
     u.mana = t ∧ (u.spendPriorityTier spend).isSome = true ∧ p'.total + 1 = p.total := by
   unfold spendOneUnit? at h
-  dsimp only at h
-  rcases option_orElse_eq_some h with h0 | hrest
-  · rcases spendOneUnit?_take_sound p t _ p' u h0 with ⟨hm, hp, htot⟩
-    exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
-  · rcases option_orElse_eq_some hrest with h1 | hrest
-    · rcases spendOneUnit?_take_sound p t _ p' u h1 with ⟨hm, hp, htot⟩
-      exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
-    · rcases option_orElse_eq_some hrest with h2 | hrest
-      · rcases spendOneUnit?_take_sound p t _ p' u h2 with ⟨hm, hp, htot⟩
-        exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
-      · rcases option_orElse_eq_some hrest with h3 | hrest
-        · rcases spendOneUnit?_take_sound p t _ p' u h3 with ⟨hm, hp, htot⟩
-          exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
-        · rcases option_orElse_eq_some hrest with h4 | hrest
-          · rcases spendOneUnit?_take_sound p t _ p' u h4 with ⟨hm, hp, htot⟩
-            exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
-          · rcases option_orElse_eq_some hrest with h5 | h6
-            · rcases spendOneUnit?_take_sound p t _ p' u h5 with ⟨hm, hp, htot⟩
-              exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
-            · rcases spendOneUnit?_take_sound p t _ p' u h6 with ⟨hm, hp, htot⟩
-              exact ⟨hm, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
+  cases hallow : spend.allowsManaType t with
+  | false => simp [hallow] at h
+  | true =>
+    simp only [hallow, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+    rcases option_orElse_eq_some h with h0 | hrest
+    · rcases spendOneUnit?_take_sound p t _ p' u h0 with ⟨hm, hp, htot⟩
+      exact ⟨hm, tierPred_imp_spendPriorityTier u spend (hm ▸ hallow) (Or.inl hp), htot⟩
+    · rcases option_orElse_eq_some hrest with h1 | hrest
+      · rcases spendOneUnit?_take_sound p t _ p' u h1 with ⟨hm, hp, htot⟩
+        exact ⟨hm, tierPred_imp_spendPriorityTier u spend (hm ▸ hallow) (Or.inr (Or.inl hp)), htot⟩
+      · rcases option_orElse_eq_some hrest with h2 | hrest
+        · rcases spendOneUnit?_take_sound p t _ p' u h2 with ⟨hm, hp, htot⟩
+          exact ⟨hm, tierPred_imp_spendPriorityTier u spend (hm ▸ hallow) (Or.inr (Or.inr (Or.inl hp))), htot⟩
+        · rcases option_orElse_eq_some hrest with h3 | hrest
+          · rcases spendOneUnit?_take_sound p t _ p' u h3 with ⟨hm, hp, htot⟩
+            exact ⟨hm, tierPred_imp_spendPriorityTier u spend (hm ▸ hallow) (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
+          · rcases option_orElse_eq_some hrest with h4 | hrest
+            · rcases spendOneUnit?_take_sound p t _ p' u h4 with ⟨hm, hp, htot⟩
+              exact ⟨hm, tierPred_imp_spendPriorityTier u spend (hm ▸ hallow) (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
+            · rcases option_orElse_eq_some hrest with h5 | h6
+              · rcases spendOneUnit?_take_sound p t _ p' u h5 with ⟨hm, hp, htot⟩
+                exact ⟨hm, tierPred_imp_spendPriorityTier u spend (hm ▸ hallow) (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+              · rcases spendOneUnit?_take_sound p t _ p' u h6 with ⟨hm, hp, htot⟩
+                exact ⟨hm, tierPred_imp_spendPriorityTier u spend (hm ▸ hallow) (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
-private theorem spendAnyUnit?_takeFirst_sound (p : ManaPool) (order : List ManaType)
+private theorem spendAnyUnit?_takeFirst_sound (p : ManaPool) (spend : ManaSpend) (order : List ManaType)
     (pred : ManaUnit → Bool) (p' : ManaPool) (u : ManaUnit)
     (h : order.findSome? (fun t =>
-      (eraseFirst? p.units (fun u => u.mana == t && pred u)).map
+      if !spend.allowsManaType t then none
+      else (eraseFirst? p.units (fun u => u.mana == t && pred u)).map
         (fun (us, u) => ({ units := us }, u))) = some (p', u)) :
-    pred u = true ∧ p'.total + 1 = p.total := by
+    spend.allowsManaType u.mana = true ∧ pred u = true ∧ p'.total + 1 = p.total := by
   have ⟨t, _, ht⟩ := List.exists_of_findSome?_eq_some h
-  rcases spendOneUnit?_take_sound p t pred p' u ht with ⟨_, hp, htot⟩
-  exact ⟨hp, htot⟩
+  cases hallow : spend.allowsManaType t with
+  | false => simp [hallow] at ht
+  | true =>
+    simp only [hallow, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ht
+    rcases spendOneUnit?_take_sound p t pred p' u ht with ⟨hm, hp, htot⟩
+    exact ⟨hm ▸ hallow, hp, htot⟩
 
 theorem spendAnyUnit?_sound (p : ManaPool) (spend : ManaSpend)
     (p' : ManaPool) (u : ManaUnit)
@@ -326,25 +343,25 @@ theorem spendAnyUnit?_sound (p : ManaPool) (spend : ManaSpend)
   unfold spendAnyUnit? at h
   dsimp only at h
   rcases option_orElse_eq_some h with h0 | hrest
-  · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h0 with ⟨hp, htot⟩
-    exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
+  · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h0 with ⟨ha, hp, htot⟩
+    exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inl hp), htot⟩
   · rcases option_orElse_eq_some hrest with h1 | hrest
-    · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h1 with ⟨hp, htot⟩
-      exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
+    · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h1 with ⟨ha, hp, htot⟩
+      exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inl hp)), htot⟩
     · rcases option_orElse_eq_some hrest with h2 | hrest
-      · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h2 with ⟨hp, htot⟩
-        exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
+      · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h2 with ⟨ha, hp, htot⟩
+        exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inl hp))), htot⟩
       · rcases option_orElse_eq_some hrest with h3 | hrest
-        · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h3 with ⟨hp, htot⟩
-          exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
+        · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h3 with ⟨ha, hp, htot⟩
+          exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
         · rcases option_orElse_eq_some hrest with h4 | hrest
-          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h4 with ⟨hp, htot⟩
-            exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
+          · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h4 with ⟨ha, hp, htot⟩
+            exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
           · rcases option_orElse_eq_some hrest with h5 | h6
-            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h5 with ⟨hp, htot⟩
-              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
-            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
-              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
+            · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h5 with ⟨ha, hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+            · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h6 with ⟨ha, hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
 theorem spendOneOfColors?_sound (p : ManaPool) (cs : ColorSet) (spend : ManaSpend)
     (p' : ManaPool) (u : ManaUnit)
@@ -353,40 +370,45 @@ theorem spendOneOfColors?_sound (p : ManaPool) (cs : ColorSet) (spend : ManaSpen
   unfold spendOneOfColors? at h
   dsimp only at h
   rcases option_orElse_eq_some h with h0 | hrest
-  · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h0 with ⟨hp, htot⟩
-    exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
+  · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h0 with ⟨ha, hp, htot⟩
+    exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inl hp), htot⟩
   · rcases option_orElse_eq_some hrest with h1 | hrest
-    · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h1 with ⟨hp, htot⟩
-      exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
+    · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h1 with ⟨ha, hp, htot⟩
+      exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inl hp)), htot⟩
     · rcases option_orElse_eq_some hrest with h2 | hrest
-      · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h2 with ⟨hp, htot⟩
-        exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
+      · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h2 with ⟨ha, hp, htot⟩
+        exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inl hp))), htot⟩
       · rcases option_orElse_eq_some hrest with h3 | hrest
-        · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h3 with ⟨hp, htot⟩
-          exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
+        · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h3 with ⟨ha, hp, htot⟩
+          exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
         · rcases option_orElse_eq_some hrest with h4 | hrest
-          · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h4 with ⟨hp, htot⟩
-            exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
+          · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h4 with ⟨ha, hp, htot⟩
+            exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
           · rcases option_orElse_eq_some hrest with h5 | h6
-            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h5 with ⟨hp, htot⟩
-              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
-            · rcases spendAnyUnit?_takeFirst_sound p _ _ p' u h6 with ⟨hp, htot⟩
-              exact ⟨tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
+            · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h5 with ⟨ha, hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+            · rcases spendAnyUnit?_takeFirst_sound p spend _ _ p' u h6 with ⟨ha, hp, htot⟩
+              exact ⟨tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
-private theorem spendOneWhereUnit?_takeFirst_sound (p : ManaPool) (order : List ManaType)
+private theorem spendOneWhereUnit?_takeFirst_sound (p : ManaPool) (spend : ManaSpend) (order : List ManaType)
     (extra pred : ManaUnit → Bool) (p' : ManaPool) (u : ManaUnit)
     (h : order.findSome? (fun t =>
-      (eraseFirst? p.units (fun u => u.mana == t && extra u && pred u)).map
+      if !spend.allowsManaType t then none
+      else (eraseFirst? p.units (fun u => u.mana == t && extra u && pred u)).map
         (fun (us, u) => ({ units := us }, u))) = some (p', u)) :
-    extra u = true ∧ pred u = true ∧ p'.total + 1 = p.total := by
+    spend.allowsManaType u.mana = true ∧ extra u = true ∧ pred u = true ∧ p'.total + 1 = p.total := by
   have ⟨t, _, ht⟩ := List.exists_of_findSome?_eq_some h
-  rw [Option.map_eq_some_iff] at ht
-  rcases ht with ⟨⟨us, u'⟩, herase, hEq⟩
-  cases hEq
-  have hspec := eraseFirst?_spec p.units _ us u herase
-  have h1 := Bool.and_eq_true_iff.mp hspec.1
-  have h2 := Bool.and_eq_true_iff.mp h1.1
-  exact ⟨h2.2, h1.2, hspec.2⟩
+  cases hallow : spend.allowsManaType t with
+  | false => simp [hallow] at ht
+  | true =>
+    simp only [hallow, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ht
+    rw [Option.map_eq_some_iff] at ht
+    rcases ht with ⟨⟨us, u'⟩, herase, hEq⟩
+    cases hEq
+    have hspec := eraseFirst?_spec p.units _ us u' herase
+    have h1 := Bool.and_eq_true_iff.mp hspec.1
+    have h2 := Bool.and_eq_true_iff.mp h1.1
+    exact ⟨(eq_of_beq h2.1) ▸ hallow, h2.2, h1.2, hspec.2⟩
 
 theorem spendOneWhereUnit?_sound (p : ManaPool) (extra : ManaUnit → Bool) (spend : ManaSpend)
     (p' : ManaPool) (u : ManaUnit)
@@ -395,25 +417,25 @@ theorem spendOneWhereUnit?_sound (p : ManaPool) (extra : ManaUnit → Bool) (spe
   unfold spendOneWhereUnit? at h
   dsimp only at h
   rcases option_orElse_eq_some h with h0 | hrest
-  · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h0 with ⟨he, hp, htot⟩
-    exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inl hp), htot⟩
+  · rcases spendOneWhereUnit?_takeFirst_sound p spend _ extra _ p' u h0 with ⟨ha, he, hp, htot⟩
+    exact ⟨he, tierPred_imp_spendPriorityTier u spend ha (Or.inl hp), htot⟩
   · rcases option_orElse_eq_some hrest with h1 | hrest
-    · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h1 with ⟨he, hp, htot⟩
-      exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inl hp)), htot⟩
+    · rcases spendOneWhereUnit?_takeFirst_sound p spend _ extra _ p' u h1 with ⟨ha, he, hp, htot⟩
+      exact ⟨he, tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inl hp)), htot⟩
     · rcases option_orElse_eq_some hrest with h2 | hrest
-      · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h2 with ⟨he, hp, htot⟩
-        exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inl hp))), htot⟩
+      · rcases spendOneWhereUnit?_takeFirst_sound p spend _ extra _ p' u h2 with ⟨ha, he, hp, htot⟩
+        exact ⟨he, tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inl hp))), htot⟩
       · rcases option_orElse_eq_some hrest with h3 | hrest
-        · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h3 with ⟨he, hp, htot⟩
-          exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
+        · rcases spendOneWhereUnit?_takeFirst_sound p spend _ extra _ p' u h3 with ⟨ha, he, hp, htot⟩
+          exact ⟨he, tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inl hp)))), htot⟩
         · rcases option_orElse_eq_some hrest with h4 | hrest
-          · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h4 with ⟨he, hp, htot⟩
-            exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
+          · rcases spendOneWhereUnit?_takeFirst_sound p spend _ extra _ p' u h4 with ⟨ha, he, hp, htot⟩
+            exact ⟨he, tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp))))), htot⟩
           · rcases option_orElse_eq_some hrest with h5 | h6
-            · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h5 with ⟨he, hp, htot⟩
-              exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
-            · rcases spendOneWhereUnit?_takeFirst_sound p _ extra _ p' u h6 with ⟨he, hp, htot⟩
-              exact ⟨he, tierPred_imp_spendPriorityTier u spend (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
+            · rcases spendOneWhereUnit?_takeFirst_sound p spend _ extra _ p' u h5 with ⟨ha, he, hp, htot⟩
+              exact ⟨he, tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl hp)))))), htot⟩
+            · rcases spendOneWhereUnit?_takeFirst_sound p spend _ extra _ p' u h6 with ⟨ha, he, hp, htot⟩
+              exact ⟨he, tierPred_imp_spendPriorityTier u spend ha (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hp)))))), htot⟩
 
 private theorem all_push_usable {units : Array ManaUnit} {u : ManaUnit} {spend : ManaSpend}
     (hprev : ∀ v ∈ units, (v.spendPriorityTier spend).isSome = true)

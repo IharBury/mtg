@@ -1203,6 +1203,11 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     else if pf == .you then s!"spells you've cast{suf}"
     else if pf == .opponent then s!"spells your opponents cast{suf}"
     else s!"spells {printPlayerFilter { ctx with capitalize := false } pf} cast{suf}"
+  | .sacrificedThisTurn pf =>
+    if pf == .any then "permanents sacrificed this turn"
+    else if pf == .you then "permanents you've sacrificed this turn"
+    else if pf == .opponent then "permanents your opponents sacrificed this turn"
+    else s!"permanents {printPlayerFilter { ctx with capitalize := false } pf} sacrificed this turn"
   | .inZones zs pred =>
     if zs == .exile && (match pred with | .sameAs (.stepVar _) => true | _ => false) then
       "those cards that are still exiled"

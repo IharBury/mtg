@@ -477,6 +477,10 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   let riderText (rs : Array SpellRiderSpec) : String :=
     String.join (rs.toList.map SpellRiderSpec.toClause)
   match r with
+  | .onlyForSpells .isMonocoloredOfChosenColor rs =>
+    s!"Spend this mana only to cast monocolored spells of the chosen color{riderText rs}."
+  | .onlyForSpells (.isMonocoloredOfColor c) rs =>
+    s!"Spend this mana only to cast monocolored {c.englishName} spells{riderText rs}."
   | .onlyForSpells .isCommander rs =>
     s!"Spend this mana only to cast your commander{riderText rs}."
   | .onlyForSpells .notOwnedByCaster rs =>

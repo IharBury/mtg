@@ -37,6 +37,8 @@ inductive EnterMod where
   | onlyTreasureArtifact
   | typeMod (mod : TypeSetMod)
   | craftedWith (ids : Array ObjectId)
+  | onlyEnchantCreatures
+  | enchantRestriction (slot : TargetSlot)
 deriving Inhabited, BEq
 
 /-- Permanent status (CR 110.5) and designations (CR 400.7 / 701.54b). -/

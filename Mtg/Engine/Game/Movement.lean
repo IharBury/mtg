@@ -177,6 +177,9 @@ private def installArrivalEffects (g : Game) (newId : ObjectId)
           tm.removeTypes tm.removeSubtypes tm.removeSupertypes
           tm.removeAllCreatureTypes tm.removeAllLandTypes
       g' := addEff g' (.layered (.objects #[newId]) typeLayer .indefinite) baseCause
+    | .enchantRestriction slot =>
+      g' := addEff g' (.layered (.objects #[newId])
+        (.abilities { enchantRestrictionOverride? := some slot } .none) .indefinite) baseCause
     | _ => pure ()
   return g'
 
@@ -1226,6 +1229,7 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
         (originStackId? := if old.zone == .stack && verb != some .counter then some old.id else none)
         (coEnteringIds := if coEnteringIds.contains old.id then coEnteringIds else coEnteringIds.push old.id)
         (resumeState? := etbResume?)
+        (onlyEnchantCreatures := enterMods.contains .onlyEnchantCreatures)
     let postImpendingNotCreature :=
       preImpendingNotCreature && ((!quietMove && etb.choice?.isSome) || etb.entersWith.count .time > 0)
     let finalFresh :=

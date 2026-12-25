@@ -382,7 +382,7 @@ def applyEnterMod (g : Game) (controller : PlayerId) (id : ObjectId)
     match mod with
     | .loseAllAbilities | .keywords _ | .additionalSubtype _ | .attacking
     | .manifest | .cloak | .assimilate | .onlyTreasureArtifact | .faceDown | .faceDownForest | .faceDownCyberman
-    | .typeMod _ | .craftedWith _ => g
+    | .typeMod _ | .craftedWith _ | .onlyEnchantCreatures | .enchantRestriction _ => g
     | .counter .finality _ _ =>
       g.logMsg s!"{g.name o} gets a finality counter"
     | .counter .plusOnePlusOne _ true =>

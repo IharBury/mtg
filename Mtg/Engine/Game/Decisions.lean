@@ -1182,7 +1182,7 @@ RNG seeded from `seed` (defaulting to `1`). -/
 def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
   (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2
 
-@[noinline] private def resolveReplacementChoiceId (g : Game)
+@[noinline] def resolveReplacementChoiceId (g : Game)
     (choices : Array ReplacementId) (id : ReplacementId) : Except String ReplacementId := do
   let validOpenPrompt : Bool ←
     match id.kind with
@@ -1313,7 +1313,7 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
         | none => true
       | _, _ => true
 
-@[noinline] private def applyReplacementChoiceCost (g : Game) (chooser : PlayerId)
+@[noinline] def applyReplacementChoiceCost (g : Game) (chooser : PlayerId)
     (choices : Array ReplacementId) (effectiveId : ReplacementId) : Except String Game := do
   match effectiveId.kind with
   | .entersUntappedPayLife n =>
@@ -1407,7 +1407,7 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
       throw s!"{g.playerName chooser} cannot return that permanent to its owner's hand"
   | _ => pure g
 
-@[noinline] private def logReplacementChoiceSelection (g : Game) (chooser : PlayerId)
+@[noinline] def logReplacementChoiceSelection (g : Game) (chooser : PlayerId)
     (effectiveId : ReplacementId) : Game :=
   match effectiveId.kind with
   | .asEntersChooseColor col =>

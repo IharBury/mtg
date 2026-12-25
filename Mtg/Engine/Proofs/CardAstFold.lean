@@ -662,7 +662,7 @@ theorem foldCostTargetSpec_rel {α : Type} {f : AstFold α} {R : α → α → P
   | thisSpell | thisDisguise => exact h.expr.refl acc
   | spells caster pred _ _ _ _ _ _ _ =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc caster) (ExprFold.foldObjectPred_rel h.expr _ pred)
-  | abilities act tag? sc tgt? _ _ =>
+  | abilities act tag? sc tgt? _ _ _ =>
     have h1 := h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc act)
       (f.expr.foldOption_rel R h.expr.refl _ (foldActivationMechanicTag_rel h) _ tag?)
     have h2 := step_sc h h1 (ExprFold.foldObjectFilter_rel h.expr _ sc)
@@ -1661,7 +1661,7 @@ theorem foldActivatedAbility_rel {α : Type} {f : AstFold α} {R : α → α →
   split
   · exact h.expr.refl acc
   · match ab with
-    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _⟩ =>
+    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _, _⟩ =>
       have h1 := step_sc h (foldCostSpec_rel h acc cost) (foldEffect_rel h _ effect)
       have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ condition?)
       have h3 := h.expr.trans _ _ _ h2 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldActivationCostReduction_rel h) _ costReductions)

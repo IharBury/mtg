@@ -65,6 +65,7 @@ import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarth
 import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
 import Mtg.Engine.Catalog.DoctorWho
 import Mtg.Engine.Catalog.WildsOfEldraine
+import Mtg.Engine.Catalog.WildsOfEldraineCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2112,7 +2113,31 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (virtueOfKnowledge, "Virtue of Knowledge"),
   (virtueOfStrength, "Virtue of Strength"),
   (willScionOfPeace, "Will, Scion of Peace"),
-  (yennaRedtoothRegent, "Yenna, Redtooth Regent")
+  (yennaRedtoothRegent, "Yenna, Redtooth Regent"),
+  (alelaCunningConqueror, "Alela, Cunning Conqueror"),
+  (archmageOfEchoes, "Archmage of Echoes"),
+  (auraGnarlid, "Aura Gnarlid"),
+  (blightwingBandit, "Blightwing Bandit"),
+  (brenardGingerSculptor, "Brenard, Ginger Sculptor"),
+  (carefulCultivation, "Careful Cultivation"),
+  (courtOfArdenvale, "Court of Ardenvale"),
+  (courtOfEmbereth, "Court of Embereth"),
+  (courtOfGarenbrig, "Court of Garenbrig"),
+  (courtOfLocthwain, "Court of Locthwain"),
+  (courtOfVantress, "Court of Vantress"),
+  (ellivereOfTheWildCourt, "Ellivere of the Wild Court"),
+  (gylwainCastingDirector, "Gylwain, Casting Director"),
+  (haloForager, "Halo Forager"),
+  (indomitableMight, "Indomitable Might"),
+  (korvoldGleefulGlutton, "Korvold, Gleeful Glutton"),
+  (liberatedLivestock, "Liberated Livestock"),
+  (retether, "Retether"),
+  (shadowPuppeteers, "Shadow Puppeteers"),
+  (tegwyllDukeOfSplendor, "Tegwyll, Duke of Splendor"),
+  (tegwyllsScouring, "Tegwyll's Scouring"),
+  (throneOfEldraine, "Throne of Eldraine"),
+  (timberPaladin, "Timber Paladin"),
+  (titheTaker, "Tithe Taker")
 ].all (fun (c, n) => spotOk c n)
 
 #guard
@@ -2189,6 +2214,22 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := sharaeOfNumbingDepths; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := solitarySanctuary; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := talionTheKindlyLord; c.hasSimpleKeyword .flying && !c.staticAbilities.isEmpty && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
-  (let c := yennaRedtoothRegent; c.activatedAbilities.size == 1 && c.modellingError?.isNone)
+  (let c := yennaRedtoothRegent; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := alelaCunningConqueror; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := archmageOfEchoes; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := blightwingBandit; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .deathtouch && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := carefulCultivation; c.isAura && c.staticAbilities.size == 2 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := courtOfArdenvale; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := courtOfVantress; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := ellivereOfTheWildCourt; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := haloForager; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := indomitableMight; c.isAura && c.hasSimpleKeyword .flash && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := korvoldGleefulGlutton; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := liberatedLivestock; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := retether; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := tegwyllsScouring; c.isSorcery && c.staticAbilities.size == 1 && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := throneOfEldraine; c.staticAbilities.size == 1 && c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := timberPaladin; c.staticAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := titheTaker; c.staticAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -654,6 +654,7 @@ inductive CostTargetSpec where
       (targetPred? : Option ObjectPred := none)
       (nthEachTurn? : Option Nat := none)
       (duringYourTurnOnly : Bool := false)
+      (excludeMana : Bool := false)
   /-- Unlock costs paid by `who` to unlock locked doors of Rooms (CR 709.5e, e.g. Inquisitive Glimmer). -/
   | unlockDoors (who : PlayerFilter := .you)
   /-- CR 702.170e: Special-action plot costs paid by `who` to plot cards from their hand (e.g. Doc Aurlock). -/
@@ -830,6 +831,8 @@ inductive PredefinedToken where
   | royalRole
   /-- CR 111.10n: Colorless Sorcerer Role enchantment Aura token ("Enchant creature; +1/+1 and attack scry 1"). -/
   | sorcererRole
+  /-- CR 111.10p: Colorless Virtuous Role enchantment Aura token ("Enchant creature; Enchanted creature gets +1/+1 for each enchantment you control."). -/
+  | virtuousRole
   /-- CR 111.10q: Colorless Wicked Role enchantment Aura token ("Enchant creature; +1/+1; LTB to GY each opponent loses 1 life"). -/
   | wickedRole
   /-- CR 111.10r: Colorless Young Hero Role enchantment Aura token ("Enchant creature; attack trigger if toughness ≤ 3 put +1/+1 counter"). -/
@@ -1149,6 +1152,8 @@ structure MoveMods where
   /-- CR 702.167a Craft return: returns the self card exiled by this Craft activation transformed
   and records the exiled craft materials on the returned permanent (`status.craftedWith`). -/
   craftReturn : Bool := false
+  /-- Returning Auras may only legally enchant creatures (CR 303.4f, e.g. Retether). -/
+  onlyEnchantCreatures : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/

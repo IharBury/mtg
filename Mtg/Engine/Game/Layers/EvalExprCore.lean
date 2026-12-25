@@ -3087,6 +3087,25 @@ def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 | _ => pure ()
             return acc
           dedupViews raw
+      | .sacrificedThisTurn pf =>
+        let ps := evalPlayerFilterFuel ops g env pf fuel
+        if ps.isEmpty then #[]
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let hi' := min hi st.events.size
+          let raw : Array ObjectView := Id.run do
+            let mut acc : Array ObjectView := #[]
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                match e.change with
+                | .rules (.zone (.moved before _ .battlefield _ .sacrifice actor? _ _ false)) =>
+                  let sacBy := actor?.orElse (fun _ => before.controller) |>.getD before.owner
+                  if ps.contains sacBy then
+                    acc := acc.push (.lki before)
+                | _ => pure ()
+            return acc
+          dedupViews raw
       | .filter inner pred =>
         let xs := evalObjectsFuel ops g env inner fuel
         if xs.isEmpty then #[]

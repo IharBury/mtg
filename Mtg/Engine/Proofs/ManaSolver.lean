@@ -73,6 +73,12 @@ private theorem manaObjectPred_beq_eq : ∀ {a b : ManaObjectPred}, (a == b) = t
   | isCommander => intro b h; cases b <;> first | rfl | exact nomatch h
   | isColorless => intro b h; cases b <;> first | rfl | exact nomatch h
   | isMulticolored => intro b h; cases b <;> first | rfl | exact nomatch h
+  | isMonocoloredOfColor c1 =>
+    intro b h; cases b with
+    | isMonocoloredOfColor c2 =>
+      exact congrArg ManaObjectPred.isMonocoloredOfColor (eq_of_beq (show (c1 == c2) = true from h))
+    | _ => exact nomatch h
+  | isMonocoloredOfChosenColor => intro b h; cases b <;> first | rfl | exact nomatch h
   | manaValueAtLeast n1 =>
     intro b h; cases b with
     | manaValueAtLeast n2 =>
@@ -117,6 +123,8 @@ private theorem manaObjectPred_beq_refl : ∀ (a : ManaObjectPred), (a == a) = t
   | .isCommander => rfl
   | .isColorless => rfl
   | .isMulticolored => rfl
+  | .isMonocoloredOfColor c => by cases c <;> rfl
+  | .isMonocoloredOfChosenColor => rfl
   | .manaValueAtLeast n => beq_self_eq_true n
   | .manaValueAtMost n => beq_self_eq_true n
   | .hasXInManaCost => rfl

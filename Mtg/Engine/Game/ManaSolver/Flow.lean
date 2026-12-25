@@ -19,7 +19,7 @@ namespace Game
 def TapManaChoice.spendableVec (ch : TapManaChoice) (spend : ManaSpend) : ManaVec :=
   let v0 :=
     if ch.restriction.all (·.allows spend) then
-      addManaTypesToVec ch.baseAdded 0 manaVecZero manaVecZero_valid
+      addManaTypesToVec (ch.baseAdded.filter spend.allowsManaType) 0 manaVecZero manaVecZero_valid
     else manaVecZero
   have hv0 : v0.Valid := by
     dsimp only [v0]
@@ -978,6 +978,7 @@ def canPaySpellCostFromSources (g : Game) (p : PlayerId) (spellObj : GameObject)
         manaValue := g.objectManaValue spellObj
         spellIsColorless := (g.colors spellObj).isColorless
         spellIsMulticolored := (g.colors spellObj).count ≥ 2
+        spellColors := g.colors spellObj
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords spellObj)
         spellNotOwnedByCaster := spellObj.owner != p
         hasXInManaCost := hasX
@@ -1019,7 +1020,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
     g.withSpendAsAnyColor p
       (if isTurnFaceUp then { ManaSpend.forTurnFaceUp with turnFaceUpIsCreature := g.isCreature o }
        else
-         let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)
+         let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless) (onlyManaColor? := if ab.spendOnlyChosenColor then some o.status.chosenColor else none)
          { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX })
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=

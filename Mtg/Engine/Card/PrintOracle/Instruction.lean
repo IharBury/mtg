@@ -4973,6 +4973,17 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         if zsRet == .battlefield && mRet == {} && mTok == {} && v == v1 && vOpp == vOpp1 && sub == .faerie then
           some "return all creatures to their owners' hands. For each opponent who controlled a creature returned this way, you create two 1/1 blue Faerie creature tokens with flying and \"This token can block only creatures with flying.\""
         else none
+      | .create (.multiTokens .you #[.const 1, .const 1, .const 1] #[.custom { subtypes := #[sCat], .. }, .custom { subtypes := #[sBird], .. }, .custom { subtypes := #[sOx], .. }] mCreate),
+        .forEach (.eachObject (.stepObjects v1)) vEach
+          (.optional .you none
+            (.moveZone (.inZones zsAura _) (.battlefield .controller) .put
+              { attachTo? := some (.stepObjects vEach1), choice? := some { count := .exact (.const 1), .. }, .. })
+            .noop) =>
+        if v == v1 && vEach == vEach1 && mCreate == {} &&
+            sCat == .cat && sBird == .bird && sOx == .ox &&
+            zsAura == { zones := #[.hand, .graveyard], owner := .ofPlayer .you } then
+          some "create a 1/1 white Cat creature token with lifelink, a 1/1 white Bird creature token with flying, and a 2/4 white Ox creature token. For each of those tokens, you may put an Aura card from your hand and/or graveyard onto the battlefield attached to it"
+        else none
       | _, _ => none
     match revealChooseMove? with
     | some s => applyCap ctx s
@@ -4983,7 +4994,16 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       let joined := if a.isEmpty then b else if b.isEmpty then a else s!"{a}. {capitalizeAscii b}"
       applyCap ctx joined
   | .ifCond cond t e =>
-    printIfCondCore h recPrint ctx targets cond t e anaphor0
+    match cond, t, e with
+    | .exists (.target tIdx),
+      .ifCond (.playerPred .you .isMonarch)
+        (.optional .you none (.create (.tokens .you (.const 1) (.copyOf (.target tIdx1) #[]) mTok)) .noop)
+        (.optional .you none (.installEffect (.applyContinuous .indefinite .this (.becomeCopyOf (.target tIdx2) #[.keepSelfAbility]))) .noop),
+      .noop =>
+      if tIdx == tIdx1 && tIdx == tIdx2 && mTok == {} then
+        applyCap ctx "choose up to one other target enchantment or artifact. If you're the monarch, you may create a token that's a copy of it. If you're not the monarch, you may have this enchantment become a copy of it, except it has this ability"
+      else printIfCondCore h recPrint ctx targets cond t e anaphor0
+    | _, _, _ => printIfCondCore h recPrint ctx targets cond t e anaphor0
   | .optional who cost? onYes onNo maxTimes =>
     printOptionalCore h recPrint ctx targets who cost? onYes onNo maxTimes anaphor0
   | .unlessPays payer cost ifUnpaid =>

@@ -203,7 +203,13 @@ def parseSpellClause? (raw : String) : Option ManaObjectPred :=
     some .hasChosenSubtype
   else
   let base? : Option ManaObjectPred :=
-    if sl.low == "a spell with devoid" || sl.low == "spells with devoid" ||
+    if sl.low == "monocolored spells of that color" || sl.low == "a monocolored spell of that color" ||
+        sl.low == "monocolored spells of the chosen color" || sl.low == "a monocolored spell of the chosen color" then
+      some .isMonocoloredOfChosenColor
+    else if let some mcRest := (sl.dropPrefixLow? "monocolored ").orElse (fun _ => sl.dropPrefixLow? "a monocolored ") then
+      let colWord := ((LowerSlice.of mcRest).dropSuffixLow? " spells").orElse fun _ => (LowerSlice.of mcRest).dropSuffixLow? " spell"
+      colWord.bind fun cw => (parseColorWord? cw).map ManaObjectPred.isMonocoloredOfColor
+    else if sl.low == "a spell with devoid" || sl.low == "spells with devoid" ||
         sl.low == "a spell that has devoid" || sl.low == "spells that have devoid" then
       some .hasDevoid
     else if sl.low == "your commander" || sl.low == "a commander" || sl.low == "a commander spell" ||

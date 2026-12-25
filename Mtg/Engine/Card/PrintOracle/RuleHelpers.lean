@@ -1844,6 +1844,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .mayAssignDamageAsUnblocked sc =>
     if sc == StaticAbility.scopeSelf then
       fin "you may have this creature assign its combat damage as though it weren't blocked"
+    else if sc == StaticAbility.scopeEnchantedCreature then
+      fin "enchanted creature's controller may have it assign its combat damage as though it weren't blocked"
     else
       let noun := toOracleStr sc { ctx with plural := false, capitalize := false }
       fin s!"for each {noun}, you may have that creature assign its combat damage as though it weren't blocked"
@@ -2212,11 +2214,12 @@ def activationTagWord : ActivationMechanicTag → String
         | none => ""
       let onceS := if once then " (once)" else ""
       s!"{pref}{pSp}{nounW} {whoS} cast{fzS}{turnS}{colorThatSfx}{chosenTypeSfx}{nthS}{nfS}{onceS}"
-    | .abilities _ tag? sc _ nth dyt =>
+    | .abilities _ tag? sc _ nth dyt exMana =>
       let tS := match tag? with | some t => activationTagWord t | none => "activated"
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       let dytS := if dyt then " during your turn" else ""
-      s!"{tS} abilities of {toOracleStr sc { ctx with capitalize := false }}{nthS}{dytS}"
+      let exS := if exMana then " unless they're mana abilities" else ""
+      s!"{tS} abilities of {toOracleStr sc { ctx with capitalize := false }}{nthS}{dytS}{exS}"
     | .unlockDoors who =>
       if who == PlayerFilter.you then "unlock costs you pay"
       else s!"unlock costs {toOracleStr who { ctx with capitalize := false }} pays"
@@ -2759,7 +2762,25 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
 
 @[noinline] private def renderAbilitiesCostMod (ctx : PrintCtx) (cond? : Option Condition)
     (activator : PlayerFilter) (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (tgt? : Option ObjectPred)
-    (nth? : Option Nat) (dyt : Bool) (mod : CostModification) : String :=
+    (nth? : Option Nat) (dyt : Bool) (excludeMana : Bool) (mod : CostModification) : String :=
+  if tag?.isNone && tgt?.isNone && nth?.isNone && !dyt &&
+      sc == { zones := .allZones, pred := .anyObject } &&
+      (activator == .opponent || activator == .you || activator == .any) then
+    let whoS := match activator with
+      | .you => "you"
+      | .opponent => "your opponents"
+      | _ => "players"
+    let exS := if excludeMana then " unless they're mana abilities" else ""
+    let tail := match mod with
+      | .increaseGeneric (.const n) => s!"cost \{{n.toNat}} more to activate{exS}."
+      | .reduceGeneric (.const n) => s!"cost \{{n.toNat}} less to activate{exS}."
+      | .increaseGeneric v => s!"cost \{X} more to activate{exS}, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .reduceGeneric v => s!"cost \{X} less to activate{exS}, where X is {toOracleStr v { ctx with capitalize := false }}."
+      | .reduceMana m _ => s!"cost {m} less to activate{exS}."
+      | .increaseLife v => s!"cost an additional {toOracleStr v { ctx with capitalize := false }} life to activate{exS}."
+      | _ => s!"cost \{1} more to activate{exS}."
+    wrapCostModCond ctx cond? s!"Abilities {whoS} activate {tail}"
+  else
   match tag?, tgt?, nth?, dyt, mod with
   | none, some tgtP, none, false, _ =>
     if sc == { zones := .allZones, pred := .anyObject } && (activator == .opponent || activator == .you) then
@@ -2863,8 +2884,8 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
   | .thisSpell => renderThisSpellCostMod ctx cond? mod
   | .spells caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? =>
     renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? mod
-  | .abilities activator tag? sc tgt? nth? dyt =>
-    renderAbilitiesCostMod ctx cond? activator tag? sc tgt? nth? dyt mod
+  | .abilities activator tag? sc tgt? nth? dyt exMana =>
+    renderAbilitiesCostMod ctx cond? activator tag? sc tgt? nth? dyt exMana mod
   | .unlockDoors who =>
     let whoS := if who == PlayerFilter.you then "you pay" else s!"{toOracleStr who { ctx with capitalize := false }} pays"
     let tail := match mod with

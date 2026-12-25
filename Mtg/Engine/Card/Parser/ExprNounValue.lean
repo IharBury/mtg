@@ -902,6 +902,12 @@ partial def parseObjectExpr? (raw : String) : Option ObjectExpr :=
     some (.spellsCastThisTurn .you)
   else if sl.low == "spells you've cast before it this turn" || sl.low == "spells you cast before it this turn" then
     some (.spellsCastThisTurn .you true)
+  else if sl.low == "permanents sacrificed this turn" then
+    some (.sacrificedThisTurn .any)
+  else if sl.low == "permanents you've sacrificed this turn" || sl.low == "permanents you sacrificed this turn" then
+    some (.sacrificedThisTurn .you)
+  else if sl.low == "permanents your opponents have sacrificed this turn" || sl.low == "permanents your opponents sacrificed this turn" then
+    some (.sacrificedThisTurn .opponent)
   else if let some pre := ((sl.dropSuffixLow? " spells you've cast before it this turn").orElse
       (fun _ => sl.dropSuffixLow? " spells you cast before it this turn")).filter
         (fun p => !(lower p).endsWith " and") then

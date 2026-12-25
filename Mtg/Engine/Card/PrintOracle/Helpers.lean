@@ -661,6 +661,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ [drS]
   if let some gp := mods.grantPlayPerm? then
     parts := parts ++ [s!". {capitalizeAscii (printGrantPlayPerm ctx targets "those cards" gp anaphor0)}"]
+  if mods.onlyEnchantCreatures then
+    parts := parts ++ [". Only creatures can be enchanted this way"]
   if mods.shuffleAfter then
     parts := parts ++ [", then shuffle"]
   if mods.shuffleTransformed then
@@ -1097,7 +1099,10 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         | some { chooser := .controller, count := .exact (.const 1), atRandom := true, .. }, .linkedExile src =>
           s!"choose a card at random exiled with {printObjRef ctx targets src anaphor0} and put that card {destS}{sfx}"
         | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
-        | none, _ => s!"return {subj} {destS}{sfx}"
+        | none, _ =>
+          if mods.onlyEnchantCreatures && under == .controller then
+            s!"return each Aura card from your graveyard to the battlefield{sfx}"
+          else s!"return {subj} {destS}{sfx}"
   | .library whose pos opt =>
     let destS := printDestZone ctx targets (.library whose pos opt)
     match mods.choice?, objs with

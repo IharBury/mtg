@@ -609,11 +609,13 @@ def unrestricted (p : ManaPool) (t : ManaType) : Nat :=
 
 /-- Amount of this type that may be spent in `spend` context (CR 106.6). -/
 def usable (p : ManaPool) (t : ManaType) (spend : ManaSpend := {}) : Nat :=
-  p.countWhere fun u =>
-    u.mana == t &&
-      match u.restriction with
-      | none => true
-      | some r => r.allows spend
+  if !spend.allowsManaType t then 0
+  else
+    p.countWhere fun u =>
+      u.mana == t &&
+        match u.restriction with
+        | none => true
+        | some r => r.allows spend
 
 /-- Add one `ManaUnit` to `p` (CR 106.4 / 106.6). -/
 def addUnit (p : ManaPool) (u : ManaUnit) : ManaPool :=
@@ -660,15 +662,17 @@ def add (p : ManaPool) (t : ManaType) (n : Nat := 1)
 restrictions and unrestricted mana (CR 106.6). -/
 def spendOneUnit? (p : ManaPool) (t : ManaType) (spend : ManaSpend := {}) :
     Option (ManaPool × ManaUnit) :=
-  let take (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
-    (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
-  (take fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
-    <|> (take fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
-    <|> (take fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
-    <|> (take fun u => u.restriction.isNone && (spend.spell || u.riders.contains .copySpellOrAbility) && !u.riders.isEmpty)
-    <|> (take fun u => u.restriction.isNone && u.fromTreasure)
-    <|> (take fun u => u.restriction.isNone && u.riders.isEmpty)
-    <|> (take fun u => u.restriction.isNone)
+  if !spend.allowsManaType t then none
+  else
+    let take (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
+      (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
+    (take fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
+      <|> (take fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
+      <|> (take fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
+      <|> (take fun u => u.restriction.isNone && (spend.spell || u.riders.contains .copySpellOrAbility) && !u.riders.isEmpty)
+      <|> (take fun u => u.restriction.isNone && u.fromTreasure)
+      <|> (take fun u => u.restriction.isNone && u.riders.isEmpty)
+      <|> (take fun u => u.restriction.isNone)
 
 /-- Try to spend one mana of the given type (CR 106.6). -/
 def spendOne? (p : ManaPool) (t : ManaType) (spend : ManaSpend := {}) : Option ManaPool :=
@@ -685,7 +689,8 @@ def spendAnyUnit? (p : ManaPool) (spend : ManaSpend := {}) :
   let order : List ManaType := [.colorless] ++ colored
   let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
     order.findSome? fun t =>
-      (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
+      if !spend.allowsManaType t then none
+      else (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
   (takeFirst fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
     <|> (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
@@ -703,7 +708,8 @@ def spendOneWhereUnit? (p : ManaPool) (extra : ManaUnit → Bool) (spend : ManaS
   let order : List ManaType := [.colorless] ++ colored
   let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
     order.findSome? fun t =>
-      (eraseFirst? p.units (fun u => u.mana == t && extra u && pred u)).map fun (us, u) => ({ units := us }, u)
+      if !spend.allowsManaType t then none
+      else (eraseFirst? p.units (fun u => u.mana == t && extra u && pred u)).map fun (us, u) => ({ units := us }, u)
   (takeFirst fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
     <|> (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
@@ -719,7 +725,8 @@ def spendOneOfColors? (p : ManaPool) (cs : ColorSet) (spend : ManaSpend := {}) :
     ([Color.white, .blue, .black, .red, .green].filter cs.contains).map ManaType.colored
   let takeFirst (pred : ManaUnit → Bool) : Option (ManaPool × ManaUnit) :=
     order.findSome? fun t =>
-      (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
+      if !spend.allowsManaType t then none
+      else (eraseFirst? p.units (fun u => u.mana == t && pred u)).map fun (us, u) => ({ units := us }, u)
   (takeFirst fun u => u.restriction == some .cantPayGeneric && !spend.forGeneric)
     <|> (takeFirst fun u => match u.restriction with | some r => r.isNarrow && r.allows spend | none => false)
     <|> (takeFirst fun u => match u.restriction with | some r => !r.isNarrow && r.allows spend | none => false)
@@ -803,7 +810,8 @@ def groupFlexibleSymbols (cost : ManaCost) :
 lower tier number is spent first: narrow positive restriction, broad negative
 restriction, spell rider, treasure, plain, non-spell rider). -/
 def _root_.Mtg.Engine.ManaUnit.spendPriorityTier (u : ManaUnit) (spend : ManaSpend) : Option Nat :=
-  match u.restriction with
+  if !spend.allowsManaType u.mana then none
+  else match u.restriction with
   | some r =>
     if !r.allows spend then none
     else if r.isNarrow then some 0

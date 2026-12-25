@@ -645,6 +645,18 @@ def predefinedTokenPrinted : PredefinedToken → CardDef
         effect := { body := .life (.lose .opponents (.const 1)) }
       }]
     }
+  | .virtuousRole => {
+      name := "Virtuous"
+      types := #[.enchantment]
+      subtypes := #[.aura, .role]
+      isToken := true
+      staticAbilities := #[
+        .enchantRestriction { domain := .object .battlefield (.hasType .creature) },
+        .continuous none .enchantedCreature (.modifyPT
+          (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .enchantment, .controlledBy .you])))
+          (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .enchantment, .controlledBy .you]))))
+      ]
+    }
   | .youngHeroRole => {
       name := "Young Hero"
       types := #[.enchantment]
