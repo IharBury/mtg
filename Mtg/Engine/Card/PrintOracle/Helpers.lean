@@ -1132,6 +1132,27 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     s!"return {subj} to the command zone{sfx}"
   | _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
 
+private def formatAllInZones (ctx : PrintCtx) (targets : TargetSpec)
+    (o : ObjectExpr) (anaphor0 : Array Nat) : String :=
+  let pl := printObjRef { ctx with plural := true, capitalize := false } targets o anaphor0
+  if pl.startsWith "all " || pl.startsWith "each " || pl.startsWith "every " ||
+      pl.startsWith "your commander" then
+    pl
+  else
+    s!"all {pl}"
+
+private def printDestroySubject (ctx : PrintCtx) (targets : TargetSpec)
+    (objs : ObjectExpr) (subj : String) (anaphor0 : Array Nat) : String :=
+  match objs with
+  | .inZones .. => formatAllInZones ctx targets objs anaphor0
+  | .union xs =>
+    if xs.size >= 2 && xs.all (fun | .inZones { zones := #[.battlefield], .. } _ => true | _ => false) then
+      String.intercalate " and " (xs.toList.map (formatAllInZones ctx targets · anaphor0))
+    else subj
+  | .diff a@(.inZones ..) b =>
+    s!"{formatAllInZones ctx targets a anaphor0} other than {printObjRef ctx targets b anaphor0}"
+  | _ => subj
+
 def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
     (anaphor0 : Array Nat := #[]) : String :=
@@ -1151,11 +1172,10 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
             if pS.startsWith "with " then s!"creature {pS}"
             else if pS.startsWith "permanent " then s!"creature {(pS.drop 10).copy}"
             else pS
-          let subjPl := printObjRef { ctx with plural := true } targets objs anaphor0
-          let allSubj := if subjPl.startsWith "all " then subjPl else s!"all {subjPl}"
+          let allSubj := formatAllInZones ctx targets objs anaphor0
           s!"for each player, choose {indefinite noun} {noun} that player controls. Then destroy {allSubj} except creatures chosen this way{sfx}"
         else s!"destroy {printMoveChoice ctx targets ch} among {subj}{sfx}"
-      | none => s!"destroy {subj}{sfx}"
+      | none => s!"destroy {printDestroySubject ctx targets objs subj anaphor0}{sfx}"
     | .exile, .exile => printMoveZoneExile ctx targets objs mods subj sfx anaphor0
     | .returnToHand, .hand destOwner => printMoveZoneReturn ctx targets objs destOwner mods subj sfx anaphor0
     | .sacrifice, .graveyard => printMoveZoneSacrifice ctx targets objs mods subj sfx anaphor0

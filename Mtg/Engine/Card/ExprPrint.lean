@@ -752,6 +752,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [s!"non{c.englishName}"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
   | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [s!"non-{s.englishName}"] }
+  | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
+    { acc with thatClauses := acc.thatClauses ++
+        [if ctx.plural then "that aren't of the chosen type" else "that isn't of the chosen type"] }
   | .isKind .outlaw => { acc with preMods := acc.preMods ++ ["non-outlaw"] }
   | .hasType t => { acc with nonTypeMods := acc.nonTypeMods ++ [s!"non{t.oracleWord}"] }
   | .controlledBy { relation := .you, pred := .any } =>

@@ -6547,7 +6547,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
       if s1.contains "gain control of" && s1.contains "until end of turn" &&
           s2.startsWith "untap " &&
           s3.contains "gains haste until end of turn" &&
-          (s4 == "then destroy all other creatures" || s4 == "destroy other creature" || s4 == "destroy another creature") then
+          (s4 == "then destroy all other creatures" || s4 == "destroy all other creatures" || s4 == "destroy other creature" || s4 == "destroy another creature") then
         let (v, ctx1) := ctx.allocVar
         let body : Instruction := .bind v
           (.player (.chooseObjects .you (.inZones .battlefield (.hasType .creature)) (.exact (.const 1)) false true))

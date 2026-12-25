@@ -981,6 +981,54 @@ namespace Mtg.Engine
     noReprPermTag.contains "Ring-bearer" && !noReprPermTag.contains "PermanentDesignationTag" &&
     noReprStep.contains "draw step" && !noReprStep.contains "Step."
 
+-- 5. Mass-destroy `PrintOracle` rendering uses plural `"all <objects>"` for unchosen
+--    zone-filtered sets (and unions/diffs of them), while keeping single-target and
+--    `"your commander"` phrasing singular.
+#guard
+  let allCreatures : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasType .creature))
+  }
+  let allOtherCreatures : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature]))
+  }
+  let allNonland : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.not (.hasType .land)))
+  }
+  let blockingAndBlocked : Effect := {
+    body := Instruction.destroy (.union #[
+      .inZones .battlefield (.all #[.hasType .creature, .combatRole .blocking]),
+      .inZones .battlefield (.all #[.hasType .creature, .combatRole .blocked])
+    ])
+  }
+  let diffStep : Effect := {
+    body := Instruction.destroy (.diff (.inZones .battlefield (.hasType .creature)) (.stepObjects ⟨0⟩))
+  }
+  let yourCommander : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[.isCommander, .ownedBy .you]))
+  }
+  let targetCreature : Effect := {
+    targets := .creature
+    body := Instruction.destroy (.target 0)
+  }
+  let notChosenType : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[.hasType .creature, .not (.hasSubtype .chosenOnSource)]))
+  }
+  let notChosenTypeSing := toOracleStr
+    (ObjectPred.all #[.hasType .creature, .not (.hasSubtype .chosenOnSource)])
+    { plural := false, capitalize := false }
+  allCreatures.toOracle { capitalize := true } == "Destroy all creatures" &&
+    allCreatures.toNotation == "destroy all creatures" &&
+    allOtherCreatures.toOracle { capitalize := true } == "Destroy all other creatures" &&
+    allNonland.toOracle { capitalize := true } == "Destroy all nonland permanents" &&
+    blockingAndBlocked.toOracle { capitalize := true } ==
+      "Destroy all blocking creatures and all blocked creatures" &&
+    diffStep.toOracle { capitalize := true } == "Destroy all creatures other than those cards" &&
+    yourCommander.toOracle { capitalize := true } == "Destroy your commander" &&
+    targetCreature.toOracle { capitalize := true } == "Destroy target creature" &&
+    notChosenType.toOracle { capitalize := true } ==
+      "Destroy all creatures that aren't of the chosen type" &&
+    notChosenTypeSing == "creature that isn't of the chosen type"
+
 end Mtg.Engine
 
 

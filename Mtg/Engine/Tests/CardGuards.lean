@@ -601,7 +601,7 @@ namespace CardDef
 #guard TriggeredAbility.onEnterDestroyOppArtifactsEnchantmentsGainLife ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerDestroyOppArtifactsEnchantmentsGainLife
 #guard TriggeredAbility.toNotation .onEnterDestroyOppArtifactsEnchantmentsGainLife ==
-  "When this permanent enters, destroy artifact or enchantment an opponent controls. You gain life equal to the number of cards moved this way."
+  "When this permanent enters, destroy all artifacts or enchantments an opponent controls. You gain life equal to the number of cards moved this way."
 #guard TriggeredAbility.onEnterOrAttackPlusOneEachOtherGainLife ==
   TriggeredAbility.mkTrigger .enterOrAttack Effect.triggerPlusOneEachOtherGainLife
 #guard TriggeredAbility.toNotation .onEnterOrAttackPlusOneEachOtherGainLife ==
