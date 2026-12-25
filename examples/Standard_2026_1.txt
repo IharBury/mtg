@@ -1,0 +1,426 @@
+--constructed --name Mono_Black_Magic --deck examples/decks/Mono_Black_Magic_Standard.txt --name arnavjoshua --deck examples/decks/arnavjoshua_Standard.txt --multiplayer --norandom --decides arnavjoshua
+first arnavjoshua
+shuffle
+shuffle
+keep
+keep
+pass
+pass
+play 127
+pass
+pass
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 124
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+cast 128
+tap #134 W
+pay
+pass
+pass
+play 129
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 125
+accept
+cast 120
+tap #137 W
+tap #143 W
+pay
+pass
+pass
+pass
+pass
+discard 147
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 130
+cast 131
+tap #134 W
+tap #141 B
+tap #150 W
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 142
+cast 136
+tap #137 W
+tap #143 W
+tap #154 U
+pay
+pass
+pass
+activate 156
+pass
+pass
+discard 158
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+cast 132
+tap #134 W
+tap #141 B
+tap #150 W
+pay
+pass
+pass
+stack 162 152
+pass
+pass
+pass
+pass
+play 133
+pass
+pass
+pass
+pass
+attack 152
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 167
+cast 153
+tap 137 B
+tap 143
+pay
+pass
+pass
+choose 173 175
+choose 175
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 138
+cast 149
+tap 141 150
+pay
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+noblock
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+activate 156
+pass
+pass
+discard 177
+pass
+pass
+pass
+pass
+pass
+pass
+play 126
+cast 122
+gift
+target 148
+tap #137 B
+tap #168 B
+tap #143 W
+tap #154 U
+tap #189 W
+pay
+pass
+pass
+stack 0 1
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+noattack
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+play 160
+cast 165
+tap 141 150
+pay
+pass
+pass
+pass
+pass
+stack 0 1
+pass
+pass
+pass
+pass
+cast 179
+decline
+tap 166 180
+pay
+pass
+pass
+pass
+pass
+stack 0 1
+pass
+pass
+pass
+pass
+cast 191
+tap 200
+pay
+pass
+pass
+pass
+pass
+stack 0 1
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+noblock
+cast 199
+target 152
+tap #134 W
+pay
+pass
+pass
+stack 0 1
+pass
+pass
+pass
+pass
+pass
+pass
+mode 1
+mode 1
+mode 1
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+attack
+pass
+pass
+block 202 192 207 192 212 192
+pass
+pass
+assign 192 202 6 192 207 1 192 212 1
+stack 0 1 2 3
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+activate 145
+tap #137 W
+tap #168 W
+tap #189 W
+tap #143 W
+tap #154 U
+pay
+pass
+pass
+pass
+pass
+activate 156
+pass
+pass
+discard 188
+cast 121
+mana 222 1 B
+mana 223 1 B
+mana 224 1 B
+mana 225 1 B
+mana 226 1 B
+mana 227 1 B
+pay
+pass
+pass
+target 260
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+pass
+concede
