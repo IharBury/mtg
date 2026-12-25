@@ -176,6 +176,7 @@ inductive PostStep where
   | moveIdsInOrderLoop (ids : Array ObjectId) (dest : Zone) (log : String)
       (cause : Option EventCause) (placedCount : Nat := 0)
       (prevMoved : Option (ObjectId × Zone) := none)
+      (extraPlaced : Array (PlayerId × Nat) := #[])
   | millOpponentsOnly (opponents : Array PlayerId) (n : Nat) (cause : Option EventCause)
   | gainLifePlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)
   | drawCardsPlayer (p : PlayerId) (amount : Nat) (cause : Option EventCause := none)

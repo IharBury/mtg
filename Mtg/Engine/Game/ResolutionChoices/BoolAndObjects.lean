@@ -1663,18 +1663,19 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
       if !o.isOnBattlefield || !g.controlledBy o p then
         throw s!"Can't sacrifice {g.name o}"
       return (g.sacrificeToGraveyard o s!"{g.playerName p} sacrifices {g.name o}{logSuffix}").finishResolutionChoice
-  | .extrapolatePick revealer =>
+  | .extrapolatePick _revealer =>
     match ids[0]? with
     | none => return g.finishResolutionChoice
     | some id =>
       let some o := g.findObject? id | throw "no such object"
+      let destOwner := o.owner
       let name := g.name o
-      let (g, _) := g.move id (.hand revealer) none
+      let (g, _) := g.move id (.hand destOwner) none
       let g :=
         if g.sbaPaused then
-          g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
-        else if (g.followMovedToZone? id (· == Zone.hand revealer)).isSome then
-          g.logMsg s!"{g.playerName revealer} puts {name} into their hand"
+          g.chainWork (.finishPostStep (.logPutsIntoHand destOwner id name))
+        else if (g.followMovedToZone? id (· == Zone.hand destOwner)).isSome then
+          g.logMsg s!"{g.playerName destOwner} puts {name} into their hand"
         else g
       return g.finishResolutionChoice
   | .riddlesSplit looked =>

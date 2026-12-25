@@ -1683,7 +1683,7 @@ theorem applyZoneMovedEvent_ingest_library_to_exile (g : Game) (d : PlayerId)
         nextObjectId := max g3.nextObjectId (newId.raw + 1)
         timestamp := max g3.timestamp (g.timestamp + 1) } := by
     unfold g' applyZoneMovedEvent
-    simp only [haid, Option.getD_some, hexist, hpr]
+    simp only [Zone.toOwnerZone_exile, haid, Option.getD_some, hexist, hpr]
     have hnotLp : (((Zone.library d == Zone.battlefield) || (Zone.library d == Zone.stack)) &&
         (Zone.exile != Zone.battlefield) && (Zone.exile != Zone.stack)) = false := rfl
     have hnotToBf : (((Zone.exile == Zone.battlefield) || (Zone.exile == Zone.stack)) &&

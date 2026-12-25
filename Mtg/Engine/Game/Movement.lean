@@ -193,9 +193,9 @@ private def matchesGraveyardCardOrToken (o : GameObject) (includeTokens : Bool) 
     !o.isCopy && o.abilityEffect.isNone && o.triggeredAbility.isNone &&
       (o.zone != .command || !o.printed.types.isEmpty)
 
-/-- Run the CR 616.1 replacement loop for `old` moving from `old.zone` to
-`initialDest` (CR 614.1a / 614.5 / 614.6 / 616.1). -/
-def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
+/-- Internal CR 616.1 replacement loop for `old` moving from `old.zone` to
+an already-CR 400.3-clamped `initialDest` (CR 614.1a / 614.5 / 614.6 / 616.1). -/
+private def replaceZoneMoveCore (g : Game) (old : GameObject) (beforeSnap : EventObject)
     (initialDest : Zone) (verb : Option ZoneVerb := none)
     (actor : Option PlayerId := none)
     (libraryPosition : Option LibraryPosition := none)
@@ -784,6 +784,22 @@ def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
       (applied := applied) (maxSteps := 32)
   return { res.state with applied := res.applied, choice? := res.choice? }
 
+/-- Run the CR 616.1 replacement loop for `old` moving from `old.zone` to
+`initialDest`, enforcing CR 400.3 (`Zone.toOwnerZone old.owner`) both before
+evaluating replacements and on the resulting destination (CR 400.3 / 614.1a /
+614.5 / 614.6 / 616.1). -/
+def replaceZoneMove (g : Game) (old : GameObject) (beforeSnap : EventObject)
+    (initialDest : Zone) (verb : Option ZoneVerb := none)
+    (actor : Option PlayerId := none)
+    (libraryPosition : Option LibraryPosition := none)
+    (preBattlefield : Option (Array GameObject) := none)
+    (applied : Array ReplacementId := #[])
+    (cause : Option EventCause := none)
+    (lkiController? : Option PlayerId := none) : ZoneMoveReplacementResult :=
+  let res := g.replaceZoneMoveCore old beforeSnap (initialDest.toOwnerZone old.owner)
+    verb actor libraryPosition preBattlefield applied cause lkiController?
+  { res with dest := res.dest.toOwnerZone old.owner }
+
 /-- CR 731.3e: When a token merged permanent (`old.printed.isToken == true`) leaves the
 battlefield for a graveyard, replacement effects that apply to a "card" being put into a
 graveyard without including tokens (e.g. *Leyline of the Void*, *Dauthi Voidwalker*,
@@ -797,6 +813,7 @@ private def replaceMergedCardComponent (g board : Game) (old boardOld : GameObje
     (lkiController? : Option PlayerId := none)
     (order : Array ReplacementId := g.replacementOrder) :
     ZoneMoveReplacementResult × Array ReplacementId := Id.run do
+  let compOrigDest := compOrigDest.toOwnerZone comp.owner
   let compCard : CardDef := adjustTokenCardDef false comp.card
   let compObj : GameObject := {
     old with
@@ -924,7 +941,7 @@ private def replaceMergedCardComponent (g board : Game) (old boardOld : GameObje
           | _ => { st with cause := curCause }
         (st', #[], false))
       (applied := #[]) (order := order) (maxSteps := 16)
-  return ({ res.state with applied := res.applied, choice? := res.choice? }, res.remainingOrder)
+  return ({ res.state with dest := res.state.dest.toOwnerZone comp.owner, applied := res.applied, choice? := res.choice? }, res.remainingOrder)
 
 private structure MoveArrivalResult where
   fresh : GameObject
@@ -1782,6 +1799,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if !quietMove && g.sbaPaused then
     let old? := g.findObject? id
+    let dest := match old? with | some old => dest.toOwnerZone old.owner | none => dest
     let fromStackTime :=
       fromStackTime?.getD
         (if dest == .battlefield then (old?.filter (·.zone == .stack)).map (·.status.time) |>.getD 0 else 0)
@@ -1806,6 +1824,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
   if old.printed.isToken && old.zone != .battlefield then
     (g, id)
   else
+  -- CR 400.3: if an object would go to any library, graveyard, or hand other than
+  -- its owner's, it goes to its owner's corresponding zone.
+  let dest := dest.toOwnerZone old.owner
   let (g, (newId, headSource, didMove)) :=
     g.withBatchCoreReturn cause (suppressInteractive := suppressInteractive) fun g =>
       let (board, boardOld) := preBatchBoardFor g old
@@ -1842,7 +1863,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         g.replaceZoneMove old beforeSnap dest (verb := verb) (actor := actor)
           (libraryPosition := libraryPosition) (preBattlefield := preBattlefield)
           (cause := cause) (lkiController? := lkiController?)
-      let dest := moveRep.dest
+      let dest := moveRep.dest.toOwnerZone old.owner
       -- CR 731.3e: When a token merged permanent leaves the battlefield for a graveyard,
       -- card-only graveyard replacements apply individually to each non-token card component
       -- merged underneath it (participating in CR 616.1 choice ordering before recording).
@@ -1861,12 +1882,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
                 if comp.isToken then
                   (accReps.push none, accChoice, accApp, curOrd)
                 else
-                  let baseCompDest : Zone :=
-                    match dest with
-                    | .graveyard _ => .graveyard comp.owner
-                    | .hand _ => .hand comp.owner
-                    | .library _ => .library comp.owner
-                    | z => z
+                  let baseCompDest : Zone := dest.toOwnerZone comp.owner
                   match baseCompDest with
                   | .graveyard _ =>
                     let (cRep, nextOrd) :=
@@ -2157,20 +2173,15 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let g :=
         if old.zone == .battlefield && dest != .battlefield && !old.mergedUnder.isEmpty then
           (old.mergedUnder.foldl (fun (g, idx) comp =>
-            let baseCompDest : Zone :=
-              match dest with
-              | .graveyard _ => .graveyard comp.owner
-              | .hand _ => .hand comp.owner
-              | .library _ => .library comp.owner
-              | z => z
+            let baseCompDest : Zone := dest.toOwnerZone comp.owner
             let compRep? : Option ZoneMoveReplacementResult :=
               match mergedUnderReps[idx]? with
               | some r? => r?
               | none => none
             let compDest : Zone :=
-              match compRep? with
-              | some cRep => cRep.dest
-              | none => baseCompDest
+              (match compRep? with
+               | some cRep => cRep.dest
+               | none => baseCompDest).toOwnerZone comp.owner
             let compExileInstead : Bool :=
               match compRep? with
               | some cRep => cRep.exileInstead
@@ -2587,26 +2598,28 @@ partial def runLinkedExileBatch (g : Game) (ids : Array ObjectId)
           let linkCause := cause.orElse fun _ => g.lastMoveCauseOf? o.id
           let (g', movedDest?) : Game × Option Zone :=
             match o.returnToZone with
-            | some (.hand p) =>
-              if !g.stillInGame p then
+            | some (.hand _) =>
+              let destOwner := o.owner
+              if !g.stillInGame destOwner then
                 (g.logMsg s!"{name} remains in its current zone (CR 800.4a)", none)
               else
-                let (g', _) := g.move o.id (.hand p) none (cause := linkCause)
+                let (g', _) := g.move o.id (.hand destOwner) none (cause := linkCause)
                 let movedDest? :=
-                  if (g'.followMovedToZone? o.id (· == .hand p)).isSome ||
+                  if (g'.followMovedToZone? o.id (· == .hand destOwner)).isSome ||
                       (match g'.pending with | .chooseReplacement .. => true | _ => false) then
-                    some (.hand p)
+                    some (.hand destOwner)
                   else none
                 (g', movedDest?)
-            | some (.graveyard p) =>
-              if !g.stillInGame p then
+            | some (.graveyard _) =>
+              let destOwner := o.owner
+              if !g.stillInGame destOwner then
                 (g.logMsg s!"{name} remains in its current zone (CR 800.4a)", none)
               else
-                let (g', _) := g.move o.id (.graveyard p) none (cause := linkCause)
+                let (g', _) := g.move o.id (.graveyard destOwner) none (cause := linkCause)
                 let movedDest? :=
-                  if (g'.followMovedToZone? o.id (· == .graveyard p)).isSome ||
+                  if (g'.followMovedToZone? o.id (· == .graveyard destOwner)).isSome ||
                       (match g'.pending with | .chooseReplacement .. => true | _ => false) then
-                    some (.graveyard p)
+                    some (.graveyard destOwner)
                   else none
                 (g', movedDest?)
             | _ =>
@@ -3199,8 +3212,11 @@ private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
       (g.logMsg s!"{name} is returned to {g.playerName p}'s hand", true)
     else (g, false)
   | .searchedToHand actor =>
-    if (g.followMovedToZone? fromId (· == .hand actor)).isSome then
-      (g.logMsg s!"{g.playerName actor} reveals {name} and puts it into their hand", true)
+    if (g.followMovedToZone? fromId (· == .hand p)).isSome then
+      let msg :=
+        if p == actor then s!"{g.playerName actor} reveals {name} and puts it into their hand"
+        else s!"{g.playerName actor} reveals {name} and puts it into {g.playerName p}'s hand"
+      (g.logMsg msg, true)
     else (g, false)
   | .chosenToOwnerHand actor =>
     if (g.followMovedToZone? fromId (· == .hand p)).isSome then
@@ -3210,10 +3226,12 @@ private def finishMoveBatchItem (g : Game) (kind : MoveBatchKind)
       (g.logMsg msg, true)
     else (g, false)
   | .publicToHand actor _ playerPutsStyle _ =>
-    if (g.followMovedToZone? fromId (· == .hand actor)).isSome then
+    if (g.followMovedToZone? fromId (· == .hand p)).isSome then
       let msg :=
-        if playerPutsStyle then s!"{g.playerName actor} puts {name} into their hand"
-        else s!"{name} is put into {g.playerName actor}'s hand"
+        if playerPutsStyle then
+          if p == actor then s!"{g.playerName actor} puts {name} into their hand"
+          else s!"{g.playerName actor} puts {name} into {g.playerName p}'s hand"
+        else s!"{name} is put into {g.playerName p}'s hand"
       (g.logMsg msg, true)
     else (g, false)
   | .discard _ logEach =>
@@ -3283,9 +3301,10 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
               if !rem.isEmpty then
                 g := g.chainWork (.moveBatch rem curKind cause none)
               return g
-          | .toLibrary p =>
-            if o.zone != .library p then
-              g := (g.move id (.library p) none (cause := cause)).1
+          | .toLibrary _ =>
+            let destOwner := o.owner
+            if o.zone != .library destOwner then
+              g := (g.move id (.library destOwner) none (cause := cause)).1
               if g.sbaPaused then
                 if !rem.isEmpty then
                   g := g.chainWork (.moveBatch rem curKind cause none)
@@ -3326,12 +3345,13 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
               g := (finishMoveBatchItem g curKind id owner name).1
           | .searchedToHand p =>
             let name := g.name o
+            let destOwner := o.owner
             let revCause := some (cause.getD (g.resolvingOrRuleCause p))
             g := g.record (GameEvent.revealed g.turnNumber p #[id] (cause := revCause))
-            g := (g.move id (.hand p) none (cause := cause)).1
+            g := (g.move id (.hand destOwner) none (cause := cause)).1
             if g.sbaPaused then
-              return g.chainWork (.moveBatch rem curKind cause (some (id, p, name)))
-            g := (finishMoveBatchItem g curKind id p name).1
+              return g.chainWork (.moveBatch rem curKind cause (some (id, destOwner, name)))
+            g := (finishMoveBatchItem g curKind id destOwner name).1
           | .chosenToOwnerHand _ =>
             if isPublicZone o.zone || o.zone == .hand o.owner then
               let owner := o.owner
@@ -3343,12 +3363,13 @@ def runMoveBatch (g : Game) (ids : Array ObjectId) (kind : MoveBatchKind)
           | .publicToHand p _ playerPutsStyle requirePublicZone =>
             if left > 0 && (!requirePublicZone || isPublicZone o.zone) then
               let name := g.name o
+              let destOwner := o.owner
               left := left - 1
               curKind := .publicToHand p left playerPutsStyle requirePublicZone
-              g := (g.move id (.hand p) none (cause := cause)).1
+              g := (g.move id (.hand destOwner) none (cause := cause)).1
               if g.sbaPaused then
-                return g.chainWork (.moveBatch rem curKind cause (some (id, p, name)))
-              g := (finishMoveBatchItem g curKind id p name).1
+                return g.chainWork (.moveBatch rem curKind cause (some (id, destOwner, name)))
+              g := (finishMoveBatchItem g curKind id destOwner name).1
           | .exileFromGraveyard _ | .discard .. => pure ()
     return g
 
