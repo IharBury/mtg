@@ -524,6 +524,9 @@ structure ActivatedAbility where
   /-- True when untapped creatures you control may be tapped to pay `{1}` each of this ability's
   activation mana cost (e.g. Heirloom Epic). -/
   convokeCreatures : Bool := false
+  /-- True when only mana of the color chosen on this source permanent may be spent to activate
+  this ability (CR 106.6, e.g. Throne of Eldraine). -/
+  spendOnlyChosenColor : Bool := false
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/

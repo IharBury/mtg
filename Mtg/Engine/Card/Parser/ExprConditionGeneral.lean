@@ -1324,6 +1324,17 @@ private def generalExactCondMap : Std.HashMap String Condition :=
 
 @[noinline] private def parseGeneralPlayerAndCmpCond? (sl : LowerSlice) : Option Condition := Id.run do
   -- Player shortcuts (`you have N or less life`, `you had N or more cards in your starting deck`, etc.).
+  if let some encRest := (sl.dropPrefixLow? "this creature is enchanted by ").orElse
+      (fun _ => sl.dropPrefixLow? "this permanent is enchanted by ") then
+    if let some boundStr := (dropSuffixCI? encRest " auras").orElse
+        (fun _ => dropSuffixCI? encRest " aura") then
+      let auraCount : ValueExpr := .aggregate .count .one
+        (.inZones .battlefield (.all #[.hasSubtype (.literal .aura), .attachedTo .this]))
+      if let some exactStr := dropPrefixCI? boundStr "exactly " then
+        if let some n := parseNatWord? exactStr then
+          return some (.cmp .eq auraCount (.const (Int.ofNat n)))
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op auraCount v)
   if let some rest := sl.dropPrefixLow? "the ring has tempted you " then
     if let some boundStr := (dropSuffixCI? rest " times this game").orElse
         (fun _ => dropSuffixCI? rest " time this game") then

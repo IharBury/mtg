@@ -70,6 +70,7 @@ private structure ActRestrictions where
   xCantBeZero : Bool := false
   cantBeCopied : Bool := false
   convokeCreatures : Bool := false
+  spendOnlyChosenColor : Bool := false
 
 private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option Condition :=
   match prev? with
@@ -123,7 +124,9 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
     ("this ability can't be copied", fun r => { r with cantBeCopied := true }),
     ("this ability can't be copied and x can't be 0", fun r => { r with cantBeCopied := true, xCantBeZero := true }),
     ("for each mana in this ability's activation cost, you may tap an untapped creature you control rather than pay that mana",
-      fun r => { r with convokeCreatures := true })
+      fun r => { r with convokeCreatures := true }),
+    ("spend only mana of the chosen color to activate this ability",
+      fun r => { r with spendOnlyChosenColor := true })
   ]
 
 /-- Peel trailing activation restriction sentences (`"Activate only as a sorcery."`,
@@ -361,6 +364,8 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
   | .becomesBlockedBy _ _ | .blocksCreature _ _ => some (.controllerOf .triggerSubject)
   | .castSpell _ _ _ (some .byAnotherPlayer) .. =>
     some (.triggerPlayer .assistingPlayer)
+  | .castSpell { relation := .you, pred := .any } _ _ _ _ _ _ _ (some _) .. =>
+    some .activePlayer
   | .castSpell .. | .copySpell .. | .playLand .. | .activateAbility .. | .playerAction ..
   | .drawCard .. | .discard .. | .sacrifice .. | .gainLife .. | .loseLife .. | .createTokens .. =>
     some (.triggerPlayer .actor)
@@ -589,6 +594,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
     xCantBeZero := restr.xCantBeZero
     cantBeCopied := restr.cantBeCopied
     convokeCreatures := restr.convokeCreatures
+    spendOnlyChosenColor := restr.spendOnlyChosenColor
   }
 
 /-- Stage-4c compositional parser for `TriggeredAbility` lines (CR 113.3c / 603 / 715.2b),

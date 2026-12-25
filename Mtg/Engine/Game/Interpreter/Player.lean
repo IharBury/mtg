@@ -391,9 +391,11 @@ preserving restrictions, spell riders, `dontLoseUntilEot`, and `damageYou`. -/
 def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
     (out : ManaOutput) (mp : ManaProductionSpec) (cause : EventCause) :
     Game × Array InterpCont := Id.run do
-  let chosenSub? : Option CardSubtype :=
-    ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCreatureType)
-  let resolvedRest := mp.restriction.map (·.resolveChosenSubtype chosenSub?)
+  let srcObj? := ctx.sourceId.bind g.findObject?
+  let chosenSub? : Option CardSubtype := srcObj?.bind (·.status.chosenCreatureType)
+  let chosenColor? : Option Color := srcObj?.bind (·.status.chosenColor)
+  let resolvedRest := mp.restriction.map fun r =>
+    (r.resolveChosenSubtype chosenSub?).resolveChosenColor chosenColor?
   let dedup (ts : Array ManaType) : Array ManaType :=
     ts.foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
   let addFixed (g : Game) (p : PlayerId) (manaTypes : Array ManaType) : Game :=

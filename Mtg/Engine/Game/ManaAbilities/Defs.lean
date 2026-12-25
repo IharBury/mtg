@@ -214,8 +214,12 @@ def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
       else match opts[0]? with | some t => Array.replicate n t | none => #[]
     if addTypes.isEmpty then none
     else
+      let srcObj? := trigSrcId.bind g.findObject?
+      let resolvedRest := mp.restriction.map fun r =>
+        (r.resolveChosenSubtype (srcObj?.bind (·.status.chosenCreatureType))).resolveChosenColor
+          (srcObj?.bind (·.status.chosenColor))
       let units := addTypes.map fun t =>
-        ({ mana := t, source := trigSrcId, restriction := mp.restriction,
+        ({ mana := t, source := trigSrcId, restriction := resolvedRest,
            riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot,
            keepUntilEndOfCombat := mp.dontLoseUntilEndOfCombat } : ManaUnit)
       some (recip, units)
@@ -244,11 +248,13 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           abilitySourceSubtypes := g.subtypes src
           abilitySourceIsColorless := (g.colors src).isColorless
           abilitySourceOnBattlefield := src.isOnBattlefield
-          costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX }
+          costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX
+          onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some src.status.chosenColor else none }
       | none =>
         { equip := prop.activation.any (·.isEquip)
           powerUp := prop.activation.any (·.isPowerUp)
-          costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX }
+          costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX
+          onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some none else none }
     | .turnFaceUp =>
       let isCrea := (g.findObject? prop.spellId).any (g.isCreature ·)
       { ManaSpend.forTurnFaceUp with turnFaceUpIsCreature := isCrea }
@@ -273,6 +279,7 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           spellNotOwnedByCaster := o.owner != prop.caster
           spellIsColorless := (g.colors o).isColorless
           spellIsMulticolored := (g.colors o).count ≥ 2
+          spellColors := g.colors o
           spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
           spellHasFreerunning := !(g.freerunningCosts o).isEmpty
           spellIsFaceDown := o.status.faceDown || prop.morphAnnounced

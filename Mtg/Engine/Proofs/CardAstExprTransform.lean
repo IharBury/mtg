@@ -245,6 +245,7 @@ theorem id_mapObjectExpr (oe : ObjectExpr) :
   | .this | .target _ | .outerTarget _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor
   | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard => unfold mapObjectExpr; rfl
   | .spellsCastThisTurn pf _ => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
+  | .sacrificedThisTurn pf => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .sourceOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
   | .linkedExile o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]

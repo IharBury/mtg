@@ -517,6 +517,7 @@ private def safeShortAlias? (cardName : String) : Option String :=
           sl == "way" || sl == "eye" || sl == "call" || sl == "dawn" || sl == "path" ||
           sl == "staff" || sl == "part" || sl == "last" || sl == "mount" || sl == "clash" ||
           sl == "case" || sl == "enchanted" || sl == "equipped" || sl == "fortified" ||
+          sl == "aura" ||
           sl == "turtle" || sl == "ninja" || sl == "mutant" || sl == "foot" then
         none
       else some s

@@ -357,6 +357,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard =>
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf
+  | .sacrificedThisTurn pf => exact foldPlayerFilter_rel h _ pf
   | .stepObjects v => exact h.onVar v _
   | .targetsOf o | .sourceOf o | .linkedExile o | .linkedObjects o | .craftedWith o | .extremum _ _ o =>
     exact foldObjectExpr_rel h _ o

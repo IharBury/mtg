@@ -1137,10 +1137,20 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           | .stat .manaValue .le (.const n) false => s!"a spell with mana value {n} or less"
           | .statParity .manaValue .chosenOnSource => "a spell with mana value of the chosen quality"
           | _ =>
-            let base := ToOracle.toOracle { ctx with capitalize := false } ({ zones := .stack, pred := sp } : ObjectFilter)
+            let (spClean, isPermSpell) :=
+              match sp with
+              | .all ps =>
+                if ps.contains (ObjectPred.isKind .permanentCard) then
+                  (ObjectPred.andAll (ps.filter (· != ObjectPred.isKind .permanentCard)), true)
+                else (sp, false)
+              | _ => (sp, false)
+            let base := ToOracle.toOracle { ctx with capitalize := false } ({ zones := .stack, pred := spClean } : ObjectFilter)
             let base := (base.replace " on the stack" "").replace " permanent" ""
             let base :=
-              if base == "spell" || base.startsWith "spell " || base.endsWith " spell" then base
+              if isPermSpell then
+                let noSpell := if base.endsWith " spell" then (base.dropEnd 6).copy else base
+                s!"{noSpell} permanent spell"
+              else if base == "spell" || base.startsWith "spell " || base.endsWith " spell" then base
               else s!"{base} spell"
             s!"{indefinite base} {base}"
       let turnTail :=

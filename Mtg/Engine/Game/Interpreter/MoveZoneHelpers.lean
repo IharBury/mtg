@@ -52,13 +52,8 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
               (.colors cm.mode cols cm.removeColors) .indefinite) (cause := some cause)
           | none => g
         | none => g
-      let g :=
-        match mods.enterAsEnchant? with
-        | some enchantSlot =>
-          g.createEffect (.layered (.objects #[enteredId])
-            (.abilities { enchantRestrictionOverride? := some enchantSlot } .none) .indefinite)
-            (cause := some cause)
-        | none => g
+      -- `enterAsEnchant?` is installed inside `putOntoBattlefield` via `enterMods`
+      -- (`.enchantRestriction`) so it is active during CR 614.12 / 303.4f,i ETB checks.
       let g :=
         match mods.blocking? with
         | some atkExpr =>
@@ -314,6 +309,8 @@ def enterModsOfMoveMods (mods : MoveMods) : Array EnterMod := Id.run do
     else
       em := em.push (.typeMod tm)
   if mods.attacking then em := em.push .attacking
+  if mods.onlyEnchantCreatures then em := em.push .onlyEnchantCreatures
+  if let some slot := mods.enterAsEnchant? then em := em.push (.enchantRestriction slot)
   return em
 
 def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
@@ -324,7 +321,7 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
     mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand || mods.enterFaceDownAsCyberman ||
     mods.attacking || mods.blocking?.isSome || mods.enterTappedAndAttackingIf?.isSome ||
-    mods.mayTransformOnEnter || mods.enterTransformed
+    mods.mayTransformOnEnter || mods.enterTransformed || mods.onlyEnchantCreatures
 
 def finishReturnTappedEndStepExile (g : Game) (ctx : InterpCtx) (dstP : PlayerId)
     (fromId : ObjectId) (cardName : String) (cause : EventCause)
@@ -1203,7 +1200,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           exileInstantSorceryInstead := gp.exileOnResolveInstead
           bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
           payLifeInsteadOfMana := gp.payLifeInsteadOfMana
-          anyMana := gp.anyManaColor
+          anyMana := gp.anyManaColor || gp.anyManaType
           extraGenericCost := gp.extraGenericCost
           grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice
           acceptSingle := true
@@ -1228,7 +1225,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         exileInstantSorceryInstead := gp.exileOnResolveInstead
         bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
         payLifeInsteadOfMana := gp.payLifeInsteadOfMana
-        anyMana := gp.anyManaColor
+        anyMana := gp.anyManaColor || gp.anyManaType
         extraGenericCost := gp.extraGenericCost
         grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice })
       (if gp.freeCast then

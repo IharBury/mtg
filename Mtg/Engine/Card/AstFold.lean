@@ -603,7 +603,7 @@ def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec 
   | .spells caster pred _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc caster
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
-  | .abilities act tag? sc tgt? _ _ =>
+  | .abilities act tag? sc tgt? _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc act
     let acc := f.foldOption f.foldActivationMechanicTag acc tag?
     let acc := if f.sc acc then acc else f.expr.foldObjectFilter acc sc
@@ -1494,7 +1494,7 @@ def foldActivatedAbility {α : Type} (f : AstFold α) (acc : α)
   if f.skipActivated ab then acc
   else
     match ab with
-    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _⟩ =>
+    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _, _⟩ =>
       let acc := f.foldCostSpec acc cost
       let acc := if f.sc acc then acc else foldEffect f acc effect
       let acc := f.foldOption f.expr.foldCondition acc condition?

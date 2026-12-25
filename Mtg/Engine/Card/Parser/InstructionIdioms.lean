@@ -9255,12 +9255,102 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
 
   return none
 
+/-- WOC (Wilds of Eldraine Commander) multi-sentence idioms (`Court of Ardenvale`,
+`Court of Vantress`, `Liberated Livestock`, `Retether`). -/
+@[noinline] private def tryParseWocMultiSentenceIdiom? (sents : Array String) (sl : LowerSlice)
+    (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let { ctx, steps, idx } := st
+  let sLow := sl.low
+
+  -- 1. `Court of Ardenvale`: return target permanent card with MV <= 3 from your graveyard to hand (or to battlefield if monarch)
+  if sLow == "return target permanent card with mana value 3 or less from your graveyard to your hand" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "if you're the monarch, return that permanent card to the battlefield instead" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .yourGraveyard
+            (ObjectPred.andAll (rankObjectPreds #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]))
+        }
+        let body : Instruction := .ifCond (.playerPred .you .isMonarch)
+          (.moveZone (.target tIdx) (.battlefield .controller) .put {})
+          (.moveZone (.target tIdx) (.hand .controller) .returnToHand {})
+        return some { ctx := { ctx1 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 2. `Court of Vantress`: choose up to one other target enchantment or artifact; monarch -> copy token, else -> self becomes copy keeping this ability
+  if sLow == "choose up to one other target enchantment or artifact" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 2]'(by omega)) ctx.cardName "this enchantment"))
+      if s1 == "if you're the monarch, you may create a token that's a copy of it" &&
+          (s2 == "if you're not the monarch, you may have this enchantment become a copy of it, except it has this ability" ||
+           s2 == "if you're not the monarch, you may have this permanent become a copy of it, except it has this ability") then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield
+            (ObjectPred.andAll (rankObjectPreds #[.otherThan .this, .any #[.hasType .artifact, .hasType .enchantment]]))
+          count := .upTo 1
+        }
+        let body : Instruction := .ifCond (.exists (.target tIdx))
+          (.ifCond (.playerPred .you .isMonarch)
+            (.optional .you none (.create (.tokens .you (.const 1) (.copyOf (.target tIdx) #[]) {})) .noop)
+            (.optional .you none (.installEffect (.applyContinuous .indefinite .this (.becomeCopyOf (.target tIdx) #[.keepSelfAbility]))) .noop))
+          .noop
+        return some { ctx := { ctx1 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 3. `Liberated Livestock`: create 1/1 white Cat (lifelink), 1/1 white Bird (flying), 2/4 white Ox; for each of those tokens, may put Aura from hand/graveyard attached to it
+  if sLow == "create a 1/1 white cat creature token with lifelink, a 1/1 white bird creature token with flying, and a 2/4 white ox creature token" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "for each of those tokens, you may put an aura card from your hand and/or graveyard onto the battlefield attached to it" ||
+          s1 == "for each of those objects, you may put an aura card from your hand or graveyard onto the battlefield under your control attached to it" ||
+          s1 == "for each of those objects, you may put an aura card from your hand or your graveyard onto the battlefield under your control attached to it" then
+        let catTok : TokenSpec := .custom {
+          types := #[.creature], subtypes := #[.cat], colors := ColorSet.singleton .white,
+          power? := some (.const 1), toughness? := some (.const 1), keywords := #[.simple .lifelink]
+        }
+        let birdTok : TokenSpec := .custom {
+          types := #[.creature], subtypes := #[.bird], colors := ColorSet.singleton .white,
+          power? := some (.const 1), toughness? := some (.const 1), keywords := #[.simple .flying]
+        }
+        let oxTok : TokenSpec := .custom {
+          types := #[.creature], subtypes := #[.ox], colors := ColorSet.singleton .white,
+          power? := some (.const 2), toughness? := some (.const 4)
+        }
+        let (vTok, ctx1) := ctx.allocVar
+        let (vEach, ctx2) := ctx1.allocLoopVar
+        let createI : Instruction := .create (.multiTokens .you #[.const 1, .const 1, .const 1] #[catTok, birdTok, oxTok] {})
+        let auraExpr : ObjectExpr :=
+          .inZones { zones := #[.hand, .graveyard], owner := .ofPlayer .you }
+            (ObjectPred.andAll (rankObjectPreds #[.hasSubtype (.literal .aura), .isKind .card]))
+        let attachLoop : Instruction :=
+          .forEach (.eachObject (.stepObjects vTok)) vEach
+            (.optional .you none
+              (.moveZone auraExpr (.battlefield .controller) .put
+                { attachTo? := some (.stepObjects vEach), choice? := some { count := .exact (.const 1) } })
+              .noop)
+        return some { ctx := ctx2, steps := steps.push (none, .bind vTok createI attachLoop), idx := idx + 2 }
+
+  -- 4. `Retether`: return each Aura card from your graveyard to the battlefield; only creatures can be enchanted this way
+  if sLow == "return each aura card from your graveyard to the battlefield" ||
+      sLow == "return each aura card from your graveyard to the battlefield under your control" ||
+      sLow == "return each aura card from your graveyard onto the battlefield under your control" ||
+      sLow == "return aura card in your graveyard onto the battlefield under your control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "only creatures can be enchanted this way" then
+        let auraExpr : ObjectExpr :=
+          .inZones .yourGraveyard (ObjectPred.andAll (rankObjectPreds #[.hasSubtype (.literal .aura), .isKind .card]))
+        let retI : Instruction := .moveZone auraExpr (.battlefield .controller) .put { onlyEnchantCreatures := true }
+        return some { ctx, steps := steps.push (none, retI), idx := idx + 2 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseWocMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseWoeMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseWhoMultiSentenceIdiom? opts.cardName recParse opts sents sl st then return some r
   if let some r := tryParseLtcMultiSentenceIdiom? opts.cardName sents sl st then return some r

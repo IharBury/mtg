@@ -339,6 +339,8 @@ inductive ObjectExpr where
   | convokedByThis
   | candidate
   | spellsCastThisTurn (who : PlayerFilter) (beforeTriggerSubject : Bool := false)
+  /-- Permanents sacrificed by a player matching `who` this turn (LKI views; e.g. Korvold, Gleeful Glutton). -/
+  | sacrificedThisTurn (who : PlayerFilter)
   | inZones (zones : ZoneSetSpec) (pred : ObjectPred)
   | topOfLibrary (owner : PlayerExpr) (count : ValueExpr)
   | bottomOfLibrary (owner : PlayerExpr) (count : ValueExpr)

@@ -67,7 +67,7 @@ Live `Game` checks in `Part2` exercise official WHO rulings across:
 namespace Mtg.Engine.WhoRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 13704
+#guard uniqueOracleRulingCount == 13802
 #guard uniqueWhoOracleRulingCount == 542
 #guard uniqueWhoOracleRulings.all (fun r => (whoRuling r.id).id == r.id)
 #guard uniqueWhoOracleRulings.all (fun r => r.sets.any (· == "who"))

@@ -489,6 +489,18 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         return some #[.ruleModifying (some (.exists (.filter (.target 0) np.filter.pred))) (.play (.castAsThoughFlash .you .anyObject true none))]
     if let some cond := parseStaticCondition? condStr cardName then
       return some #[.ruleModifying (some cond) (.play (.castAsThoughFlash .you .anyObject true none))]
+  if let some (_, byRest) := splitFirstCI? cleaned "you may cast this spell as though it had flash by " then
+    if let some costClause := (dropSuffixCI? byRest " in addition to paying its other costs").orElse
+        (fun _ => dropSuffixCI? byRest " as an additional cost to cast it") then
+      let normCost :=
+        if let some r := dropPrefixCI? costClause "tapping " then "tap " ++ r
+        else if let some r := dropPrefixCI? costClause "sacrificing " then "sacrifice " ++ r
+        else if let some r := dropPrefixCI? costClause "paying " then "pay " ++ r
+        else if let some r := dropPrefixCI? costClause "discarding " then "discard " ++ r
+        else if let some r := dropPrefixCI? costClause "exiling " then "exile " ++ r
+        else costClause
+      if let some extraCost := parseCostSpec normCost then
+        return some #[.ruleModifying none (.play (.castAsThoughFlash .you .anyObject true none false (some extraCost)))]
   if let some ifRest := sl.dropPrefixLow? "if " then
     if let some condStr := dropSuffixCI? ifRest ", you may cast this spell as though it had flash" then
       if let some cond := parseStaticCondition? condStr cardName then

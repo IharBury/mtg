@@ -310,11 +310,20 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     let evPred : ObjectPred := .any #[.all #[.hasType .artifact, .hasType .creature], .hasSubtype (.literal .equipment)]
     return some (wrapCombat (.castSpell who (addYourGy evPred) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)),
       .perOccurrence, .unlimited, #[.battlefield])
+  let (spellCore, reqPermCard) : String × Bool :=
+    match dropSuffixCI? spellCore " permanent" with
+    | some pre => (pre, true)
+    | none => (spellCore, false)
   if let some np := parseNounPhrase spellCore then
-    let sp := match np.filter.pred with
+    let sp0 := match np.filter.pred with
       | .isKind .spell => .anyObject
       | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
       | other => other
+    let sp :=
+      if reqPermCard then
+        let flat := match sp0 with | .all ps => ps | p => #[p]
+        ObjectPred.andAll (rankObjectPreds (flat.push (.isKind .permanentCard)))
+      else sp0
     return some (wrapCombat (.castSpell who (addYourGy sp) (fromZone? := fromZ?) (manaSymbolColor? := manaSymColor?) (duringTurnOf? := duringTurn?) (hasXInManaCost := hasXCost) (notFromZone? := notFromZ?) (onlySingleTarget := onlySingleTgt) (requireTargets := reqTgts) (notOwnedByCaster := notOwnedByCaster) (otherThanFirst := otherThanFirst)),
       .perOccurrence, .unlimited, #[.battlefield])
   return none

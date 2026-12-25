@@ -108,7 +108,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
       mods.enterFaceDownAsCyberman,
       mods.controllerMayLookAt, mods.becomesPlotted, mods.becomesForetold,
       mods.enterAsEnchant?, mods.blocking?, mods.hauntTarget?,
-      mods.craftReturn with
+      mods.craftReturn, mods.onlyEnchantCreatures with
   | false, false, none, false, none,
     [], [], false,
     false, false, false, false,
@@ -120,7 +120,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     false, none, false,
     false, false, false, false,
     false, false, false, none, none, none,
-    false => true
+    false, false => true
   | _, _, _, _, _,
     _, _, _,
     _, _, _, _,
@@ -132,7 +132,7 @@ private def isEmptyMoveMods (mods : MoveMods) : Bool :=
     _, _, _,
     _, _, _, _,
     _, _, _, _, _, _,
-    _ => false
+    _, _ => false
 
 /-- Extract `maxMv` when `slot` is literally the sole CR 702.46a Soulshift `TargetSlot`. -/
 private def soulshiftTargetSlotVal? (slot : TargetSlot) : Option Nat :=
@@ -300,7 +300,7 @@ private theorem isEmptyMoveMods_eq_true_iff (mods : MoveMods) :
       enterFaceDownAsCyberman,
       controllerMayLookAt, becomesPlotted, becomesForetold,
       enterAsEnchant?, blocking?, hauntTarget?,
-      craftReturn⟩
+      craftReturn, onlyEnchantCreatures⟩
     unfold isEmptyMoveMods at h
     dsimp only at h
     split at h
