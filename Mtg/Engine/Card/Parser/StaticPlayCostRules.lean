@@ -123,6 +123,14 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
     if let some (_, condStr) := (splitFirstCI? cleaned " less to cast if ").orElse
         (fun _ => splitFirstCI? cleaned " less to cast as long as ") then
       if let some tgtPredStr := dropPrefixCI? condStr "it targets " then
+        if let some objTgtStr := (dropPrefixCI? tgtPredStr "a spell or ability that targets ").orElse
+            (fun _ => dropPrefixCI? tgtPredStr "a spell or an ability that targets ") then
+          if let some objNp := parseNounPhrase objTgtStr then
+            let spPred : ObjectPred := .all #[
+              .any #[.isKind .spell, .isKind .stackAbility],
+              .targets (.object objNp.filter.toExpr)
+            ]
+            return some (some #[.costModifier (some (.exists (.filter (.target 0) spPred))) .thisSpell cm])
         if let some np := parseNounPhrase tgtPredStr then
           return some (some #[.costModifier (some (.exists (.filter (.target 0) np.filter.pred))) .thisSpell cm])
       if let some cond := parseStaticCondition? condStr cardName then
@@ -586,6 +594,42 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       | none => pure ()
     if let some cond := parseStaticCondition? onlyRest cardName then
       return some #[.ruleModifying none (.play (.castRestriction cond))]
+  if let some flashRest := sl.dropPrefixLow? "any player may cast " then
+    if lower (cleanClause flashRest) == "spells as though they had flash" then
+      return some #[.ruleModifying none (.play (.castAsThoughFlash .any .anyObject false none false))]
+    if let some spStr := dropSuffixCI? flashRest " spells as though they had flash" then
+      let wc := cleanClause spStr
+      let pred? : Option ObjectPred :=
+        if let some sub := CardSubtype.ofOracle? wc then some (.hasSubtype (.literal sub))
+        else if let some ty := CardType.ofOracle? (lower wc) then some (.hasType ty)
+        else (parseNounPhrase (wc ++ " spells")).map fun np =>
+          match np.filter.pred with
+          | .isKind .spell => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+          | other => other
+      if let some pred := pred? then
+        return some #[.ruleModifying none (.play (.castAsThoughFlash .any pred false none false))]
+  if let some loyRest := (sl.dropPrefixLow? "you may activate the loyalty abilities of ").orElse
+      (fun _ => sl.dropPrefixLow? "you may activate loyalty abilities of ") then
+    if let some scopeStr := (dropSuffixCI? loyRest " on any player's turn any time you could cast an instant").orElse
+        (fun _ => dropSuffixCI? loyRest " any time you could cast an instant") then
+      let scClean := (dropSuffixCI? scopeStr " you control").getD scopeStr
+      let scClean := (dropSuffixCI? scClean " planeswalkers").getD scClean
+      let pred : ObjectPred :=
+        if lower (cleanClause scClean) == "planeswalkers" || scClean.trimAscii.isEmpty then .hasType .planeswalker
+        else match CardSubtype.ofOracle? scClean with
+          | some sub => .hasSubtype (.literal sub)
+          | none => (parseNounPhrase scopeStr).map (·.filter.pred) |>.getD (.hasType .planeswalker)
+      return some #[.ruleModifying none (.play (.activateLoyaltyAsInstant .you pred))]
+    if let some scopeStr := dropSuffixCI? loyRest " twice each turn rather than only once" then
+      if let some np := parseNounPhrase scopeStr then
+        return some #[.ruleModifying none (.player (.extraAbilityActivation .loyalty np.filter 2 true))]
+    if let some preOnly := dropSuffixCI? loyRest " times each turn rather than only once" then
+      if let some (scopeStr, nWord) := splitLastCI? preOnly " " then
+        match parseNounPhrase scopeStr, parseNatWord? nWord with
+        | some np, some n =>
+          return some #[.ruleModifying none (.player (.extraAbilityActivation .loyalty np.filter n true))]
+        | _, _ => pure ()
   if let some flashRest := sl.dropPrefixLow? "you may cast " then
     if lower (cleanClause flashRest) == "spells as though they had flash" then
       return some #[.ruleModifying none (.play (.castAsThoughFlash .you .anyObject false none false))]

@@ -770,7 +770,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kCore).toList.map lower) then
           let (obj, ch) := refinePool (some k)
           return some (.permanent (.modifyCounters (.remove (some k) .anyNumber true) obj ch), true, ctx1)
-      if let some (k, v) := parseCounterSpec? ctrPart then
+      if let some (k, v) := parsePutCounterSpecWithCtx? ctx ctrPart then
         let (obj, ch) := refinePool (some k)
         return some (.permanent (.modifyCounters (.remove (some k) (.exact v)) obj ch), true, ctx1)
       if let some (cntR, kindRest) := parseExprCountRange? ctrPart then

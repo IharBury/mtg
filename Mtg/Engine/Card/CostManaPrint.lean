@@ -678,6 +678,14 @@ instance : ToOracle ManaSpec where
         s!"one mana of {toOracleStr pal { ctx with capitalize := false }}"
       | .oneOfEachColor objs =>
         s!"one mana of each color among {toOracleStr objs { ctx with plural := true, capitalize := false }}"
+      | .distinctColors .anyColor (.const n) =>
+        s!"{englishNumber n.toNat} mana of different colors"
+      | .distinctColors pal (.const n) =>
+        s!"{englishNumber n.toNat} mana of different colors from {toOracleStr pal { ctx with capitalize := false }}"
+      | .distinctColors .anyColor amt =>
+        s!"{toOracleStr amt { ctx with capitalize := false }} mana of different colors"
+      | .distinctColors pal amt =>
+        s!"{toOracleStr amt { ctx with capitalize := false }} mana of different colors from {toOracleStr pal { ctx with capitalize := false }}"
     if ctx.capitalize then capitalizeAscii res else res
 
 
@@ -721,6 +729,7 @@ def toOraclePhrase (ctx : PrintCtx) : QualityFilter → String
   | .subtype (.literal s) => pluralizeName s.englishName
   | .subtype .chosenOnSource => "the chosen type"
   | .subtype (.fromStep _) => "the chosen type"
+  | .subtype (.anyFromStep _) => "a type chosen this way"
   | .objectPred p => ToOracle.toOracle { ctx with capitalize := false } p
   | .multicolored => "multicolored"
   | .eachOfItsColors => "each of its colors"
@@ -742,6 +751,7 @@ def toOraclePhrase (ctx : PrintCtx) : ProtectionQuality → String
   | .subtype (.literal s) => pluralizeName s.englishName
   | .subtype .chosenOnSource => "the chosen type"
   | .subtype (.fromStep _) => "the chosen type"
+  | .subtype (.anyFromStep _) => "a type chosen this way"
   | .quality (.hasDesignation .ringBearer) => "Ring-bearers"
   | .quality p => ToOracle.toOracle { ctx with capitalize := false } p
   | .everything => "everything"

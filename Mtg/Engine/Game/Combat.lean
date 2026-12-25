@@ -310,7 +310,7 @@ private def attacksIfAbleReqCount (g : Game) (ids : Array ObjectId) (o : GameObj
       (r : RuleModification) : Bool :=
     cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
       match r with
-      | .combat (.attacksEachCombatIfAble rs none unlessCond? _) =>
+      | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none) =>
         let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
         g.ruleScopeMatches src srcCtrl o outerScope? rs &&
           !(unlessCond?.any (EvalExpr.evalCondition g env))
@@ -519,6 +519,32 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
             | _ => false
           if !okTarget then
             throw s!"{g.name o} must attack the required player if able"
+    for tgtObjId in g.requiredAttackObjects o do
+      if let some pw := g.findObject? tgtObjId then
+        if pw.isOnBattlefield && g.isPlaneswalker pw then
+          let pwCtrl := (g.controllerOf pw).getD pw.owner
+          let legalCostFreePw :=
+            g.isLivingOpponentOf p pwCtrl &&
+            g.attackTaxForCreature o pwCtrl true (some pw) == 0 &&
+            !g.cantAttackJace p pw &&
+            !g.playerCantAttackTarget p pwCtrl true &&
+            !g.creatureCantAttackDest o pwCtrl true (some pw) &&
+            !(g.planeswalkerAttackedByOneAtMost pw &&
+              g.battlefield.any (fun a =>
+                a.status.attacking && a.status.attackingPlaneswalker? == some pw.id))
+          if legalCostFreePw && !globalCapReached && (ids.contains o.id || g.canAttack o) then
+            if !ids.contains o.id then
+              let (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax) := computeSoloVsGroup ()
+              let excusedBySoloRule : Bool :=
+                declaredSoloMeetsMax ||
+                  (g.hasCanOnlyAttackAlone o && !ids.isEmpty &&
+                    bestNonSolo ≥ bestSolo && declaredReqs ≥ bestSolo)
+              if !excusedBySoloRule then
+                throw s!"{g.name o} must attack {g.name pw} if able"
+            else
+              let curObj := (g.findObject? o.id).getD o
+              if curObj.status.attackingPlaneswalker? != some tgtObjId then
+                throw s!"{g.name o} must attack {g.name pw} if able"
 
 /-- CR 508.2 (Noctis, Heir Apparent): fire "at the beginning of that player's next
 declare attackers step" delayed triggers right after attackers are declared (even if none). -/
@@ -733,10 +759,25 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
     Except String Game := do
   if g.pending != .declareBlockers then
     throw "Not time to declare blockers"
-  if p != g.currentBlockersPlayer then
+  let chooser := g.blockerChooser?.getD g.currentBlockersPlayer
+  if p != chooser then
     throw "Only the defending player declares blockers"
+  let p := g.currentBlockersPlayer
   let distinctBlockers : Array ObjectId := assignments.foldl (fun acc (bid, _) =>
     if acc.contains bid then acc else acc.push bid) #[]
+  -- CR 509.1a: each creature can block at most `1 + additionalBlockCapacity` attackers,
+  -- and cannot block the same attacker twice.
+  let mut seenPairs : Array (ObjectId × ObjectId) := #[]
+  for pair in assignments do
+    if seenPairs.contains pair then
+      throw "Duplicate blocker assignment"
+    seenPairs := seenPairs.push pair
+  for bid in distinctBlockers do
+    if let some b := g.findObject? bid then
+      let assignedCnt := (assignments.filter (·.1 == bid)).size
+      let cap := 1 + g.additionalBlockCapacity b
+      if b.status.blocking.size + assignedCnt > cap then
+        throw s!"{g.name b} can't block more than {cap} creature(s)"
   if let some cap := g.maxBlockersForPlayer p then
     if distinctBlockers.size > cap then
       throw s!"{g.playerName p} can't block with more than {cap} creature(s) this combat"
@@ -789,6 +830,15 @@ def declareBlockersWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ass
         if n > 0 && !g.legalBlockerCount o n then
           let cap := (g.maxBlockersAllowed o).getD 0
           throw s!"{g.name o} can't be blocked by more than {cap} creature(s)"
+        if n > 0 && g.cantBeBlockedUnlessAllBlock o then
+          let defP := gBefore.defendingPlayerOf o
+          let allDefCreatures := gBefore.battlefield.filter fun c =>
+            gBefore.isCreature c &&
+              (gBefore.controlledBy c defP ||
+                gBefore.livingPlayers.any (fun m => gBefore.areTeammates defP m.id && gBefore.controlledBy c m.id))
+          let curBlockers := g.blockersOf o.id
+          if !allDefCreatures.all (fun c => curBlockers.any (·.id == c.id)) then
+            throw s!"{g.name o} can't be blocked unless all creatures defending player controls block it"
     -- CR 509.1b: a creature that can't block alone (e.g. Mogg Flunkies) cannot be the sole
     -- declared blocker on its defending team.
     let teamBlockingAfter : Array GameObject :=

@@ -250,6 +250,42 @@ namespace Game
       | some g' => return g'.finishResolutionChoice
       | none => return g.finishResolutionChoice
     | _ => throw "Choose even (0) or odd (1)"
+  | .landOrNonland _ =>
+    let isLand? : Option Bool :=
+      match answer with
+      | .mode 0 => some true
+      | .mode 1 => some false
+      | .name s =>
+        match s.trimAscii.toString.toLower with
+        | "land" => some true
+        | "nonland" => some false
+        | _ => none
+      | _ => none
+    match isLand? with
+    | some wantLand =>
+      let g := g.logMsg s!"{g.playerName p} chooses {if wantLand then "land" else "nonland"}"
+      match g.deliverStepOutcomeToInterp? { chosenLandOrNonland? := some wantLand, succeeded := true } with
+      | some g' => return g'.finishResolutionChoice
+      | none => return g.finishResolutionChoice
+    | none => throw "Choose land (0) or nonland (1)"
+  | .leftOrRight _ =>
+    let isRight? : Option Bool :=
+      match answer with
+      | .mode 0 => some false
+      | .mode 1 => some true
+      | .name s =>
+        match s.trimAscii.toString.toLower with
+        | "left" => some false
+        | "right" => some true
+        | _ => none
+      | _ => none
+    match isRight? with
+    | some dirRight =>
+      let g := g.logMsg s!"{g.playerName p} chooses {if dirRight then "right" else "left"}"
+      match g.deliverStepOutcomeToInterp? { chosenDirectionRight? := some dirRight, succeeded := true } with
+      | some g' => return g'.finishResolutionChoice
+      | none => return g.finishResolutionChoice
+    | none => throw "Choose left (0) or right (1)"
   | .keyword id options _ =>
     match answer with
     | .mode idx =>
@@ -333,8 +369,19 @@ namespace Game
             (source := src?.bind g.damageSourceById?) (cause := addSpec.cause?)
         else g
       if manaLeft > 1 then
+        let nextSpec :=
+          if addSpec.distinctColors then
+            { addSpec with options := addSpec.options.filter (· != mt) }
+          else addSpec
+        let nextPrompt :=
+          if addSpec.distinctColors then
+            let parts := nextSpec.options.mapIdx fun i t =>
+              let label := match t with | .colored c => c.englishName | .colorless => "colorless"
+              s!"{i} {label}"
+            s!"choose a different color: {String.intercalate ", " parts.toList}"
+          else prompt
         return g.change (.pending (.resolutionChoice p
-          (.chooseOption (.color (manaLeft - 1) restriction? prompt addSpec))))
+          (.chooseOption (.color (manaLeft - 1) restriction? nextPrompt nextSpec))))
       let g :=
         match mt with
         | .colored col =>
@@ -2072,7 +2119,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game :=
   match kind with
   | .mode target available _ => answerChooseOptionMode g p target available answer
-  | .subtype .. | .cardType .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color ..
+  | .subtype .. | .cardType .. | .parity .. | .landOrNonland .. | .leftOrRight .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color ..
   | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. =>
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>

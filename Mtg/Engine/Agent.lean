@@ -74,7 +74,7 @@ def payGenericOrTapFirstSource (g : Game) (p : PlayerId) (n : Nat) : Option Acti
 must-attack, flying/attack-tax, and Tomik planeswalker restrictions. -/
 private def chooseAttackers (g : Game) (p : PlayerId) : Option Action :=
   let defaultDest := g.opponent p
-  let opps := g.livingOpponents p
+  let opps := (g.livingOpponents p).filter (fun pl => !g.playerCantAttackTarget p pl.id)
   let freeOpps := opps.filter (fun pl => g.attackTaxPerCreature pl.id == 0)
   let legalPwFor (plId : PlayerId) (usedTomik : Array ObjectId) : Option GameObject :=
     (g.permanentsOf plId).find? fun pw =>
@@ -83,6 +83,18 @@ private def chooseAttackers (g : Game) (p : PlayerId) : Option Action :=
         !(g.planeswalkerAttackedByOneAtMost pw && usedTomik.contains pw.id)
   let pickDestFor (o : GameObject) (usedTomik : Array ObjectId) :
       Option (PlayerId × Option ObjectId) :=
+    let reqPw? := (g.requiredAttackObjects o).findSome? fun pwId =>
+      match g.findObject? pwId with
+      | some pw =>
+        let pwCtrl := (g.controllerOf pw).getD pw.owner
+        if pw.isOnBattlefield && g.isPlaneswalker pw && g.isLivingOpponentOf p pwCtrl &&
+            !g.playerCantAttackTarget p pwCtrl true && !g.cantAttackJace p pw &&
+            !(g.planeswalkerAttackedByOneAtMost pw && usedTomik.contains pw.id) then
+          some (pwCtrl, some pw.id)
+        else none
+      | none => none
+    if reqPw?.isSome then reqPw?
+    else
     let maxSat :=
       if o.status.goadedBy.isEmpty then 0
       else
@@ -1093,8 +1105,8 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
 
 /-- Choose legal blockers for `p`, satisfying the maximum number of `mustBeBlockedIfAble`
 requirements (CR 509.1c) while otherwise declaring no blocks. -/
-private def chooseBlockers (g : Game) (p : PlayerId) : Option Action :=
-  some (.declareBlockers (g.optimalMustBlockAssignments p).2)
+private def chooseBlockers (g : Game) (_p : PlayerId) : Option Action :=
+  some (.declareBlockers (g.optimalMustBlockAssignments g.currentBlockersPlayer).2)
 
 /-- Choose a single legal action for `actor`, or `none` if that player is not to act. -/
 def choose (g : Game) (actor : PlayerId) : Option Action :=

@@ -175,8 +175,8 @@ def deliverObjectsChoice (g : Game) (ids : Array ObjectId) : Game :=
       some (.ext (.enterAsEnchantStep cardId dstP slot mods cause (some ids)))
     | .ext (.collectEvidenceXStep payer onYes onNo cause cx _) =>
       some (.ext (.collectEvidenceXStep payer onYes onNo cause cx (some ids)))
-    | .willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ curOpt =>
-      some (.willOfTheCouncilVote cands cur rem votes cause ids[0]? secret upToOne destroyInstead ids.isEmpty curOpt)
+    | .willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ curOpt dest? =>
+      some (.willOfTheCouncilVote cands cur rem votes cause ids[0]? secret upToOne destroyInstead ids.isEmpty curOpt dest?)
     | _ => none
 
 /-- Deliver a chosen branch index to the topmost `TaskFrame.interp`. -/
@@ -240,6 +240,8 @@ def deliverPayManaX (g : Game) (chosenX? : Option Nat) : Game :=
   g.modifyTopInterpCont fun
     | .payManaXStep payer mc onYes onNo cause _ =>
       some (.payManaXStep payer mc onYes onNo cause (some chosenX?))
+    | .ext (.joinForcesPayManaStep order idx totalPaid cause _) =>
+      some (.ext (.joinForcesPayManaStep order idx totalPaid cause (some chosenX?)))
     | _ => none
 
 /-- Deliver a chosen `collect evidence X` decision (`OptionChoiceKind.collectEvidenceX`:
@@ -303,7 +305,10 @@ def mergeStepOutcomeOverride (prev? : Option StepOutcome) (ov : StepOutcome)
       optBCount := max prev.optBCount ov.optBCount
       secondaryPlayers := if ov.secondaryPlayers.isEmpty then prev.secondaryPlayers else ov.secondaryPlayers
       clashWon := prev.clashWon || ov.clashWon
-      controllerLifeLost := if ov.controllerLifeLost == 0 then prev.controllerLifeLost else ov.controllerLifeLost }
+      controllerLifeLost := if ov.controllerLifeLost == 0 then prev.controllerLifeLost else ov.controllerLifeLost
+      chosenSubtypes := if ov.chosenSubtypes.isEmpty then prev.chosenSubtypes else ov.chosenSubtypes
+      chosenLandOrNonland? := ov.chosenLandOrNonland? <|> prev.chosenLandOrNonland?
+      chosenDirectionRight? := ov.chosenDirectionRight? <|> prev.chosenDirectionRight? }
 
 private def deliverBindCloseInStack (stack : Array InterpCont) (ov : StepOutcome)
     (appendObjects : Bool) (si : Nat) (hsi : si ≤ stack.size) : Option (Array InterpCont) :=
@@ -395,6 +400,24 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
           match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
           | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
           | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.ext (.eachPlayerChoosesCreatureTypeStep order idx chosen cause none)) =>
+        match ov.chosenSubtype? with
+        | some sub =>
+          let st' := { st with stack := st.stack.pop.push (.ext (.eachPlayerChoosesCreatureTypeStep order idx chosen cause (some sub))) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
+      | some (.ext (.chooseSecondPlayerStep first rem cause none)) =>
+        match ov.players[0]? with
+        | some p2 =>
+          let st' := { st with stack := st.stack.pop.push (.ext (.chooseSecondPlayerStep first rem cause (some p2))) }
+          some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
+        | none =>
+          match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
+          | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
+          | none => deliverStepOutcomeInTasks g ov appendObjects ti' (by omega)
       | _ =>
         match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with
         | some stk' => some (g.change (.setTasks (g.tasks.set ti' (.interp { st with stack := stk' }) (by omega))))
@@ -449,7 +472,11 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.auraSwapAttachPlayer ..))
       | some (.ext (.auraSwapAttachAny ..)) => true
       | some (.ext (.collectEvidenceXStep _ _ onNo _ _ _)) => onNo != .noop
-      | some (.willOfTheCouncilVote ..) => true
+      | some (.willOfTheCouncilVote ..)
+      | some (.ext (.eachPlayerChoosesCreatureTypeStep ..))
+      | some (.ext (.joinForcesPayManaStep ..))
+      | some (.ext (.eachExileUntilNonlandLoop ..))
+      | some (.ext (.eachExileUntilNonlandCastStep ..)) => true
       | some (.afterRepeatPayLifeTokens _ rem _) =>
         rem.any fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
       | some (.onObjectsChoice (.onePerTypeKeep _ victim ..) _) =>
@@ -536,11 +563,19 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.learnStep q idx ph db dl cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.learnStep q idx ph db dl cause (some #[]))) }
-      | some (.willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ curOpt) =>
+      | some (.willOfTheCouncilVote cands cur rem votes cause _ secret upToOne destroyInstead _ curOpt dest?) =>
         let cur' := if departingPlayer?.isSome && cur == departingPlayer? then none else cur
         let livingRem := rem.filter fun (pid, _) => departingPlayer? != some pid && g.stillInGame pid
         g.updateTopInterp { st with
-          stack := st.stack.pop.push (.willOfTheCouncilVote cands cur' livingRem votes cause none secret upToOne destroyInstead true curOpt) }
+          stack := st.stack.pop.push (.willOfTheCouncilVote cands cur' livingRem votes cause none secret upToOne destroyInstead true curOpt dest?) }
+      | some (.ext (.joinForcesPayManaStep order idx totalPaid cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.joinForcesPayManaStep order idx totalPaid cause (some none))) }
+      | some (.ext (.eachPlayerChoosesCreatureTypeStep order idx chosen cause _)) =>
+        g.updateTopInterp { st with
+          stack := st.stack.pop.push (.ext (.eachPlayerChoosesCreatureTypeStep order (idx + 1) chosen cause none)) }
+      | some (.ext (.chooseSecondPlayerStep ..)) =>
+        g.updateTopInterp { st with stack := st.stack.pop }
       | some (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.drawThenDiscardCompareStep ctrl opp stage ctrlMv? cause (some #[]))) }

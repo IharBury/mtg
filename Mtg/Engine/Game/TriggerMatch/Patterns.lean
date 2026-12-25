@@ -2042,7 +2042,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 abTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
           if kindOk && hasXOk && tgtOk && post.evalTriggerPred src srcCtrl actSrc sourcePred (matchCtx? := matchCtx?) then
             let causeObj :=
-              if hasXInManaCost || kind == .exhaustNonMana || (kind == .nonMana && preferSpellCause) || targets?.isSome then
+              if hasXInManaCost || kind == .exhaustNonMana || preferSpellCause || targets?.isSome then
                 (post.findObject? abilityId).getD actSrc
               else actSrc
             hits := hits.push {

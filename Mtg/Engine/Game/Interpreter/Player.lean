@@ -475,6 +475,29 @@ def execAddManaLoop (g : Game) (ctx : InterpCtx) (pids : Array PlayerId)
                 (.chooseOption (.color n resolvedRest (formatOptions ts) addSpec))
                 s!"{g.playerName p} chooses the colors of {englishNumber n} mana{restLog}"
               return (g, if rem.isEmpty then #[] else #[.afterAddManaLoop rem out mp cause])
+        | .distinctColors rawTs n =>
+          let ts := dedup rawTs
+          if n > 0 && ts.size ≥ n then
+            if ts.size == n then
+              g := addFixed g p ts
+              if g.sbaPaused && !rem.isEmpty then
+                return (g, #[.afterAddManaLoop rem out mp cause])
+            else
+              let addSpec : ManaAddChoiceSpec := {
+                options := ts
+                perPick := 1
+                riders := mp.allRiders
+                dontLoseUntilEot := mp.dontLoseUntilEot
+                dontLoseUntilEndOfCombat := mp.dontLoseUntilEndOfCombat
+                damageYou := mp.damageYou
+                sourceId := ctx.sourceId
+                cause? := some cause
+                distinctColors := true
+              }
+              g := g.beginResolutionChoice p
+                (.chooseOption (.color n resolvedRest (formatOptions ts) addSpec))
+                s!"{g.playerName p} chooses {englishNumber n} different colors of mana{restLog}"
+              return (g, if rem.isEmpty then #[] else #[.afterAddManaLoop rem out mp cause])
         | .colorAmong _ _ =>
           let ts := out.producibleTypes
           if !ts.isEmpty then
@@ -2377,7 +2400,16 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     | [(p, _, rs)] =>
       let pRest := if filter == .anyObject then rs else (allHits ++ rs).filter (!hits.contains ·)
       if rest == .leaveInPlace || (pRest.isEmpty && !shuffle) || !g.stillInGame p then
-        (g, none, moveCs)
+        let ov? : Option StepOutcome :=
+          match dest with
+          | .hand _ =>
+            if rest == .leaveInPlace then
+              let movedHand := hits.filterMap fun id =>
+                (g.followMovedToZone? id (fun | .hand _ => true | _ => false)).map (·.id)
+              some { objects := movedHand, movedCount := movedHand.size, succeeded := !movedHand.isEmpty }
+            else none
+          | _ => none
+        (g, ov?, moveCs)
       else if paused || !moveCs.isEmpty then
         (g, none, #[.afterRevealUntil p pRest shuffle #[] effCause (some rest)] ++ moveCs)
       else
@@ -3797,6 +3829,36 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       (g.beginResolutionChoice chooser
         (.chooseOption (.cardType optList s!"choose {desc}"))
         s!"{g.playerName chooser} chooses {desc}", none, #[])
+    | .twoPlayers =>
+      let living := g.livingPlayers.map (·.id)
+      if hlt : living.size < 2 then
+        (g, some { players := #[], succeeded := false }, #[])
+      else if h2 : living.size = 2 then
+        let p0 := living[0]'(by omega)
+        let p1 := living[1]'(by omega)
+        let g := g.logMsg s!"{g.playerName chooser} chooses {g.playerName p0} and {g.playerName p1}"
+        (g, some { players := #[p0, p1], succeeded := true }, #[])
+      else
+        let p0 := living[0]'(by omega)
+        let rest := living.filter (· != p0)
+        (g.beginResolutionChoice chooser
+          (.chooseOption (.player living none "choose the first of two players"))
+          s!"{g.playerName chooser} chooses two players",
+         none, #[.ext (.chooseSecondPlayerStep p0 rest (interpCause g ctx) none)])
+    | .landOrNonland =>
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.landOrNonland "choose land (0) or nonland (1)"))
+        s!"{g.playerName chooser} chooses land or nonland", none, #[])
+    | .planeswalkerType =>
+      let pwTypes : Array CardSubtype :=
+        (subtypeEntries.filter (·.kind == .planeswalker)).map (·.subtype)
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.subtype pwTypes true "choose a planeswalker type"))
+        s!"{g.playerName chooser} chooses a planeswalker type", none, #[])
+    | .leftOrRight =>
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.leftOrRight "choose left (0) or right (1)"))
+        s!"{g.playerName chooser} chooses left or right", none, #[])
 
 @[noinline] private def execPlayerCountersAndMisc (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (op : PlayerOp) (cause : EventCause) :
@@ -4741,21 +4803,47 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if !g.stillInGame p then (g, some { objects := #[], succeeded := false }, #[])
     else
       (g, none, #[.ext (.revealHandOrTopStep p pred cause none none)])
-  | .willOfTheCouncilExile pred secret upToOne destroyInstead =>
-    -- CR 701.38 / OTC rulings (Council's Judgment) and PIP Secret council (Vault 11: Voter's Dilemma):
-    -- Starting with you, each player votes for a matching permanent (or up to one when `upToOne`).
-    -- Exile (or destroy when `destroyInstead`) each permanent with the most votes or tied for most votes.
+  | .willOfTheCouncilExile pred secret upToOne destroyInstead zones dest? =>
+    -- CR 701.38 / OTC rulings (Council's Judgment), PIP Secret council (Vault 11: Voter's Dilemma),
+    -- and CMM (Custodi Squire: graveyard voting returning to hand).
     let n := g.players.size
     let baseVoters : Array PlayerId :=
       (List.range n).toArray.filterMap fun offset =>
         let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
         if g.stillInGame q then some q else none
     let voters : Array (PlayerId × Bool) := g.expandVoterQueue baseVoters true
-    let cands := (g.battlefield.filter fun o => EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+    let cands : Array ObjectId :=
+      if zones == .battlefield then
+        (g.battlefield.filter fun o => EvalExpr.evalObjectPred g env (.live o) pred).map (·.id)
+      else
+        (EvalExpr.evalObjects g env (.inZones zones pred)).filterMap ObjectView.id?
     if voters.isEmpty || cands.isEmpty then
       (g, some { objects := #[], succeeded := false }, #[])
     else
-      (g, none, #[.willOfTheCouncilVote cands none voters #[] cause none secret upToOne destroyInstead false false])
+      (g, none, #[.willOfTheCouncilVote cands none voters #[] cause none secret upToOne destroyInstead false false dest?])
+  | .eachPlayerChoosesCreatureType =>
+    let order := g.apnapOrder.filter g.stillInGame
+    if order.isEmpty then
+      (g, some { chosenSubtypes := #[], succeeded := false }, #[])
+    else
+      (g, none, #[.ext (.eachPlayerChoosesCreatureTypeStep order 0 #[] cause none)])
+  | .joinForcesPayMana =>
+    let n := g.players.size
+    let order : Array PlayerId :=
+      (List.range n).toArray.filterMap fun offset =>
+        let q : PlayerId := ⟨(ctx.controller.idx + offset) % n⟩
+        if g.stillInGame q then some q else none
+    if order.isEmpty then
+      (g, some { chosenNumber := 0, succeeded := false }, #[])
+    else
+      (g, none, #[.ext (.joinForcesPayManaStep order 0 0 cause none)])
+  | .eachExileUntilNonlandAndCast whoExpr =>
+    let raw := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let order := g.apnapOrder.filter raw.contains
+    if order.isEmpty then
+      (g, some { objects := #[], succeeded := false }, #[])
+    else
+      (g, none, #[.ext (.eachExileUntilNonlandLoop order 0 #[] #[] cause none)])
   | .resolveRadiation =>
     -- CR 729.1: Mill N cards where N is your current rad counter count; for each nonland
     -- card milled this way, lose 1 rad counter and 1 life (or gain 1 life under Strong).

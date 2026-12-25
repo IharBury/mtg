@@ -250,7 +250,7 @@ def hasAttacksIfAble (g : Game) (o : GameObject) : Bool :=
     | _ => false) ||
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
-    | .combat (.attacksEachCombatIfAble rs none unlessCond? _) =>
+    | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none) =>
       let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
       g.ruleScopeMatches src srcCtrl o outerScope? rs &&
         !(unlessCond?.any (EvalExpr.evalCondition g env))
@@ -273,7 +273,7 @@ def requiredAttackPlayers (g : Game) (o : GameObject) : Array (Array PlayerId) :
       (cond? : Option Condition) (outerScope? : Option ObjectFilter)
       (r : RuleModification) : Array PlayerId :=
     match r with
-    | .combat (.attacksEachCombatIfAble rs (some tgtExpr) unlessCond? _) =>
+    | .combat (.attacksEachCombatIfAble rs (some tgtExpr) unlessCond? _ _) =>
       if cond?.all (EvalExpr.evalCondition g env) &&
           g.ruleScopeMatches src srcCtrl o outerScope? rs &&
           !(unlessCond?.any (EvalExpr.evalCondition g env)) then
@@ -298,6 +298,18 @@ def requiredAttackPlayers (g : Game) (o : GameObject) : Array (Array PlayerId) :
               if !ps.isEmpty then reqs := reqs.push ps
           | _ => pure ()
       | _ => pure ()
+  return reqs
+
+/-- Specific planeswalker/battle objects that `o` must attack if able (CR 508.1d,
+e.g. Gideon Jura +2). -/
+def requiredAttackObjects (g : Game) (o : GameObject) : Array ObjectId := Id.run do
+  let mut reqs : Array ObjectId := #[]
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .gameRule (.mustAttackObject ctrl scope tgtId) d =>
+      if g.durationActive d && g.evalStaticPredFull o ctrl o scope.pred then
+        reqs := reqs.push tgtId
+    | _ => pure ()
   return reqs
 
 /-- True when `o` controlled by `p` can legally attack player `targetP` without paying an attack tax. -/
@@ -372,7 +384,7 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
       prop.loyaltyPaid ||
         g.sourceCounterCostPaidFor sid forObj .loyalty (some .loyalty) sinceIdx ||
         (src.isOnBattlefield && g.controlledBy src prop.caster &&
-          !g.loyaltyActivatedThisTurn src.id &&
+          !g.loyaltyActivationLimitReached prop.caster src &&
           (k ≤ 0 || !g.cantPutCountersOn src .loyalty k.natAbs) &&
           (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
   let removePlusOneXPayable :=

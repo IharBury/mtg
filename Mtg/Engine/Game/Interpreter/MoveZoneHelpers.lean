@@ -851,6 +851,16 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         (if canExile then
            g.exileUntilSourceLeaves ctx.sourceId o (cause := some cause)
          else g, none)
+    else if let some untilObjExpr := mods.exileUntilLeaves? then
+      let untilIds := (resolveLiveObjects g env untilObjExpr).filter (·.isOnBattlefield)
+      match untilIds[0]? with
+      | none =>
+        (g.logMsg "The referenced permanent is no longer on the battlefield. Nothing is exiled.", none)
+      | some untilPerm =>
+        let canExile := o.isOnBattlefield || (match o.zone with | .hand _ => true | _ => false)
+        (if canExile then
+           g.exileUntilSourceLeaves (some untilPerm.id) o (cause := some cause)
+         else g, none)
     else
       match mods.delayedReturn? with
       | some (.immediately tapped under attacking) =>
@@ -867,7 +877,7 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
               stack := #[.afterExileImmediateReturn dstP o.id tapped mods' false cause] }), none)
           else
             (finishExileImmediateReturn g ctx dstP o.id tapped mods' false cause, none)
-      | some (.atNextEndStep tapped under tappedIfPred? enterCounters ifEnteredUnderYourControl?) =>
+      | some (.atNextEndStep tapped under tappedIfPred? enterCounters ifEnteredUnderYourControl? enterCountersIf) =>
         let under? :=
           match under with
           | .owner => none
@@ -884,7 +894,8 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
           (underController := under?) (tappedIfPred? := tappedIfPred?) (enterCounters := evalCtrs)
           (ifEnteredUnderYourControl? := ifUnder?)
           (triggerController? := if ifUnder?.isSome then some ctx.controller else none)
-          (enterTransformed := mods.enterTransformed), none)
+          (enterTransformed := mods.enterTransformed)
+          (enterCountersIf := enterCountersIf), none)
       | some (.atNextEndStepUnlessPays cost tapped under) =>
         let under? :=
           match under with

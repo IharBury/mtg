@@ -79,6 +79,12 @@ structure StepOutcome where
   /-- Count of votes for option A / option B in a `PlayerOp.secretVoteCount` step (Truth or Consequences). -/
   optACount : Nat := 0
   optBCount : Nat := 0
+  /-- Creature types chosen across all players in a step (`PlayerOp.eachPlayerChoosesCreatureType`, Harsh Mercy). -/
+  chosenSubtypes : Array CardSubtype := #[]
+  /-- Land (`some true`) vs nonland (`some false`) choice made in this step (Abundant Harvest). -/
+  chosenLandOrNonland? : Option Bool := none
+  /-- Direction chosen in this step (`some false` = left, `some true` = right; Teyo, Geometric Tactician). -/
+  chosenDirectionRight? : Option Bool := none
 deriving Inhabited, BEq
 
 /-- One card merged underneath the top component of a mutated permanent (CR 702.140 / 731). -/
@@ -635,6 +641,8 @@ inductive ReplacementEffectKind where
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
   | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
   | asEntersChoosePlayer (player : PlayerId) -- 614.12 (Sawhorn Nemesis: "As ~ enters, choose a player.")
+  | asEntersChooseTwoPlayers (p1 p2 : PlayerId) -- 614.12 (Sower of Discord: "As ~ enters, choose two players.")
+  | replaceMultiDraw -- 121.2 / 614.1a (Alms Collector: opponent drawing two or more cards)
   | setSchemeMultiple                            -- 701.32 / 614.1a (Plots That Span Centuries)
   | mayEnterTappedGetCounters                    -- 614.1c (Mariposa Military Base accept)
   | declineMayEnterTappedGetCounters             -- 614.1c (Mariposa Military Base decline)
@@ -727,6 +735,7 @@ inductive DelayedTriggerKind where
       (enterCounters : Array (CounterKind × Nat) := #[])
       (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
       (enterTransformed : Bool := false)
+      (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
   /-- Return `objectId` from exile to the battlefield at the beginning of the next end step
   unless its owner pays `cost` (Koya, Death from Above). -/
   | endStepReturnUnlessPays (objectId : ObjectId) (cost : CostSpec) (tapped : Bool := false)
@@ -899,6 +908,7 @@ structure EventObject where
   chosenAnchor       : Option String               := none
   chosenNumber       : Option Int                  := none
   chosenPlayer       : Option PlayerId             := none
+  secondChosenPlayer : Option PlayerId             := none
   pairedWith         : Option ObjectId             := none
   protector          : Option PlayerId             := none
   leftDoorUnlocked   : Bool                        := false

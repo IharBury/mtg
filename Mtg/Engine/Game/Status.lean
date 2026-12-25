@@ -164,6 +164,8 @@ structure Status where
   plottedTurn : Option Nat := none
   /-- Player chosen as this permanent entered or transformed (CR 614.12 / 701.27, e.g. Shinryu). -/
   chosenPlayer : Option PlayerId := none
+  /-- Second player chosen as this permanent entered (CR 614.12, e.g. Sower of Discord). -/
+  secondChosenPlayer : Option PlayerId := none
   /-- True when this token was created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
   isEmbalmed : Bool := false
   /-- CR 702.95 Soulbond: permanent currently paired with this creature (non-copiable; cleared on leaving). -/

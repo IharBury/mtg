@@ -650,6 +650,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
+  | .asEntersChooseTwoPlayers ..
   | .asEntersChoosePtAndKeyword .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
@@ -746,7 +747,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventStaticDamageToPermanent _ _
     | .preventDamagePutCounters _ _
     | .preventDamageRemoveCounter _ _ => true
-    | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly =>
+    | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly _ =>
       dealBack || putCounterOnSource?.isSome || nextTimeOnly || controllerOnly
     | .preventDamageToMatchingDealBack _ _ _ dealBack _ =>
       dealBack

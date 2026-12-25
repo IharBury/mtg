@@ -345,7 +345,7 @@ namespace Game
     if types.isEmpty then .decline else .chooseMode 0
   | .cardType opts _ =>
     if opts.isEmpty then .decline else .chooseMode 0
-  | .parity _ => .chooseMode 0
+  | .parity _ | .landOrNonland _ | .leftOrRight _ => .chooseMode 0
   | .keyword _ options _ =>
     if options.isEmpty then .decline else .chooseMode 0
   | .player players .. =>

@@ -1017,6 +1017,11 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
   match d with
   | .duringNextCombat t targetC =>
     g.turnNumber == t && g.step.phase == .combat && g.combatPhasesBegunThisTurn t == targetC
+  | .duringNextTurnOf p createdTurn =>
+    g.turnNumber > createdTurn &&
+      (g.activePlayer == p ||
+        (g.players[p.idx]?).any (·.teammate == some g.activePlayer) ||
+        (g.players[g.activePlayer.idx]?).any (·.teammate == some p))
   | .whileSourceOnBattlefield src =>
     (g.findObject? src).any (·.isOnBattlefield)
   | .whileTapped src =>

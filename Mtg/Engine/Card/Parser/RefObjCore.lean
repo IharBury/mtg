@@ -358,7 +358,14 @@ private def thisWaySuffixes : Array String := #[
   if l == "this card from your graveyard" || l == "this card from your hand" ||
       l == "this card in your graveyard" || l == "this permanent from your graveyard" then
     return some (.this, ctx)
-  -- Explicit linked objects (`"the Borg assimilated with this Saga"`, `"objects linked with this permanent"`)
+  -- Explicit linked objects (`"the Borg assimilated with this Saga"`, `"objects linked with this permanent"`, `"all other tokens created with this creature"`)
+  if l == "all other tokens created with this creature" || l == "all other tokens created with this permanent" ||
+      l == "all other tokens created with it" || l == "all other tokens created with this" ||
+      l == "objects linked with this permanent other than those objects" ||
+      l == "objects linked with this permanent except those objects" ||
+      l == "objects linked with this other than those objects" then
+    let curTok : ObjectExpr := match ctx.lastActionVar? with | some v => .stepObjects v | none => .this
+    return some (.diff (.linkedObjects .this) curTok, ctx)
   if !l.contains " matching " &&
       (l.contains "assimilated with this" || sl.endsWithLow "assimilated with it" ||
        l == "objects linked with this permanent" || l == "objects linked with this" ||
@@ -459,7 +466,14 @@ private def thisWaySuffixes : Array String := #[
     return some (.triggerBand, ctx)
   if l == "this permanent's resources" || l == "its resources" then
     return some (.linkedExile .this, ctx)
-  -- `"your commander"` (`Command Beacon`)
+  -- `"your commander"` (`Command Beacon`) / `"all commanders you own from the command zone and from your graveyard"` (`Campfire`)
+  if l == "all commanders you own from the command zone and from your graveyard" ||
+      l == "commanders you own from the command zone and from your graveyard" ||
+      l == "all commanders you own in the command zone and in your graveyard" ||
+      l == "commanders you own in the command zone and in your graveyard" ||
+      l == "commander card you own in your command or graveyard" ||
+      l == "commanders you own in your command or graveyard" then
+    return some (.inZones { zones := #[.command, .graveyard], owner := .matching .you } (.all #[.isCommander, .ownedBy .you]), ctx)
   if l == "your commander" || l == "your commander from the command zone" then
     return some (.inZones { zones := #[.command], owner := .any } (.all #[.isCommander, .isKind .card, .ownedBy .you]), ctx)
   -- Bare `"target"` (canonical `Expr.toOracle` rendering of `.target 0`)
@@ -557,6 +571,12 @@ private def thisWaySuffixes : Array String := #[
       |>.orElse (fun _ => ctx.lastActionVar?.map .stepObjects)
       |>.getD (if ctx.slots.size > 0 then .target (ctx.lastTargetSlot?.getD 0) else .allTargets)
     return some (expr, ctx)
+  -- `"all creatures that aren't of a type chosen this way"` (`Harsh Mercy`)
+  if l == "all creatures that aren't of a type chosen this way" || l == "creatures that aren't of a type chosen this way" ||
+      l == "creature that isn't of a type chosen this way" || l == "all creatures that aren't of any chosen type" ||
+      l == "creatures that aren't of any chosen type" || l == "creature that isn't of any chosen type" then
+    let v := ctx.lastActionVar?.getD ⟨0⟩
+    return some (.inZones .battlefield (.all #[.hasType .creature, .not (.hasSubtype (.anyFromStep v))]), ctx)
   -- `"all creatures that aren't of the chosen type"` / `"creature that isn't of the chosen type"` (`Raise the Palisade`, `Kindred Judgment`)
   if l == "all creatures that aren't of the chosen type" || l == "creatures that aren't of the chosen type" ||
       l == "creature that isn't of the chosen type" || l == "creature that isn't permanent of the chosen type" ||

@@ -2664,9 +2664,9 @@ structure SbaGermSpec (g : Game) (victims : Array SbaGraveyardMove)
   victim_sound : ∀ m ∈ victims, ∃ o ∈ g.battlefield,
     o.id = m.objectId ∧ g.isCreature o = true ∧
     ((g.toughness o ≤ 0 ∧ m.sba = .zeroOrLessToughness ∧ m.verb = some .put) ∨
-     (0 < g.toughness o ∧ o.status.damage ≥ g.toughness o ∧ g.hasIndestructible o = false ∧
-        m.sba = .lethalDamage ∧ m.verb = some .destroy) ∨
-     (0 < g.toughness o ∧ ¬(o.status.damage ≥ g.toughness o) ∧
+     (0 < g.toughness o ∧ o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o ∧
+        g.hasIndestructible o = false ∧ m.sba = .lethalDamage ∧ m.verb = some .destroy) ∨
+     (0 < g.toughness o ∧ ¬(o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o) ∧
         g.deathtouchDealtSinceLastSba o.id = true ∧ g.hasIndestructible o = false ∧
         m.sba = .deathtouchDamage ∧ m.verb = some .destroy))
   /-- CR 704.5f: Every battlefield creature with toughness `≤ 0` (such as an unequipped 0/0
@@ -2691,7 +2691,7 @@ theorem SbaGermSpec.equipped_positive_toughness_survives {g : Game}
     (hdist : DistinctObjectIds g.objects)
     (o : GameObject) (hbf : o ∈ g.battlefield)
     (htpos : 0 < g.toughness o)
-    (hndmg : ¬(o.status.damage ≥ g.toughness o))
+    (hndmg : ¬(o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o))
     (hndt : g.deathtouchDealtSinceLastSba o.id = false) :
     ∀ m ∈ victims, m.objectId ≠ o.id := by
   intro m hm hmid
@@ -2728,9 +2728,9 @@ theorem SbaGermSpec.equipped_positive_toughness_survives {g : Game}
     subst hij
     rfl
   subst hxeq
-  rcases hcase with ⟨htle, _, _⟩ | ⟨_, hdmg, _, _, _⟩ | ⟨_, _, hdt, _, _, _⟩
+  rcases hcase with ⟨htle, _, _⟩ | ⟨_, hdmgPos, hdmg, _, _, _⟩ | ⟨_, _, hdt, _, _, _⟩
   · omega
-  · exact hndmg hdmg
+  · exact hndmg ⟨hdmgPos, hdmg⟩
   · rw [hndt] at hdt
     exact Bool.noConfusion hdt
 
@@ -2812,6 +2812,7 @@ private theorem sbaGermSpec_eval (g : Game) :
         if !g.isCreature o then none
         else
           let t := g.toughness o
+          let lethalStat := g.lethalDamageStat o
           if t ≤ 0 then
             some {
               objectId := o.id
@@ -2819,7 +2820,7 @@ private theorem sbaGermSpec_eval (g : Game) :
               verb := some .put
               sba := .zeroOrLessToughness
             }
-          else if o.status.damage ≥ t && !g.hasIndestructible o then
+          else if o.status.damage > 0 && o.status.damage ≥ lethalStat && !g.hasIndestructible o then
             some {
               objectId := o.id
               reason := s!"{g.name o} dies from lethal damage"
@@ -2859,15 +2860,20 @@ private theorem sbaGermSpec_eval (g : Game) :
         exact ⟨o, hoBf, rfl, hcr, Or.inl ⟨htle, rfl, rfl⟩⟩
       · have htpos : 0 < g.toughness o := by omega
         simp only [htle, ↓reduceIte] at hfo
-        by_cases hdmg : o.status.damage ≥ g.toughness o
+        by_cases hdmg : o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o
         · cases hind : g.hasIndestructible o with
-          | true => simp [hdmg, hind] at hfo
+          | true => simp [hdmg.1, hdmg.2, hind] at hfo
           | false =>
-            simp only [hdmg, hind, Bool.not_false, Bool.and_true, decide_true, ↓reduceIte,
+            simp only [hdmg.1, hdmg.2, hind, Bool.not_false, Bool.and_true, decide_true, ↓reduceIte,
               Option.some.injEq] at hfo
             subst hfo
-            exact ⟨o, hoBf, rfl, hcr, Or.inr (Or.inl ⟨htpos, hdmg, hind, rfl, rfl⟩)⟩
-        · simp only [hdmg, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hfo
+            exact ⟨o, hoBf, rfl, hcr, Or.inr (Or.inl ⟨htpos, hdmg.1, hdmg.2, hind, rfl, rfl⟩)⟩
+        · have hdmgF : (decide (o.status.damage > 0) && decide (o.status.damage ≥ g.lethalDamageStat o)) = false := by
+            by_cases h1 : o.status.damage > 0
+            · have h2 : ¬(o.status.damage ≥ g.lethalDamageStat o) := fun h2 => hdmg ⟨h1, h2⟩
+              simp [h1, h2]
+            · simp [h1]
+          simp only [hdmgF, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hfo
           cases hdt : g.deathtouchDealtSinceLastSba o.id with
           | false => simp [hdt] at hfo
           | true =>

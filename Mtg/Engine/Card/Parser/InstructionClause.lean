@@ -100,7 +100,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
     | "gain" | "exchange" | "lose"
     | "prevent" | "deals" | "have" | "you" =>
       parseDamageLifeLead? qp hooks ctx norm sl lead
-    | "for" | "until" | "this" | "whenever" | "if" =>
+    | "for" | "until" | "during" | "this" | "whenever" | "if" =>
       parseLeadingDurationRule? qp hooks ctx norm sl lead
     | _ => none
   if let some res := leadRes? then
@@ -932,24 +932,34 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             if amt != .eventAmount then
               return some (.seq #[i1, .life (.gain .you amt)], b1, ctx1)
           | _ => pure ()
+        let bindCounters :=
+          b1 && (bLowTrim.contains "that much" || bLowTrim.contains "that many" || bLowTrim.contains "this way") &&
+            (match i1 with | .permanent (.modifyCounters ..) => true | _ => false)
+        let (vCtr?, ctx1b) :=
+          if bindCounters then
+            let (v, c) := ctx1.allocVar
+            (some v, { c with lastActionWasCounters := true })
+          else (none, ctx1)
         let bCandidate :=
           let bl := lower b
           if bl.startsWith "lose " || (bl.startsWith "gain " && !bl.startsWith "gain control ") then "you " ++ b
           else if bl.startsWith "get " then
-            match ctx1.lastPlayer? with
+            match ctx1b.lastPlayer? with
             | none | some .you => "you " ++ b
             | some _ => "that player " ++ b
           else if bl.startsWith "loses " || bl.startsWith "gains " || bl.startsWith "discards " || bl.startsWith "draws " ||
               bl.startsWith "gets " || bl.startsWith "sacrifice " || bl.startsWith "sacrifices " then
-            match ctx1.lastPlayer? with
+            match ctx1b.lastPlayer? with
             | some _ => "that player " ++ b
             | none => b
           else if bl.startsWith "can't " then
-            (if ctx1.lastSubject?.isSome then "it " else "this permanent ") ++ b
+            (if ctx1b.lastSubject?.isSome then "it " else "this permanent ") ++ b
           else if let some uRest := dropPrefixCI? b "untaps " then
             "untap " ++ uRest
           else b
-        if let some (i2, b2, ctx2) := parseSub ctx1 bCandidate then
+        if let some (i2, b2, ctx2) := parseSub ctx1b bCandidate then
+          if let some v := vCtr? then
+            return some (assembleBoundSteps #[(some v, i1), (none, i2)], b2, ctx2)
           return some (flattenInstrSeq #[i1, i2], b1 || b2, ctx2)
 
   -- Resolution-time 2-mode choice `"<A> or <B>"` when neither branch targets (`Ghostly Dancers`)
@@ -1019,8 +1029,13 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
               sb && (curCtx.lastActionVar?.isNone || laterRefsDraw)
             | _ => sb
           let (sv?, cAlloc) := if shouldBind then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
+          let cNextFlags :=
+            match si with
+            | .permanent (.modifyCounters ..) => { cAlloc with lastActionWasCounters := true }
+            | .life _ => { cAlloc with lastActionWasLife := true }
+            | _ => cAlloc
           sSteps := sSteps.push (sv?, si)
-          curCtx := cAlloc
+          curCtx := cNextFlags
         | none => ok := false; break
       if ok && !sSteps.isEmpty then
         return some (assembleBoundSteps sSteps, false, curCtx)

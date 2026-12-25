@@ -262,7 +262,7 @@ def rawActor (g : Game) : Option PlayerId :=
       if !g.stillInGame p then some (g.nextLiving p) else some p
     match g.pending with
     | .declareAttackers => who g.activePlayer
-    | .declareBlockers => who g.currentBlockersPlayer
+    | .declareBlockers => who (g.blockerChooser?.getD g.currentBlockersPlayer)
     | .activateManaAbilities caster => who caster
     | .chooseMode p
     | .chooseX p

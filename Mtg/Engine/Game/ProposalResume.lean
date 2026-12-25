@@ -213,7 +213,7 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                       (some .loyalty) ((g.targetProposalCheckpoint?.map (·.eventsSize)).getD 0) ||
                     (g.findObject? sid).any (fun src =>
                       src.isOnBattlefield && g.controlledBy src caster &&
-                        !g.loyaltyActivatedThisTurn src.id &&
+                        !g.loyaltyActivationLimitReached caster src &&
                         (k ≥ 0 || (src.status.loyaltyCounters : Int) ≥ -k))
             q == caster && loyaltyOk && !(g.sacrificeCreatureOrArtifactChoices caster sid).isEmpty
           | .discardCard filter? =>

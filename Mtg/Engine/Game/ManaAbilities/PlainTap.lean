@@ -21,7 +21,7 @@ def grantsExtraPowerUp (g : Game) (o : GameObject) : Bool :=
   (g.staticAbilities o).any fun ab =>
     ab.anyRule fun cond? r =>
       match r with
-      | .player (.extraAbilityActivation .powerUp _ n) =>
+      | .player (.extraAbilityActivation .powerUp _ n _) =>
         n > 0 && cond?.all (EvalExpr.evalCondition g env)
       | _ => false
 
@@ -39,7 +39,7 @@ def powerUpActivationLimit (g : Game) (p : PlayerId) (source? : Option GameObjec
           else
             rule.flatten.foldl (fun acc rm =>
               match rm with
-              | .player (.extraAbilityActivation .powerUp sc n) =>
+              | .player (.extraAbilityActivation .powerUp sc n _) =>
                 let matchesTarget : Bool :=
                   match source? with
                   | some target =>

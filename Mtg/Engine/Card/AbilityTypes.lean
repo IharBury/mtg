@@ -166,8 +166,11 @@ inductive StaticPlayerRule where
   | cantAttack (who : PlayerFilter)
   /-- Matching players may activate abilities of matching permanents as though they had haste. -/
   | activateAsThoughHaste (who : PlayerFilter := .you) (scope : ObjectFilter)
-  /-- Each matching ability of matching permanents may be activated `extra` additional time(s). -/
+  /-- Each matching ability of matching permanents may be activated `extra` additional time(s).
+  When `setMaxPerTurn := true` (Oath of Teferi), sets the base limit to `1 + extra` rather than
+  adding cumulatively across copies. -/
   | extraAbilityActivation (tag : ActivationMechanicTag) (scope : ObjectFilter) (extra : Nat := 1)
+      (setMaxPerTurn : Bool := false)
   /-- Matching players' life totals can't change (CR 119.8). -/
   | lifeTotalCantChange (who : PlayerFilter)
   /-- Matching players can't activate abilities carrying `tag` (CR 101.2 / 602.5). -/
@@ -342,6 +345,7 @@ inductive StaticPlayRule where
       (fromZone? : Option ZoneKind := none)
       (notFromZone? : Option ZoneKind := none)
       (costEqualManaCost : Bool := false)
+      (count : Nat := 1)
   /-- Each card matching `cardPred` in `who`'s hand without foretell has foretell; its foretell
   cost is equal to its mana cost reduced by `{reduceGeneric}` (CR 702.143 / Singing Towers of Darillium). -/
   | grantForetell (who : PlayerFilter := .you) (cardPred : ObjectPred) (reduceGeneric : Nat := 2)
@@ -463,6 +467,7 @@ inductive StaticCombatRule where
       (targetPlayer? : Option PlayerExpr := none)
       (unlessCond? : Option Condition := none)
       (attacksOtherThan? : Option PlayerExpr := none)
+      (targetObject? : Option ObjectExpr := none)
   /-- Matching creatures are goaded by this effect's controller (CR 701.15b). -/
   | goaded (subject : StaticSubject := .self)
   /-- Matching creatures may be exerted as they attack (CR 701.43a–b). -/
@@ -531,6 +536,15 @@ inductive StaticCombatRule where
   /-- Matching creatures can't be blocked unless attacking their owner or a permanent their owner controls
   (CR 509.1b / Become the Pilot). -/
   | cantBeBlockedUnlessAttackingOwner (subject : StaticSubject := .self)
+  /-- Matching creatures can block `extra` additional creature(s) each combat (CR 509.1a, Entourage of Trest). -/
+  | canBlockAdditional (subject : StaticSubject := .self) (extra : Nat := 1)
+  /-- Matching creatures can't be blocked unless all creatures defending player controls block it (CR 509.1b, Tromokratis). -/
+  | cantBeBlockedUnlessAllBlock (subject : StaticSubject := .self)
+  /-- Effect controller chooses which creatures block this combat and how those creatures block (CR 509.1a, Odric, Master Tactician). -/
+  | youChooseBlockers
+  /-- Each player may attack only the nearest opponent in the chosen direction (`left`/`right` from `directionFromStep`)
+  and planeswalkers controlled by that opponent (CR 508.1c, Teyo, Geometric Tactician). -/
+  | attackNearestOpponent (directionFromStep : VarId)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
@@ -634,6 +648,8 @@ inductive StaticGameRule where
       (excludedZones : Array ZoneKind := #[.hand, .library])
   /-- Matching permanents can't become tapped unless they're being declared as attackers (Ood Sphere). -/
   | cantBecomeTappedExceptAttacking (scope : ObjectFilter)
+  /-- Lethal damage dealt to matching creatures is determined by their power rather than their toughness (CR 704.5g, Zilortha). -/
+  | lethalDamageByPower (scope : ObjectFilter)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -791,6 +807,8 @@ inductive AsEntersChoiceKind where
   | anyNumber
   | opponent
   | player
+  /-- Choose two distinct players as this permanent enters (CR 614.12, Sower of Discord). -/
+  | twoPlayers
   /-- Choose both a creature card name and a creature type (Psychic Paper). -/
   | creatureNameAndType
 deriving DecidableEq, Inhabited, BEq
@@ -1022,6 +1040,7 @@ inductive DelayedReturnSpec where
       (tappedIfPred? : Option ObjectPred := none)
       (enterCounters : Array (CounterKind × ValueExpr) := #[])
       (ifEnteredUnderYourControl? : Option (CounterKind × ValueExpr) := none)
+      (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
   /-- At the beginning of the next end step, controller may pay `cost`; if they don't,
   return the exiled card to the battlefield under `under` (CR 603.7, e.g. Koya, Death from Above). -/
   | atNextEndStepUnlessPays (cost : CostSpec) (tapped : Bool := false) (under : DestOwnerSpec := .owner)
@@ -1095,6 +1114,8 @@ structure MoveMods where
   mayTransformOnEnter : Bool := false
   /-- CR 610.3: exile until the source permanent leaves the battlefield. -/
   exileUntilSourceLeaves : Bool := false
+  /-- CR 610.3: exile until the permanent evaluated by `exileUntilLeaves?` leaves the battlefield (Calix, Destiny's Hand). -/
+  exileUntilLeaves? : Option ObjectExpr := none
   /-- CR 607: link exiled cards to the source object. -/
   linkToSource : Bool := false
   /-- CR 702.72c: mark exiled permanent(s) as championed by the source permanent. -/
@@ -1186,6 +1207,8 @@ structure EnterMods where
   attacksThisCombatIfAble : Bool := false
   /-- Link created tokens to objects evaluated from `expr` via `linkedObjects` (CR 607, e.g. Hofri Ghostforge). -/
   linkObjects? : Option ObjectExpr := none
+  /-- Append created token IDs onto the creating source permanent's `linkedObjects` (CR 607, Faerie Artisans). -/
+  linkCreatedToSource : Bool := false
   goaded : Bool := false
   goadIndefinitely : Bool := false
   attachTo? : Option ObjectExpr := none
@@ -1597,6 +1620,8 @@ inductive ResolutionChoiceKind where
   | landCardName
   | opponent
   | player
+  /-- Choose two distinct players as this permanent enters (CR 614.12, Sower of Discord). -/
+  | twoPlayers
   | opponentAtRandom (pred : PlayerPred := .any)
   | playerAtRandom (pred : PlayerPred := .any)
   /-- Choose a creature card name (recording it on the source permanent when `recordOnSource := true`, Day of the Moon). -/
@@ -1605,6 +1630,12 @@ inductive ResolutionChoiceKind where
   | nonbasicLandType
   /-- Choose a card type (restricted to `options` when non-empty; e.g. Winding Way: creature or land). -/
   | cardType (options : Array CardType := #[])
+  /-- Choose land or nonland (Abundant Harvest). -/
+  | landOrNonland
+  /-- Choose a planeswalker type (Leori, Sparktouched Hunter). -/
+  | planeswalkerType
+  /-- Choose left or right (Teyo, Geometric Tactician). -/
+  | leftOrRight
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player actions aligned with `RulesEvent.player` (CR 106 / 121 / 701 / 705 / 706 / 726). -/
@@ -1828,6 +1859,7 @@ inductive PlayerOp where
   to whether at least one permanent received votes. -/
   | willOfTheCouncilExile (filter : ObjectPred) (secret : Bool := false)
       (upToOne : Bool := false) (destroyInstead : Bool := false)
+      (zones : ZoneSetSpec := .battlefield) (dest? : Option DestZoneSpec := none)
   /-- CR 729.1 inherent precombat-main rad counters trigger resolution for `ctx.controller`. -/
   | resolveRadiation
   /-- Controller and `opp` each secretly choose an integer in `minVal..maxVal`, then reveal;
@@ -1928,6 +1960,15 @@ inductive PlayerOp where
   nonlegendary token copy of the first, and if a second was chosen puts +1/+1 counters on the
   token equal to the second creature's power. -/
   | humanTimeLordMetaCrisis
+  /-- Each player in APNAP order chooses a creature type; binds all chosen types into `stepEnv` (Harsh Mercy). -/
+  | eachPlayerChoosesCreatureType
+  /-- Join forces (CR 207.2c, Minds Aglow): starting with controller, each player may pay any amount of mana;
+  binds `stepMetric .chosenNumber` to the total amount of mana paid this way. -/
+  | joinForcesPayMana
+  /-- Each player in `who` exiles cards from the top of their library until they exile a nonland card,
+  puts the rest on the bottom in a random order, then each player in turn order may cast the nonland
+  card they exiled without paying its mana cost (Guff Rewrites History). -/
+  | eachExileUntilNonlandAndCast (who : PlayerExpr)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp

@@ -963,6 +963,9 @@ structure ManaAddChoiceSpec where
   /-- When `manaLeft == 0`, allow choosing colorless (`.decline`, `.mode 5`, or `.name "colorless"`)
   in addition to the five colors (e.g. Giver of Runes). -/
   allowColorless : Bool := false
+  /-- When true (`ManaOutput.distinctColors`, Firemind Vessel / Interplanar Beacon), each chosen color
+  is removed from `options` for subsequent picks so all produced mana are of different colors. -/
+  distinctColors : Bool := false
 deriving Inhabited, BEq
 
 /-- Counter modification choice mode for `OptionChoiceKind.counterModify` (CR 122.1). -/
@@ -1245,6 +1248,10 @@ inductive OptionChoiceKind where
   for each remaining bonus before surveilling `baseN + chosenExtra`. -/
   | extraSurveil (player : PlayerId) (baseN : Nat)
       (remainingBonuses : Array Nat) (chosenExtra : Nat)
+  /-- Choose land (0) or nonland (1) during resolution (Abundant Harvest). -/
+  | landOrNonland (prompt : String := "choose land (0) or nonland (1)")
+  /-- Choose left (0) or right (1) during resolution (Teyo, Geometric Tactician). -/
+  | leftOrRight (prompt : String := "choose left (0) or right (1)")
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

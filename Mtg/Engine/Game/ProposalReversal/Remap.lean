@@ -300,8 +300,8 @@ def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
 
 def remapProposalDelayedKind (ro : ObjectId → ObjectId) :
     DelayedTriggerKind → DelayedTriggerKind
-  | .endStepReturn oid t u p ecs ifUnder? enterXform =>
-    .endStepReturn (ro oid) t u p ecs (ifUnder?.map fun (sid, k, n) => (ro sid, k, n)) enterXform
+  | .endStepReturn oid t u p ecs ifUnder? enterXform ecsIf =>
+    .endStepReturn (ro oid) t u p ecs (ifUnder?.map fun (sid, k, n) => (ro sid, k, n)) enterXform ecsIf
   | .endStepReturnUnlessPays oid cs t u => .endStepReturnUnlessPays (ro oid) cs t u
   | .endStepExile oid => .endStepExile (ro oid)
   | .endStepDestroy oid => .endStepDestroy (ro oid)

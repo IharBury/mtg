@@ -194,8 +194,8 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
       let preserveMillStepVar : Bool :=
         st.ctx.lastActionVar?.isSome &&
           (match instr with
-            | .optional _ none (.moveZone (.filter (.stepObjects _) _) _ _ _) .noop _ => true
-            | .moveZone (.filter (.stepObjects _) _) _ _ _ => true
+            | .optional _ none (.moveZone (.filter (.stepObjects _) _) dest _ _) .noop _ => dest != .exile
+            | .moveZone (.filter (.stepObjects _) _) dest _ _ => dest != .exile
             | .moveZone .this (.hand _) _ _ => true
             | .life _ => true
             | .ifCond _ (.create (.tokens ..)) .noop => true
@@ -237,6 +237,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
               { ctx2a with lastPlayer? := some (.stepPlayers v) }
             | _ => ctx2a
           else ctx2a
+        | some v, .player (.choose _ .player)
         | some v, .player (.choose _ .opponent)
         | some v, .player (.choose _ (.opponentAtRandom _))
         | some v, .player (.choose _ (.playerAtRandom _)) =>

@@ -26,7 +26,7 @@ deathtouch source is lethal (CR 702.2c). `fromDeathtouch` is the source
 currently assigning, so that source needs only 1 more if lethal remains. -/
 def lethalRemaining (g : Game) (o : GameObject) (already : Array CreatureCombatAssignment)
     (fromDeathtouch := false) : Int :=
-  let remaining := max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0
+  let remaining := max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0
   let alreadyDeathtouch := already.any (fun a =>
     a.toCreatures.any (fun (tid, amt) => tid == o.id && amt > 0) &&
       match g.findObject? a.source with

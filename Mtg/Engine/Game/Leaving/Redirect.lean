@@ -1307,7 +1307,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveRem != remaining then
         (g, .resolutionChoice q (.chooseOption (.attackTarget liveRem optional cause)))
       else (g, pending)
-  | .subtype .. | .cardType .. | .parity .. | .color .. =>
+  | .subtype .. | .cardType .. | .parity .. | .landOrNonland .. | .leftOrRight .. | .color .. =>
     if q == p then declineAndClearLocal g p q clearProp (some p) else (g, pending)
   | _ => (g, pending)
 
@@ -1813,7 +1813,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     (kind : OptionChoiceKind) (preLeave? : Option Game := none) : Game × Pending :=
   match kind with
   | .mode .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .counterKind ..
-  | .counterModify .. | .attackTarget .. | .subtype .. | .cardType .. | .parity .. | .color .. =>
+  | .counterModify .. | .attackTarget .. | .subtype .. | .cardType .. | .parity .. | .landOrNonland .. | .leftOrRight .. | .color .. =>
     redirectChooseOptionCore g p q pending clearProp kind
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>

@@ -267,7 +267,8 @@ open Mtg.Engine.OracleNorm
             if let some n := parseNatWord? nStr then
               return some (wrap pf (.dealtDamage combatOnly noncombatOnly n srcPred?))
 
-  if let some whoStr := bSl.dropSuffixLow? " activated a loyalty ability" then
+  if let some whoStr := (bSl.dropSuffixLow? " activated a loyalty ability of a planeswalker").orElse
+      (fun _ => bSl.dropSuffixLow? " activated a loyalty ability") then
     if let some pf := parsePlayerFilter? whoStr then
       return some (wrap pf .activatedLoyalty)
   if let some whoStr := bSl.dropSuffixLow? " proliferated" then
@@ -383,6 +384,10 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
       return (parsePlayerExpr? whoStr).map DurationExpr.untilEndOfNextTurnOf
     if let some sp := parseStepOrPhase? rest then
       return some (.untilEndOfStepOrPhase sp)
+
+  if let some rest := sl.dropPrefixLow? "during " then
+    if let some whoStr := dropSuffixCI? rest "'s next turn" then
+      return (parsePlayerExpr? whoStr).map DurationExpr.duringNextTurnOf
 
   if let some rest := sl.dropPrefixLow? "until " then
     if let some nextStep := dropPrefixCI? rest "the next " then

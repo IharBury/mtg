@@ -99,7 +99,7 @@ theorem id_mapPlayerExpr (pe : PlayerExpr) :
     ({} : ExprTransform).mapPlayerExpr pe = pe := by
   match pe with
   | .you | .activePlayer | .attackingPlayer | .defendingPlayer | .monarch | .target _ | .allTargets | .targetOrController _ | .triggerPlayer _
-  | .stepPlayers _ | .stepSecondaryPlayers _ | .enchantedPlayer => unfold mapPlayerExpr; rfl
+  | .stepPlayers _ | .stepSecondaryPlayers _ | .enchantedPlayer | .otherChosenPlayer => unfold mapPlayerExpr; rfl
   | .controllerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .ownerOf obj => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapObjectExpr obj]
   | .playerToRight who => unfold mapPlayerExpr; dsimp only [id]; rw [id_mapPlayerExpr who]
@@ -209,7 +209,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .tapped _ | .phasedOut _ | .hasDesignation _ | .isModified | .isPaired | .wasCast | .castFrom _
   | .hasNonbasicLandType | .couldBeTargetedByTriggerSpell _
   | .chosenAnchorIs _ | .greatestStatAmongControllers _ _ _
-  | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasCardTypeFromStep _ | .hasActivatedAbility | .hasAdventure => unfold mapObjectPred; rfl
+  | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasCardTypeFromStep _ | .matchesChosenLandOrNonland _ | .hasActivatedAbility | .hasAdventure => unfold mapObjectPred; rfl
   | .adjacentTo r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .hostedAt r => unfold mapObjectPred mapObjectPredLeaf; dsimp only [id]; rw [id_mapObjectRef r]
   | .unlessBracketRemoved _ p => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectPred p]

@@ -308,7 +308,7 @@ private def counterKindOfIdx : Nat → CounterKind
   | 99 => .bounty | 100 => .fate | 101 => .everything | 102 => .oil | 103 => .collection
   | 104 => .loot | 105 => .hit | 106 => .rad | 107 => .brain | 108 => .muster
   | 109 => .impostor | 110 => .bloodstain | 111 => .unlock | 112 => .duty
-  | 113 => .net | 114 => .bore | 115 => .dread | 116 => .chorus | 117 => .landmark | 118 => .verse | 119 => .unity | 120 => .ribbon | 121 => .exposure | 122 => .eruption | 123 => .takeover | _ => .skewer
+  | 113 => .net | 114 => .bore | 115 => .dread | 116 => .chorus | 117 => .landmark | 118 => .verse | 119 => .unity | 120 => .ribbon | 121 => .exposure | 122 => .eruption | 123 => .takeover | 124 => .skewer | 125 => .blessing | 126 => .storage | _ => .suspect
 
 private theorem counterKindOfIdx_ctorIdx (k : CounterKind) :
     counterKindOfIdx k.ctorIdx = k := by
@@ -371,9 +371,9 @@ set_option maxRecDepth 2048 in
 theorem all_complete (k : CounterKind) : k ∈ CounterKind.all :=
   mem_of_isConsecutiveIdx CounterKind.all 0 all_isConsecutiveIdx k (Nat.zero_le _)
     (by
-      have hlen : CounterKind.all.length = 125 := by decide
+      have hlen : CounterKind.all.length = 128 := by decide
       rw [hlen]
-      have hlt : k.ctorIdx < 125 := by cases k <;> decide
+      have hlt : k.ctorIdx < 128 := by cases k <;> decide
       omega)
 
 theorem all_nodup : CounterKind.all.Nodup :=

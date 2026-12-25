@@ -1823,6 +1823,14 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
             (cause := cause)
   | .repeatWhileCheck v cond step maxIter optional =>
     let env := interpEnv g ctx
+    if let some so := env.stepOutcome? v then
+      let accumOv : StepOutcome := {
+        objects := so.objects
+        movedCount := if !so.objects.isEmpty then so.objects.size else so.movedCount
+        succeeded := so.succeeded
+      }
+      let (gAcc, stackAcc) := deliverStepOutcomeOverride g stack accumOv (appendObjects := true)
+      g := gAcc; stack := stackAcc
     if maxIter > 0 && EvalExpr.evalCondition g env cond then
       if optional then
         if g.stillInGame ctx.controller then
@@ -1918,14 +1926,21 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
           stack := stack.push (.forEachPlayerRest v vB onB)
         if !vA.isEmpty && onA != .noop then
           stack := stack.push (.forEachPlayerRest v vA onA)
-  | .willOfTheCouncilVote candidates currentVoter? remainingVoters votes cause deliveredChoice? secret upToOne destroyInstead deliveredDeclined currentOptional =>
+  | .willOfTheCouncilVote candidates currentVoter? remainingVoters votes cause deliveredChoice? secret upToOne destroyInstead deliveredDeclined currentOptional dest? =>
     let mut votes' := votes
+    let isLiveCand (g0 : Game) (id : ObjectId) : Bool :=
+      match dest? with
+      | none => (g0.findObject? id).any (·.isOnBattlefield)
+      | some _ => (g0.findObject? id).any fun o =>
+        match o.zone with | .graveyard _ => true | _ => o.isOnBattlefield
+    let itemNoun := if dest?.isSome then "card" else "permanent"
+    let candZone : ZoneKind := if dest?.isSome then .graveyard else .battlefield
     if let some voter := currentVoter? then
       match deliveredChoice? with
       | some picked =>
         votes' := votes'.push (voter, picked)
         if !secret then
-          let nm := ((g.findObject? picked).map g.name).getD "a permanent"
+          let nm := ((g.findObject? picked).map g.name).getD s!"a {itemNoun}"
           g := g.logMsg s!"{g.playerName voter} votes for {nm}"
       | none =>
         if deliveredDeclined && !secret then
@@ -1933,7 +1948,7 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
             g := g.logMsg s!"{g.playerName voter} declines to vote an additional time"
           else
             g := g.logMsg s!"{g.playerName voter} votes for no creature"
-    let liveCands := candidates.filter fun id => (g.findObject? id).any (·.isOnBattlefield)
+    let liveCands := candidates.filter (isLiveCand g)
     let livingRem := remainingVoters.filter fun (pid, _) => g.stillInGame pid
     if let some (nextVoter, nextOptional) := livingRem[0]? then
       if liveCands.isEmpty then
@@ -1941,12 +1956,12 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         g := g1; stack := st'
       else
         let restVoters := livingRem.extract 1 livingRem.size
-        stack := stack.push (.willOfTheCouncilVote liveCands (some nextVoter) restVoters votes' cause none secret upToOne destroyInstead false nextOptional)
+        stack := stack.push (.willOfTheCouncilVote liveCands (some nextVoter) restVoters votes' cause none secret upToOne destroyInstead false nextOptional dest?)
         let allowDecline := upToOne || nextOptional
         let promptStr :=
-          if nextOptional then "may vote an additional time for a permanent (choose <id>), or decline"
+          if nextOptional then s!"may vote an additional time for a {itemNoun} (choose <id>), or decline"
           else if upToOne then "vote for up to one creature (choose <id>), or decline"
-          else "vote for a permanent (choose <id>)"
+          else s!"vote for a {itemNoun} (choose <id>)"
         g := g.beginResolutionChoice nextVoter
           (.chooseObjects {
             candidates := liveCands
@@ -1954,15 +1969,15 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
             policy := if allowDecline then .range 0 1 true else .range 1 1 false
             defaultPick := if upToOne then .decline else .first 1
             action := .resumeInterp
-            liveZone? := some .battlefield
+            liveZone? := some candZone
           })
           (if nextOptional then s!"{g.playerName nextVoter} may vote an additional time"
            else if secret then s!"{g.playerName nextVoter} secretly votes"
-           else s!"{g.playerName nextVoter} votes for a permanent")
+           else s!"{g.playerName nextVoter} votes for a {itemNoun}")
     else
       if secret && !votes'.isEmpty then
         for (voter, picked) in votes' do
-          let nm := ((g.findObject? picked).map g.name).getD "a permanent"
+          let nm := ((g.findObject? picked).map g.name).getD s!"a {itemNoun}"
           g := g.logMsg s!"{g.playerName voter} voted for {nm}"
       if !votes'.isEmpty then
         g := g.record (GameEvent.finishedVoting g.turnNumber
@@ -1975,20 +1990,29 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
         let maxVotes : Nat := counts.foldl (fun m (_, c) => max m c) 0
         let winners : Array ObjectId :=
           counts.filterMap fun (oid, c) =>
-            if c == maxVotes && (g.findObject? oid).any (·.isOnBattlefield) then some oid else none
+            if c == maxVotes && isLiveCand g oid then some oid else none
         if !winners.isEmpty then
           g := g.withBatch (some cause) fun g0 =>
             winners.foldl (fun acc oid =>
               match acc.findObject? oid with
               | some o =>
-                if o.isOnBattlefield then
-                  if destroyInstead then
-                    acc.destroyPermanent o (cause := some cause)
-                  else
-                    let nm := acc.name o
-                    let (acc', _) := acc.move oid .exile none (verb := some .exile)
-                      (actor := some ctx.controller) (cause := some cause)
-                    acc'.logMsg s!"{nm} is exiled"
+                if isLiveCand acc oid then
+                  match dest? with
+                  | some (.hand toWho) =>
+                    let env0 := interpEnv acc ctx
+                    let dstP := resolveDestPlayer acc env0 o toWho
+                    acc.returnToHand oid dstP (cause := some cause)
+                  | some destSpec =>
+                    let env0 := interpEnv acc ctx
+                    (moveOneObject acc env0 ctx o destSpec .put {} cause).1
+                  | none =>
+                    if destroyInstead then
+                      acc.destroyPermanent o (cause := some cause)
+                    else
+                      let nm := acc.name o
+                      let (acc', _) := acc.move oid .exile none (verb := some .exile)
+                        (actor := some ctx.controller) (cause := some cause)
+                      acc'.logMsg s!"{nm} is exiled"
                 else acc
               | none => acc) g0
         let (g1, st') := deliverStepOutcomeOverride g stack { objects := winners, succeeded := true }
@@ -3514,6 +3538,161 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
         else
           let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
           (g1, { ctx, queue, pc, stack := st' })
+  | .eachPlayerChoosesCreatureTypeStep order idx chosen cause delivered? =>
+    let (nextIdx, chosen') :=
+      match delivered? with
+      | some sub =>
+        let acc := if chosen.contains sub then chosen else chosen.push sub
+        (idx + 1, acc)
+      | none => (idx, chosen)
+    let findNext : Option (Nat × PlayerId) := Id.run do
+      for h : i in [nextIdx:order.size] do
+        let p := order[i]'h.upper
+        if g.stillInGame p then return some (i, p)
+      return none
+    match findNext with
+    | some (curIdx, p) =>
+      let bfTypes := g.battlefieldCreatureTypes
+      let pref := g.chooseCreatureTypeFor p
+      let types :=
+        if bfTypes.isEmpty then #[pref]
+        else if bfTypes.contains pref then #[pref] ++ bfTypes.filter (· != pref)
+        else bfTypes
+      let g1 := g.beginResolutionChoice p
+        (.chooseOption (.subtype types false "choose a creature type"))
+        s!"{g.playerName p} chooses a creature type"
+      (g1, { ctx, queue, pc, stack := stack.push (.ext (.eachPlayerChoosesCreatureTypeStep order curIdx chosen' cause none)) })
+    | none =>
+      let (g1, st') := deliverStepOutcomeOverride g stack { chosenSubtypes := chosen', succeeded := !chosen'.isEmpty }
+      (g1, { ctx, queue, pc, stack := st' })
+  | .joinForcesPayManaStep order idx totalPaid cause chosenX? =>
+    let (nextIdx, total') :=
+      match chosenX? with
+      | some paid? => (idx + 1, totalPaid + paid?.getD 0)
+      | none => (idx, totalPaid)
+    let findNext : Option (Nat × PlayerId) := Id.run do
+      for h : i in [nextIdx:order.size] do
+        let p := order[i]'h.upper
+        if g.stillInGame p then return some (i, p)
+      return none
+    match findNext with
+    | some (curIdx, p) =>
+      let g1 := g.beginResolutionChoice p
+        (.chooseOption (.payManaX { symbols := #[.x] } "choose how much mana to pay for Join forces (0 or more), or decline"))
+        s!"{g.playerName p} may pay any amount of mana (Join forces)"
+      (g1, { ctx, queue, pc, stack := stack.push (.ext (.joinForcesPayManaStep order curIdx total' cause none)) })
+    | none =>
+      let (g1, st0) := deliverStepOutcomeOverride g stack { chosenNumber := Int.ofNat total', succeeded := true }
+      if total' > 0 then
+        let drawPairs := (g1.apnapOrder.filter g1.stillInGame).map (·, total')
+        (g1, { ctx, queue, pc, stack := st0.push (.afterDiscardHandDrawLoop drawPairs cause) })
+      else
+        (g1, { ctx, queue, pc, stack := st0 })
+  | .eachExileUntilNonlandLoop order idx hits missed cause pendingTop? =>
+    Id.run do
+      let mut g := g
+      let mut curIdx := idx
+      let mut curHits := hits
+      let mut curMissed := missed
+      let mut pend := pendingTop?
+      while curIdx < order.size do
+        let some p := order[curIdx]? | break
+        if !g.stillInGame p then
+          curIdx := curIdx + 1
+          curMissed := #[]
+          pend := none
+          continue
+        let mut hitFound := false
+        if let some top := pend then
+          pend := none
+          match g.followMovedToZone? top (· == .exile) with
+          | some moved =>
+            g := g.logMsg s!"{g.playerName p} exiles {g.name moved}"
+            if !g.isLand moved then
+              curHits := curHits.push (p, moved.id)
+              hitFound := true
+            else
+              curMissed := curMissed.push moved.id
+          | none => pure ()
+        while !hitFound do
+          let lib := ((g.findPlayer? p).map (·.library)).getD #[]
+          if hne : 0 < lib.size then
+            let top := lib[lib.size - 1]'(by omega)
+            let (g', _) := g.move top .exile none (verb := some .exile) (actor := some p) (cause := some cause)
+            g := g'
+            if g.sbaPaused then
+              return (g, { ctx, queue, pc, stack := stack.push (.ext (.eachExileUntilNonlandLoop order curIdx curHits curMissed cause (some top))) })
+            match g.followMovedToZone? top (· == .exile) with
+            | some moved =>
+              g := g.logMsg s!"{g.playerName p} exiles {g.name moved}"
+              if !g.isLand moved then
+                curHits := curHits.push (p, moved.id)
+                hitFound := true
+              else
+                curMissed := curMissed.push moved.id
+            | none => break
+          else
+            break
+        let restIds := curMissed
+        curIdx := curIdx + 1
+        curMissed := #[]
+        if !restIds.isEmpty && g.stillInGame p then
+          g := g.finishInspectLibraryRest p .bottomRandom restIds cause
+          if g.pending != .none || g.afterRandom != .none || g.sbaPaused then
+            return (g, { ctx, queue, pc, stack := stack.push (.ext (.eachExileUntilNonlandLoop order curIdx curHits #[] cause none)) })
+      if curHits.isEmpty then
+        let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], succeeded := false }
+        return (g1, { ctx, queue, pc, stack := st' })
+      else
+        let (g1, st') := deliverStepOutcomeOverride g stack { objects := curHits.map Prod.snd, succeeded := true }
+        return (g1, { ctx, queue, pc, stack := st'.push (.ext (.eachExileUntilNonlandCastStep curHits cause)) })
+  | .eachExileUntilNonlandCastStep remaining cause =>
+    Id.run do
+      let mut rem := remaining
+      while !rem.isEmpty do
+        let some (p, hitId) := rem[0]? | break
+        rem := rem.extract 1 rem.size
+        if g.stillInGame p then
+          if let some o := g.findObject? hitId then
+            if o.zone == .exile && !g.isLand o then
+              let nm := g.name o
+              let g1 := g.beginResolutionChoice p
+                (.castDuringResolution {
+                  eligible := #[hitId]
+                  withoutPaying := true
+                  acceptSingle := true
+                  defaultTryCast := false
+                  agentTryCast := true
+                  filter := .fromExileNonland
+                  prompt := s!"may cast {nm} without paying its mana cost, or decline"
+                })
+                s!"{g.playerName p} may cast {nm} without paying its mana cost"
+              let st' := if rem.isEmpty then stack else stack.push (.ext (.eachExileUntilNonlandCastStep rem cause))
+              return (g1, { ctx, queue, pc, stack := st' })
+      return (g, { ctx, queue, pc, stack })
+  | .chooseSecondPlayerStep first rem cause delivered? =>
+    match delivered? with
+    | some picked =>
+      if picked != first && g.stillInGame picked then
+        let (g1, st') := deliverStepOutcomeOverride g stack { players := #[first, picked], succeeded := true }
+        (g1, { ctx, queue, pc, stack := st' })
+      else
+        let cands := rem.filter fun q => q != picked && g.stillInGame q
+        if h1 : cands.size = 1 then
+          let p2 := cands[0]'(by omega)
+          let (g1, st') := deliverStepOutcomeOverride g stack { players := #[picked, p2], succeeded := true }
+          (g1, { ctx, queue, pc, stack := st' })
+        else if cands.size > 1 then
+          let g1 := g.beginResolutionChoice ctx.controller
+            (.chooseOption (.player cands none "choose the second of two players"))
+            s!"{g.playerName ctx.controller} chooses the second player"
+          (g1, { ctx, queue, pc, stack := stack.push (.ext (.chooseSecondPlayerStep picked cands cause none)) })
+        else
+          let (g1, st') := deliverStepOutcomeOverride g stack { players := #[picked], succeeded := false }
+          (g1, { ctx, queue, pc, stack := st' })
+    | none =>
+      let (g1, st') := deliverStepOutcomeOverride g stack { players := #[], succeeded := false }
+      (g1, { ctx, queue, pc, stack := st' })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

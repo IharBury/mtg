@@ -40,7 +40,7 @@ Live `Game` checks in `Part2` exercise official Gatherer LCC rulings and mechani
 namespace Mtg.Engine.LccRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 13857
+#guard uniqueOracleRulingCount == 14365
 #guard uniqueLccOracleRulingCount == 768
 #guard uniqueLccOracleRulings.all (fun r => (lccRuling r.id).id == r.id)
 #guard uniqueLccOracleRulings.all (fun r => r.sets.any (· == "lcc"))

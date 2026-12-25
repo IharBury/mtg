@@ -289,6 +289,12 @@ private structure GrantPlayPeelState where
   let mut s := (cleanClause raw).replace " (front face up)" "" |>.replace "(front face up)" "" |>.trimAscii.copy
   let mut st : GrantPlayPeelState := {}
 
+  -- Peel `" if its mana value is odd/even"` (`Yennett, Cryptic Sovereign`)
+  if let some b := dropSuffixCI? s " if its mana value is odd" then
+    st := { st with spec := { st.spec with filter? := some (.statParity .manaValue .odd) } }; s := b
+  else if let some b := dropSuffixCI? s " if its mana value is even" then
+    st := { st with spec := { st.spec with filter? := some (.statParity .manaValue .even) } }; s := b
+
   -- Peel `" as an adventure"` (`Hildibrand Manderville`)
   if let some b := dropSuffixCI? s " as an adventure" then
     st := { st with spec := { st.spec with asAdventureOnly := true } }; s := b

@@ -565,7 +565,7 @@ def evalObjPredL4With (g : Game) (partyOf : PlayerId → Nat) (src : GameObject)
     match sref with
     | .literal s => effSubs.contains s
     | .chosenOnSource => src.status.chosenCreatureType.any effSubs.contains
-    | .fromStep _ => false
+    | .fromStep _ | .anyFromStep _ => false
   | .hasColor cref =>
     let cols := (g.baseCard cand).colors
     match cref with
