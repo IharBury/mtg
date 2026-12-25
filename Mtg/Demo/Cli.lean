@@ -293,6 +293,11 @@ def printLibrarySearch (g : Game) (viewer : Option PlayerId := none) : IO Unit :
 def printLibraryPlacement (g : Game) : IO Unit :=
   printIndentedBlock (libraryPlacementBlock g)
 
+/-- Print a pending replacement-effect choice prompt (CR 614 / 616.1), such as
+paying life so a shock land enters untapped or letting it enter tapped. -/
+def printReplacementChoice (g : Game) : IO Unit :=
+  printIndentedBlock (replacementChoiceBlock g)
+
 /-- Lines listing objects the host must name for a `--norandom` result. -/
 def randomChoiceLines (g : Game) (ids : Array ObjectId) : String :=
   String.intercalate "\n"
@@ -335,7 +340,7 @@ def randomPromptBlock (g : Game) : Option String :=
       some s!"Choose a number from 0 to {n - 1}: random <n>"
 
 /-- Pending cost, combat-damage assignment, legend-rule, trigger order,
-library search, library placement, or a `--norandom` result. -/
+library search, library placement, replacement choice, or a `--norandom` result. -/
 def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   printPendingCost g
   printCombatAssignment g
@@ -343,6 +348,7 @@ def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit :
   printTriggerOrder g
   printLibrarySearch g viewer
   printLibraryPlacement g
+  printReplacementChoice g
   printIndentedBlock (randomPromptBlock g)
 
 /-- Print log, zone, life, mana, and pending-prompt updates after a step. -/
@@ -479,8 +485,8 @@ def helpInteractive (controlAll : Bool := false)
   discard              Choose to discard as an additional cost (CR 601.2b)
   attach <id>          Attach that Equipment you control
   connive              Have the entering Villain connive (Baron Strucker)
-  decline              Decline an optional discard, attach, cast, put, connive, library search, or choose no target
-  accept               Agree to an optional action (such as searching your library) while an effect resolves
+  decline              Decline an optional discard, attach, cast, put, connive, library search, replacement payment (such as paying life as a land enters), or choose no target
+  accept               Agree to an optional action (such as paying life as a land enters or searching your library)
   choose <id> [id...]  Choose cards or permanents an effect asks for (such as during a library search)
   attack               Attack with every creature that can
   attack <id> [id...]  Attack with the listed creatures
