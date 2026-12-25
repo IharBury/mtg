@@ -302,9 +302,25 @@ def printObjectChoice (g : Game) (viewer : Option PlayerId := none) : IO Unit :=
 def printPlayerChoice (g : Game) : IO Unit :=
   printIndentedBlock (playerChoiceBlock g)
 
+/-- Print a pending mandatory additional-cost choice prompt (CR 601.2b). -/
+def printAdditionalCostChoice (g : Game) : IO Unit :=
+  printIndentedBlock (additionalCostChoiceBlock g)
+
+/-- Print a pending alternative casting cost prompt (CR 118.9a / 601.2b). -/
+def printAlternativeCastChoice (g : Game) : IO Unit :=
+  printIndentedBlock (alternativeCastChoiceBlock g)
+
 /-- Print a pending kicker or multikicker announcement prompt (CR 702.33 / 601.2b). -/
 def printKickerChoice (g : Game) : IO Unit :=
   printIndentedBlock (kickerChoiceBlock g)
+
+/-- Print a pending non-multikicker repeatable cost prompt (squad, replicate, CR 601.2b). -/
+def printRepeatableCostChoice (g : Game) : IO Unit :=
+  printIndentedBlock (repeatableCostChoiceBlock g)
+
+/-- Print a pending teamwork announcement prompt (CR 702.194 / 601.2b). -/
+def printTeamworkChoice (g : Game) : IO Unit :=
+  printIndentedBlock (teamworkChoiceBlock g)
 
 /-- Print a pending gift announcement prompt (CR 702.174 / 601.2b). -/
 def printGiftChoice (g : Game) : IO Unit :=
@@ -357,8 +373,9 @@ def randomPromptBlock (g : Game) : Option String :=
       some s!"Choose a number from 0 to {n - 1}: random <n>"
 
 /-- Pending cost, combat-damage assignment, legend-rule, trigger order,
-library search, library placement, object/player choice, kicker/gift
-announcement, replacement choice, or a `--norandom` result. -/
+library search, library placement, object/player choice, additional/alternative/
+kicker/repeatable/teamwork/gift announcement, replacement choice, or a
+`--norandom` result. -/
 def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   printPendingCost g
   printCombatAssignment g
@@ -368,7 +385,11 @@ def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit :
   printLibraryPlacement g
   printObjectChoice g viewer
   printPlayerChoice g
+  printAdditionalCostChoice g
+  printAlternativeCastChoice g
   printKickerChoice g
+  printRepeatableCostChoice g
+  printTeamworkChoice g
   printGiftChoice g
   printReplacementChoice g
   printIndentedBlock (randomPromptBlock g)
@@ -463,29 +484,49 @@ def helpInteractive (controlAll : Bool := false)
   keep <id>            Choose which legendary permanent to keep (CR 704.5j)
   stack <id> [id...]   Put waiting triggered abilities on the stack in that source order (CR 603.3b)
   mulligan             Declare a mulligan; taken after all declarations (CR 103.5 / 103.5c)
-  bottom <id> [id...]  Put cards on the bottom after a mulligan
+  bottom <id> [id...]  Put cards on the bottom after a mulligan (or bare bottom / top for library placement)
+  top                  Put the pending card on top of its owner's library
   pass                 Pass priority
   your turn            Pass until combat of the next turn if that turn is not yours (only you pass; uses noattack)
   my turn              Pass until the main phase of the next turn if that turn is yours (only you pass; uses noattack)
   main phase           Pass until the next main phase (only you pass; uses noattack)
   attack step          Pass until the next declare attackers step (only you pass)
   ignore               Pass until your next main phase (never interrupted; only you pass; uses noattack)
-  pay                  Pay a proposed spell or ability's cost (CR 601.2h)
+  pay                  Pay a proposed spell, ability, ward, or optional cost (CR 601.2h)
   autopay              Tap mana sources and pay the current cost (CR 601.2g–h)
-  pay-extra            Pay extra generic mana as an additional cost (CR 601.2b)
+  pay-extra            Pay extra mana as an additional cost (CR 601.2b)
+  pay-life [<n>]       Pay n life (default 1) to add n \{C} (Channel, CR 605.3), or pay life as an additional cost (CR 601.2b)
+  forage               Choose to forage as an additional cost (CR 601.2b / 701.61)
+  behold               Choose to behold as an additional cost (CR 601.2b / 701.4)
+  blight               Choose to blight as an additional cost (CR 601.2b / 701.68)
   sacrifice <id>       Sacrifice a creature or artifact to pay a cost, a creature a resolved trigger requires, or a creature as a resolving effect
   sacrifice            Choose to sacrifice as an additional cost (CR 601.2b)
-  play <id>            Play a land
-  tap <id> [id...] [color]  Tap listed permanents for mana (optional W/U/B/R/G)
-  mana <id> <n> <mana> [id...]  Activate mana ability n (1-based) of a permanent, adding the listed mana (e.g. WWU); list the permanents or cards that pay its sacrifice or discard cost
-  activate <id> [n]    Begin activating an ability (permanent, hand, or graveyard; then tap for mana and pay). n is 1-based when a card has more than one
-  mode <n>             Choose a mode for a modal spell, ability, or numbered choice (CR 601.2b / 700.2)
-  x <n>                Choose a value for X (CR 107.3a / 601.2b)
+  play <id> [back]     Play a land (or modal double-faced land back face with `back`, CR 712.8b)
+  tap <id> [id...] [color]  Tap listed permanents for mana (optional W/U/B/R/G/C)
+  mana <id> <n> [mana|none] [id...]  Activate mana ability n (1-based) of an object, adding the listed mana (e.g. WWU, or none/0 for zero mana); list objects paying its sacrifice, discard, or tap costs
+  activate <id> [n]    Begin activating an ability (or turning a face-down permanent face up). n is 1-based when an object has more than one
+  unlock <id> [left|right]  Unlock a locked door of a Room permanent you control as a special action (CR 116.2m / 709.5)
+  suspend <id>         Exile a card with suspend from your hand as a special action (CR 702.62a / 116.2f)
+  foretell <id>        Pay \{2} and exile a card with foretell from your hand face down (CR 702.143a / 116.2h)
+  plot <id> [printed|library]  Pay a card's plot cost and exile it face up as plotted (CR 702.170a / 116.2k)
+  companion            Pay \{3} at sorcery speed to put your companion into hand (CR 702.139a / 116.2g)
+  mode <n>             Choose a 1-based mode for a modal spell, ability, or indexed choice, or enter a literal number for numeric prompts (CR 601.2b / 700.2)
+  x <n>                Choose a value for X (CR 107.3a / 601.2b), or enter a literal number for numeric prompts
   cast <id>            Begin casting a spell (CR 601.2a)
   cast <id> adventure  Cast an adventurer card as its Adventure (CR 716.3)
+  cast <id> omen       Cast an omen card as its Omen (CR 721.3)
+  cast <id> back       Cast the back face of a modal double-faced card (CR 712.8b)
+  cast <id> prototype  Cast a prototype card as a prototyped spell (CR 702.160)
+  cast <id> right      Cast the right half of a split card (CR 709.3a)
+  cast <id> fuse       Cast both halves of a split card with fuse from hand (CR 702.102a)
   cast <id> sneak <attacker>  Cast for the sneak cost, returning that unblocked attacker to hand
   cast <id> beam <creature>   Cast from graveyard for its beam me up cost, returning that creature to hand
+  alt [none]           Use a spell's alternative casting cost (morph, evoke, overload, etc.), or pay normal cost with alt none / decline (CR 118.9a)
   kick [<n>|none]      Pay a spell's kicker cost (or multikicker <n> times), or decline with kick none / decline (CR 702.33)
+  squad [<n>|none]     Pay a spell's squad cost <n> times (bare squad pays once), or decline with squad none / decline (CR 702.157)
+  replicate [<n>|none] Pay a spell's replicate cost <n> times (bare replicate pays once), or decline with replicate none / decline (CR 702.56)
+  repeat [<n>|none]    Pay any repeatable optional additional cost <n> times, or decline with repeat none / decline (CR 601.2b)
+  teamwork [none]      Announce a spell's teamwork cost, or decline with teamwork none / decline (CR 702.194)
   gift [name|opponent|none]  Promise a gift to an opponent while casting a spell with gift, or decline with gift none (CR 702.174)
   target <id|name|opponent> [n] ...  Announce every target of one “target” word together (CR 601.2c); n is damage when dividing (CR 601.2d)
   scry                 Finish scrying; keep looked-at cards on top
@@ -502,6 +543,7 @@ def helpInteractive (controlAll : Bool := false)
   fateseal top <id>... bottom <id>...  Choose both piles and their orders (CR 701.29)
   convoke <id> [id...]  Tap those creatures to help pay for the spell (CR 702.51)
   improvise <id> [id...]  Tap those artifacts to help pay for the spell (CR 702.126)
+  waterbend [<id>...|none]  Tap artifacts/creatures to help pay a waterbend cost (or none for pure mana, CR 701.67)
   proliferate [id|name|opponent ...]  Give each chosen permanent and player another counter of each kind it has (CR 701.34)
   timetravel           Finish time traveling, choosing nothing (CR 701.56)
   timetravel [add <id>...] [remove <id>...]  Put or remove a time counter on chosen permanents/suspended cards (CR 701.56)
@@ -509,21 +551,22 @@ def helpInteractive (controlAll : Bool := false)
   discard              Choose to discard as an additional cost (CR 601.2b)
   attach <id>          Attach that Equipment you control
   connive              Have the entering Villain connive (Baron Strucker)
-  decline              Decline an optional discard, attach, cast, put, connive, gift, library search, kicker, replacement payment (such as paying life as a land enters), or choose no target
-  accept               Agree to an optional action (such as paying life as a land enters or searching your library)
-  choose <id> [id...]  Choose cards or permanents an effect asks for (such as during a library search)
+  decline              Decline an optional discard, attach, cast, put, connive, gift, library search, kicker, alternative cast, squad, replicate, teamwork, replacement payment (such as paying life as a land enters), or choose no target
+  accept               Agree to an optional action (such as an alternative cast, teamwork, paying life as a land enters, or searching your library)
+  choose <id> [id...]  Choose cards or permanents an effect asks for (or `choose none` for an empty selection)
   attack               Attack with every creature that can
   attack <id> [id...]  Attack with the listed creatures
   attack [id...] [at] <name|opponent>  Attack those (or all that can) at that player
   attack <id> [at] <name> <id> [at] <name> ...  Each listed creature attacks that player
-  attack <id> at <planeswalker id>  Attack that planeswalker
-  name <card name>     Name a card when asked (Meddling Mage)
+  attack <id> at <planeswalker|battle id>  Attack that planeswalker or battle
+  attack [id...] ... exert [id...]  Exert listed (or all declared) attacking creatures (CR 701.43)
+  name <card name>     Name a card, creature type, or option when asked (Meddling Mage)
   noattack             Declare no attackers
   block                Block each attacker with a legal unused blocker
   block <b> <a> [...]  Assign listed blocker/attacker pairs
   noblock              Declare no blockers
   assign               Use the default combat damage assignment (CR 510.1)
-  assign <s> <t> <n> [...]  Divide combat damage: source, creature or defending player, amount (CR 510.1c–d)
+  assign <s> <t> <n> [...]  Divide combat damage: source, creature/planeswalker/battle/defending player, amount (CR 510.1c–d)
   concede              Concede
   quit                 Exit
 "

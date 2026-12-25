@@ -3041,5 +3041,151 @@ def freeCloudAfterDeath : Game :=
     (kickerChoiceBlock gSynthSq).isNone
   singleManaOk && specialKickersOk && dualKickerOk && multikickerOk && fallbacksOk
 
+/-! ### Additional-cost, alternative-cast, repeatable-cost, teamwork, and battle-combat prompts -/
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let addColorless (g : Game) (p : PlayerId) (n : Nat) : Game :=
+    g.record (GameEvent.manaAdded g.turnNumber p (Array.replicate n { mana := .colorless }))
+  let mkAddSpell (nm : String) (altItem : CostItem) : CardDef := {
+    name := nm
+    manaCost := ManaCost.ofColor .black
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := Effect.gainLife 1
+      additionalCosts := #[{
+        cost := { items := #[.or #[CostSpec.ofGeneric 2, { items := #[altItem] }]] }
+      }]
+    }
+  }
+  let makeChooseAdd (card : CardDef) : Game :=
+    let g0 := insertObject (emptyHand afterDraw p0) card p0 (.hand p0)
+    let hid := (g0.player p0).hand.back!
+    let (g1, sid) := g0.move hid .stack (some p0)
+    let obj := g1.object! sid
+    let prop : ProposedSpell := {
+      caster := p0
+      cost := card.manaCost
+      spellId := sid
+      original := obj
+      originalSnapshot := g1.snapshot obj
+    }
+    g1.changes #[
+      .pushStack { objectId := sid, controller := p0, targets := #[] },
+      .proposedSpell (some prop),
+      .pending (.chooseAdditionalCost p0) ]
+  -- 1. Additional-cost choice block across non-mana branches.
+  let gForage := makeChooseAdd (mkAddSpell "Forage Test" .forage)
+  let forageBlk := (additionalCostChoiceBlock gForage).getD ""
+  let gBehold := makeChooseAdd (mkAddSpell "Behold Test" (.behold .dragon 1 false))
+  let beholdBlk := (additionalCostChoiceBlock gBehold).getD ""
+  let gBlight := makeChooseAdd (mkAddSpell "Blight Test" (.blight (.const 1)))
+  let blightBlk := (additionalCostChoiceBlock gBlight).getD ""
+  let gPayLife := makeChooseAdd (mkAddSpell "PayLife Test" (.payLife (.const 3)))
+  let payLifeBlk := (additionalCostChoiceBlock gPayLife).getD ""
+  let addBlocksOk :=
+    mentions forageBlk "pay-extra" && mentions forageBlk "forage" &&
+    mentions (snapshot gForage) forageBlk &&
+    mentions beholdBlk "behold" && mentions beholdBlk "pay-extra" &&
+    mentions blightBlk "blight" && mentions blightBlk "pay-extra" &&
+    mentions payLifeBlk "pay-life" && mentions payLifeBlk "pay 3 life"
+  -- 2. Alternative-cast choice block (Morph, Evoke, freeColorless, fallback).
+  let morphDef : CardDef := {
+    grizzlyBears with
+    name := "Morphling Test"
+    manaCost := ManaCost.ofGenericAndColor 3 .green
+    keywords := #[.morph (CostSpec.ofGeneric 2)]
+  }
+  let gMorph0 := withGreenMana (addColorless (addToHand afterDraw morphDef p0) p0 4) p0 2
+  let gMorph := mustApply gMorph0 p0 (.cast (handCardNamed gMorph0 p0 "Morphling Test").id)
+  let morphBlk := (alternativeCastChoiceBlock gMorph).getD ""
+  let gEvokeSynth := afterDraw.change (.pending (.chooseAlternativeCast p0 .evoke))
+  let evokeBlk := (alternativeCastChoiceBlock gEvokeSynth).getD ""
+  let gFreeSynth := afterDraw.change (.pending (.chooseAlternativeCast p0 .freeColorless))
+  let freeBlk := (alternativeCastChoiceBlock gFreeSynth).getD ""
+  let altBlocksOk :=
+    mentions (header gMorph) "(alt or decline, Chandra)" &&
+    mentions morphBlk "Chandra may cast Morphling Test using morph (CR 702.37):" &&
+    mentions morphBlk "cast face down for {3} (or accept)" &&
+    mentions morphBlk "alt" && mentions morphBlk "decline" &&
+    mentions (snapshot gMorph) morphBlk &&
+    mentions evokeBlk "evoke (CR 702.74)" &&
+    mentions freeBlk "cast for {0} (or accept)"
+  -- 3. Repeatable-cost choice block (squad, replicate, fallback; none for multikicker).
+  let squadDef : CardDef := {
+    grizzlyBears with
+    name := "Squad Test"
+    manaCost := ManaCost.ofColor .white
+    keywords := #[.squad (CostSpec.ofGeneric 2)]
+  }
+  let gSq0 := withWhiteMana (addColorless (addToHand afterDraw squadDef p0) p0 4) p0 2
+  let gSq := mustApply gSq0 p0 (.cast (handCardNamed gSq0 p0 "Squad Test").id)
+  let sqBlk := (repeatableCostChoiceBlock gSq).getD ""
+  let repDef : CardDef := {
+    name := "Replicate Test"
+    manaCost := ManaCost.ofColor .red
+    types := #[.sorcery]
+    keywords := #[.replicate (CostSpec.ofGeneric 1)]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gRep0 := withRedMana (addColorless (addToHand afterDraw repDef p0) p0 3) p0 2
+  let gRep := mustApply gRep0 p0 (.cast (handCardNamed gRep0 p0 "Replicate Test").id)
+  let repBlk := (repeatableCostChoiceBlock gRep).getD ""
+  let gMkSynth := afterDraw.change (.pending (.chooseRepeatableCost p0 .multikicker))
+  let repBlocksOk :=
+    mentions (header gSq) "[announce squad (squad <n> or decline, CR 702.157, Chandra)]" &&
+    mentions sqBlk "squad <n>" && mentions sqBlk "({2}) any number of times for Squad Test (CR 702.157a)" &&
+    mentions (snapshot gSq) sqBlk &&
+    mentions (header gRep) "[announce replicate (replicate <n> or decline, CR 702.56, Chandra)]" &&
+    mentions repBlk "replicate <n>" && mentions repBlk "({1}) any number of times for Replicate Test (CR 702.56a)" &&
+    mentions (snapshot gRep) repBlk &&
+    (repeatableCostChoiceBlock gMkSynth).isNone
+  -- 4. Teamwork choice block (real spell + synthetic fallback).
+  let twDef : CardDef := {
+    name := "Teamwork Test"
+    manaCost := ManaCost.ofColor .white
+    types := #[.sorcery]
+    keywords := #[.teamwork 2]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gTw0 := addPermanent (withWhiteMana (addToHand afterDraw twDef p0) p0 2) grizzlyBears p0 p0
+  let gTw := mustApply gTw0 p0 (.cast (handCardNamed gTw0 p0 "Teamwork Test").id)
+  let twBlk := (teamworkChoiceBlock gTw).getD ""
+  let gTwSynth := afterDraw.change (.pending (.chooseTeamwork p0))
+  let twSynthBlk := (teamworkChoiceBlock gTwSynth).getD ""
+  let twBlocksOk :=
+    mentions (header gTw) "[announce teamwork (teamwork or decline, CR 702.194, Chandra)]" &&
+    mentions twBlk "Chandra may pay teamwork 2 for Teamwork Test (CR 702.194):" &&
+    mentions twBlk "teamwork" && mentions twBlk "decline" &&
+    mentions (snapshot gTw) twBlk &&
+    mentions twSynthBlk "Chandra may pay the teamwork cost (CR 702.194):"
+  -- 5. Attacking a Battle renders Battle ref in `objectLine` and `combatDamageTargetRefs`.
+  let trampleDef : CardDef := {
+    grizzlyBears with
+    name := "Trampli Bear"
+    power := some (.fixed 4)
+    toughness := some (.fixed 4)
+    keywords := #[.simple .trample]
+  }
+  let battleDef : CardDef := {
+    name := "Render Siege"
+    types := #[.battle]
+    subtypes := #[.siege]
+    defense := some 5
+  }
+  let gBatPre := addPermanent (addPermanent readyToDeclareAttackers trampleDef p0 p0) battleDef p1 p1
+  let trId := (gBatPre.permanentsOf p0).find? (·.name == "Trampli Bear") |>.get!.id
+  let batId := (gBatPre.permanentsOf p1).find? (·.name == "Render Siege") |>.get!.id
+  let gBat0 := gBatPre.record (GameEvent.counters gBatPre.turnNumber (some p1)
+    (gBatPre.snapshot (gBatPre.object! batId)) .defense 5 false (.gameRule .staticAbility))
+  let gBatAtk := mustApply gBat0 p0 (.declareAttackers #[trId] none #[some p1] #[some batId])
+  let trObj := gBatAtk.object! trId
+  let batRef := objectRef gBatAtk batId
+  let battleRenderOk :=
+    mentions (objectLine gBatAtk trObj) s!"*attacking {batRef}*" &&
+    (combatDamageTargetRefs gBatAtk trObj true).contains batRef
+  addBlocksOk && altBlocksOk && repBlocksOk && twBlocksOk && battleRenderOk
+
 end Mtg.Demo.RenderTestsB
 end

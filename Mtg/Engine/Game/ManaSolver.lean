@@ -27,7 +27,16 @@ def hasUniqueManaPayment (g : Game) : Bool :=
     else if !g.canPayLife p prop.payLife then false
     else if !g.sourceStillPayable prop then false
     else if !g.tapPreservesPostManaCosts p prop #[] then false
+    else if prop.cost.includesManaPayment &&
+        g.playerCanPayLifeForColorlessAsManaAbility p &&
+        g.canPayLife p (prop.payLife + 1) then false
     else
+      let canWaterbend : Bool :=
+        prop.waterbendActive && prop.waterbendGenericCap > 0 && prop.cost.genericCount > 0 &&
+          (g.permanentsOf p).any (fun o =>
+            !o.status.tapped && !prop.teamworkCreatures.contains o.id &&
+              !(prop.tapSource && prop.sourceId == some o.id) &&
+              (g.isArtifact o || g.isCreature o))
       let canConvokeOrImprovise : Bool :=
         prop.cost.includesManaPayment &&
           if prop.kind == .activatedAbility && prop.activation.any (·.convokeCreatures) then
@@ -47,7 +56,7 @@ def hasUniqueManaPayment (g : Game) : Bool :=
                       ((hasConvoke && g.isCreature o &&
                           (prop.cost.convokePayOne (g.colors o)).isSome) ||
                         (hasImprovise && g.isArtifact o && prop.cost.genericCount > 0)))
-      if canConvokeOrImprovise then false
+      if canConvokeOrImprovise || canWaterbend then false
       else
         let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}
         let spend := g.proposedManaSpend prop

@@ -949,7 +949,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           allGyObjs.any (g.canPlayBackFaceLand p) ||
           ((pl?.bind (·.library.back?)).bind g.findObject?).any (g.canPlayBackFaceLand p))
     if canPlayLand || !(g.manaSources p).isEmpty || g.hasUsableNonPlainManaAbility p ||
-        g.hasUsableZeroOutputTapManaAbility p then
+        g.hasUsableZeroOutputTapManaAbility p ||
+        (g.playerCanPayLifeForColorlessAsManaAbility p && g.canPayLife p 1) then
       true
     else
       let perms := g.permanentsOf p
