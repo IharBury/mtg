@@ -1,4 +1,4 @@
---name Mono_Black_Magic --deck examples/decks/Mono_Black_Magic_Standard.txt --name arnavjoshua --deck examples/decks/arnavjoshua_Standard.txt --multiplayer --norandom --decides arnavjoshua
+--constructed --name Mono_Black_Magic --deck examples/decks/Mono_Black_Magic_Standard.txt --name arnavjoshua --deck examples/decks/arnavjoshua_Standard.txt --multiplayer --norandom --decides arnavjoshua
 first arnavjoshua
 shuffle
 shuffle
