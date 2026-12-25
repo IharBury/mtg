@@ -66,6 +66,7 @@ import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
 import Mtg.Engine.Catalog.DoctorWho
 import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Catalog.WildsOfEldraineCommander
+import Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2137,7 +2138,36 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (tegwyllsScouring, "Tegwyll's Scouring"),
   (throneOfEldraine, "Throne of Eldraine"),
   (timberPaladin, "Timber Paladin"),
-  (titheTaker, "Tithe Taker")
+  (titheTaker, "Tithe Taker"),
+  (aggravatedAssault, "Aggravated Assault"),
+  (bloodMoon, "Blood Moon"),
+  (compulsion, "Compulsion"),
+  (curiosity, "Curiosity"),
+  (darkTutelage, "Dark Tutelage"),
+  (dragonMantle, "Dragon Mantle"),
+  (forcedFruition, "Forced Fruition"),
+  (gravePact, "Grave Pact"),
+  (greaterAuramancy, "Greater Auramancy"),
+  (griffinAerie, "Griffin Aerie"),
+  (groundSeal, "Ground Seal"),
+  (hatchingPlans, "Hatching Plans"),
+  (karmicJustice, "Karmic Justice"),
+  (knightlyValor, "Knightly Valor"),
+  (leylineOfAbundance, "Leyline of Abundance"),
+  (leylineOfAnticipation, "Leyline of Anticipation"),
+  (leylineOfLightning, "Leyline of Lightning"),
+  (naturesWill, "Nature's Will"),
+  (necropotence, "Necropotence"),
+  (oppression, "Oppression"),
+  (phyrexianUnlife, "Phyrexian Unlife"),
+  (pollutedBonds, "Polluted Bonds"),
+  (prismaticOmen, "Prismatic Omen"),
+  (raidBombardment, "Raid Bombardment"),
+  (repercussion, "Repercussion"),
+  (seasonOfGrowth, "Season of Growth"),
+  (smotheringTithe, "Smothering Tithe"),
+  (sneakAttack, "Sneak Attack"),
+  (spreadingSeas, "Spreading Seas")
 ].all (fun (c, n) => spotOk c n)
 
 #guard
@@ -2230,6 +2260,20 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := tegwyllsScouring; c.isSorcery && c.staticAbilities.size == 1 && c.spellEffect.isSome && c.modellingError?.isNone) &&
   (let c := throneOfEldraine; c.staticAbilities.size == 1 && c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := timberPaladin; c.staticAbilities.size == 3 && c.modellingError?.isNone) &&
-  (let c := titheTaker; c.staticAbilities.size == 2 && c.modellingError?.isNone)
+  (let c := titheTaker; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := aggravatedAssault; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := bloodMoon; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := gravePact; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := groundSeal; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := karmicJustice; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := leylineOfAbundance; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := leylineOfAnticipation; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := necropotence; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := phyrexianUnlife; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := prismaticOmen; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := raidBombardment; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := smotheringTithe; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := sneakAttack; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := spreadingSeas; c.isAura && c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -718,7 +718,19 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       return some (.castSpell .you sp (manaSpent? := some .fromSource), .perOccurrence, .unlimited, #[.battlefield])
 
   -- Madcap Jester: `"a spell or ability <ctrl> causes one or more cards to be exiled from <owner>'s library"`
+  -- Karmic Justice: `"a spell or ability <ctrl> destroys <subj>"`
   if let some rest := sl.dropPrefixLow? "a spell or ability " then
+    if let some (ctrlStr, subjStr) := splitFirstCI? rest " destroys " then
+      let ctrl? : Option PlayerFilter :=
+        match lower (cleanClause ctrlStr) with
+        | "you control" => some .you
+        | "an opponent controls" => some .opponent
+        | "a player controls" => some .any
+        | _ => none
+      if let some ctrl := ctrl? then
+        if let some (subj, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+          return some (.zoneChange subj .battlefield (.notIn .battlefield) (some .destroy) none (some ctrl),
+            if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
     if let some (ctrlStr, afterCauses) := splitFirstCI? rest " causes " then
       let ctrl? : Option PlayerFilter :=
         match lower (cleanClause ctrlStr) with

@@ -207,6 +207,7 @@ theorem dealCombatStepToPlayerDealt_toxic_normal_life_and_poison (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hpos : rep.amount > 0)
     (hnoInf : g.damageSourceHasInfect (some src) srcEvent = false)
+    (hnoPlayerInf : g.damageToPlayerAsInfectPreBatch defn = false)
     (htox : srcEvent.toxic > 0)
     (hlifeCan :
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
@@ -265,8 +266,8 @@ theorem dealCombatStepToPlayerDealt_toxic_normal_life_and_poison (g : Game)
         g3.logMsg s!"{g3.name src} deals {rep.amount} combat damage to {defnName} ({defnLife} life)" := by
   dsimp only at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hpos, htox, decide_true,
-    Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
+    hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
   generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   simp only [hlifeCan, hcanLose, hnoClamp, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
@@ -312,7 +313,8 @@ theorem dealCombatStepToPlayerDealt_toxic_partial_prevention (g : Game)
           (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
       let gPrev := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
         rep.preventedAmount prevCause)
-      gPrev.damageSourceHasInfect (some src) srcEvent = false)
+      gPrev.damageSourceHasInfect (some src) srcEvent = false ∧
+      gPrev.damageToPlayerAsInfectPreBatch defn = false)
     (htox : srcEvent.toxic > 0)
     (hlifeCan :
       let prevCause :=
@@ -400,8 +402,8 @@ theorem dealCombatStepToPlayerDealt_toxic_partial_prevention (g : Game)
   generalize g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
     rep.preventedAmount (g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
       (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn)))) = s0 at hnoInf hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
-  simp only [hnoInf, hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false,
-    Bool.true_and, ↓reduceIte]
+  simp only [hnoInf.1, hnoInf.2, Bool.false_or, hpos, htox, decide_true, Bool.and_self,
+    Bool.false_eq_true, Bool.not_false, Bool.true_and, ↓reduceIte]
   generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   generalize s0.record (GameEvent.damagedPlayer s0.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   simp only [hlifeCan, hcanLose, hnoClamp, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
@@ -436,6 +438,7 @@ theorem dealCombatStepToPlayerDealt_toxic_lifeTotalCantChange (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hpos : rep.amount > 0)
     (hnoInf : g.damageSourceHasInfect (some src) srcEvent = false)
+    (hnoPlayerInf : g.damageToPlayerAsInfectPreBatch defn = false)
     (htox : srcEvent.toxic > 0)
     (hlifeCant :
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
@@ -457,8 +460,8 @@ theorem dealCombatStepToPlayerDealt_toxic_lifeTotalCantChange (g : Game)
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g3 := by
   dsimp only at hlifeCant ⊢
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hpos, htox, decide_true,
-    Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
+    hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
   generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCant ⊢
   generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCant ⊢
   simp only [hlifeCant, ↓reduceIte, Bool.not_true, Bool.false_eq_true, pure]
@@ -479,6 +482,7 @@ theorem dealCombatStepToPlayerDealt_toxic_cantLoseLife (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hpos : rep.amount > 0)
     (hnoInf : g.damageSourceHasInfect (some src) srcEvent = false)
+    (hnoPlayerInf : g.damageToPlayerAsInfectPreBatch defn = false)
     (htox : srcEvent.toxic > 0)
     (hlifeCan :
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
@@ -508,8 +512,8 @@ theorem dealCombatStepToPlayerDealt_toxic_cantLoseLife (g : Game)
         g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} (can't lose life, CR 119.8)" := by
   dsimp only at hlifeCan hcantLose ⊢
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hpos, htox, decide_true,
-    Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
+    hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
   generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcantLose ⊢
   generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcantLose ⊢
   simp only [hlifeCan, hcantLose, Bool.false_eq_true, ↓reduceIte, Bool.not_false, pure]
@@ -529,6 +533,7 @@ theorem dealCombatStepToPlayerDealt_toxic_clampedAtOne (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hpos : rep.amount > 0)
     (hnoInf : g.damageSourceHasInfect (some src) srcEvent = false)
+    (hnoPlayerInf : g.damageToPlayerAsInfectPreBatch defn = false)
     (htox : srcEvent.toxic > 0)
     (hlifeCan :
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
@@ -576,8 +581,8 @@ theorem dealCombatStepToPlayerDealt_toxic_clampedAtOne (g : Game)
         g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName}" := by
   dsimp only at hlifeCan hcanLose hclamp hclampAfter ⊢
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hpos, htox, decide_true,
-    Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
+    hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
   generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hclamp hclampAfter ⊢
   generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hclamp hclampAfter ⊢
   simp only [hlifeCan, hcanLose, hclamp, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
@@ -622,7 +627,7 @@ theorem dealCombatStepToPlayerDealt_toxic_with_infect_additive (g : Game)
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g4 := by
   intro dealtCause g1 putter poisonAmt g2 defnPoison g3 toxicAmt g4
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, hpos, htox,
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, Bool.true_or, hpos, htox,
     decide_true, Bool.and_self, Bool.not_true, Bool.false_and, Bool.false_eq_true]
   by_cases hpa : poisonAmt > 0
   · have hpa' := hpa
@@ -666,6 +671,7 @@ theorem dealCombatStepToPlayerDealt_toxic_zero_damage_no_poison (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hnonPos : ¬(rep.amount > 0))
     (hnoInf : g.damageSourceHasInfect (some src) srcEvent = false)
+    (hnoPlayerInf : g.damageToPlayerAsInfectPreBatch defn = false)
     (hlifeCan : g.playerLifeTotalCantChange defn = false)
     (hcanLose : g.playerCantLoseLife defn = false)
     (hnoClamp : g.damageReducesLifeToAtLeastOne defn = false) :
@@ -677,9 +683,9 @@ theorem dealCombatStepToPlayerDealt_toxic_zero_damage_no_poison (g : Game)
         g.logMsg s!"{g.name src} deals {rep.amount} combat damage to {defnName} ({defnLife} life)" := by
   intro defnLife
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnonPos, decide_false,
-    Bool.false_and, Bool.false_eq_true, Bool.not_false, Bool.and_self, hlifeCan, hcanLose,
-    hnoClamp, pure]
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
+    hnonPos, decide_false, Bool.false_and, Bool.false_eq_true, Bool.not_false, Bool.and_self,
+    hlifeCan, hcanLose, hnoClamp, pure]
   split <;> split <;> rfl
 
 /-- CR 702.164b–c: When `srcEvent.toxic = 0` (no toxic, `toxic 0`, or Layer-6 stripped) and
@@ -692,6 +698,7 @@ theorem dealCombatStepToPlayerDealt_zero_toxic_no_poison (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hpos : rep.amount > 0)
     (hnoInf : g.damageSourceHasInfect (some src) srcEvent = false)
+    (hnoPlayerInf : g.damageToPlayerAsInfectPreBatch defn = false)
     (hnoTox : srcEvent.toxic = 0)
     (hlifeCan :
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
@@ -734,8 +741,8 @@ theorem dealCombatStepToPlayerDealt_zero_toxic_no_poison (g : Game)
         g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnLife} life)" := by
   dsimp only at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hpos, hnoTox, decide_true,
-    decide_false, Bool.and_false, Bool.false_eq_true, Bool.not_false]
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
+    hpos, hnoTox, decide_true, decide_false, Bool.and_false, Bool.false_eq_true, Bool.not_false]
   generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
   simp only [hlifeCan, hcanLose, hnoClamp, Bool.false_eq_true, ↓reduceIte, Bool.not_false,
@@ -1156,7 +1163,8 @@ theorem dealDamageToPlayer_noncombat_toxic_no_poison (g : Game) (pid : PlayerId)
             else srcEvent.controller).orElse (fun _ => srcEvent.controller))
       let g1 := g0.record (GameEvent.damagedPlayer g0.turnNumber srcEvent pid rep.amount.toNat false
         (cause := dmgCause))
-      g1.damageSourceHasInfect (some src) srcEvent = false)
+      g1.damageSourceHasInfect (some src) srcEvent = false ∧
+      g1.damageToPlayerAsInfect pid = false)
     (hlifeCan : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
       let g0 := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }
       let srcEvent := g0.refreshOrKeepDamageSnapshot srcSnap
@@ -1227,14 +1235,14 @@ theorem dealDamageToPlayer_noncombat_toxic_no_poison (g : Game) (pid : PlayerId)
     hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_tox
   intro cb ob q
-  have hnoInf' := hnoInf cb ob q
+  rcases hnoInf cb ob q with ⟨hnoInf', hnoPlayerInf'⟩
   have hlifeCan' := hlifeCan cb ob q
   have hcanLose' := hcanLose cb ob q
   have hnoClamp' := hnoClamp cb ob q
-  dsimp only at hnoInf' hlifeCan' hcanLose' hnoClamp' ⊢
+  dsimp only at hnoInf' hnoPlayerInf' hlifeCan' hcanLose' hnoClamp' ⊢
   simp only [Option.getD_some, Option.bind_some, hpos, decide_true, ↓reduceIte, hnoInf',
-    hlifeCan', hcanLose', hnoClamp', Bool.false_and, Bool.and_false, Bool.not_false,
-    Bool.false_eq_true, Bool.true_or]
+    hnoPlayerInf', Bool.false_or, hlifeCan', hcanLose', hnoClamp', Bool.false_and, Bool.and_false,
+    Bool.not_false, Bool.false_eq_true, Bool.true_or]
 
 /-! ### 9. CR 702.164c / CR 104.3d / CR 120.3a,g / CR 122.1f / CR 704.5c / CR 704.6b / CR 810.8a,d / CR 810.10 — Simultaneous Life-Loss + Poison Reducers, Accumulation & SBAs -/
 

@@ -68,6 +68,7 @@ import Mtg.Engine.Catalog.LordOfTheRingsTalesOfMiddleEarthCommander
 import Mtg.Engine.Catalog.DoctorWho
 import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Catalog.WildsOfEldraineCommander
+import Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales
 
 /-!
 # Supported catalog
@@ -154,5 +155,6 @@ open Catalog
     ++ Catalog.doctorWhoCards
     ++ Catalog.wildsOfEldraineCards
     ++ Catalog.wildsOfEldraineCommanderCards
+    ++ Catalog.wildsOfEldraineEnchantingTalesCards
 
 end Mtg.Engine

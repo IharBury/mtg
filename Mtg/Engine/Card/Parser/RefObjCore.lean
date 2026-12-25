@@ -70,10 +70,8 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     return some (.opponents, ctx)
   if l == "each other player" || l == "each other player's" then
     match ctx.lastPlayer? with
-    | some lp =>
-      if lp != .you then return some (.matching .anyPlayer (.not (.matchesExpr lp)), ctx)
-      else return some (.opponents, ctx)
-    | none => return some (.opponents, ctx)
+    | some lp => return some (.matching .anyPlayer (.not (.matchesExpr lp)), ctx)
+    | none => return some (.matching .anyPlayer (.not (.matchesExpr .you)), ctx)
   if let some restWho := (sl.dropPrefixLow? "each player who ").orElse
       (fun _ => sl.dropPrefixLow? "each opponent who ") then
     let rel : PlayerRelation := if sl.startsWithLow "each opponent who " then .opponent else .anyPlayer
@@ -1018,6 +1016,10 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
       l == "the player or planeswalker this creature is attacking" ||
       l == "the player or planeswalker this permanent is attacking" then
     return some (.defendingTargetOf .this, ctx)
+  if l == "the player or planeswalker that creature is attacking" ||
+      l == "the player or planeswalker that permanent is attacking" ||
+      l == "the player or planeswalker that attacking creature is attacking" then
+    return some (.defendingTargetOf .triggerSubject, ctx)
   -- `"<who> or a planeswalker that player controls"` (`Vial Smasher the Fierce`)
   if let some (whoStr, _) := sl.splitFirstLow? " or a planeswalker that player controls" then
     if let some (pe, ctx') := parsePlayerWithCtx ctx whoStr then

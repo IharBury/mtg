@@ -908,6 +908,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .damageReducesLifeToAtLeastOne w =>
     if w == .you then fin "damage that would reduce your life total to less than 1 reduces it to 1 instead"
     else fin s!"damage that would reduce {pRef w}'s life total to less than 1 reduces it to 1 instead"
+  | .damageDealtAsInfect w =>
+    if w == .you then fin "all damage is dealt to you as though its source had infect"
+    else fin s!"all damage is dealt to {pRef w} as though its source had infect"
   | .dontLoseUnspentMana w col? =>
     let colS := match col? with | some c => s!"{c.englishName} " | none => ""
     if isStatic || w == .you then fin s!"you don't lose unspent {colS}mana as steps and phases end"
@@ -2049,6 +2052,8 @@ def activationTagWord : ActivationMechanicTag → String
     match s with
     | .matching { zones := { zones := #[.battlefield, .graveyard], owner := .any }, pred := .hasType .land } =>
       fin s!"lands on the battlefield and land cards in graveyards can't be the targets of {kS}{srcS}{ctrlS}"
+    | .matching { zones := { zones := #[.graveyard], owner := .any }, pred := .anyObject } =>
+      fin s!"cards in graveyards can't be the targets of {kS}{srcS}{ctrlS}"
     | _ =>
       fin s!"{(subjPhrase s).1} can't be the target of {kS}{srcS}{ctrlS}"
   | .lockNonManaDuringPhase ph w =>

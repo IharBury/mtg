@@ -155,6 +155,8 @@ open Mtg.Engine.OracleNorm
   let sLow := sl.low
   if !(sl.startsWithLow "sacrifice it at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice them at the beginning of the next end step" ||
+      sl.startsWithLow "sacrifice that creature at the beginning of the next end step" ||
+      sl.startsWithLow "sacrifice the creature at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice that token at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice the token at the beginning of the next end step" ||
       sl.startsWithLow "sacrifice those tokens at the beginning of the next end step" ||
@@ -180,6 +182,7 @@ open Mtg.Engine.OracleNorm
       sl.startsWithLow "exile the tokens at the beginning of the next end step" ||
       sLow == "at the beginning of the next end step, sacrifice it" ||
       sLow == "at the beginning of the next end step, sacrifice them" ||
+      sLow == "at the beginning of the next end step, sacrifice that creature" ||
       sLow == "at the beginning of the next end step, destroy it" ||
       sLow == "at the beginning of the next end step, destroy them" ||
       sLow == "at the beginning of the next end step, exile it" ||

@@ -416,33 +416,34 @@ private inductive ForEachPlayerBatchKind where
         ch.count == .exact (.const 1) && ch.filter?.isNone &&
           ch.extremeMetric?.isNone && !ch.invertSelection && !ch.atRandom &&
           ch.chooser == .player (.stepPlayers v)
+      let isOppOrOtherPlayer (pf : PlayerFilter) : Bool :=
+        pf == .opponent || pf == { relation := .anyPlayer, pred := .not (.matchesExpr .you) }
       match pf, body with
       | .any, .moveZone (.inZones .battlefield (.all #[
           .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
           .graveyard .sacrifice { choice? := some ch, .. } =>
         if v == v2 && isSingleUnfilteredSac ch then some (.sacEachCreature true) else none
-      | .opponent, .moveZone (.inZones .battlefield (.all #[
+      | pf', .moveZone (.inZones .battlefield (.all #[
           .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
           .graveyard .sacrifice { choice? := some ch, .. } =>
-        if v == v2 && isSingleUnfilteredSac ch then some (.sacEachCreature false) else none
-      | .opponent, .moveZone (.inZones .battlefield (.all #[
+        if isOppOrOtherPlayer pf' && v == v2 && isSingleUnfilteredSac ch then some (.sacEachCreature false) else none
+      | pf', .moveZone (.inZones .battlefield (.all #[
           .hasType .creature, .isToken false, .controlledBy (.ofExpr (.stepPlayers v2))]))
           .graveyard .sacrifice { choice? := some ch, .. }
-      | .opponent, .moveZone (.inZones .battlefield (.all #[
+      | pf', .moveZone (.inZones .battlefield (.all #[
           .isToken false, .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
           .graveyard .sacrifice { choice? := some ch, .. } =>
-        if v == v2 && isSingleUnfilteredSac ch then some .nontokenSacEach else none
+        if isOppOrOtherPlayer pf' && v == v2 && isSingleUnfilteredSac ch then some .nontokenSacEach else none
       | .opponent, .moveZone (.inZones .battlefield (.all #[
           .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2)),
           .history (.dealtDamageThisTurn true (some (.player .you)) true)]))
           .graveyard .sacrifice { choice? := some ch, .. } =>
         if v == v2 && isSingleUnfilteredSac ch then some .sacDamagersEach else none
-      | .opponent, .moveZone (.inZones .battlefield (.controlledBy (.ofExpr (.stepPlayers v2))))
+      | pf', .moveZone (.inZones .battlefield (.controlledBy (.ofExpr (.stepPlayers v2))))
           .graveyard .sacrifice { choice? := some ch, .. } =>
-        if v == v2 && isSingleUnfilteredSac ch then some (.sacEachPred .anyObject false) else none
-      | .any, .moveZone (.inZones .battlefield (.controlledBy (.ofExpr (.stepPlayers v2))))
-          .graveyard .sacrifice { choice? := some ch, .. } =>
-        if v == v2 && isSingleUnfilteredSac ch then some (.sacEachPred .anyObject true) else none
+        if pf' == .any && v == v2 && isSingleUnfilteredSac ch then some (.sacEachPred .anyObject true)
+        else if isOppOrOtherPlayer pf' && v == v2 && isSingleUnfilteredSac ch then some (.sacEachPred .anyObject false)
+        else none
       | .opponent, .moveZone (.inZones .battlefield (.all #[pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }]))
           (.hand .owner) .returnToHand { choice? := some ch, .. } =>
         match ch.extremeMetric? with
@@ -523,15 +524,16 @@ private inductive ForEachPlayerBatchKind where
     if order.isEmpty then (g, { ctx, queue := #[], pc := 0, stack }, false)
     else (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeHalfPermanents pred false) none order #[]) }, false)
   | some (.sacEachCreature allPlayers) =>
-    let order := if allPlayers then g.apnapOrder else ps
+    let order := if allPlayers then g.apnapOrder else g.apnapOrder.filter (ps.contains ·)
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures (.hasType .creature)) none order #[]) }, false)
   | some (.sacEachPred pred allPlayers) =>
-    let order := if allPlayers then g.apnapOrder else ps
+    let order := if allPlayers then g.apnapOrder else g.apnapOrder.filter (ps.contains ·)
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures pred) none order #[]) }, false)
   | some .nontokenSacEach =>
+    let order := g.apnapOrder.filter (ps.contains ·)
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice
       (.sacrificeCreatures (.all #[.hasType .creature, .isToken false]) (allowEmptyMsg := false))
-      none ps #[]) }, false)
+      none order #[]) }, false)
   | some .sacDamagersEach =>
     let pred : ObjectPred :=
       .all #[.hasType .creature, .history (.dealtDamageThisTurn true (some (.player .you)) true)]

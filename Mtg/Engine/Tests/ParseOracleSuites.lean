@@ -1465,7 +1465,7 @@ open OracleNorm
 -- 9. `Moonstone, Harsh Mistress` preserves optional exile + play-until-end-of-next-turn binding.
 #guard Catalog.moonstoneHarshMistress.triggeredAbilities.any fun ab =>
   match ab.effect.body with
-  | .optional .you none (.bind _ (.moveZone .triggerSubject .exile .exile _) (.stack (.mayCastOrPlay (.stepObjects _) _))) .noop _ => true
+  | .optional .you none (.bind _ (.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile _) (.stack (.mayCastOrPlay (.stepObjects _) _))) .noop _ => true
   | _ => false
 -- 10. `The Serpent Society` produces `forEach (.eachPlayer .opponent)` nontoken creature sacrifice.
 #guard Catalog.theSerpentSociety.triggeredAbilities.any fun ab =>

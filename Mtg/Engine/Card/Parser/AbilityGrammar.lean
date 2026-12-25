@@ -332,8 +332,9 @@ private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
   | .stepBegins _ (.player pf) _ =>
     if pf.pred == .matchesExpr (.controllerOf .attachedHost) then some (.controllerOf .attachedHost)
     else some .activePlayer
-  | .zoneChange pred _ toZ .. =>
-    if pred == .sameAs .this ||
+  | .zoneChange pred _ toZ _ _ causedBy? _ =>
+    if causedBy?.isSome then some (.triggerPlayer .actor)
+    else if pred == .sameAs .this ||
         pred == .all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]] then none
     else
       match toZ with

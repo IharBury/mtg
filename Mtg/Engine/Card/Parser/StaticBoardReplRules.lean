@@ -431,6 +431,27 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       if let some ctrl := ctrl? then
         let landZones : ZoneSetSpec := { zones := #[.battlefield, .graveyard], owner := .any }
         return some #[.ruleModifying none (.game (.cantBeTargetedBy (.matching { zones := landZones, pred := .hasType .land }) .anyObject ctrl abOnly))]
+  if let some rest := sl.dropPrefixLow? "cards in graveyards can't be the targets of " then
+    let rSl := LowerSlice.of rest
+    let (abOnly, ctrlPart?) :=
+      if rSl.low == "spells or abilities" then (false, some "")
+      else if rSl.low == "abilities" then (true, some "")
+      else if let some r := rSl.dropPrefixLow? "abilities " then (true, some r)
+      else if let some r := rSl.dropPrefixLow? "spells or abilities " then (false, some r)
+      else (false, none)
+    if let some ctrlPart := ctrlPart? then
+      let cLow := lower (cleanClause ctrlPart)
+      let ctrl? : Option PlayerFilter :=
+        if cLow.isEmpty then some .any
+        else if cLow == "your opponents control" || cLow == "opponents control" then some .opponent
+        else if cLow == "you control" then some .you
+        else none
+      if let some ctrl := ctrl? then
+        let gyZones : ZoneSetSpec := { zones := #[.graveyard], owner := .any }
+        return some #[.ruleModifying none (.game (.cantBeTargetedBy (.matching { zones := gyZones, pred := .anyObject }) .anyObject ctrl abOnly))]
+  if let some whoRaw := (sl.dropPrefixLow? "all damage is dealt to ").bind (fun r => dropSuffixCI? r " as though its source had infect") then
+    if let some who := parsePlayerFilter? whoRaw then
+      return some #[.ruleModifying none (.player (.damageDealtAsInfect who))]
   if let some (subjStr, rest) := sl.splitFirstLow? " can't be the target of " false then
     let rSl := LowerSlice.of rest
     let (abOnly, fromPart?) :=

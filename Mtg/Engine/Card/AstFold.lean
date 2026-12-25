@@ -411,7 +411,7 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .gainDesignation w _ | .controlPlayer w _ _
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
   | .cantPlayLands w | .gainLifeFromRadiation w | .controlWhileSearching w
-  | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w
+  | .payLifeForColorlessAsManaAbility w | .damageReducesLifeToAtLeastOne w | .damageDealtAsInfect w
   | .dontLoseUnspentMana w _ | .mayPayLifeForColoredMana w _ _ | .castSpellsOnlyAsSorcery w
   | .mayActivateExhaustAsUnused w | .maxDrawsPerTurn w _ | .maxLifeTotal w _
   | .ignoreSorceryActivationTiming w | .loseAtEndOfTurn w

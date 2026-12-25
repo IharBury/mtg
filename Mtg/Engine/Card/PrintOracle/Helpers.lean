@@ -851,6 +851,9 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     s!"exile all other spells{sfx}"
   else
   match objs, mods.choice? with
+  | .filter inner (.inZone .graveyard), none =>
+    let innerS := if inner == .triggerSubject then "that card" else printObjRef ctx targets inner anaphor0
+    s!"exile {innerS} from a graveyard{sfx}"
   | .union xs, none =>
     if xs.size >= 2 && xs.all (fun | .inZones { zones := #[.battlefield], .. } _ => true | _ => false) then
       let parts := xs.toList.map fun

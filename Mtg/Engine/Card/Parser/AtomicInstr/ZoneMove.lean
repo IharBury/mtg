@@ -716,21 +716,32 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
      | none => none).orElse fun _ =>
     (parseExileGraveyardOrTopLib? ctx oSl untilLeaves untilOppMonarch faceDown linkedSrc exCounters).orElse fun _ =>
     (parseExileSpecialForms? ctx oSl untilLeaves faceDown linkedSrc exCounters).orElse fun _ =>
-      -- `"exile that card / it from your/a/their graveyard"`
-      let objRawClean :=
-        if oSl.startsWithLow "that card from " || oSl.startsWithLow "it from " then
-          ((oSl.dropSuffixLow? " from your graveyard").orElse fun _ =>
-           (oSl.dropSuffixLow? " from their graveyard").orElse fun _ =>
-           (oSl.dropSuffixLow? " from a graveyard").orElse fun _ =>
-           oSl.dropSuffixLow? " from its owner's graveyard") |>.getD objRaw
-        else objRaw
-      if untilOppMonarch then
-        match parseObjWithCtx ctx objRawClean with
-        | some (obj, ctx1) =>
-          some (.moveZone obj .exile .exile { exileUntilSourceLeaves := untilLeaves, exileUntilOpponentBecomesMonarch := true, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
-        | none => parseExileChoiceLead? ctx objRawClean untilLeaves faceDown linkedSrc exCounters
-      else
-        parseExileChoiceLead? ctx objRawClean untilLeaves faceDown linkedSrc exCounters
+      -- `"exile that card / it from your/a/their graveyard"` (CR 400.7 / Necropotence ruling 13811)
+      let fromGyStrip? : Option String :=
+        if oSl.startsWithLow "that card from " || oSl.startsWithLow "it from " ||
+            oSl.startsWithLow "those cards from " || oSl.startsWithLow "that permanent from " then
+          (oSl.dropSuffixLow? " from your graveyard").orElse fun _ =>
+          (oSl.dropSuffixLow? " from their graveyard").orElse fun _ =>
+          (oSl.dropSuffixLow? " from a graveyard").orElse fun _ =>
+          oSl.dropSuffixLow? " from its owner's graveyard"
+        else none
+      let (objRawClean, requireInGraveyard) :=
+        match fromGyStrip? with
+        | some s => (s, true)
+        | none => (objRaw, false)
+      let wrapGy : Option (Instruction × Bool × DiscourseCtx) → Option (Instruction × Bool × DiscourseCtx)
+        | some (.moveZone obj dest verb mods, b, c) =>
+          if requireInGraveyard then some (.moveZone (.filter obj (.inZone .graveyard)) dest verb mods, b, c)
+          else some (.moveZone obj dest verb mods, b, c)
+        | other => other
+      wrapGy <|
+        if untilOppMonarch then
+          match parseObjWithCtx ctx objRawClean with
+          | some (obj, ctx1) =>
+            some (.moveZone obj .exile .exile { exileUntilSourceLeaves := untilLeaves, exileUntilOpponentBecomesMonarch := true, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+          | none => parseExileChoiceLead? ctx objRawClean untilLeaves faceDown linkedSrc exCounters
+        else
+          parseExileChoiceLead? ctx objRawClean untilLeaves faceDown linkedSrc exCounters
 
 @[noinline] private partial def parseReturnLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do

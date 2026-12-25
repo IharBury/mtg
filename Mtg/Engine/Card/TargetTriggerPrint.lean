@@ -442,7 +442,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
 
 @[noinline] private def renderZoneAndCardClause (ctx : PrintCtx) (grouping : BatchGrouping)
     (limit : TriggerLimit) : TriggerPattern → String
-  | .zoneChange subj fromZ toZ _ _ (some causedBy) _ =>
+  | .zoneChange subj fromZ toZ verb? _ (some causedBy) _ =>
     let batch := grouping == .oncePerBatch
     let ctrlS := if causedBy == .you then "you control" else s!"{playerClause ctx causedBy} controls"
     let cardsS := if batch then "one or more cards" else "a card"
@@ -452,7 +452,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | .ownedBy { relation := .you, pred := .any } => "your library"
       | .ownedBy pf => s!"{playerClause ctx pf}'s library"
       | _ => "a library"
-    if toZ == .exile && fromZ == .library then
+    if verb? == some .destroy && fromZ.isBattlefieldOnly then
+      let subjS :=
+        if batch then s!"one or more {subjPhrase ctx subj (plural := true)}"
+        else subjPhrase ctx subj (plural := false)
+      s!"a spell or ability {ctrlS} destroys {subjS}"
+    else if toZ == .exile && fromZ == .library then
       s!"a spell or ability {ctrlS} causes {cardsS} to be exiled from {fromLib}"
     else
       s!"a spell or ability {ctrlS} causes {cardsS} to change zones"

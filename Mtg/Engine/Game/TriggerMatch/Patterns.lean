@@ -702,9 +702,15 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
         if board.evalTriggerPred src srcCtrl subjObj subj (matchCtx? := matchCtx?) then
           let lkp := if isLeaveBf then some (pre.snapshotPower subjObj) else none
           let ids := if grouping == .oncePerBatch || grouping == .perPlayerInBatch then #[subjObj.id] else #[]
+          let causeSpellCtrl? : Option PlayerId :=
+            if causedBy?.isSome then
+              match e.cause?.map EventCause.unreplaced with
+              | some (.oneShotEffect _ _ (some c)) => some c
+              | _ => none
+            else none
           some {
             eventIdx := eIdx, cause := some subjObj, causeIds := ids,
-            causeController := some subjCtrl,
+            causeController := causeSpellCtrl?.orElse (fun _ => some subjCtrl),
             lastKnownPower := lkp, groupPlayer? := some subjCtrl,
             groupSourceId? := some subjObj.id }
         else none

@@ -13,7 +13,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 13802
+#guard uniqueOracleRulingCount == 13857
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -82,8 +82,9 @@ open Mtg.Engine
 #guard uniqueWhoOracleRulingCount == 542
 #guard uniqueWoeOracleRulingCount == 290
 #guard uniqueWocOracleRulingCount == 319
+#guard uniqueWotOracleRulingCount == 151
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 13802
+#guard uniqueOracleRulings.back!.id == 13857
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -163,6 +164,7 @@ open Mtg.Engine
 #guard uniqueWhoOracleRulings.all (fun r => r.sets.any (· == "who"))
 #guard uniqueWoeOracleRulings.all (fun r => r.sets.any (· == "woe"))
 #guard uniqueWocOracleRulings.all (fun r => r.sets.any (· == "woc"))
+#guard uniqueWotOracleRulings.all (fun r => r.sets.any (· == "wot"))
 
 /-! ### Pairwise set-overlap invariants (single-pass `HashMap` check) -/
 
@@ -585,7 +587,19 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) := #[
   ("acr", "woc", 6), ("m3c", "woc", 53), ("mh3", "woc", 35), ("otj", "woc", 3), ("otp", "woc", 5), ("otc", "woc", 58),
   ("big", "woc", 6), ("pip", "woc", 37), ("mkm", "woc", 3), ("clu", "woc", 11), ("mkc", "woc", 70), ("rvr", "woc", 5),
   ("lcc", "woc", 72), ("lci", "woc", 14), ("rex", "woc", 4), ("ltr", "woc", 8), ("ltc", "woc", 59), ("who", "woc", 49),
-  ("woe", "woc", 25)
+  ("woe", "woc", 25),
+  ("hobhoc", "wot", 3), ("msh", "wot", 4), ("fra", "wot", 3), ("frc", "wot", 1), ("trk", "wot", 0), ("trc", "wot", 4),
+  ("sds", "wot", 0), ("mbc", "wot", 2), ("mba", "wot", 0), ("spg", "wot", 7), ("slz", "wot", 4), ("prm", "wot", 2),
+  ("msc", "wot", 4), ("mar", "wot", 18), ("sos", "wot", 0), ("soc", "wot", 10), ("soa", "wot", 0), ("tmt", "wot", 3),
+  ("tmc", "wot", 2), ("pza", "wot", 5), ("ecl", "wot", 4), ("ecc", "wot", 8), ("tla", "wot", 0), ("tle", "wot", 3),
+  ("spm", "wot", 1), ("spe", "wot", 0), ("om1", "wot", 1), ("omb", "wot", 6), ("eoe", "wot", 0), ("eoc", "wot", 0),
+  ("eos", "wot", 2), ("fin", "wot", 0), ("fic", "wot", 5), ("fca", "wot", 4), ("tdm", "wot", 1), ("tdc", "wot", 2),
+  ("dft", "wot", 0), ("drc", "wot", 0), ("inr", "wot", 4), ("j25", "wot", 2), ("fdn", "wot", 16), ("fdc", "wot", 17),
+  ("mb2", "wot", 14), ("eb2", "wot", 0), ("dsk", "wot", 5), ("dsc", "wot", 6), ("blb", "wot", 1), ("blc", "wot", 10),
+  ("acr", "wot", 3), ("m3c", "wot", 10), ("mh3", "wot", 5), ("otj", "wot", 1), ("otp", "wot", 2), ("otc", "wot", 7),
+  ("big", "wot", 3), ("pip", "wot", 6), ("mkm", "wot", 2), ("clu", "wot", 4), ("mkc", "wot", 1), ("rvr", "wot", 15),
+  ("lcc", "wot", 11), ("lci", "wot", 0), ("rex", "wot", 0), ("ltr", "wot", 0), ("ltc", "wot", 18), ("who", "wot", 12),
+  ("woe", "wot", 0), ("woc", "wot", 3)
 ]
 
 #guard
@@ -658,5 +672,6 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) := #[
 #guard (uniqueWhoOracleRulings.filter (fun r => r.id ≥ 13274)).size == 229
 #guard (uniqueWoeOracleRulings.filter (fun r => r.id ≥ 13503)).size == 202
 #guard (uniqueWocOracleRulings.filter (fun r => r.id ≥ 13705)).size == 98
+#guard (uniqueWotOracleRulings.filter (fun r => r.id ≥ 13803)).size == 55
 
 end Mtg.Engine.Tests.OracleDataGuards

@@ -50,6 +50,7 @@ import Mtg.Engine.Tests.LordOfTheRingsTalesOfMiddleEarthCommander
 import Mtg.Engine.Tests.DoctorWho
 import Mtg.Engine.Tests.WildsOfEldraine
 import Mtg.Engine.Tests.WildsOfEldraineCommander
+import Mtg.Engine.Tests.WildsOfEldraineEnchantingTales
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal
