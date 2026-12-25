@@ -82,7 +82,7 @@ namespace Game
     stack := pushRests stack liveChosen ++ moveCs
     return (g, stack)
   match dest with
-  | .hand toWho =>
+  | .hand _toWho =>
     let mut movedHandIds : Array ObjectId := #[]
     if !liveChosen.isEmpty then
       if revealTaken then
@@ -93,7 +93,8 @@ namespace Game
         for i in [0:liveChosen.size] do
           if let some id := liveChosen[i]? then
             if let some o := g.findObject? id then
-              let dstP := resolveDestPlayer g env o toWho
+              -- CR 400.3: a card can enter only its owner's hand.
+              let dstP := o.owner
               let name := g.name o
               let (g', _) := g.move id (.hand dstP) none (cause := some cause)
               g := g'
@@ -106,10 +107,11 @@ namespace Game
                 return (g, arrived)
               else if let some moved := g.followMovedToZone? id (· == .hand dstP) then
                 arrived := arrived.push moved.id
+                let handDesc := if dstP == p then "their hand" else s!"{g.playerName dstP}'s hand"
                 if revealTaken then
-                  g := g.logMsg s!"{g.playerName dstP} reveals {name} and puts it into their hand"
+                  g := g.logMsg s!"{g.playerName p} reveals {name} and puts it into {handDesc}"
                 else
-                  g := g.logMsg s!"{g.playerName dstP} puts {name} into their hand"
+                  g := g.logMsg s!"{g.playerName p} puts {name} into {handDesc}"
         return (g, arrived)
       g := g1
       movedHandIds := arrivedIds
@@ -2540,7 +2542,7 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
           let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
           (g1, { ctx, queue := q, pc, stack := stack' })
 
-@[noinline] private def stepInterpContExt (g : Game) (ctx : InterpCtx)
+@[noinline] def stepInterpContExt (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (sub : InterpContExt) : Game × InterpState :=
   match sub with

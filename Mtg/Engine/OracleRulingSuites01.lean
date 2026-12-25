@@ -1785,14 +1785,19 @@ cast `Sword of Fire and Ice` from exile spending any color of mana. -/
     lastSearch gCrossFound == some (⟨1⟩, ⟨0⟩, #[swInP0Lib.id]) &&
     lastSearch gCrossDecline == some (⟨1⟩, ⟨0⟩, #[])
   -- Direct 3-role separation (`chooser := ⟨0⟩`, `searcher? := some ⟨1⟩`, `libraryOwner? := some ⟨0⟩`)
-  -- records `(⟨1⟩, ⟨0⟩)` on both non-empty and empty paths without conflating any role.
+  -- records `(⟨1⟩, ⟨0⟩)` on both non-empty and empty paths without conflating any role, while CR 400.3
+  -- keeps a `.hand` move in the card owner's (`⟨0⟩`'s) hand and a `.battlefield` move enters under `searcher` (`⟨1⟩`).
   let gRoleFound := gOtherLib.finishLibrarySearch ⟨0⟩ #[swInP0Lib.id] .hand none "an artifact card"
+    (libraryOwner? := some ⟨0⟩) (searcher? := some ⟨1⟩)
+  let gRoleFoundBf := gOtherLib.finishLibrarySearch ⟨0⟩ #[swInP0Lib.id] (.battlefield false) none "an artifact card"
     (libraryOwner? := some ⟨0⟩) (searcher? := some ⟨1⟩)
   let gRoleDecline := gOtherLib.finishLibrarySearch ⟨0⟩ #[] .hand none "an artifact card"
     (libraryOwner? := some ⟨0⟩) (searcher? := some ⟨1⟩)
   let roleSepOk :=
     lastSearch gRoleFound == some (⟨1⟩, ⟨0⟩, #[swInP0Lib.id]) &&
-    (gRoleFound.handObjects ⟨1⟩).any (·.name == "Sword of Fire and Ice") &&
+    (gRoleFound.handObjects ⟨0⟩).any (·.name == "Sword of Fire and Ice") &&
+    !(gRoleFound.handObjects ⟨1⟩).any (·.name == "Sword of Fire and Ice") &&
+    gRoleFoundBf.battlefield.any (fun o => o.name == "Sword of Fire and Ice" && gRoleFoundBf.controlledBy o ⟨1⟩) &&
     lastSearch gRoleDecline == some (⟨1⟩, ⟨0⟩, #[])
   agentControlsSearch && exiledNotInHand && agentCanCastExiled &&
     foundEventOk && declineEventOk && crossSearcherKeepsChoice && crossEventsOk && roleSepOk

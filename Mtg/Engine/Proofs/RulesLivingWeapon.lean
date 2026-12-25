@@ -2073,7 +2073,7 @@ theorem applyZoneCreatedEvent_phyrexianGerm (g : Game) (eo : EventObject) (p : P
   have hcard : adjustTokenCardDef true eo.toCardDef = phyrexianGermPrinted := by
     simp [EventObject.toCardDef, hprinted, adjustTokenCardDef, phyrexianGermPrinted]
   simp only [hzone, howner, hctrl, hdefCtrl, htok, htapped, hphased, hfd, hatk, hcnts,
-    Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_lw]
+    Zone.toOwnerZone_battlefield, Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_lw]
   exact ⟨_, mem_putObject_objects_lw g _, rfl, rfl, rfl, rfl, rfl, hcard, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 603.3a / CR 702.92a: Putting a Living weapon triggered ability onto the stack via

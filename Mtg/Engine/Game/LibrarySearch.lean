@@ -178,7 +178,8 @@ def finishSearchAfterPlace (g : Game) (p : PlayerId) (fromId : Option ObjectId)
       else g.withBatch cause fun g =>
         g.placeSearchedHandLoop p handRest (cause := cause)
     | .hand =>
-      let movedToHand := handRest.filterMap fun id => (g.followMovedToZone? id (· == .hand p)).map (·.id)
+      let movedToHand := handRest.filterMap fun id =>
+        (g.followMovedToZone? id (fun | .hand _ => true | _ => false)).map (·.id)
       (g.deliverStepOutcomeToInterp? {
         objects := movedToHand
         movedCount := movedToHand.size

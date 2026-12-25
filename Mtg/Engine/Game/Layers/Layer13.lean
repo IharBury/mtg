@@ -152,6 +152,7 @@ private def evalLayer1CopyChain (g : Game) (o : GameObject)
           (cur.subtypes.contains s ||
             (cur.hasSimpleKeyword .changeling &&
               (cur.types.contains .creature || cur.types.contains .kindred) && !s.isNoncreature))
+      | .chooseColorCommander _ => false
     Id.run do
       let mut raw : Array Layer1Entry := #[]
       for h : pos in [0:g.activeEffects.size] do
@@ -535,6 +536,7 @@ private def effectiveControllerWithAppliedFuel (g : Game) (o : GameObject)
             (bc.subtypes.contains s ||
               (bc.hasSimpleKeyword .changeling &&
                 (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
+        | .chooseColorCommander _ => false
       Id.run do
         let mut raw : Array Layer2Entry := #[]
         if ls.hasControl then
@@ -634,6 +636,7 @@ def effectiveControllerWithApplied (g : Game) (o : GameObject) :
           (bc.subtypes.contains s ||
             (bc.hasSimpleKeyword .changeling &&
               (bc.types.contains .creature || bc.types.contains .kindred) && !s.isNoncreature))
+      | .chooseColorCommander _ => false
     Id.run do
       let mut raw : Array Layer2Entry := #[]
       if ls.hasControl then
@@ -807,6 +810,7 @@ def evalLayer3 (g : Game) (o : GameObject) : Array TextChange :=
           o.isOnBattlefield && g.controlledBy o p &&
             ((baseSubs.map (TextChange.applySubtype cur)).contains s ||
               (bc.hasSimpleKeyword .changeling && isCreaOrKind && !s.isNoncreature))
+        | .chooseColorCommander _ => false
       Id.run do
         let mut cands : Array (EffectId × Nat × ObjectScope × TextChange) := #[]
         for h : pos in [0:g.activeEffects.size] do

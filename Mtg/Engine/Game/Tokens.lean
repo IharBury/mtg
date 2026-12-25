@@ -1901,13 +1901,15 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
                         extraCounters attachToHost? attachToPlayer? cause)
                     return (g, createdIds)
         | _ =>
+          -- CR 400.3: conjured cards can enter only their owner's library, graveyard, or hand.
+          let effZone := destZone.toOwnerZone owner
           let baseObj : GameObject := {
             id := newId
             printed := printed
             owner := owner
             controller := none
             defaultController := none
-            zone := destZone
+            zone := effZone
             status := {}
             timestamp := ts
           }
@@ -1915,12 +1917,12 @@ def conjureCards (g : Game) (owner : PlayerId) (cards : Array CardDef)
           let snapObj := g.snapshot baseObj
           let g1 := g.record (GameEvent.created g.turnNumber owner snapObj (cause := resolvedCause))
           let zoneStr :=
-            match destZone with
+            match effZone with
             | .hand _ => "into their hand"
             | .library _ => "into their library"
             | .graveyard _ => "into their graveyard"
             | .exile => "into exile"
-            | _ => s!"into {destZone}"
+            | _ => s!"into {effZone}"
           g := g1.logMsg s!"{g1.playerName owner} conjures {printed.name} {zoneStr}"
           createdIds := createdIds.push newId
           if g.sbaPaused then

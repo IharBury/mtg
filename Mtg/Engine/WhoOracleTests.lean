@@ -453,8 +453,61 @@ private def testDoublerWho : CardDef :=
   let main98 := Array.replicate 98 swamp
   let deckOk := isLegalCommanderDeck #[theTenthDoctor, claraOswald] main98 (some .black)
   let deckWithoutChoiceFails := !isLegalCommanderDeck #[theTenthDoctor] (Array.replicate 99 swamp) none
+  -- Live pre-game CR 105.4 / 903.4b color choice for Clara Oswald via `Start.start`:
+  -- opens before opening hands are drawn, rejects "colorless"/"multicolored"/decline/accept/mode 5/wrong player,
+  -- accepts a five-color choice, updates `commanderColorIdentity`, makes Clara Oswald that color in all zones
+  -- (while remaining colorless face-down and leaving The Tenth Doctor `{U, R}`), and replays deterministically.
+  let claraCfg : StartConfig := {
+    seats := #[
+      { name := "Alice", deck := Array.replicate 40 swamp, commanders := #[theTenthDoctor, claraOswald] },
+      { name := "Bob", deck := Array.replicate 40 island }
+    ]
+    format := .limited
+    startingPlayer := some 0
+    norandom := false
+  }
+  let liveClaraOk : Bool :=
+    match Start.start claraCfg with
+    | .ok g0 =>
+      match g0.pending with
+      | .resolutionChoice p (.chooseOption (.chooseCommanderColor claraId #[])) =>
+        let preHandEmpty := ((g0.findPlayer? ⟨0⟩).map (·.hand.size)) == some 0
+        let rejectsBad :=
+          !(g0.applyAction ⟨0⟩ (.chooseName "colorless")).isOk &&
+          !(g0.applyAction ⟨0⟩ (.chooseName "multicolored")).isOk &&
+          !(g0.applyAction ⟨0⟩ .decline).isOk &&
+          !(g0.applyAction ⟨0⟩ .accept).isOk &&
+          !(g0.applyAction ⟨0⟩ (.chooseMode 5)).isOk &&
+          !(g0.applyAction ⟨1⟩ (.chooseMode 2)).isOk
+        let agentPicksWhite := match Agent.choose g0 ⟨0⟩ with | some (.chooseMode 0) => true | _ => false
+        match g0.applyAction ⟨0⟩ (.chooseName "black") with
+        | .ok g1 =>
+          let pl0Ci := ((g1.findPlayer? ⟨0⟩).map (·.commanderColorIdentity)).getD ColorSet.empty
+          let ciUpdated := pl0Ci.contains .blue && pl0Ci.contains .red && pl0Ci.contains .black &&
+            !pl0Ci.contains .green && !pl0Ci.contains .white
+          let claraObj? := g1.findObject? claraId
+          let docObj? := (g1.zoneObjects .command).find? (·.printed.name == "The Tenth Doctor")
+          let claraColorsOk :=
+            claraObj?.any (fun o =>
+              g1.colors o == ColorSet.singleton .black &&
+              g1.colors { o with zone := .battlefield } == ColorSet.singleton .black &&
+              g1.colors { o with zone := .stack } == ColorSet.singleton .black &&
+              g1.colors { o with zone := .graveyard ⟨0⟩ } == ColorSet.singleton .black &&
+              g1.colors { o with zone := .battlefield, status := { o.status with faceDown := true } } == ColorSet.empty)
+          let docUnchanged := docObj?.any (fun o => g1.colors o == ColorSet.ofList [.blue, .red])
+          let handsDrawn := ((g1.findPlayer? ⟨0⟩).map (·.hand.size)) == some 7 &&
+            g1.pending == .declareMulligan ⟨0⟩
+          let gRep := Game.replayEvents g1.events
+          let replayOk :=
+            ((gRep.findPlayer? ⟨0⟩).map (·.commanderColorIdentity)) == some pl0Ci &&
+            ((gRep.findObject? claraId).map gRep.colors) == some (ColorSet.singleton .black)
+          p == ⟨0⟩ && preHandEmpty && rejectsBad && agentPicksWhite &&
+            ciUpdated && claraColorsOk && docUnchanged && handsDrawn && replayOk
+        | .error _ => false
+      | _ => false
+    | .error _ => false
   okPair && noChangeling && noTwoDocs && noTwoComps && noMixPartner &&
-    ciOk && deckOk && deckWithoutChoiceFails
+    ciOk && deckOk && deckWithoutChoiceFails && liveClaraOk
 
 /-! ### 2. Cyber Conversion & Missy: face-down 2/2 Cyberman artifact creature -/
 

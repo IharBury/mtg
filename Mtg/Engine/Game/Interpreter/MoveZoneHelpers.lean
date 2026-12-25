@@ -262,11 +262,13 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     else
       g.logMsg s!"{cardName} is exiled"
 
-/-- Place a single object `o` into a library at `pos` with optional shuffle and logging. -/
+/-- Place a single object `o` into its owner's library (CR 400.3) at `pos` with
+optional shuffle and logging. -/
 def finishLibraryPlacement (g : Game) (env : EvalEnv) (o : GameObject)
     (whose : DestOwnerSpec) (pos : LibraryPosSpec) (verb : ZoneVerb)
     (mods : MoveMods) (cause : EventCause) : Game :=
-  let dstP := resolveDestPlayer g env o whose
+  let _ := whose
+  let dstP := o.owner
   let oName := g.name o
   if pos == .bottomRandom then
     g.requestOrderInto #[o.id] (.library dstP)
@@ -835,10 +837,9 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         g.logMsg s!"{oName} returns to the command zone"
       else g
     (g, none)
-  | .hand toWho, _ =>
-    let dstP := resolveDestPlayer g env o toWho
+  | .hand _toWho, _ =>
     if o.zone == .stack then (g.returnStackSpell o.id, none)
-    else (g.returnToHand o.id dstP (cause := some cause), none)
+    else (g.returnToHand o.id o.owner (cause := some cause), none)
   | .exile, _ =>
     if o.isOnBattlefield && g.cantSacrificeOrExileFromOwnTriggers ((g.controllerOf o).getD o.owner) o then
       (g.logMsg s!"{oName} can't be exiled by that triggered ability", none)

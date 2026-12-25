@@ -62,7 +62,7 @@ deriving DecidableEq, Inhabited, BEq
 
 namespace ManaOutput
 
-private def filterAmong (allowed : Array ManaType) (includeColorless : Bool) : Array ManaType :=
+def filterAmong (allowed : Array ManaType) (includeColorless : Bool) : Array ManaType :=
   if includeColorless then allowed
   else allowed.filter (fun | .colored _ => true | .colorless => false)
 

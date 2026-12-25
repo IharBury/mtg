@@ -12,19 +12,22 @@ reductions.
 namespace Mtg.Engine
 namespace Game
 
-/-- Move `id` to `to`'s hand and log the return if it actually arrives in
-`to`'s hand, deferring the log across `Pending.chooseReplacement`. -/
+/-- Move `id` to its owner's hand (enforcing CR 400.3 even when a caller supplies
+a different `to` player) and log the return if it actually arrives in that hand,
+deferring the log across `Pending.chooseReplacement`. -/
 def returnToHand (g : Game) (id : ObjectId) (to : PlayerId)
     (cause : Option EventCause := none) : Game :=
+  let _ := to
   match g.findObject? id with
   | none => g
   | some o =>
+    let destOwner := o.owner
     let name := if Game.isFaceDownExiled o then "A face-down exiled card" else g.name o
-    let (g, _) := g.move id (.hand to) none (verb := some .returnToHand) (cause := cause)
+    let (g, _) := g.move id (.hand destOwner) none (verb := some .returnToHand) (cause := cause)
     if let .chooseReplacement .. := g.pending then
-      g.chainWork (.finishPostStep (.logReturnedToHand id to name))
-    else if (g.followMovedToZone? id (· == .hand to)).isSome then
-      g.logMsg s!"{name} is returned to {g.playerName to}'s hand"
+      g.chainWork (.finishPostStep (.logReturnedToHand id destOwner name))
+    else if (g.followMovedToZone? id (· == .hand destOwner)).isSome then
+      g.logMsg s!"{name} is returned to {g.playerName destOwner}'s hand"
     else g
 
 /-- Shared bounce-cost payment helper for Sneak and Beam Me Up (CR 702.196a / MSH sneak),

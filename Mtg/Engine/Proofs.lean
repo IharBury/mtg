@@ -73,6 +73,7 @@ import Mtg.Engine.Proofs.RulesBushidoLayer6
 import Mtg.Engine.Proofs.RulesBushido
 import Mtg.Engine.Proofs.RulesBuyback
 import Mtg.Engine.Proofs.RulesChangeling
+import Mtg.Engine.Proofs.RulesChooseColor
 import Mtg.Engine.Proofs.RulesColorPairs
 import Mtg.Engine.Proofs.RulesConvert
 import Mtg.Engine.Proofs.RulesCounterLimit
@@ -146,6 +147,7 @@ import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
 import Mtg.Engine.Proofs.RulesOutlawCore
 import Mtg.Engine.Proofs.RulesOutlaw
+import Mtg.Engine.Proofs.RulesOwnerZone
 import Mtg.Engine.Proofs.RulesParty
 import Mtg.Engine.Proofs.RulesPhasing
 import Mtg.Engine.Proofs.RulesPoisonousLayer6

@@ -2860,7 +2860,7 @@ theorem applyZoneCreatedEvent_fabricateServo (g : Game) (eo : EventObject) (p : 
   have hcard : adjustTokenCardDef true eo.toCardDef = fabricateServoPrinted := by
     simp [EventObject.toCardDef, hprinted, adjustTokenCardDef, fabricateServoPrinted]
   simp only [hzone, howner, hctrl, hdefCtrl, htok, htapped, hphased, hfd, hatk, hcnts,
-    Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_fab]
+    Zone.toOwnerZone_battlefield, Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_fab]
   exact ⟨_, mem_putObject_objects_fab g _, rfl, rfl, rfl, rfl, rfl, hcard, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 111.7 / CR 704.5d: Applying `applyZoneCeasedEvent` for an off-battlefield Servo token with

@@ -791,7 +791,7 @@ private theorem applyZoneEvent_preserves (g : Game) (e : ZoneEvent)
   | moved before after fromZone toZone _ _ entersWith libPos =>
     unfold applyZoneEvent applyZoneMovedEvent; dsimp only
     split
-    · refine PreservesStateInv.trans ?_ (PreservesStateInv.of_insertIntoZoneList _ _ toZone libPos)
+    · refine PreservesStateInv.trans ?_ (PreservesStateInv.of_insertIntoZoneList _ _ (toZone.toOwnerZone after.owner) libPos)
       refine PreservesStateInv.trans ?_ (PreservesStateInv.of_remapPerpetualEffects _ _ _)
       refine PreservesStateInv.trans (g2 := _) ?_ (by
         split
@@ -806,7 +806,7 @@ private theorem applyZoneEvent_preserves (g : Game) (e : ZoneEvent)
       refine PreservesStateInv.trans ?_ (PreservesStateInv.of_replaceObjectMoved _ _ _)
       exact PreservesStateInv.of_stripFromZoneList g _ fromZone
     · split
-      · refine PreservesStateInv.trans ?_ (PreservesStateInv.of_insertIntoZoneList _ _ toZone libPos)
+      · refine PreservesStateInv.trans ?_ (PreservesStateInv.of_insertIntoZoneList _ _ (toZone.toOwnerZone after.owner) libPos)
         have hremap : ∀ (st : Game) (nid : ObjectId),
             PreservesStateInv st
               (match before.id with

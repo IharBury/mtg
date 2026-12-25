@@ -361,6 +361,7 @@ def concede (g : Game) (p : PlayerId) : Game :=
           g.awaitingOpeningBegin ||
           match g.pending with
           | .declareMulligan _ => true
+          | .resolutionChoice _ (.chooseOption (.chooseCommanderColor ..)) => true
           | _ => false
       let savedPriority := g.queuedPriorityRecipient?
       let wasIdlePriority := g.pending == .none && savedPriority.isNone && g.tasks.isEmpty

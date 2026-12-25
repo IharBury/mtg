@@ -4,8 +4,13 @@ import Mtg.Engine.Tests.Builders
 import Mtg.Demo.Render
 import Mtg.Demo.Shortcuts
 import Mtg.Engine.Catalog.Bloomburrow
+import Mtg.Engine.Catalog.FinalFantasy
+import Mtg.Engine.Catalog.Foundations
+import Mtg.Engine.Catalog.ModernHorizons3
+import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.StarTrek
+import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Tests.SharedFixtures
 
 /-! ## Consolidated from `Check0.lean` -/
@@ -4951,6 +4956,306 @@ def fatesealIdNamed (name : String) : String :=
          | .error _ => false)
       multiWordOk && namedNoneOk && namedOppOk
   notTimeErr && twoPlayerOk && threePlayerOk && twoHgOk && ctrlOk && namesOk
+
+-- Help lists the `kick` command and notes `decline` works for kicker.
+#guard ((helpInteractive false).splitOn "kick [<n>|none]").length > 1
+#guard ((helpInteractive false).splitOn "CR 702.33").length > 1
+#guard ((helpInteractive false).splitOn "library search, kicker").length > 1
+
+-- Interactive kicker and multikicker announcements (CR 702.33a–c):
+-- Sun-Blessed Healer (unkicked via `decline` / `kick none` / `kick 0`, kicked via
+-- `kick` / `kick 1` returning a graveyard permanent), dual kicker (Wastescape
+-- Battlemage), non-mana kicker (Vayne's Treachery), `{X}. X can't be 0` kicker
+-- (Thieving Skydiver), multikicker (Everflowing Chalice), `autopay` guards,
+-- usage / wrong-actor / game-over errors, and CR 724.5 player control.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let addColorless (g : Game) (p : PlayerId) (n : Nat) : Game :=
+    g.record (GameEvent.manaAdded g.turnNumber p (Array.replicate n { mana := .colorless }))
+  let gHealerBase := Tests.addToGraveyard (Tests.addToHand Tests.afterDraw sunBlessedHealer p0) grizzlyBears p0
+  let notTimeErr :=
+    match applyInteractiveAsActor gHealerBase "kick" [] with
+    | .error msg => msg == "Not time to announce kicker"
+    | .ok _ => false
+  let gameOverErr :=
+    match applyInteractiveAction (gHealerBase.concede p1) p0 "kick" [] with
+    | .error msg => msg == "The game is over"
+    | .ok _ => false
+  -- 1. Sun-Blessed Healer with only `{1}{W}` available: `decline`, `kick none`, `kick 0`
+  --    cast it unkicked (no ETB reanimation), and `kick` / `kick 1` with `{2}{W}{W}` kicks it
+  --    so the ETB trigger returns Grizzly Bears from the graveyard to the battlefield.
+  let gTwoMana := Tests.withWhiteMana gHealerBase p0 2
+  let healer2 := Tests.handCardNamed gTwoMana p0 "Sun-Blessed Healer"
+  let unkickedOk :=
+    match applyInteractiveAsActor gTwoMana "cast" [toString healer2.id] with
+    | .error _ => false
+    | .ok gPrompt =>
+      let spellId := (gPrompt.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let autopayBlocked :=
+        match applyAutopayAsActor gPrompt [] with
+        | .error msg => Tests.mentions msg "kick the spell first"
+        | .ok _ => false
+      let kickTwiceErr :=
+        match applyInteractiveAsActor gPrompt "kick" ["2"] with
+        | .error msg => Tests.mentions msg "more than once"
+        | .ok _ => false
+      let usageErr :=
+        (match applyInteractiveAsActor gPrompt "kick" ["foo"] with
+         | .error msg => msg == kickUsage
+         | .ok _ => false) &&
+        (match applyInteractiveAsActor gPrompt "kick" ["1", "extra"] with
+         | .error msg => msg == kickUsage
+         | .ok _ => false) &&
+        (match applyInteractiveAsActor gPrompt "decline" ["extra"] with
+         | .error msg => msg == declineUsage
+         | .ok _ => false)
+      let wrongActorErr :=
+        (match applyInteractiveAction gPrompt p1 "kick" [] with
+         | .error msg => msg == "Only Chandra may announce kicker"
+         | .ok _ => false) &&
+        (match applyInteractiveAction gPrompt p1 "decline" [] with
+         | .error msg => msg == "Only Chandra may announce kicker"
+         | .ok _ => false)
+      let declineResolvesUnkicked :=
+        match applyLoggedAction gPrompt "decline" [] "decline" with
+        | .ok (gDecl, cmds) =>
+          cmds == #["decline"] &&
+            !gDecl.wasKicked spellId &&
+            gDecl.pending == .activateManaAbilities p0 &&
+            match applyInteractiveAsActor gDecl "pay" [] with
+            | .ok gPaid =>
+              let gRes := Tests.Idle.settle gPaid 40
+              gRes.battlefield.any (fun o => o.name == "Sun-Blessed Healer" && gRes.controlledBy o p0) &&
+                !gRes.battlefield.any (·.name == "Grizzly Bears") &&
+                (gRes.objects.any fun o => o.zone == .graveyard p0 && o.name == "Grizzly Bears")
+            | .error _ => false
+        | .error _ => false
+      let kickNoneOk :=
+        match applyLoggedAction gPrompt "kick" ["None"] "kick None" with
+        | .ok (gDecl, cmds) =>
+          cmds == #["kick None"] && !gDecl.wasKicked spellId && gDecl.pending == .activateManaAbilities p0
+        | .error _ => false
+      let kickZeroOk :=
+        match applyLoggedAction gPrompt "kick" ["0"] "kick 0" with
+        | .ok (gDecl, cmds) =>
+          cmds == #["kick 0"] && !gDecl.wasKicked spellId && gDecl.pending == .activateManaAbilities p0
+        | .error _ => false
+      gPrompt.pending == .chooseKicker p0 &&
+        autopayBlocked && kickTwiceErr && usageErr && wrongActorErr &&
+        declineResolvesUnkicked && kickNoneOk && kickZeroOk
+  let gFourMana := Tests.withWhiteMana gHealerBase p0 4
+  let healer4 := Tests.handCardNamed gFourMana p0 "Sun-Blessed Healer"
+  let bearsGy := (gFourMana.objects.find? fun o => o.zone == .graveyard p0 && o.name == "Grizzly Bears").map (·.id)
+  let kickedOk :=
+    match bearsGy, applyInteractiveAsActor gFourMana "cast" [toString healer4.id] with
+    | some bearsId, .ok gPrompt =>
+      let spellId := (gPrompt.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let bareKickResolves :=
+        match applyLoggedAction gPrompt "kick" [] "kick" with
+        | .ok (gKicked, cmds) =>
+          cmds == #["kick"] &&
+            gKicked.wasKicked spellId &&
+            gKicked.pending == .activateManaAbilities p0 &&
+            match applyInteractiveAsActor gKicked "pay" [] with
+            | .ok gPaid =>
+              match applyInteractiveAsActor gPaid "pass" [] with
+              | .ok gP1 =>
+                match applyInteractiveAsActor gP1 "pass" [] with
+                | .ok gTrig =>
+                  gTrig.pending == .chooseTargets p0 &&
+                    match applyInteractiveAsActor gTrig "target" [toString bearsId] with
+                    | .ok gTargeted =>
+                      let gRes := Tests.Idle.settle gTargeted 40
+                      gRes.battlefield.any (fun o => o.name == "Sun-Blessed Healer" && gRes.controlledBy o p0) &&
+                        gRes.battlefield.any (fun o => o.name == "Grizzly Bears" && gRes.controlledBy o p0)
+                    | .error _ => false
+                | .error _ => false
+              | .error _ => false
+            | .error _ => false
+        | .error _ => false
+      let kickOneOk :=
+        match applyInteractiveAsActor gPrompt "kick" ["1"] with
+        | .ok gK => gK.wasKicked spellId && gK.pending == .activateManaAbilities p0
+        | .error _ => false
+      bareKickResolves && kickOneOk
+    | _, _ => false
+  -- 2. Dual kicker (CR 702.33b): Wastescape Battlemage (`Kicker {G} and/or {1}{U}`).
+  let gWaste0 := Tests.withBlueMana (Tests.withGreenMana (addColorless (Tests.addToHand Tests.afterDraw wastescapeBattlemage p0) p0 2) p0 2) p0 2
+  let waste := Tests.handCardNamed gWaste0 p0 "Wastescape Battlemage"
+  let dualKickerOk :=
+    match applyInteractiveAsActor gWaste0 "cast" [toString waste.id] with
+    | .error _ => false
+    | .ok g1 =>
+      let sid := (g1.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let secondOnly :=
+        match applyInteractiveAsActor g1 "decline" [] with
+        | .ok g2 =>
+          g2.pending == .chooseKicker p0 &&
+            match applyInteractiveAsActor g2 "kick" [] with
+            | .ok g3 =>
+              g3.pending == .activateManaAbilities p0 &&
+                GameEvent.timesKicked g3.events sid == 1 &&
+                !GameEvent.wasKickedWith g3.events sid (ManaCost.ofColor .green) &&
+                GameEvent.wasKickedWith g3.events sid (ManaCost.ofGenericAndColor 1 .blue)
+            | .error _ => false
+        | .error _ => false
+      let bothKicked :=
+        match applyInteractiveAsActor g1 "kick" [] with
+        | .ok g2 =>
+          g2.pending == .chooseKicker p0 &&
+            match applyInteractiveAsActor g2 "kick" [] with
+            | .ok g3 =>
+              g3.pending == .activateManaAbilities p0 &&
+                GameEvent.timesKicked g3.events sid == 2
+            | .error _ => false
+        | .error _ => false
+      let neitherKicked :=
+        match applyInteractiveAsActor g1 "decline" [] with
+        | .ok g2 =>
+          match applyInteractiveAsActor g2 "decline" [] with
+          | .ok g3 =>
+            g3.pending == .activateManaAbilities p0 && !g3.wasKicked sid
+          | .error _ => false
+        | .error _ => false
+      secondOnly && bothKicked && neitherKicked
+  -- 3. Non-mana kicker (Vayne's Treachery) and `{X}. X can't be 0` kicker (Thieving Skydiver).
+  let gVayne0 := Tests.addPermanent (Tests.addPermanent (Tests.withBlackMana (Tests.addToHand Tests.afterDraw vaynesTreachery p0) p0 2) grizzlyBears p0 p0) grizzlyBears p1 p1
+  let vayne := Tests.handCardNamed gVayne0 p0 "Vayne's Treachery"
+  let nonManaOk :=
+    match applyInteractiveAsActor gVayne0 "cast" [toString vayne.id] with
+    | .ok gPrompt =>
+      let sid := (gPrompt.stack.back?.map (·.objectId)).getD ⟨0⟩
+      (match applyInteractiveAsActor gPrompt "decline" [] with
+       | .ok gD => !gD.wasKicked sid && gD.pending == .chooseTargets p0
+       | .error _ => false) &&
+      (match applyInteractiveAsActor gPrompt "kick" [] with
+       | .ok gK => gK.wasKicked sid && gK.pending == .chooseTargets p0
+       | .error _ => false)
+    | .error _ => false
+  let gSky0 := Tests.withBlueMana (Tests.addToHand Tests.afterDraw thievingSkydiver p0) p0 4
+  let sky := Tests.handCardNamed gSky0 p0 "Thieving Skydiver"
+  let xKickerOk :=
+    match applyInteractiveAsActor gSky0 "cast" [toString sky.id] with
+    | .ok gPrompt =>
+      (match applyInteractiveAsActor gPrompt "decline" [] with
+       | .ok gD => gD.pending == .activateManaAbilities p0
+       | .error _ => false) &&
+      (match applyInteractiveAsActor gPrompt "kick" [] with
+       | .ok gK =>
+         gK.pending == .chooseX p0 &&
+           !(applyInteractiveAsActor gK "x" ["0"]).isOk &&
+           (match applyInteractiveAsActor gK "x" ["2"] with
+            | .ok gX => gX.pending == .activateManaAbilities p0
+            | .error _ => false)
+       | .error _ => false)
+    | .error _ => false
+  -- 4. Multikicker (CR 702.33c): Everflowing Chalice (`Multikicker {2}`).
+  let gChal0 := Tests.withWhiteMana (Tests.addToHand Tests.afterDraw everflowingChalice p0) p0 4
+  let chal := Tests.handCardNamed gChal0 p0 "Everflowing Chalice"
+  let multikickerOk :=
+    match applyInteractiveAsActor gChal0 "cast" [toString chal.id] with
+    | .error _ => false
+    | .ok gPrompt =>
+      let autopayBlocked :=
+        match applyAutopayAsActor gPrompt [] with
+        | .error msg => Tests.mentions msg "pay multikicker first"
+        | .ok _ => false
+      let wrongActor :=
+        match applyInteractiveAction gPrompt p1 "kick" ["2"] with
+        | .error msg => msg == "Only Chandra may announce multikicker"
+        | .ok _ => false
+      let badArg :=
+        match applyInteractiveAsActor gPrompt "kick" ["foo"] with
+        | .error msg => msg == kickUsage
+        | .ok _ => false
+      let kickTwoOk :=
+        match applyLoggedAction gPrompt "kick" ["2"] "kick 2" with
+        | .ok (g2, cmds) =>
+          cmds == #["kick 2"] &&
+            g2.pending == .activateManaAbilities p0 &&
+            match applyInteractiveAsActor g2 "pay" [] with
+            | .ok gPaid =>
+              let gRes := Tests.Idle.settle gPaid 40
+              gRes.battlefield.any fun o =>
+                o.name == "Everflowing Chalice" && o.status.counterCount .charge == 2
+            | .error _ => false
+        | .error _ => false
+      let bareKickOk :=
+        match applyInteractiveAsActor gPrompt "kick" [] with
+        | .ok g1 =>
+          g1.pending == .activateManaAbilities p0 &&
+            match applyInteractiveAsActor g1 "pay" [] with
+            | .ok gPaid =>
+              let gRes := Tests.Idle.settle gPaid 40
+              gRes.battlefield.any fun o =>
+                o.name == "Everflowing Chalice" && o.status.counterCount .charge == 1
+            | .error _ => false
+        | .error _ => false
+      let declineZeroOk :=
+        (match applyLoggedAction gPrompt "decline" [] "decline" with
+         | .ok (g0, cmds) =>
+           cmds == #["decline"] &&
+             let gRes := Tests.Idle.settle g0 40
+             gRes.battlefield.any fun o =>
+               o.name == "Everflowing Chalice" && o.status.counterCount .charge == 0
+         | .error _ => false) &&
+        (match applyInteractiveAsActor gPrompt "kick" ["0"] with
+         | .ok g0 =>
+           let gRes := Tests.Idle.settle g0 40
+           gRes.battlefield.any fun o =>
+             o.name == "Everflowing Chalice" && o.status.counterCount .charge == 0
+         | .error _ => false) &&
+        (match applyInteractiveAsActor gPrompt "kick" ["none"] with
+         | .ok g0 =>
+           let gRes := Tests.Idle.settle g0 40
+           gRes.battlefield.any fun o =>
+             o.name == "Everflowing Chalice" && o.status.counterCount .charge == 0
+         | .error _ => false)
+      let squadNotKicker :=
+        match applyInteractiveAsActor (Tests.afterDraw.change (.pending (.chooseRepeatableCost p0 .squad))) "kick" ["1"] with
+        | .error msg => msg == "Not time to announce kicker"
+        | .ok _ => false
+      gPrompt.pending == .chooseRepeatableCost p0 .multikicker &&
+        autopayBlocked && wrongActor && badArg && kickTwoOk && bareKickOk && declineZeroOk && squadNotKicker
+  -- 5. CR 724.5 player control: controlling player (`p1`) makes kicker and multikicker choices for `p0`.
+  let ctrlOk :=
+    match applyInteractiveAsActor gFourMana "cast" [toString healer4.id],
+          applyInteractiveAsActor gChal0 "cast" [toString chal.id] with
+    | .ok gKPrompt, .ok gMkPrompt =>
+      let gKCtrl := gKPrompt.setPlayerControl p1 p0
+      let gMkCtrl := gMkPrompt.setPlayerControl p1 p0
+      let sidK := (gKCtrl.stack.back?.map (·.objectId)).getD ⟨0⟩
+      let sidMk := (gMkCtrl.stack.back?.map (·.objectId)).getD ⟨0⟩
+      gKCtrl.actor == some p1 &&
+        gMkCtrl.actor == some p1 &&
+        (match applyInteractiveAsActor gKCtrl "kick" [] with
+         | .ok g => g.wasKicked sidK
+         | .error _ => false) &&
+        (match applyInteractiveAsActor gKCtrl "decline" [] with
+         | .ok g => !g.wasKicked sidK && g.pending == .activateManaAbilities p0
+         | .error _ => false) &&
+        (match applyInteractiveAction gKCtrl p0 "kick" [] with
+         | .error msg => Tests.mentions msg "CR 724.5"
+         | .ok _ => false) &&
+        (match applyInteractiveAction gKCtrl p0 "decline" [] with
+         | .error msg => Tests.mentions msg "CR 724.5"
+         | .ok _ => false) &&
+        (match applyInteractiveAsActor gMkCtrl "kick" ["2"] with
+         | .ok g => GameEvent.timesKicked g.events sidMk == 2
+         | .error _ => false) &&
+        (match applyInteractiveAsActor gMkCtrl "decline" [] with
+         | .ok g => GameEvent.timesKicked g.events sidMk == 0
+         | .error _ => false) &&
+        (match applyInteractiveAction gMkCtrl p0 "kick" ["2"] with
+         | .error msg => Tests.mentions msg "CR 724.5"
+         | .ok _ => false) &&
+        (match applyInteractiveAction gMkCtrl p0 "decline" [] with
+         | .error msg => Tests.mentions msg "CR 724.5"
+         | .ok _ => false)
+    | _, _ => false
+  notTimeErr && gameOverErr && unkickedOk && kickedOk && dualKickerOk &&
+    nonManaOk && xKickerOk && multikickerOk && ctrlOk
 end MtgDemoCheck4
 
 /-! ## Consolidated from `Check5.lean` -/

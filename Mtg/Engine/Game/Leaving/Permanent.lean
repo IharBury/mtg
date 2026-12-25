@@ -781,6 +781,7 @@ def preBatchLegendSnapshotValid (g : Game)
                         | .creaturesWithout _ =>
                           preG.battlefield.any (fun att =>
                             isPromptAttachment att.id && preG.isCreature att)
+                        | .chooseColorCommander _ => false
                       let safeLayer1To4Scope : Bool :=
                         match scope with
                         | .objects tgtIds =>
@@ -792,6 +793,7 @@ def preBatchLegendSnapshotValid (g : Game)
                             !preG.battlefield.any (fun att =>
                               isPromptAttachment att.id && preG.controlledBy att q)
                         | .creaturesWithout _ => false
+                        | .chooseColorCommander _ => true
                       match eff with
                       | .colors .. | .ptCda _ | .ptSet .. | .toughnessSet _ | .ptModify .. | .ptSwitch => true
                       | .abilities add remove =>

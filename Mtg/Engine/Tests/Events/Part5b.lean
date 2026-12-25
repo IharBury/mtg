@@ -3033,6 +3033,7 @@ section Phase30Item3EventAlignment
   let p1 : PlayerId := ⟨1⟩
   let gBase := addPermanent (addPermanent miniAfterDraw bear p0 p0) bear p1 p1
   let p0BearId := (gBase.permanentsOf p0).find? (·.name == bear.name) |>.get!.id
+  let p1BearId := (gBase.permanentsOf p1).find? (·.name == bear.name) |>.get!.id
   let gLeft := gBase.playerLeavesGame p1
   let sIdx := gLeft.events.size
 
@@ -3043,8 +3044,8 @@ section Phase30Item3EventAlignment
   let gMill := gLeft.mill p1 2
   let gMillLoop := gLeft.millCardsLoop p1 #[] (freshCount := some 2)
   let gMovePubHand := gLeft.movePublicCardsToHandLoop p1 #[p0BearId] 1 true none
-  let gMoveOrder := gLeft.moveIdsInOrderLoop #[p0BearId] (.library p1) "ordered"
-  let gReqOrder := gLeft.requestOrderInto #[p0BearId] (.library p1) "ordered"
+  let gMoveOrder := gLeft.moveIdsInOrderLoop #[p1BearId] (.library p1) "ordered"
+  let gReqOrder := gLeft.requestOrderInto #[p1BearId] (.library p1) "ordered"
   let gWidowCast := gLeft.grantWidowCast p1 (some p0BearId)
   let gPostNick := gLeft.stepPostStep (.finishInspectLibraryRest p1 .bottomRandom #[p0BearId] testCause)
   let gPostOppDraw := gLeft.stepPostStep (.drawCardsPlayer p1 1 none)
@@ -3054,7 +3055,7 @@ section Phase30Item3EventAlignment
     gLeft.resumeInterpreter { ctx := { controller := p1 }, queue := #[], stack := #[.afterDiscoverLoop p1 3 #[] testCause] }
 
   -- 2. Verify pending-arrival logs in `millCardsLoop` and `movePublicCardsToHandLoop`
-  --    still emit when the card already arrived before `p1` left,
+  --    still emit when the card already arrived before `p1` left (CR 400.3 puts `p0`'s card in `p0`'s hand),
   --    then return before further departed-player actions:
   let gMillWithLog := gLeft.millCardsLoop p1 #[p0BearId] (logCard := some bear.name)
   let gMovedToP1Hand := (gBase.move p0BearId (.hand p1) none (cause := some testCause)).1.playerLeavesGame p1
@@ -3065,7 +3066,7 @@ section Phase30Item3EventAlignment
   let pendingArrivalLogsOk :=
     gMillWithLog.log.back? == some s!"{(gLeft.player p1).name} mills {bear.name}" &&
     gMillWithLog.events.size == sIdx + 1 &&
-    gMovePubWithPending.log.back? == some s!"{(gLeft.player p1).name} puts {bear.name} into their hand" &&
+    gMovePubWithPending.log.back? == some s!"{(gLeft.player p1).name} puts {bear.name} into {(gLeft.player p0).name}'s hand" &&
     gMovePubWithPending.events.size == sIdxHand + 1
 
   -- 3. Also verify `.grantAdventureExilePermission` when `controller` (`p1`) has left the game:

@@ -243,7 +243,9 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           let g := clearPendingLocal g
           let g := g.withBatch none fun g =>
             faceUp.foldl (fun acc id =>
-              if (acc.findObject? id).isSome then (acc.move id (.hand controller) none).1 else acc) g
+              match acc.findObject? id with
+              | some o => (acc.move id (.hand o.owner) none).1
+              | none => acc) g
           g.withBatch none fun g =>
             g.moveCardsToGraveyardLoop faceDown
         (g, g.pending)
@@ -462,14 +464,15 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         match spec.candidates.findSome? g.findObject? with
         | some obj =>
           let id := obj.id
+          let destOwner := obj.owner
           let name := g.name obj
           let g :=
             g.withFreshScope fun g =>
-              let (g, _) := g.move id (.hand revealer) none
+              let (g, _) := g.move id (.hand destOwner) none
               if let .chooseReplacement .. := g.pending then
-                g.chainWork (.finishPostStep (.logPutsIntoHand revealer id name))
-              else if (g.followMovedToZone? id (· == .hand revealer)).isSome then
-                g.logMsg s!"{g.playerName revealer} puts {name} into their hand"
+                g.chainWork (.finishPostStep (.logPutsIntoHand destOwner id name))
+              else if (g.followMovedToZone? id (· == .hand destOwner)).isSome then
+                g.logMsg s!"{g.playerName destOwner} puts {name} into their hand"
               else g
           (g, g.pending)
         | none => (g, .none)
@@ -1832,7 +1835,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer .. | .secretCouncilVotePlayer ..
   | .seventhDoctorGuess .. | .toymakerChooseNumber .. | .toymakerChooseOpponent .. | .toymakerOppGuess ..
   | .chooseNamedAnchor .. | .susanPlaneswalkOrder ..
-  | .secretBinaryChoiceDamage .. | .extraSurveil ..
+  | .secretBinaryChoiceDamage .. | .extraSurveil .. | .chooseCommanderColor ..
   | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. | .equipFreeAlt .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind
 
@@ -2384,6 +2387,17 @@ def redirectPendingAfterLeaveWith (g : Game) (drain : TrampolineDrain) (p : Play
       redirectCombatLegendAfterLeave g p pending
     | .chooseReplacement .. | .payWard .. =>
       redirectChooseReplOrWardAfterLeave g p pending abortedProp rewindAbortedProp alreadyClearedProposalCkpt clearProp
+    | .resolutionChoice q (.chooseOption (.chooseCommanderColor cmdId rem)) =>
+      let rem' := rem.filter fun id =>
+        (g.findObject? id).any fun o =>
+          o.owner != p && g.stillInGame o.owner && o.isCommander && o.zone == .command &&
+            o.printed.rulebreaker? == some .chooseCommanderColor
+      if q == p then
+        let g := (clearPendingAndLocal g clearProp).continuePregameCommanderColorsWith drain rem'
+        (g, g.pending)
+      else if rem' != rem then
+        (g, .resolutionChoice q (.chooseOption (.chooseCommanderColor cmdId rem')))
+      else (g, pending)
     | .resolutionChoice q choice =>
       redirectResolutionChoiceAfterLeave g p q choice pending abortedProp clearProp preLeave?
     | .resolveRandom req =>

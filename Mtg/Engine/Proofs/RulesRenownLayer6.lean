@@ -1785,7 +1785,9 @@ theorem applyZoneMovedEvent_leaves_battlefield_renowned_false (g : Game)
   unfold applyZoneMovedEvent
   dsimp only
   rw [hexist]
-  exact zoneMovedTail_renowned_false g existing before after toZone entersWith libPos evIdx? _
+  have hneq : (Zone.battlefield == Zone.stack) = false := rfl
+  simp only [hneq, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  exact zoneMovedTail_renowned_false g existing before after (toZone.toOwnerZone after.owner) entersWith libPos evIdx? _
 
 /-- CR 702.112b: Creating any new object via `applyZoneCreatedEvent` (tokens, emblems, conjured
 cards, in any zone) always produces an object with `status.renowned = false`, even when
@@ -1799,9 +1801,10 @@ theorem applyZoneCreatedEvent_fresh_renowned_false (g : Game) (object : EventObj
   dsimp only
   unfold applyZoneCreatedEvent
   dsimp only
+  let effZone := object.zone.toOwnerZone object.owner
   let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩
   let baseStatus : Status :=
-    if object.zone == Zone.battlefield then
+    if effZone == Zone.battlefield then
       let faceDown := object.faceDown
       let printed := adjustTokenCardDef object.token object.toCardDef
       let prepared :=
@@ -1839,12 +1842,14 @@ theorem applyZoneCreatedEvent_fresh_renowned_false (g : Game) (object : EventObj
         rightDoorUnlocked := !faceDown && object.rightDoorUnlocked
         leftDoorUnlockedEventIdx := if !faceDown && object.leftDoorUnlocked then evIdx? else none
         rightDoorUnlockedEventIdx := if !faceDown && object.rightDoorUnlocked then evIdx? else none }
-    else if object.zone == Zone.stack || object.zone == Zone.exile then
-      { faceDown := object.faceDown, bestowed := object.zone == .stack && object.bestowed }
+    else if effZone == Zone.stack || effZone == Zone.exile then
+      { faceDown := object.faceDown, bestowed := effZone == .stack && object.bestowed }
     else {}
   have hbase : baseStatus.renowned = false := by
     dsimp only [baseStatus]
-    cases object.zone <;> rfl
+    split
+    · rfl
+    · split <;> rfl
   have hst : (if object.counters.isEmpty then baseStatus else baseStatus.withCounterBag object.counters).renowned = false := by
     split
     · exact hbase
@@ -1853,30 +1858,30 @@ theorem applyZoneCreatedEvent_fresh_renowned_false (g : Game) (object : EventObj
     { id := newId
       printed := adjustTokenCardDef object.token object.toCardDef
       owner := object.owner
-      controller := if object.zone == Zone.battlefield || object.zone == Zone.stack then
+      controller := if effZone == Zone.battlefield || effZone == Zone.stack then
           object.controller.orElse (fun _ => some controller) else object.controller
-      defaultController := if object.zone == Zone.battlefield then
+      defaultController := if effZone == Zone.battlefield then
           object.defaultController.orElse (fun _ =>
-            if object.zone == Zone.battlefield || object.zone == Zone.stack then
+            if effZone == Zone.battlefield || effZone == Zone.stack then
               object.controller.orElse (fun _ => some controller) else object.controller)
         else none
-      zone := object.zone
+      zone := effZone
       status := if object.counters.isEmpty then baseStatus else baseStatus.withCounterBag object.counters
       timestamp := g.timestamp + 1
       entryEventIdx := evIdx?
-      attachedEventIdx := if object.zone == Zone.battlefield then
-          evIdx?.bind (fun idx => (if object.zone == Zone.battlefield then object.attachedTo else none).map (·, idx))
+      attachedEventIdx := if effZone == Zone.battlefield then
+          evIdx?.bind (fun idx => (if effZone == Zone.battlefield then object.attachedTo else none).map (·, idx))
         else none
       counterEventIdx := match evIdx? with
         | some idx => GameObject.initCounterEventIdx
             (if object.counters.isEmpty then baseStatus else baseStatus.withCounterBag object.counters).counters idx
         | none => #[]
-      attachedTo := if object.zone == Zone.battlefield then object.attachedTo else none
-      attachedToPlayer := if object.zone == Zone.battlefield then object.attachedToPlayer else none
+      attachedTo := if effZone == Zone.battlefield then object.attachedTo else none
+      attachedToPlayer := if effZone == Zone.battlefield then object.attachedToPlayer else none
       adventurerCard := object.adventurerCard
       isCopy := object.isCopy
       isCommander := object.isCommander
-      chosenX := if object.zone == Zone.stack then object.chosenX else none }
+      chosenX := if effZone == Zone.stack then object.chosenX else none }
   rcases putObject_mem_renowned g fresh with ⟨idx, hlt, hid, hren⟩
   refine ⟨idx, ?_, ?_, ?_⟩
   · rw [insertIntoZoneList_objects_rn]; exact hlt

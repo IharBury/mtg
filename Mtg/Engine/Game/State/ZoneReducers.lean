@@ -52,27 +52,28 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     (toZone : Zone) (entersWith : CounterBag) (evIdx? : Option Nat)
     (newId : ObjectId) (ts : Nat) (printed : CardDef) (existing? : Option GameObject) :
     GameObject :=
+  let effToZone := toZone.toOwnerZone after.owner
   let mergedCounters : CounterBag :=
     if after.counters == entersWith ||
         after.counters == (Status.withCounterBag {} entersWith).toCounterBag then
       after.counters
     else
       after.counters.merge entersWith
-  let faceDown := (toZone == .battlefield || toZone == .stack || toZone == .exile) && after.faceDown
+  let faceDown := (effToZone == .battlefield || effToZone == .stack || effToZone == .exile) && after.faceDown
   let prepared :=
-    toZone == .battlefield && !faceDown &&
+    effToZone == .battlefield && !faceDown &&
       if after.copiable.isSome then after.prepared
       else after.prepared || printed.entersPrepared
   let sick :=
     if after.printed.isSome then after.summoningSick
     else true
   let echoUnpaid :=
-    toZone == .battlefield && !faceDown &&
+    effToZone == .battlefield && !faceDown &&
       (after.echoUnpaid || printed.hasEcho || after.keywords.any (fun | .echo _ => true | _ => false))
   let bestowed :=
-    (toZone == .stack || (toZone == .battlefield && after.attachedTo.isSome)) && after.bestowed
+    (effToZone == .stack || (effToZone == .battlefield && after.attachedTo.isSome)) && after.bestowed
   let baseStatus : Status :=
-    if toZone == .battlefield then
+    if effToZone == .battlefield then
       { faceDown := faceDown
         manifested := faceDown && after.manifested
         faceDownForest := faceDown && after.faceDownForest
@@ -105,35 +106,35 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         rightDoorUnlocked := !faceDown && after.rightDoorUnlocked
         leftDoorUnlockedEventIdx := if !faceDown && after.leftDoorUnlocked then evIdx? else none
         rightDoorUnlockedEventIdx := if !faceDown && after.rightDoorUnlocked then evIdx? else none }
-    else if toZone == .stack then
+    else if effToZone == .stack then
       { faceDown := faceDown, faceDownWard := faceDown && after.faceDownWard, transformed := after.transformed, bestowed := bestowed }
-    else if toZone == .exile then
+    else if effToZone == .exile then
       { faceDown := faceDown }
     else {}
   let status :=
     if mergedCounters.isEmpty then baseStatus
     else baseStatus.withCounterBag mergedCounters
   let chosenX : Option Nat :=
-    if toZone == .stack then after.chosenX.orElse (fun _ => existing?.bind (·.chosenX))
+    if effToZone == .stack then after.chosenX.orElse (fun _ => existing?.bind (·.chosenX))
     else none
-  let attachedTo := if toZone == .battlefield then after.attachedTo else none
-  let attachedToPlayer := if toZone == .battlefield then after.attachedToPlayer else none
+  let attachedTo := if effToZone == .battlefield then after.attachedTo else none
+  let attachedToPlayer := if effToZone == .battlefield then after.attachedToPlayer else none
   { id := newId
     printed := printed
     owner := after.owner
     controller :=
-      if toZone == .battlefield || toZone == .stack || after.printed.isSome then after.controller
+      if effToZone == .battlefield || effToZone == .stack || after.printed.isSome then after.controller
       else none
     defaultController :=
-      if toZone == .battlefield then
+      if effToZone == .battlefield then
         after.defaultController.orElse (fun _ => after.controller)
       else none
-    zone := toZone
+    zone := effToZone
     status := status
     timestamp := ts
     entryEventIdx := evIdx?
     attachedEventIdx :=
-      if toZone == .battlefield then
+      if effToZone == .battlefield then
         evIdx?.bind (fun idx => attachedTo.map (·, idx))
       else none
     counterEventIdx :=
@@ -142,20 +143,20 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
       | none => #[]
     attachedTo := attachedTo
     attachedToPlayer := attachedToPlayer
-    adventurerCard := if toZone == .stack then after.adventurerCard else none
+    adventurerCard := if effToZone == .stack then after.adventurerCard else none
     unprototypedCard :=
-      if toZone == .stack || toZone == .battlefield then
+      if effToZone == .stack || effToZone == .battlefield then
         existing?.bind (·.unprototypedCard)
       else none
     chosenX := chosenX
     linkedExile :=
-      if toZone == .battlefield then
+      if effToZone == .battlefield then
         match existing? with
         | some ex => if ex.zone == .stack then ex.linkedExile else #[]
         | none => #[]
       else #[]
     leaveTriggerExile :=
-      if toZone == .battlefield then
+      if effToZone == .battlefield then
         match existing? with
         | some ex => if ex.zone == .stack then ex.leaveTriggerExile else #[]
         | none => #[]
@@ -163,13 +164,14 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     isCopy := after.isCopy
     isCommander := after.isCommander || before.isCommander || existing?.any (·.isCommander)
     disturbedCast :=
-      if toZone == .battlefield then
+      if effToZone == .battlefield then
         existing?.any (fun ex => ex.zone == .stack && ex.disturbedCast)
       else false }
 
 @[noinline] def applyZoneMovedEvent (g : Game) (before after : EventObject)
     (fromZone toZone : Zone) (entersWith : CounterBag) (libPos : Option LibraryPosition)
     (evIdx? : Option Nat) : Game :=
+  let effToZone := toZone.toOwnerZone after.owner
   let newId : ObjectId := after.id.getD ⟨g.nextObjectId⟩
   let ts : Nat := g.timestamp + 1
   let existing? : Option GameObject :=
@@ -179,7 +181,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
     let g := g.stripFromZoneList existing.id fromZone
     let leavingPlay :=
       (fromZone == .battlefield || fromZone == .stack) &&
-        toZone != .battlefield && toZone != .stack
+        effToZone != .battlefield && effToZone != .stack
     let printed0 : CardDef :=
       match after.printed with
       | some p => p
@@ -198,7 +200,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
                 otherFace := some { existing.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } }
             | none => existing.printed
           else existing.printed
-        else if (toZone == .battlefield || toZone == .stack) && after.transformed && !existing.status.transformed then
+        else if (effToZone == .battlefield || effToZone == .stack) && after.transformed && !existing.status.transformed then
           match existing.printed.otherFace with
           | some back =>
             let keepToken := existing.printed.isToken
@@ -210,10 +212,10 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
           | none => existing.printed
         else existing.printed
     let printed : CardDef := adjustTokenCardDef after.token printed0
-    let fresh := materializeMovedObject before after toZone entersWith evIdx? newId ts printed (some existing)
+    let fresh := materializeMovedObject before after effToZone entersWith evIdx? newId ts printed (some existing)
     let g := g.replaceObjectMoved existing.id fresh
     let g :=
-      if fromZone == .stack && toZone == .battlefield && !existing.leaveTriggerExile.isEmpty then
+      if fromZone == .stack && effToZone == .battlefield && !existing.leaveTriggerExile.isEmpty then
         existing.leaveTriggerExile.foldl (fun g eid =>
           match h : g.findObjectIdx? eid with
           | some i =>
@@ -229,7 +231,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
       { g with
         nextObjectId := max g.nextObjectId (newId.raw + 1)
         timestamp := max g.timestamp ts }
-    g.insertIntoZoneList newId toZone libPos
+    g.insertIntoZoneList newId effToZone libPos
   | none =>
     if before.id != after.id || !after.name.isEmpty || !after.types.isEmpty then
       let g :=
@@ -243,7 +245,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
           if !after.name.isEmpty || !after.types.isEmpty then after.toCardDef
           else before.toCardDef
       let printed := adjustTokenCardDef after.token printed0
-      let fresh := materializeMovedObject before after toZone entersWith evIdx? newId ts printed none
+      let fresh := materializeMovedObject before after effToZone entersWith evIdx? newId ts printed none
       let g := g.putObject fresh
       let g :=
         match before.id with
@@ -253,16 +255,17 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         { g with
           nextObjectId := max g.nextObjectId (newId.raw + 1)
           timestamp := max g.timestamp ts }
-      g.insertIntoZoneList newId toZone libPos
+      g.insertIntoZoneList newId effToZone libPos
     else g
 
 @[noinline] def applyZoneCreatedEvent (g : Game) (object : EventObject)
     (controller : PlayerId) (evIdx? : Option Nat) : Game :=
+  let effZone := object.zone.toOwnerZone object.owner
   let newId : ObjectId := object.id.getD ⟨g.nextObjectId⟩
   let ts : Nat := g.timestamp + 1
   let printed := adjustTokenCardDef object.token object.toCardDef
   let baseStatus : Status :=
-    if object.zone == Zone.battlefield then
+    if effZone == Zone.battlefield then
       let faceDown := object.faceDown
       let prepared :=
         !faceDown &&
@@ -299,33 +302,33 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         rightDoorUnlocked := !faceDown && object.rightDoorUnlocked
         leftDoorUnlockedEventIdx := if !faceDown && object.leftDoorUnlocked then evIdx? else none
         rightDoorUnlockedEventIdx := if !faceDown && object.rightDoorUnlocked then evIdx? else none }
-    else if object.zone == Zone.stack || object.zone == Zone.exile then
-      { faceDown := object.faceDown, bestowed := object.zone == .stack && object.bestowed }
+    else if effZone == Zone.stack || effZone == Zone.exile then
+      { faceDown := object.faceDown, bestowed := effZone == .stack && object.bestowed }
     else {}
   let status :=
     if object.counters.isEmpty then baseStatus
     else baseStatus.withCounterBag object.counters
   let ctrl :=
-    if object.zone == Zone.battlefield || object.zone == Zone.stack then
+    if effZone == Zone.battlefield || effZone == Zone.stack then
       object.controller.orElse (fun _ => some controller)
     else object.controller
-  let attachedTo := if object.zone == Zone.battlefield then object.attachedTo else none
-  let attachedToPlayer := if object.zone == Zone.battlefield then object.attachedToPlayer else none
+  let attachedTo := if effZone == Zone.battlefield then object.attachedTo else none
+  let attachedToPlayer := if effZone == Zone.battlefield then object.attachedToPlayer else none
   let fresh : GameObject :=
     { id := newId
       printed := printed
       owner := object.owner
       controller := ctrl
       defaultController :=
-        if object.zone == Zone.battlefield then
+        if effZone == Zone.battlefield then
           object.defaultController.orElse (fun _ => ctrl)
         else none
-      zone := object.zone
+      zone := effZone
       status := status
       timestamp := ts
       entryEventIdx := evIdx?
       attachedEventIdx :=
-        if object.zone == Zone.battlefield then
+        if effZone == Zone.battlefield then
           evIdx?.bind (fun idx => attachedTo.map (·, idx))
         else none
       counterEventIdx :=
@@ -337,7 +340,7 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
       adventurerCard := object.adventurerCard
       isCopy := object.isCopy
       isCommander := object.isCommander
-      chosenX := if object.zone == Zone.stack then object.chosenX else none }
+      chosenX := if effZone == Zone.stack then object.chosenX else none }
   let g := g.putObject fresh
   let g :=
     { g with

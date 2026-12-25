@@ -49,14 +49,7 @@ def continueOpeningShufflesFuelWith (g : Game) (drain : TrampolineDrain) (next :
   | 0 => g
   | fuel + 1 =>
     if next >= g.players.size then
-      Id.run do
-        let mut g := g.changes #[.pregameRandom .none, .pending .none]
-        for pl in g.players do
-          if g.stillInGame pl.id then
-            let handSz := ((g.findPlayer? pl.id).map (·.startingHandSize)).getD pl.startingHandSize
-            g := g.draw pl.id handSz
-              (cause := some (.gameRule .openingHandDraw))
-        return g.beginMulliganRoundWith drain
+      g.beginPregameCommanderColorsWith drain
     else
       let p : PlayerId := ⟨next⟩
       if !g.stillInGame p then

@@ -135,6 +135,8 @@ def applyChange (pl : Player) (c : PlayerChange) : Player :=
     else { pl with buddyList := pl.buddyList.push sub }
   | .hasTheBall v => { pl with hasTheBall := v }
   | .lastChosenAnchor v => { pl with lastChosenAnchor := v }
+  | .addCommanderColorIdentity c =>
+    { pl with commanderColorIdentity := pl.commanderColorIdentity.insert c }
 
 theorem applyChange_id (pl : Player) (c : PlayerChange) :
     (pl.applyChange c).id = pl.id := by

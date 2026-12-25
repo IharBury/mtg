@@ -1252,6 +1252,12 @@ inductive OptionChoiceKind where
   | landOrNonland (prompt : String := "choose land (0) or nonland (1)")
   /-- Choose left (0) or right (1) during resolution (Teyo, Geometric Tactician). -/
   | leftOrRight (prompt : String := "choose left (0) or right (1)")
+  /-- CR 105.4 / 903.4b (*Clara Oswald*): before the game begins, the owner of a commander
+  with `RulebreakerSpec.chooseCommanderColor` must choose one of the five colors; adds that
+  color to the player's `commanderColorIdentity` and installs an indefinite all-zones Layer-5
+  color-setting effect (`ObjectScope.chooseColorCommander`), then continues with `remaining`
+  or draws opening hands. -/
+  | chooseCommanderColor (commanderId : ObjectId) (remaining : Array ObjectId)
 deriving Inhabited, BEq
 
 /-- Post-cast or decline cleanup for `ResolutionChoice.castDuringResolution`. -/

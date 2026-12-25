@@ -266,7 +266,7 @@ def execAmassLoopStep (g : Game) (remainingPids : Array PlayerId)
 
 /-- Filter evaluated player IDs to living players and order multi-player lists
 in APNAP order (CR 101.4 / 805.6–7). -/
-private def apnapLivingPlayers (g : Game) (rawPids : Array PlayerId) : Array PlayerId :=
+def apnapLivingPlayers (g : Game) (rawPids : Array PlayerId) : Array PlayerId :=
   let living := rawPids.filter g.stillInGame
   if living.size > 1 then g.apnapOrder.filter living.contains
   else living
@@ -681,7 +681,7 @@ def distinctSearchMoveStep (g : Game) (ctx : InterpCtx) (controller : PlayerId)
       | some o =>
         let name := g.name o
         g := g.logMsg s!"{g.playerName controller} reveals {name}"
-        let (g', _) := g.move id (.hand controller) none (cause := some cause)
+        let (g', _) := g.move id (.hand o.owner) none (cause := some cause)
         g := g'
         if g.sbaPaused then
           let rem := remainingIds.extract (i + 1) remainingIds.size
@@ -697,6 +697,8 @@ def distinctSearchMoveStep (g : Game) (ctx : InterpCtx) (controller : PlayerId)
 move batch has closed, opening a fresh batch for `.graveyard`/`.exile` (CR 608.2c / 616.1). -/
 def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement)
     (rest : Array ObjectId) (cause : EventCause) : Game :=
+  if !g.stillInGame p then g
+  else
   match restSpec with
   | .bottomRandom =>
     let liveRest := rest.filter fun id => (g.findObject? id).isSome
@@ -830,18 +832,23 @@ def stepTakeOnePerCardType (g : Game) (p : PlayerId)
       for cid in takenIds do
         if let some o := g.findObject? cid then
           let nm := g.name o
+          -- CR 400.3: a card can enter only its owner's hand, graveyard, or library.
           let dstZone : Zone :=
             match dest with
-            | .hand .owner => .hand o.owner
-            | .hand _ => .hand p
+            | .hand _ => .hand o.owner
             | .exile => .exile
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library .owner _ _ => .library o.owner
-            | .library _ _ _ => .library p
+            | .library _ _ _ => .library o.owner
           let (g', _) := g.move cid dstZone none (actor := some p) (cause := some cause)
-          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {if dstZone == .hand p then "their hand" else toString dstZone}"
+          let destText :=
+            match dstZone with
+            | .hand q => if q == p then "their hand" else s!"{g'.playerName q}'s hand"
+            | .library q => if q == p then "their library" else s!"{g'.playerName q}'s library"
+            | .graveyard q => if q == p then "their graveyard" else s!"{g'.playerName q}'s graveyard"
+            | _ => toString dstZone
+          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {destText}"
       return g
   let restIds := revealedIds.filter fun id =>
     !takenIds.contains id && (g.findObject? id).isSome
@@ -897,18 +904,23 @@ def stepTakeOnePerExactColorPair (g : Game) (p : PlayerId)
       for cid in takenIds do
         if let some o := g.findObject? cid then
           let nm := g.name o
+          -- CR 400.3: a card can enter only its owner's hand, graveyard, or library.
           let dstZone : Zone :=
             match dest with
-            | .hand .owner => .hand o.owner
-            | .hand _ => .hand p
+            | .hand _ => .hand o.owner
             | .exile => .exile
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library .owner _ _ => .library o.owner
-            | .library _ _ _ => .library p
+            | .library _ _ _ => .library o.owner
           let (g', _) := g.move cid dstZone none (actor := some p) (cause := some cause)
-          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {if dstZone == .hand p then "their hand" else toString dstZone}"
+          let destText :=
+            match dstZone with
+            | .hand q => if q == p then "their hand" else s!"{g'.playerName q}'s hand"
+            | .library q => if q == p then "their library" else s!"{g'.playerName q}'s library"
+            | .graveyard q => if q == p then "their graveyard" else s!"{g'.playerName q}'s graveyard"
+            | _ => toString dstZone
+          g := g'.logMsg s!"{g'.playerName p} puts {nm} into {destText}"
       return g
   let restIds := revealedIds.filter fun id =>
     !takenIds.contains id && (g.findObject? id).isSome
@@ -3741,7 +3753,7 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
       | _ => g
     (g, none, #[])
 
-@[noinline] private def execPlayerChoose (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+@[noinline] def execPlayerChoose (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (whoExpr : PlayerExpr) (kind : ResolutionChoiceKind) :
     Game × Option StepOutcome × Array InterpCont :=
   match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with

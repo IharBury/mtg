@@ -1801,7 +1801,7 @@ theorem applyZoneCreatedEvent_afterlifeSpirit (g : Game) (eo : EventObject) (p :
   have hcard : adjustTokenCardDef true eo.toCardDef = afterlifeSpiritPrinted := by
     simp [EventObject.toCardDef, hprinted, adjustTokenCardDef, afterlifeSpiritPrinted]
   simp only [hzone, howner, hctrl, hdefCtrl, htok, htapped, hphased, hfd, hatk, hcnts,
-    Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_af]
+    Zone.toOwnerZone_battlefield, Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_af]
   exact ⟨_, mem_putObject_objects_af g _, rfl, rfl, rfl, rfl, rfl, hcard, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 603.3a / CR 702.135a: Putting an Afterlife triggered ability onto the stack via
