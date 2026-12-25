@@ -1084,7 +1084,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .reveal (tr.expr.mapPlayerExpr w) (tr.expr.mapObjectExpr o) (cnt?.map tr.mapExprCountRange) ar lo
   | .shuffle w => .shuffle (tr.expr.mapPlayerExpr w)
   | .addMana w s => .addMana (tr.expr.mapPlayerExpr w) (tr.mapManaProductionSpec s)
-  | .emptyManaPool w => .emptyManaPool (tr.expr.mapPlayerExpr w)
+  | .emptyManaPool w to? =>
+    .emptyManaPool (tr.expr.mapPlayerExpr w) (to?.map tr.expr.mapPlayerExpr)
   | .proliferate w t tgt? =>
     .proliferate (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr t)
       (tgt?.map tr.expr.mapObjectExpr)

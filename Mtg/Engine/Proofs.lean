@@ -143,6 +143,7 @@ import Mtg.Engine.Proofs.RulesLearn
 import Mtg.Engine.Proofs.RulesLivingMetal
 import Mtg.Engine.Proofs.RulesLivingWeaponLayer6
 import Mtg.Engine.Proofs.RulesLivingWeapon
+import Mtg.Engine.Proofs.RulesLostManaTransfer
 import Mtg.Engine.Proofs.RulesMeleeLayer6
 import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace

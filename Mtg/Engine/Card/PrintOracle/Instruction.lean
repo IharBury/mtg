@@ -1949,10 +1949,20 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
         | _ => printPlayerRef ctx targets who anaphor0
       let restS := if noDot.startsWith "Add " then (noDot.drop 4).copy else noDot
       applyCap ctx s!"{whoS} adds {restS}"
-  | .emptyManaPool who =>
+  | .emptyManaPool who none =>
     let whoS := printPlayerRef ctx targets who anaphor0
     let verb := if who == .you then "lose" else "loses"
     applyCap ctx s!"{whoS} {verb} all unspent mana"
+  | .emptyManaPool who (some toWho) =>
+    let whoS := printPlayerRef ctx targets who anaphor0
+    let verb := if who == .you then "lose" else "loses"
+    let anaphor1 :=
+      match who with
+      | .target i => if anaphor0.contains i then anaphor0 else anaphor0.push i
+      | _ => anaphor0
+    let toS := printPlayerRef { ctx with capitalize := false } targets toWho anaphor1
+    let addVerb := if toWho == .you then "add" else "adds"
+    applyCap ctx s!"{whoS} {verb} all unspent mana and {toS} {addVerb} the mana lost this way"
   | .proliferate _ (.const 1) none =>
     applyCap ctx "proliferate"
   | .proliferate _ amt tgt? =>
@@ -5012,7 +5022,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       match ifUnpaid with
       | .seq #[.stack (.counterStack (.target 0) false false none _ false false false),
                .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .land, .isKind .hasManaAbility, .controlledBy (.ofExpr p1)])) true),
-               .player (.emptyManaPool p2)] =>
+               .player (.emptyManaPool p2 none)] =>
         if p1 == payer && p2 == payer then
           let cStr := cost.toInlinePhrase
           let payS := if cStr.startsWith "{" then s!"pays {cStr}" else s!"pays {cost.toNotation}"

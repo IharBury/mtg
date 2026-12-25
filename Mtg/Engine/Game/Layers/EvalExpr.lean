@@ -622,6 +622,9 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           match e with
           | .rules _ (.player (.manaAdded _ units)) cause _ =>
             cause != .gameRule .abilityActivated &&
+              (match cause.oneShotSourceId? with
+               | some csrc => csrc == sid
+               | none => true) &&
               units.any (fun u => u.source == some sid)
           | _ => false) lo hi
   | .thisAbilityActivatedAtLeastThisTurn n =>

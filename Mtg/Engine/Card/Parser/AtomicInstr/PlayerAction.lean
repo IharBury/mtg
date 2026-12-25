@@ -1394,13 +1394,32 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
   let some (whoStr, tail) := (sl.splitFirstLow? " each lose ").orElse
       (fun _ => (sl.splitFirstLow? " each loses ").orElse
         (fun _ => (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose "))) | return none
-  let tCleanLow := lower (cleanClause tail)
+  let tClean := cleanClause tail
+  let tCleanLow := lower tClean
   if tCleanLow == "the game" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.player (.setStatus who .loseGame), false, ctx1)
   if tCleanLow == "all unspent mana" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
-      return some (.player (.emptyManaPool who), false, ctx1)
+      return some (.player (.emptyManaPool who none), false, ctx1)
+  if let some afterMana :=
+      (dropPrefixCI? tClean "all unspent mana and ").orElse
+        (fun _ => dropPrefixCI? tClean "all unspent mana, and ") then
+    let afterLow := lower afterMana
+    if afterLow == "add the mana lost this way" || afterLow == "adds the mana lost this way" ||
+        afterLow == "add all mana lost this way" || afterLow == "adds all mana lost this way" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        return some (.player (.emptyManaPool who (some who)), false,
+          { ctx1 with lastPlayer? := some who })
+    else if let some toStr :=
+        (dropSuffixCI? afterMana " add the mana lost this way").orElse
+          (fun _ => (dropSuffixCI? afterMana " adds the mana lost this way").orElse
+            (fun _ => (dropSuffixCI? afterMana " add all mana lost this way").orElse
+              (fun _ => dropSuffixCI? afterMana " adds all mana lost this way"))) then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        let ctxForTo := { ctx1 with lastPlayer? := some who }
+        if let some (toWho, ctx2) := parsePlayerWithCtx ctxForTo toStr then
+          return some (.player (.emptyManaPool who (some toWho)), false, ctx2)
   if tCleanLow == "all counters" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.player (.removeCounters who none), false, ctx1)
