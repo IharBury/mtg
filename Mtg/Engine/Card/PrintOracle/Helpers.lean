@@ -531,7 +531,7 @@ def printTypeSetMod (m : TypeSetMod) : String :=
     s!"{words} losing other card types and creature types"
 
 def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
-    (anaphor0 : Array Nat := #[]) : String := Id.run do
+    (anaphor0 : Array Nat := #[]) (pluralSubject : Bool := false) : String := Id.run do
   let mut parts : List String := []
   if mods.tapped then parts := parts ++ ["tapped"]
   match mods.attacking, mods.attackingPlayer? with
@@ -552,7 +552,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
   if mods.enterAsCloak then parts := parts ++ ["cloaked"]
   if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
-  if mods.cantBeRegenerated then parts := parts ++ [". It can't be regenerated"]
+  if mods.cantBeRegenerated then
+    parts := parts ++ [if pluralSubject then ". They can't be regenerated" else ". It can't be regenerated"]
   if mods.enterTransformed && mods.delayedReturn?.isNone then parts := parts ++ ["transformed"]
   if let some pred := mods.enterTappedAndAttackingIf? then
     let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
@@ -1153,12 +1154,39 @@ private def printDestroySubject (ctx : PrintCtx) (targets : TargetSpec)
     s!"{formatAllInZones ctx targets a anaphor0} other than {printObjRef ctx targets b anaphor0}"
   | _ => subj
 
+private def isPluralDestroySubject (targets : TargetSpec) (objs : ObjectExpr)
+    (choice? : Option MoveChoiceSpec) : Bool :=
+  match choice? with
+  | some ch =>
+    if ch.onePerPlayer && ch.invertSelection then true
+    else
+      match ch.count with
+      | .exact (.const 1) | .upTo (.const 1) => false
+      | _ => true
+  | none =>
+    match objs with
+    | .inZones zones pred =>
+      !(zones == .battlefield &&
+        (pred == .all #[.isCommander, .ownedBy .you] ||
+         pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you]))
+    | .union xs => xs.size >= 2
+    | .diff (.inZones ..) _ => true
+    | .stepObjects _ => true
+    | .allTargets =>
+      targets.slots.size >= 2 ||
+      targets.slots.any fun sl =>
+        match sl.count with
+        | .exact 1 | .upTo 1 => false
+        | _ => true
+    | _ => false
+
 def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
     (anaphor0 : Array Nat := #[]) : String :=
   let subj := printObjRef ctx targets objs anaphor0
   let seenObj := mergeSlots anaphor0 (objMentionedSlots objs)
-  let sfx := printMoveSuffix ctx targets mods seenObj
+  let pluralSubj := verb == .destroy && dest == .graveyard && isPluralDestroySubject targets objs mods.choice?
+  let sfx := printMoveSuffix ctx targets mods seenObj (pluralSubject := pluralSubj)
   let base :=
     match verb, dest with
     | .destroy, .graveyard =>

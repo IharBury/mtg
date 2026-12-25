@@ -26,7 +26,8 @@ open Mtg.Engine.OracleNorm
     some (.sameAs .triggerSubject)
   else if low == "is one of those objects" then
     some (.sameAs (.stepVar ⟨0⟩))
-  else if low == "isn't permanent you control" || low == "isn't a permanent you control" then
+  else if low == "isn't permanent you control" || low == "isn't a permanent you control" ||
+      low == "aren't permanents you control" then
     some (.not (.controlledBy .you))
   else if low == "you've put a counter on this turn" ||
       low == "you've put one or more counters on this turn" ||
@@ -277,7 +278,12 @@ open Mtg.Engine.OracleNorm
       match parsePlayerExpr? tgtStr with
       | some p => some (.targets (.player p))
       | none => (parseObj tgtStr).map fun o => .targets (.object o)
-  else if let some innerStr := (sl.dropPrefixLow? "isn't ").orElse (fun _ => (sl.dropPrefixLow? "is not ").orElse (fun _ => sl.dropPrefixLow? "isnt ")) then
+  else if let some innerStr :=
+      (sl.dropPrefixLow? "isn't ").orElse
+      (fun _ => (sl.dropPrefixLow? "is not ").orElse
+      (fun _ => (sl.dropPrefixLow? "isnt ").orElse
+      (fun _ => (sl.dropPrefixLow? "aren't ").orElse
+      (fun _ => sl.dropPrefixLow? "are not ")))) then
     (parseNP innerStr).map fun np => .not np.filter.pred
   else if low == "'s paired with another creature" || low == "is paired with another creature" ||
       low == "are paired with another creature" then

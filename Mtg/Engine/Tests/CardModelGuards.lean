@@ -1016,6 +1016,47 @@ namespace Mtg.Engine
   let notChosenTypeSing := toOracleStr
     (ObjectPred.all #[.hasType .creature, .not (.hasSubtype .chosenOnSource)])
     { plural := false, capitalize := false }
+  let scourglassEff : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.not (.any #[.hasType .artifact, .hasType .land])))
+  }
+  let windsOfRathEff : Effect := {
+    body := .moveZone (.inZones .battlefield (.all #[
+      .hasType .creature,
+      .not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) })
+    ])) .graveyard .destroy { cantBeRegenerated := true }
+  }
+  let wrathEff : Effect := {
+    body := .moveZone (.inZones .battlefield (.hasType .creature)) .graveyard .destroy
+      { cantBeRegenerated := true }
+  }
+  let singleNoRegen : Effect := {
+    targets := .creature
+    body := .moveZone (.target 0) .graveyard .destroy { cantBeRegenerated := true }
+  }
+  let commanderNoRegen : Effect := {
+    body := .moveZone (.inZones .battlefield (.all #[.isCommander, .ownedBy .you])) .graveyard .destroy
+      { cantBeRegenerated := true }
+  }
+  let twoTargetsNoRegen : Effect := {
+    targets := { slots := #[{ domain := .object .battlefield (.hasType .creature), count := .exact 2 }] }
+    body := .moveZone .allTargets .graveyard .destroy { cantBeRegenerated := true }
+  }
+  let dealtDamageEff : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[
+      .hasType .creature, .not (.controlledBy .you), .history .wasDealtDamageThisTurn
+    ]))
+  }
+  let noFateCountersEff : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[
+      .not (.hasType .land), .counterCount (some .fate) .eq (.const 0)
+    ]))
+  }
+  let notEnchantedSing := toOracleStr
+    (ObjectPred.all #[
+      .hasType .creature,
+      .not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) })
+    ])
+    { plural := false, capitalize := false }
   allCreatures.toOracle { capitalize := true } == "Destroy all creatures" &&
     allCreatures.toNotation == "destroy all creatures" &&
     allOtherCreatures.toOracle { capitalize := true } == "Destroy all other creatures" &&
@@ -1027,7 +1068,24 @@ namespace Mtg.Engine
     targetCreature.toOracle { capitalize := true } == "Destroy target creature" &&
     notChosenType.toOracle { capitalize := true } ==
       "Destroy all creatures that aren't of the chosen type" &&
-    notChosenTypeSing == "creature that isn't of the chosen type"
+    notChosenTypeSing == "creature that isn't of the chosen type" &&
+    scourglassEff.toOracle { capitalize := true } ==
+      "Destroy all permanents that aren't artifacts or lands" &&
+    windsOfRathEff.toOracle { capitalize := true } ==
+      "Destroy all creatures that aren't enchanted. They can't be regenerated" &&
+    wrathEff.toOracle { capitalize := true } ==
+      "Destroy all creatures. They can't be regenerated" &&
+    singleNoRegen.toOracle { capitalize := true } ==
+      "Destroy target creature. It can't be regenerated" &&
+    commanderNoRegen.toOracle { capitalize := true } ==
+      "Destroy your commander. It can't be regenerated" &&
+    twoTargetsNoRegen.toOracle { capitalize := true } ==
+      "Destroy two target creatures. They can't be regenerated" &&
+    dealtDamageEff.toOracle { capitalize := true } ==
+      "Destroy all creatures you don't control that were dealt damage this turn" &&
+    noFateCountersEff.toOracle { capitalize := true } ==
+      "Destroy all nonland permanents with no fate counters on them" &&
+    notEnchantedSing == "creature that isn't enchanted"
 
 end Mtg.Engine
 
