@@ -321,6 +321,8 @@ private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : Str
   | .anyPlayer, .isSeat _ | .anyPlayer, .thatPlayer => "that player"
   | .opponent, .notAttackedByThisLastCombat =>
     s!"{if ctx.plural then "opponents" else "an opponent"} that {ctx.selfRef} didn't attack during your last combat"
+  | .anyPlayer, .not (.matchesExpr .you) =>
+    if ctx.plural then "other players" else "other player"
   | .anyPlayer, .matchesExpr who => printPlayerExpr { ctx with capitalize := false } who
   | .opponent, .matchesExpr (.target _) => "target opponent"
   | _, p => s!"{base} who {printPlayerPred { ctx with capitalize := false } p}"

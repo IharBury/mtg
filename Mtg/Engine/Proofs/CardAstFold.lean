@@ -474,7 +474,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
   | gainDesignation w _ | controlPlayer w _ _ | cantActivateAbilities w
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w
   | controlWhileSearching w | dontLoseUnspentMana w
-  | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w
+  | payLifeForColorlessAsManaAbility w | damageReducesLifeToAtLeastOne w | damageDealtAsInfect w
   | mayPayLifeForColoredMana w _ _ | castSpellsOnlyAsSorcery w | mayActivateExhaustAsUnused w
   | maxDrawsPerTurn w _ | maxLifeTotal w _ | ignoreSorceryActivationTiming w | loseAtEndOfTurn w | gainLifeFromRadiation w
   | drawFromBottom w | extraVote w _ _ => exact ExprFold.foldPlayerFilter_rel h.expr acc w

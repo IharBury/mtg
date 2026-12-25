@@ -660,7 +660,8 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           some "No mana was spent to cast that spell"
         else none
       | _ => none
-    | .moveZone .triggerSubject .exile .exile m =>
+    | .moveZone .triggerSubject .exile .exile m
+    | .moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile m =>
       if chooser == ctx.controller &&
           m == { grantPlayPerm? := some { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } } then
         let card? := ctx.triggerSubjectId.bind fun id =>
@@ -670,7 +671,8 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
                 else "No discarded card is in the graveyard")
         else none
       else none
-    | .bind v1 (.moveZone .triggerSubject .exile .exile m) (.stack (.mayCastOrPlay (.stepObjects v2) gp)) =>
+    | .bind v1 (.moveZone .triggerSubject .exile .exile m) (.stack (.mayCastOrPlay (.stepObjects v2) gp))
+    | .bind v1 (.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile m) (.stack (.mayCastOrPlay (.stepObjects v2) gp)) =>
       if chooser == ctx.controller && v1 == v2 && m == {} &&
           gp == { duration := .untilEndOfNextTurnOf .you, landsAllowed := true } then
         let card? := ctx.triggerSubjectId.bind fun id =>
@@ -720,7 +722,9 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
       | .permanent (.modifyCounters (.moveAll .this none) (.target 0) _) =>
         if noIsNoop then .accept else .acceptForAgentUnlessBad
       | .moveZone .triggerSubject .exile .exile _
-      | .bind _ (.moveZone .triggerSubject .exile .exile _) (.stack (.mayCastOrPlay ..)) =>
+      | .moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile _
+      | .bind _ (.moveZone .triggerSubject .exile .exile _) (.stack (.mayCastOrPlay ..))
+      | .bind _ (.moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile _) (.stack (.mayCastOrPlay ..)) =>
         if noIsNoop then .decline else .acceptForAgentUnlessBad
       | .permanent (.modifyCounters (.put ..) .this _) =>
         if !noIsNoop then .decline else .acceptForAgentUnlessBad
@@ -759,7 +763,8 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
       s!"{g.playerName chooser} may choose whether to resolve the optional effect"
     else
       match onYes with
-      | .moveZone .triggerSubject .exile .exile _ =>
+      | .moveZone .triggerSubject .exile .exile _
+      | .moveZone (.filter .triggerSubject (.inZone .graveyard)) .exile .exile _ =>
         let cName :=
           (ctx.triggerSubjectId.bind g.findObject?).map g.name |>.getD "that card"
         s!"You may exile {cName}"

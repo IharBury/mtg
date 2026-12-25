@@ -208,6 +208,8 @@ inductive StaticPlayerRule where
   | payLifeForColorlessAsManaAbility (who : PlayerFilter := .you)
   /-- Damage that would reduce matching players' life total to less than 1 reduces it to 1 instead (CR 120.4c / 614.1a, e.g. Angel's Grace). -/
   | damageReducesLifeToAtLeastOne (who : PlayerFilter := .you)
+  /-- All damage dealt to matching players is dealt as though its source had infect (CR 120.3b / 702.90, e.g. Phyrexian Unlife). -/
+  | damageDealtAsInfect (who : PlayerFilter := .you)
   /-- Matching players don't lose unspent mana (optionally restricted to `color?`) as steps and
   phases end (CR 106.4 / 500.4, e.g. The Last Agni Kai). -/
   | dontLoseUnspentMana (who : PlayerFilter := .you) (color? : Option Color := none)

@@ -559,6 +559,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .controlWhileSearching w => .controlWhileSearching (tr.expr.mapPlayerFilter w)
   | .payLifeForColorlessAsManaAbility w => .payLifeForColorlessAsManaAbility (tr.expr.mapPlayerFilter w)
   | .damageReducesLifeToAtLeastOne w => .damageReducesLifeToAtLeastOne (tr.expr.mapPlayerFilter w)
+  | .damageDealtAsInfect w => .damageDealtAsInfect (tr.expr.mapPlayerFilter w)
   | .dontLoseUnspentMana w c? => .dontLoseUnspentMana (tr.expr.mapPlayerFilter w) c?
   | .mayPayLifeForColoredMana w col amt =>
     .mayPayLifeForColoredMana (tr.expr.mapPlayerFilter w) col amt

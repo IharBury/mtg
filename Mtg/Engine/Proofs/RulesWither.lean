@@ -1043,6 +1043,7 @@ theorem dealCombatStepToPlayerDealt_wither_without_infect_life_loss (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hpos : rep.amount > 0)
     (hnoInf : g.damageSourceHasInfect (some src) srcEvent = false)
+    (hnoPlayerInf : g.damageToPlayerAsInfectPreBatch defn = false)
     (_hwither : g.damageSourceHasWither (some src) srcEvent = true)
     (hnoTox : srcEvent.toxic = 0)
     (hlifeOk :
@@ -1074,7 +1075,8 @@ theorem dealCombatStepToPlayerDealt_wither_without_infect_life_loss (g : Game)
   unfold dealCombatStepToPlayerDealt
   rcases hlifeOk with ⟨hcantCh, hcantLose, hnoClamp1, hnoClamp2⟩
   dsimp only at hcantCh hcantLose hnoClamp1 hnoClamp2 ⊢
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hpos, hcantCh, hcantLose,
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
+    hpos, hcantCh, hcantLose,
     hnoClamp1, Bool.false_eq_true, hnoTox, decide_true, decide_false, Bool.and_false,
     Bool.not_false, Bool.and_self]
   revert hnoClamp2
@@ -1168,7 +1170,8 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
             else srcEvent.controller).orElse (fun _ => srcEvent.controller))
       let g1 := g0.record (GameEvent.damagedPlayer g0.turnNumber srcEvent pid rep.amount.toNat false
         (cause := dmgCause))
-      g1.damageSourceHasInfect (some src) srcEvent = false)
+      g1.damageSourceHasInfect (some src) srcEvent = false ∧
+      g1.damageToPlayerAsInfect pid = false)
     (_hwither : g.damageSourceHasWither (some src) srcSnap = true)
     (hlifeOk : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
       let g0 := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }
@@ -1222,12 +1225,12 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     Bool.and_false, Bool.false_and, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_wi
   intro cb ob q
-  have hinf := hnoInf cb ob q
+  rcases hnoInf cb ob q with ⟨hinf, hplayerInf⟩
   rcases hlifeOk cb ob q with ⟨hcantCh, hcantLose, hnoClamp⟩
-  dsimp only at hinf hcantCh hcantLose hnoClamp ⊢
-  simp only [Option.getD_some, Option.bind_some, hpos, ↓reduceIte, hinf, Bool.false_and,
-    Bool.false_eq_true, hcantCh, hcantLose, hnoClamp, Bool.and_false, clampDamageLifeLossWithBase,
-    Bool.not_false]
+  dsimp only at hinf hplayerInf hcantCh hcantLose hnoClamp ⊢
+  simp only [Option.getD_some, Option.bind_some, hpos, ↓reduceIte, hinf, hplayerInf, Bool.false_or,
+    Bool.false_and, Bool.false_eq_true, hcantCh, hcantLose, hnoClamp, Bool.and_false,
+    clampDamageLifeLossWithBase, Bool.not_false]
   let g0 : Game := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }
   let srcEvent := g0.refreshOrKeepDamageSnapshot srcSnap
   let dmgCause :=

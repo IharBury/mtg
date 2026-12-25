@@ -1022,7 +1022,7 @@ theorem dealCombatStepToPlayerDealt_infect_gives_poison_no_life_loss (g : Game)
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 =
       g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnPoison} poison)" := by
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, hpos, hnoTox,
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, Bool.true_or, hpos, hnoTox,
     decide_true, decide_false, Bool.and_false, Bool.not_true, Bool.false_and, Bool.false_eq_true]
   by_cases hpa :
       (g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
@@ -1070,7 +1070,7 @@ theorem dealCombatStepToPlayerDealt_infect_with_toxic_additive (g : Game)
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g4 := by
   intro dealtCause g1 putter poisonAmt g2 defnPoison g3 toxicAmt g4
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, hpos, htox,
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, Bool.true_or, hpos, htox,
     decide_true, Bool.and_self, Bool.not_true, Bool.false_and, Bool.false_eq_true]
   by_cases hpa : poisonAmt > 0
   · have hpa' := hpa
@@ -1116,7 +1116,7 @@ theorem dealCombatStepToPlayerDealt_infect_zero_noop (g : Game)
     (hinf : g.damageSourceHasInfect (some src) srcEvent = true) :
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g := by
   unfold dealCombatStepToPlayerDealt
-  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, hnonPos,
+  simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, Bool.true_or, hnonPos,
     decide_false, Bool.false_and, Bool.not_true, Bool.false_eq_true, pure]
   split <;> rfl
 
@@ -1416,7 +1416,7 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
   rcases hinf cb ob q with ⟨hinf', hll'⟩
   dsimp only at hinf' hll' ⊢
   simp only [Option.getD_some, Option.bind_some, hpos, hnotLe0, htoNatNe0, decide_true,
-    ↓reduceIte, hinf', hll', Bool.false_or, Bool.true_and, Bool.not_true, Bool.false_and,
+    ↓reduceIte, hinf', Bool.true_or, hll', Bool.false_or, Bool.true_and, Bool.not_true, Bool.false_and,
     Bool.false_eq_true]
 
 /-- CR 615.1 / 702.90b: When preventable noncombat damage to a player from an Infect source is
@@ -1492,7 +1492,8 @@ theorem applyDeferredClampedDamageLossSince_skips_infect (g : Game) (startIdx : 
               | .player pid =>
                 if g.damageReducesLifeToAtLeastOne pid &&
                     !g.playerCantLoseLife pid &&
-                    !g.damageSourceHasInfect none pkt.source then
+                    !g.damageSourceHasInfect none pkt.source &&
+                    !g.damageToPlayerAsInfect pid then
                   match h : losses.findIdx? (fun (p, _, _) => p == pid) with
                   | some idx =>
                     have hi : idx < losses.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
@@ -1514,7 +1515,8 @@ theorem applyDeferredClampedDamageLossSince_skips_infect (g : Game) (startIdx : 
                 | .player pid =>
                   if g.damageReducesLifeToAtLeastOne pid &&
                       !g.playerCantLoseLife pid &&
-                      !g.damageSourceHasInfect none pkt.source then
+                      !g.damageSourceHasInfect none pkt.source &&
+                      !g.damageToPlayerAsInfect pid then
                     match h : losses.findIdx? (fun (p, _, _) => p == pid) with
                     | some idx =>
                       have hi : idx < losses.size := (Array.findIdx?_eq_some_iff_getElem.mp h).1
@@ -1534,8 +1536,8 @@ theorem applyDeferredClampedDamageLossSince_skips_infect (g : Game) (startIdx : 
         have hpkt := hxs pkt (List.mem_cons_self ..)
         have hinfPkt : g.damageSourceHasInfect none pkt.source = true := by
           rw [damageSourceHasInfect_none_src]; exact hpkt
-        simp only [List.forIn_cons, hinfPkt, Bool.not_true, Bool.and_false, Bool.false_eq_true,
-          ↓reduceIte]
+        simp only [List.forIn_cons, hinfPkt, Bool.not_true, Bool.and_false, Bool.false_and,
+          Bool.false_eq_true, ↓reduceIte]
         have hstep :
             (if pkt.combat == combat && pkt.amount > 0 then
               match pkt.recipient with
@@ -1559,7 +1561,8 @@ theorem applyDeferredClampedDamageLossSince_skips_infect (g : Game) (startIdx : 
                 if let .player pid := pkt.recipient then
                   if g.damageReducesLifeToAtLeastOne pid &&
                       !g.playerCantLoseLife pid &&
-                      !g.damageSourceHasInfect none pkt.source then
+                      !g.damageSourceHasInfect none pkt.source &&
+                      !g.damageToPlayerAsInfect pid then
                     let cur := losses
                     match h : cur.findIdx? (fun (p, _, _) => p == pid) with
                     | some idx =>

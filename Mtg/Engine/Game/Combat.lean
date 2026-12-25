@@ -1191,7 +1191,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       rep.preventedAmount prevCause)
   let toPlayer := rep.amount
   let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
-  let hasInf := g.damageSourceHasInfect (some src) srcEvent
+  let hasInf := g.damageSourceHasInfect (some src) srcEvent || g.damageToPlayerAsInfectPreBatch defn
   if toPlayer > 0 then
     g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn toPlayer.toNat true
       (cause := dealtCause))

@@ -53,7 +53,13 @@ def cardCanBeTargetedBy (g : Game) (caster : PlayerId) (o : GameObject)
       src.abilityEffect.isSome || src.triggeredAbility.isSome || src.isReflexive ||
         src.zone != .stack
     !g.cantBeTargetedBySource o src caster isAb
-  | none => true
+  | none =>
+    !g.anyStaticRuleFor o fun src srcCtrl outerScope? r =>
+      match r with
+      | .game (.cantBeTargetedBy rs .anyObject cf false) =>
+        g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+          g.matchStaticPlayerFilterFull src srcCtrl cf caster
+      | _ => false
 
 /-- Cards in `p`'s graveyard matching `pred` (CR 404 / 115.1). Hexproof does
 not apply off the battlefield (CR 702.11b). -/

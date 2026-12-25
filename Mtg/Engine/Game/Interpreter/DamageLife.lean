@@ -511,23 +511,33 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         | .playerOrControlledPlaneswalker pe => (EvalExpr.evalPlayer g env pe).map Target.player
         | .chosenCreatureOrPlayer => #[]
         | .defendingTargetOf oe =>
-          let atkTgtToRecipient : AttackTarget → Target
-            | .player pid => .player pid
-            | .planeswalker pwId => .permanent pwId
-            | .battle batId => .permanent batId
+          -- CR 506.2 / Raid Bombardment ruling 13839: `"the player or planeswalker ... is attacking"`
+          -- excludes battles.
+          let atkTgtToRecipient : AttackTarget → Option Target
+            | .player pid => some (.player pid)
+            | .planeswalker pwId => some (.permanent pwId)
+            | .battle _ => none
           let views := EvalExpr.evalObjects g env oe
           let fromViews : Array Target := views.filterMap fun
             | .live o =>
               let atkTgt? :=
                 o.status.attackingTarget.orElse fun _ =>
-                  if oe == .this then env.sourceSnapshot.bind (·.attackingTarget) else none
-              atkTgt?.map atkTgtToRecipient
-            | .lki eo => eo.attackingTarget.map atkTgtToRecipient
+                  if oe == .this then env.sourceSnapshot.bind (·.attackingTarget)
+                  else if oe == .triggerSubject then env.triggerSubjectSnapshot.bind (·.attackingTarget)
+                  else none
+              atkTgt?.bind atkTgtToRecipient
+            | .lki eo => eo.attackingTarget.bind atkTgtToRecipient
           if !fromViews.isEmpty then fromViews
           else
             let lkiTgt? : Option AttackTarget :=
-              (if oe == .this then env.sourceSnapshot.bind (·.attackingTarget) else none).orElse fun _ =>
-                let oid? := (views[0]?.bind ObjectView.id?).orElse fun _ => if oe == .this then ctx.sourceId else none
+              (if oe == .this then env.sourceSnapshot.bind (·.attackingTarget)
+               else if oe == .triggerSubject then env.triggerSubjectSnapshot.bind (·.attackingTarget)
+               else none).orElse fun _ =>
+                let oid? := (views[0]?.bind ObjectView.id?).orElse fun _ =>
+                  match oe with
+                  | .this => ctx.sourceId
+                  | .triggerSubject => ctx.triggerSubjectId
+                  | _ => none
                 oid?.bind fun oid =>
                   g.events.findSomeRev? fun e =>
                     if e.turn != g.turnNumber then none
@@ -537,8 +547,8 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
                       | .rules (.combat (.becameAttacking eo tgt)) =>
                         if eo.id == some oid then some tgt else none
                       | _ => none
-            match lkiTgt? with
-            | some atgt => #[atkTgtToRecipient atgt]
+            match lkiTgt?.bind atkTgtToRecipient with
+            | some tgt => #[tgt]
             | none => #[]
         | .targetSlot slot => env.targetSlots[slot]?.getD #[]
         | .both oe pe =>

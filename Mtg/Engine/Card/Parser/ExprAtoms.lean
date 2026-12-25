@@ -220,6 +220,8 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
   | "an opponent" | "opponent" | "opponents" | "each opponent" | "any opponent"
   | "one of your opponents" | "your opponents" => some .opponent
   | "a teammate" | "teammate" | "teammates" | "each teammate" => some .teammate
+  | "other player" | "other players" | "each other player" =>
+    some { relation := .anyPlayer, pred := .not (.matchesExpr .you) }
   | "a player" | "player" | "players" | "each player" | "any player" => some .any
   | "the monarch" | "monarch" => some { relation := .anyPlayer, pred := .isMonarch }
   | "the chosen player" => some { relation := .anyPlayer, pred := .isChosenPlayer }

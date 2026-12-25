@@ -1388,6 +1388,52 @@ def allDamageAsWither (g : Game) : Bool :=
         | .game .allDamageDealtAsWither => cond?.all (EvalExpr.evalCondition g env)
         | _ => false
 
+/-- Whether an active static ability on the battlefield or command zone makes all damage
+dealt to `pid` be dealt as though its source had infect (CR 120.3b / 702.90, e.g.
+*Phyrexian Unlife*). -/
+def damageToPlayerAsInfect (g : Game) (pid : PlayerId) : Bool :=
+  g.battlefieldAndEmblems.any fun o =>
+    let ctrl := (g.controllerOf o).getD o.owner
+    let env : EvalEnv := { controller := ctrl, sourceId := some o.id }
+    (g.staticAbilities o).any fun ab =>
+      ab.anyRule fun cond? rm =>
+        match rm with
+        | .player (.damageDealtAsInfect who) =>
+          cond?.all (EvalExpr.evalCondition g env) &&
+            EvalExpr.matchesPlayerFilter g env who pid
+        | _ => false
+
+/-- Variant of `damageToPlayerAsInfect` evaluated against `pid`'s life total at the start
+of the current open batch (CR 510.2 / *Phyrexian Unlife* ruling 13838): simultaneous
+combat damage packets that reduce `pid` from positive life to `≤ 0` do not make later
+packets in the same combat damage step count as infect. -/
+def damageToPlayerAsInfectPreBatch (g : Game) (pid : PlayerId) : Bool :=
+  match g.currentBatch with
+  | none => g.damageToPlayerAsInfect pid
+  | some (bid, _) =>
+    let startIdx := g.openBatch.startIdx?.getD 0
+    let delta : Int := Id.run do
+      let mut tot : Int := 0
+      for i in [startIdx : g.events.size] do
+        if let some ev := g.events[i]? then
+          if ev.batch == some bid then
+            match ev.change with
+            | .rules (.life (.gained q amt)) =>
+              if q == pid || g.areTeammates q pid then
+                tot := tot + (amt : Int)
+            | .rules (.life (.lost q amt _ _)) =>
+              if q == pid || g.areTeammates q pid then
+                tot := tot - (amt : Int)
+            | _ => pure ()
+      return tot
+    if delta == 0 then g.damageToPlayerAsInfect pid
+    else
+      let gPre : Game := { g with
+        players := g.players.map fun pl =>
+          if pl.id == pid || g.areTeammates pl.id pid then { pl with life := pl.life - delta }
+          else pl }
+      gPre.damageToPlayerAsInfect pid
+
 /-- Whether damage source `(src?, srcEvent)` currently has Wither (CR 702.80).
 Checks both battlefield permanents and spells on the stack (e.g. Spinerock Tyrant),
 as well as global static wither effects (`Everlasting Torment`). -/
@@ -2327,7 +2373,8 @@ def applyDeferredClampedDamageLossSince (g : Game) (startIdx : Nat) (combat : Bo
             if let .player pid := pkt.recipient then
               if g.damageReducesLifeToAtLeastOne pid &&
                   !g.playerCantLoseLife pid &&
-                  !g.damageSourceHasInfect none pkt.source then
+                  !g.damageSourceHasInfect none pkt.source &&
+                  !g.damageToPlayerAsInfect pid then
                 let cur := losses
                 match h : cur.findIdx? (fun (p, _, _) => p == pid) with
                 | some idx =>
@@ -2641,7 +2688,7 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
         let srcHasDt := source.any g.hasDeathtouch || srcEvent.hasDeathtouch
         g.applySplitRedirects rep.splitRedirectSpecs srcHasDt false (!preventable)
           (some srcEvent) source rep.cause rep.applied
-    let hasInf := g.damageSourceHasInfect effSrc? srcEvent
+    let hasInf := g.damageSourceHasInfect effSrc? srcEvent || g.damageToPlayerAsInfect pid
     let deferSplitLifelink := !suppressLifelink && !rep.splitRedirectSpecs.isEmpty && g.sbaPaused
     let deferClampedLoss :=
       (suppressLifelink || deferSplitLifelink) && !hasInf && n > 0 &&
