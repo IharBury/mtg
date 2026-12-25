@@ -314,7 +314,7 @@ namespace Game
     else
       .chooseMode (idxs.headD zeroIdx).val
 
-@[noinline] private def defaultChooseOptionAction (g : Game) (p : PlayerId)
+@[noinline] def defaultChooseOptionAction (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (forAgent : Bool) : Action :=
   match kind with
   | .mode target available _ =>
