@@ -77,6 +77,7 @@ import Mtg.Engine.Tests.WorldRule
 import Mtg.Engine.Tests.Haunt
 import Mtg.Engine.Tests.AuraSwap
 import Mtg.Engine.Tests.OwnerZone
+import Mtg.Engine.Tests.ColorIndicator
 
 /-!
 # Engine Test Fixtures

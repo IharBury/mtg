@@ -555,7 +555,9 @@ theorem toCardDef_colors_none (o : EventObject) (hpr : o.printed = none) :
             staticAbilities := o.staticAbilities,
             triggeredAbilities := o.triggeredAbilities,
             isToken := o.token } = #[] := rfl
-      simp only [Bool.false_eq_true, ↓reduceIte, hsplit, Array.foldl_empty]
+      have hmc : ManaCost.empty.colors = ColorSet.empty := by decide
+      simp only [Bool.false_eq_true, ↓reduceIte, hsplit, hmc, Array.foldl_empty]
+      exact colorSet_union_empty_left _
 
 /-- CR 113.7a / 608.2h / 613.3 / 702.114a: When a devoid object was given a non-empty color
 by a later CR 613.3 Layer-5 effect (such as *Painter's Servant*), synthesizing its `CardDef`
@@ -942,7 +944,9 @@ theorem colors_of_devoid (c : CardDef) (hlki : c.lkiColors? = none) (hsplit : c.
     c.colors = ColorSet.empty := by
   have hsf := splitFaces_eq_empty_of_splitFace_none c hsplit
   unfold CardDef.colors
-  simp [hlki, hsf, hd]
+  cases c.copyColors? with
+  | none => simp [hlki, hsf, hd]
+  | some _ => simp [hlki, hd]
 
 /-- CR 702.114a / 105.2c / 604.3: Any non-split printed card (`c.lkiColors? = none`) with devoid
 is colorless (`c.colors.isColorless = true`), has `c.colors.contains col = false` for every
@@ -973,35 +977,46 @@ theorem colors_split_of_both_devoid (c : CardDef) (sf : SubFace)
     (hdRight : KeywordAbility.hasDevoid sf.keywords = true) :
     c.colors = ColorSet.empty := by
   unfold CardDef.colors
-  simp [hlki, hsplit, hdLeft, hdRight, colorSet_union_empty_left]
+  cases c.copyColors? with
+  | none => simp [hlki, hsplit, hdLeft, hdRight, colorSet_union_empty_left]
+  | some _ => simp [hlki, hdLeft]
 
-/-- CR 702.114a / 709.4: On a printed split card (`c.lkiColors? = none`) whose left half has
-devoid, `c.colors` is determined solely by its right half (colorless if the right half also
-has devoid, otherwise from the right half's color indicator or mana cost). -/
+/-- CR 702.114a / 709.4 / 202.2e / 204.2: On a printed split card (`c.lkiColors? = none`,
+`c.copyColors? = none`) whose left half has devoid, `c.colors` is determined solely by its
+right half (colorless if the right half also has devoid, otherwise the union of the right
+half's mana cost colors and color indicator). -/
 theorem colors_split_of_left_devoid (c : CardDef) (sf : SubFace)
     (hlki : c.lkiColors? = none)
+    (hcopy : c.copyColors? = none)
     (hsplit : c.splitFaces = #[sf])
     (hdLeft : KeywordAbility.hasDevoid c.keywords = true) :
     c.colors =
       (if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
-       else match sf.colorIndicator with | some cs => cs | none => sf.manaCost.colors) := by
+       else match sf.colorIndicator with
+         | some cs => sf.manaCost.colors.union cs
+         | none => sf.manaCost.colors) := by
   unfold CardDef.colors
-  simp only [hlki, hsplit, hdLeft, ↓reduceIte]
+  simp only [hlki, hcopy, hsplit, hdLeft, ↓reduceIte]
   rw [← Array.foldl_toList]
   simp only [List.foldl_cons, List.foldl_nil]
   exact colorSet_union_empty_left _
 
-/-- CR 702.114a / 709.4: On a printed split card (`c.lkiColors? = none`) whose right half has
-devoid, `c.colors` is determined solely by its left half. -/
+/-- CR 702.114a / 709.4 / 202.2e / 204.2: On a printed split card (`c.lkiColors? = none`,
+`c.copyColors? = none`) whose right half has devoid, `c.colors` is determined solely by its
+left half (colorless if the left half also has devoid, otherwise the union of the left half's
+mana cost colors and color indicator). -/
 theorem colors_split_of_right_devoid (c : CardDef) (sf : SubFace)
     (hlki : c.lkiColors? = none)
+    (hcopy : c.copyColors? = none)
     (hsplit : c.splitFaces = #[sf])
     (hdRight : KeywordAbility.hasDevoid sf.keywords = true) :
     c.colors =
       (if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
-       else match c.colorIndicator with | some cs => cs | none => c.manaCost.colors) := by
+       else match c.colorIndicator with
+         | some cs => c.manaCost.colors.union cs
+         | none => c.manaCost.colors) := by
   unfold CardDef.colors
-  simp only [hlki, hsplit]
+  simp only [hlki, hcopy, hsplit]
   rw [← Array.foldl_toList]
   simp only [List.foldl_cons, List.foldl_nil, hdRight, ↓reduceIte]
   exact colorSet_union_empty_right _

@@ -74,6 +74,7 @@ import Mtg.Engine.Proofs.RulesBushido
 import Mtg.Engine.Proofs.RulesBuyback
 import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesChooseColor
+import Mtg.Engine.Proofs.RulesColorIndicator
 import Mtg.Engine.Proofs.RulesColorPairs
 import Mtg.Engine.Proofs.RulesConvert
 import Mtg.Engine.Proofs.RulesCounterLimit

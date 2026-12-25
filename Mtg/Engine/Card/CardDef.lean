@@ -142,6 +142,13 @@ structure CardDef where
   `Keyword.devoid` (e.g., after a post-CDA Layer-5 color-changing effect). Always `none` on
   printed cards. -/
   lkiColors? : Option ColorSet := none
+  /-- Copiable color override set by a Layer-1a copy modification (`CopyModification.setColors` /
+  `CopyModification.addColors` on an already-overridden copy, CR 707.9b / 707.9d). Keeps copy-effect
+  color overrides separate from printed CR 204 `colorIndicator` so `CardDef.colors` can union
+  `manaCost.colors` with `colorIndicator` per CR 202.2 / 202.2e / 204.2 while still letting
+  `.setColors` replace all prior colors (including mana-cost colors). Always `none` on printed
+  cards. -/
+  copyColors? : Option ColorSet := none
 deriving Inhabited
 
 /-- Structural equality on `CardDef` recursing over `otherFace : Option CardDef`. -/
@@ -169,6 +176,7 @@ def beqCardDef (a b : CardDef) : Bool :=
   a.deckLimitOverride == b.deckLimitOverride &&
   a.isModalDfc == b.isModalDfc &&
   a.lkiColors? == b.lkiColors? &&
+  a.copyColors? == b.copyColors? &&
   match h : a.otherFace, b.otherFace with
   | none, none => true
   | some fa, some fb =>
@@ -431,7 +439,7 @@ def hasPrototype (c : CardDef) : Bool :=
 derived color/mana value), `power`, and `toughness`, preserving name, types, subtypes, and
 abilities. -/
 def prototypedCardDef (c : CardDef) (mc : ManaCost) (p t : Int) : CardDef :=
-  { c with manaCost := mc, colorIndicator := none, power := some (.fixed p), toughness := some (.fixed t) }
+  { c with manaCost := mc, power := some (.fixed p), toughness := some (.fixed t) }
 
 /-- True when `c` is a modal double-faced card whose back face is a land (CR 712.3 / 712.9). -/
 def hasModalLandBackFace (c : CardDef) : Bool :=
@@ -639,26 +647,30 @@ def additionalChoiceCost? (c : CardDef) : Option (Array CostSpec) :=
       | .or choices => some choices
       | _ => none
 
-/-- Color from frozen LKI colors (CR 113.7a / 613.3), Devoid CDA (CR 702.114a),
-color indicator, or mana cost (CR 202.2 / 709.4). -/
+/-- Color from frozen LKI colors (CR 113.7a / 613.3), Layer-1a copy color override
+(CR 707.9b / 707.9d), Devoid CDA (CR 702.114a), or the union of mana cost and color
+indicator (CR 202.2 / 202.2e / 204.2 / 709.4). -/
 def colors (c : CardDef) : ColorSet :=
   match c.lkiColors? with
   | some cs => cs
   | none =>
-    let own :=
-      if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
-      else
-        match c.colorIndicator with
-        | some cs => cs
-        | none => c.manaCost.colors
-    c.splitFaces.foldl (fun acc sf =>
-      let rhs :=
-        if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
+    match c.copyColors? with
+    | some cs => if KeywordAbility.hasDevoid c.keywords then ColorSet.empty else cs
+    | none =>
+      let own :=
+        if KeywordAbility.hasDevoid c.keywords then ColorSet.empty
         else
-          match sf.colorIndicator with
-          | some cs => cs
-          | none => sf.manaCost.colors
-      acc.union rhs) own
+          match c.colorIndicator with
+          | some cs => c.manaCost.colors.union cs
+          | none => c.manaCost.colors
+      c.splitFaces.foldl (fun acc sf =>
+        let rhs :=
+          if KeywordAbility.hasDevoid sf.keywords then ColorSet.empty
+          else
+            match sf.colorIndicator with
+            | some cs => sf.manaCost.colors.union cs
+            | none => sf.manaCost.colors
+        acc.union rhs) own
 
 /-- Commander color identity of this face: mana cost, color indicator, split halves, and
 basic land types (CR 903.4 / 709.4). Does not look at the other face. -/
@@ -1031,7 +1043,8 @@ def CardDef.roomActiveCardDef (c : CardDef) (leftUnlocked rightUnlocked : Bool) 
           isToken := c.isToken
           supertypes := c.supertypes
           types := c.types
-          subtypes := c.subtypes }
+          subtypes := c.subtypes
+          copyColors? := c.copyColors? }
       | none =>
         { c with
           name := ""
