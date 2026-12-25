@@ -910,7 +910,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     let names : List String := renderIndexed options (ToOracle.toOracle {})
     "choose a keyword: " ++ String.intercalate ", " names
   | .player players _ prompt =>
-    let names := renderIndexed players g.playerName
+    let names := (List.finRange players.size).map fun i =>
+      s!"mode {i.val + 1} {g.playerName players[i.val]}"
     s!"{prompt}: {String.intercalate ", " names}"
   | .chooseTransformOpponent _ opponents =>
     let names := renderIndexed opponents g.playerName
@@ -1658,6 +1659,14 @@ def objectChoiceHint (spec : ObjectChoiceSpec) (liveCount : Nat) : String :=
   | .party =>
     "choose <id>... (up to 4 forming a party)  or  decline"
 
+/-- True when the player may answer `spec` with `decline`. -/
+def objectChoiceCanDecline (spec : ObjectChoiceSpec) : Bool :=
+  match spec.policy with
+  | .range _ _ canDecline _ _ => canDecline
+  | .costPick _ _ canDecline => canDecline
+  | .maxTotalPower _ | .party => true
+  | .discardOrType .. => false
+
 /-- Snapshot and prompt section listing the legal options for a pending
 non-search `ResolutionChoice.chooseObjects` or `ResolutionChoice.orderObjects`
 choice (such as revealing cards from outside the game for *Extrapolate the
@@ -1677,6 +1686,8 @@ def objectChoiceBlock (g : Game) (viewer : Option PlayerId := none) : Option Str
           let hint := s!"  {objectChoiceHint spec live.size}"
           let lines := live.toList.map fun id => s!"  {objectChoiceCandidateLine g id}"
           some <| String.intercalate "\n" (s!"{who}: {spec.prompt}" :: hint :: lines)
+        else if viewer.any (fun vp => g.controllingPlayerOf? p == some vp) && objectChoiceCanDecline spec then
+          some <| s!"{who}: {spec.prompt} (hidden)\n  decline (cannot choose cards from outside the game under CR 724.5b)"
         else
           some s!"{who}: {spec.prompt} (hidden)"
   | .resolutionChoice p (.orderObjects ids _ prompt onTop) =>

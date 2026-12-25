@@ -2493,6 +2493,30 @@ def freeCloudAfterDeath : Game :=
   let oppSnap := snapshot gPrompt (some p1)
   let gCtrl := gPrompt.createEffect (.playerControl p1 p0)
   let ctrlBlock := (objectChoiceBlock gCtrl (some p1)).getD ""
+  let ctrlChooseRejected :=
+    match applyInteractiveAction gCtrl p1 "choose" [toString hillId, toString wurmId] with
+    | .error msg => mentions msg "CR 724.5b"
+    | .ok _ => false
+  let ctrlDeclineOk :=
+    match applyInteractiveAction gCtrl p1 "decline" [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  let ctrlLiveRes :=
+    let gBaseCtrl := (skipTo started .precombatMain 40).createEffect (.playerControl p1 p0)
+    let g1 := gBaseCtrl.changePlayer p0 (.sideboard #[hillGiant, crawWurm, grizzlyBears])
+    let g2 := (addToHand (emptyHand g1 p0) extrapolateTheImpossible p0)
+      |>.addMana p0 (.colored .black) 1
+      |>.addMana p0 .colorless 1
+    let card := handCardNamed g2 p0 "Extrapolate the Impossible"
+    let gCast := mustApply (mustApply g2 p1 (.cast card.id)) p1 .pay
+    mustApply (mustApply gCast p1 .pass) p1 .pass
+  let ctrlLiveOk :=
+    ctrlLiveRes.pending == .none &&
+    (ctrlLiveRes.outsideCards p0).isEmpty &&
+    ctrlLiveRes.log.any (fun s => mentions s "CR 724.5b") &&
+    ctrlChooseRejected &&
+    ctrlDeclineOk &&
+    (match Agent.choose gCtrl p1 with | some .decline => true | _ => false)
   let step1Ok :=
     outIds.size == 3 &&
     mentions selfBlock "Chandra: may reveal two cards with different names from outside the game, or decline" &&
@@ -2509,7 +2533,9 @@ def freeCloudAfterDeath : Game :=
     !mentions oppBlock (toString hillId) &&
     !mentions oppSnap "Hill Giant" &&
     mentions ctrlBlock "(hidden)" &&
-    !mentions ctrlBlock "Hill Giant"
+    mentions ctrlBlock "decline (cannot choose cards from outside the game under CR 724.5b)" &&
+    !mentions ctrlBlock "Hill Giant" &&
+    ctrlLiveOk
   -- Declining finishes cleanly with no pending object-choice block.
   let declineOk :=
     match applyInteractiveAsActor gPrompt "decline" [] with
@@ -2552,9 +2578,12 @@ def freeCloudAfterDeath : Game :=
     match applyInteractiveAsActor gPrompt3 "choose" [toString hillId3, toString wurmId3] with
     | .error _ => false
     | .ok gPickOpp =>
+      let pHdr := header gPickOpp
       let pBlock := (playerChoiceBlock gPickOpp).getD ""
       let pSnap := snapshot gPickOpp (some p0)
-      mentions pBlock "Alice: choose an opponent to choose one of the revealed cards" &&
+      mentions pHdr "choose an opponent to choose one of the revealed cards: mode 1 Bob, mode 2 Charlie" &&
+        !mentions pHdr "0 Bob" &&
+        mentions pBlock "Alice: choose an opponent to choose one of the revealed cards" &&
         mentions pBlock "mode 1  Bob" &&
         mentions pBlock "mode 2  Charlie" &&
         mentions pSnap "mode 1  Bob" &&
@@ -2577,7 +2606,8 @@ def freeCloudAfterDeath : Game :=
 
 -- `librarySearchBlock` also displays eligible cards outside the game (e.g.
 -- `alsoOutside := true` searches) to the owner / omniscient view while hiding
--- them from opponents, and `objectChoiceBlock` renders `.orderObjects` cards.
+-- them from opponents, excludes `.outside` under CR 724.5b when another player
+-- controls the searcher, and `objectChoiceBlock` renders `.orderObjects` cards.
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
@@ -2588,6 +2618,10 @@ def freeCloudAfterDeath : Game :=
     "a card" .hand (count := 2) (alsoOutside := true) (distinctNames := true)
   let selfSearch := (librarySearchBlock gSearch (some p0)).getD ""
   let oppSearch := (librarySearchBlock gSearch (some p1)).getD ""
+  let gCtrlSearch := (g0.createEffect (.playerControl p1 p0)).beginLibrarySearchObj p0
+    (fun o => o.name == "Hill Giant" || o.name == "Forest")
+    "a card" .hand (count := 2) (alsoOutside := true) (distinctNames := true)
+  let ctrlSearchBlock := (librarySearchBlock gCtrlSearch (some p1)).getD ""
   let libId := (g0.player p0).library[0]!
   let gOrder := g0.change (.pending (.resolutionChoice p0
     (.orderObjects #[libId] (.library p0) "order the cards on top of your library" true)))
@@ -2598,6 +2632,9 @@ def freeCloudAfterDeath : Game :=
     mentions selfSearch "library and outside the game" &&
     mentions oppSearch "(hidden)" &&
     !mentions oppSearch "Hill Giant" &&
+    mentions ctrlSearchBlock "Forest" &&
+    !mentions ctrlSearchBlock "Hill Giant" &&
+    !mentions ctrlSearchBlock "Eligible outside the game:" &&
     mentions selfOrder "Chandra: order the cards on top of your library" &&
     mentions selfOrder "choose <id>... (last card on top)" &&
     mentions selfOrder s!"{libId} Forest" &&

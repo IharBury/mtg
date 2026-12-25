@@ -717,6 +717,8 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
       let oppCtrl? : Option PlayerId :=
         if includeLibrary && libOwner == p then g.searchControllerOverride? p else none
       let searchChooser := oppCtrl?.getD p
+      let effectiveActor := (g.controllingPlayerOf? searchChooser).getD searchChooser
+      let allowOutside := alsoOutside && g.canChooseOutsideGame effectiveActor libOwner
       let exileOverride? : Option (PlayerId × Bool) :=
         if includeLibrary && libOwner == p then g.exileFoundWhileSearchingController? p oppCtrl? else none
       let effLibOwner? : Option PlayerId :=
@@ -728,7 +730,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
       let gyElig := if count > 0 && alsoGraveyard then libPl.graveyard.filter keep else #[]
       let libElig := if count > 0 && includeLibrary then libPl.library.filter keep else #[]
       let outElig :=
-        if count > 0 && alsoOutside then
+        if count > 0 && allowOutside then
           g.objects.filterMap fun o =>
             if o.zone == .outside libOwner && isDiscardableCard o && pred o then some o.id else none
         else #[]
@@ -737,7 +739,10 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
         (if alsoHand then #[.hand] else #[]) ++
         (if alsoGraveyard then #[.graveyard] else #[]) ++
         (if includeLibrary then #[.library] else #[]) ++
-        (if alsoOutside then #[.outside] else #[])
+        (if allowOutside then #[.outside] else #[])
+      if !includeLibrary && !alsoHand && !alsoGraveyard && alsoOutside && !allowOutside then
+        g.logMsg s!"{pl.name} cannot choose cards from outside the game while controlled by another player (CR 724.5b)"
+      else
       let fullSpec := mkSearchObjectSpec eligible count dest after kind searchZones
         (shufflesLibrary := shuffles) (distinctNames := distinctNames)
         (libraryOwner? := effLibOwner?) (exileRest := exileRest)

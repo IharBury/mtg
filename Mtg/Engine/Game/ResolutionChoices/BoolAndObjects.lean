@@ -1078,9 +1078,13 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
         match zk with
         | .battlefield => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
         | .hand => o.zone == Zone.hand p && isDiscardableCard o
-        | .outside => o.zone == Zone.outside p
+        | .outside =>
+          g.canChooseOutsideGame ((g.controllingPlayerOf? p).getD p) p && o.zone == Zone.outside p
         | _ => o.zone.kind == zk
-      if !ok then throw s!"{g.name o} can't be chosen"
+      if !ok then
+        if zk == .outside && !g.canChooseOutsideGame ((g.controllingPlayerOf? p).getD p) p then
+          throw s!"{g.playerName p} cannot choose cards from outside the game while controlled by another player (CR 724.5b)"
+        throw s!"{g.name o} can't be chosen"
   if distinctNames then
     let names := ids.filterMap (fun id => (g.findObject? id).map g.name)
     if names.toList.eraseDups.length != names.size then
