@@ -471,6 +471,9 @@ def resolveTop (g : Game) : Game :=
 def continueOpeningShuffles (g : Game) (next : Nat) : Game :=
   g.continueOpeningShufflesWith trampolineDrain next
 
+def continuePregameCommanderColors (g : Game) (rest : Array ObjectId) : Game :=
+  g.continuePregameCommanderColorsWith trampolineDrain rest
+
 def resumeAfterBecomeCast (g : Game) : Game :=
   g.resumeAfterBecomeCastWith trampolineDrain
 

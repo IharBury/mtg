@@ -3,13 +3,17 @@ import Mtg.Engine.Tests.DemoFixtures
 import Mtg.Demo.Render
 import Mtg.Engine.Catalog.Bloomburrow
 import Mtg.Engine.Catalog.BloomburrowCommander
+import Mtg.Engine.Catalog.FinalFantasy
+import Mtg.Engine.Catalog.Foundations
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
 import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
+import Mtg.Engine.Catalog.OutlawsOfThunderJunctionCommander
 import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.StarTrek
+import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Tests.RealityFractureFixtures
 import Mtg.Engine.Tests.RulingFixtures
@@ -2931,6 +2935,111 @@ def freeCloudAfterDeath : Game :=
     mentions oppNameBlk "(or gift)" &&
     !mentions oppNameBlk "gift opponent"
   twoPlayerOk && kindsOk && threePlayerOk && teamOk && fallbacksOk
+
+-- Pending kicker and multikicker prompt rendering (CR 702.33a–c): header hints,
+-- `kickerChoiceBlock`, `snapshot`, `stackObjectLine` (`*kicked*` / `*kicked N times*`),
+-- `changedZones` on kicking, non-mana kickers, `{X}. X can't be 0` kickers, dual
+-- kickers (CR 702.33b), multikicker (CR 702.33c), and synthetic fallbacks.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let addColorless (g : Game) (p : PlayerId) (n : Nat) : Game :=
+    g.record (GameEvent.manaAdded g.turnNumber p (Array.replicate n { mana := .colorless }))
+  -- 1. Single mana kicker: Sun-Blessed Healer (Kicker {1}{W}).
+  let gHealer0 := withWhiteMana (addToHand afterDraw sunBlessedHealer p0) p0 4
+  let gHealerPrompt := mustApply gHealer0 p0 (.cast (handCardNamed gHealer0 p0 "Sun-Blessed Healer").id)
+  let healerHdr := header gHealerPrompt
+  let healerBlk := (kickerChoiceBlock gHealerPrompt).getD ""
+  let healerSnap := snapshot gHealerPrompt
+  let gHealerKicked := mustApply gHealerPrompt p0 (.announceKicker true)
+  let gHealerDeclined := mustApply gHealerPrompt p0 (.announceKicker false)
+  let singleManaOk :=
+    mentions healerHdr "[announce kicker (kick or decline, CR 702.33, Chandra)]" &&
+    mentions healerBlk "Chandra may pay the kicker cost ({1}{W}) for Sun-Blessed Healer (CR 702.33):" &&
+    mentions healerBlk "kick     pay {1}{W} to kick" &&
+    mentions healerBlk "decline  do not kick (or kick none)" &&
+    mentions healerSnap healerBlk &&
+    !mentions (stackBlock gHealerPrompt) "*kicked" &&
+    mentions (stackBlock gHealerKicked) "*kicked*" &&
+    !mentions (stackBlock gHealerKicked) "*kicked 1" &&
+    (changedZones gHealerPrompt gHealerKicked).contains .stack &&
+    mentions ((pendingCostLine gHealerKicked).getD "") "{1}{W}{1}{W}" &&
+    !mentions (stackBlock gHealerDeclined) "*kicked" &&
+    !(changedZones gHealerPrompt gHealerDeclined).contains .stack &&
+    mentions ((pendingCostLine gHealerDeclined).getD "") "{1}{W}"
+  -- 2. Non-mana kickers (Chocobo Kick, Vayne's Treachery) and `{X}. X can't be 0` (Thieving Skydiver).
+  let gChoc0 := addPermanent (addPermanent (addPermanent (withGreenMana (addToHand afterDraw chocoboKick p0) p0 2) forest p0 p0) grizzlyBears p0 p0) grizzlyBears p1 p1
+  let gChoc := mustApply gChoc0 p0 (.cast (handCardNamed gChoc0 p0 "Chocobo Kick").id)
+  let chocBlk := (kickerChoiceBlock gChoc).getD ""
+  let gVayne0 := addPermanent (addPermanent (withBlackMana (addToHand afterDraw vaynesTreachery p0) p0 2) grizzlyBears p0 p0) grizzlyBears p1 p1
+  let gVayne := mustApply gVayne0 p0 (.cast (handCardNamed gVayne0 p0 "Vayne's Treachery").id)
+  let vayneBlk := (kickerChoiceBlock gVayne).getD ""
+  let gSky0 := withBlueMana (addToHand afterDraw thievingSkydiver p0) p0 4
+  let gSky := mustApply gSky0 p0 (.cast (handCardNamed gSky0 p0 "Thieving Skydiver").id)
+  let skyBlk := (kickerChoiceBlock gSky).getD ""
+  let specialKickersOk :=
+    mentions chocBlk "return a land you control to its owner's hand" &&
+    mentions chocBlk "for Chocobo Kick (CR 702.33):" &&
+    mentions vayneBlk "sacrifice an artifact or creature" &&
+    mentions vayneBlk "for Vayne's Treachery (CR 702.33):" &&
+    mentions skyBlk "({X} (X can't be 0)) for Thieving Skydiver (CR 702.33):" &&
+    mentions skyBlk "pay {X} (X can't be 0) to kick"
+  -- 3. Dual kicker (CR 702.33b): Wastescape Battlemage (Kicker {G} and/or {1}{U}).
+  let gWaste0 := withBlueMana (withGreenMana (addColorless (addToHand afterDraw wastescapeBattlemage p0) p0 2) p0 2) p0 2
+  let gWaste1 := mustApply gWaste0 p0 (.cast (handCardNamed gWaste0 p0 "Wastescape Battlemage").id)
+  let wasteHdr1 := header gWaste1
+  let wasteBlk1 := (kickerChoiceBlock gWaste1).getD ""
+  let gWaste2 := mustApply gWaste1 p0 (.announceKicker true)
+  let wasteHdr2 := header gWaste2
+  let wasteBlk2 := (kickerChoiceBlock gWaste2).getD ""
+  let gWasteBoth := mustApply gWaste2 p0 (.announceKicker true)
+  let dualKickerOk :=
+    mentions wasteHdr1 "[announce kicker 1 of 2 (kick or decline, CR 702.33b, Chandra)]" &&
+    mentions wasteBlk1 "({G}) for Wastescape Battlemage (kicker 1 of 2, CR 702.33b):" &&
+    mentions wasteBlk1 "pay {G} to kick" &&
+    mentions wasteBlk1 "do not pay this kicker cost (or kick none)" &&
+    mentions (stackBlock gWaste2) "*kicked*" &&
+    (changedZones gWaste1 gWaste2).contains .stack &&
+    mentions wasteHdr2 "[announce kicker 2 of 2 (kick or decline, CR 702.33b, Chandra)]" &&
+    mentions wasteBlk2 "({1}{U}) for Wastescape Battlemage (kicker 2 of 2, CR 702.33b):" &&
+    mentions wasteBlk2 "pay {1}{U} to kick" &&
+    mentions (stackBlock gWasteBoth) "*kicked 2 times*" &&
+    (changedZones gWaste2 gWasteBoth).contains .stack
+  -- 4. Multikicker (CR 702.33c): Everflowing Chalice (Multikicker {2}).
+  let gChal0 := withWhiteMana (addToHand afterDraw everflowingChalice p0) p0 4
+  let gChalPrompt := mustApply gChal0 p0 (.cast (handCardNamed gChal0 p0 "Everflowing Chalice").id)
+  let chalHdr := header gChalPrompt
+  let chalBlk := (kickerChoiceBlock gChalPrompt).getD ""
+  let chalSnap := snapshot gChalPrompt
+  let gChal2 := mustApply gChalPrompt p0 (.announceRepeatableCost 2)
+  let gChal1 := mustApply gChalPrompt p0 (.announceRepeatableCost 1)
+  let gChal0Paid := mustApply gChalPrompt p0 (.announceRepeatableCost 0)
+  let multikickerOk :=
+    mentions chalHdr "[announce multikicker (kick <n> or decline, CR 702.33c, Chandra)]" &&
+    mentions chalBlk "Chandra may pay the multikicker cost ({2}) any number of times for Everflowing Chalice (CR 702.33c):" &&
+    mentions chalBlk "kick <n>  pay {2} <n> times (bare kick pays once)" &&
+    mentions chalBlk "decline   do not kick (or kick 0 / kick none)" &&
+    mentions chalSnap chalBlk &&
+    mentions (stackBlock gChal2) "*kicked 2 times*" &&
+    (changedZones gChalPrompt gChal2).contains .stack &&
+    mentions ((pendingCostLine gChal2).getD "") "{0}{2}{2}" &&
+    mentions (stackBlock gChal1) "*kicked*" &&
+    mentions ((pendingCostLine gChal1).getD "") "{0}{2}" &&
+    !mentions (stackBlock gChal0Paid) "*kicked"
+  -- 5. Synthetic fallbacks (no proposedSpell; squad repeatable cost is not kicker).
+  let gSynthK := afterDraw.change (.pending (.chooseKicker p0))
+  let synthKBlk := (kickerChoiceBlock gSynthK).getD ""
+  let gSynthMk := afterDraw.change (.pending (.chooseRepeatableCost p0 .multikicker))
+  let synthMkBlk := (kickerChoiceBlock gSynthMk).getD ""
+  let gSynthSq := afterDraw.change (.pending (.chooseRepeatableCost p0 .squad))
+  let fallbacksOk :=
+    mentions (header gSynthK) "[announce kicker (kick or decline, CR 702.33, Chandra)]" &&
+    mentions synthKBlk "Chandra may kick the spell (CR 702.33):" &&
+    mentions synthKBlk "kick     pay the kicker cost" &&
+    mentions synthMkBlk "Chandra may pay multikicker any number of times (CR 702.33c):" &&
+    mentions synthMkBlk "pay multikicker <n> times (bare kick pays once)" &&
+    (kickerChoiceBlock gSynthSq).isNone
+  singleManaOk && specialKickersOk && dualKickerOk && multikickerOk && fallbacksOk
 
 end Mtg.Demo.RenderTestsB
 end

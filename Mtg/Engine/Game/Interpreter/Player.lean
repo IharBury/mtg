@@ -266,7 +266,7 @@ def execAmassLoopStep (g : Game) (remainingPids : Array PlayerId)
 
 /-- Filter evaluated player IDs to living players and order multi-player lists
 in APNAP order (CR 101.4 / 805.6–7). -/
-private def apnapLivingPlayers (g : Game) (rawPids : Array PlayerId) : Array PlayerId :=
+def apnapLivingPlayers (g : Game) (rawPids : Array PlayerId) : Array PlayerId :=
   let living := rawPids.filter g.stillInGame
   if living.size > 1 then g.apnapOrder.filter living.contains
   else living
@@ -3670,7 +3670,7 @@ def execRollDieLoopStep (g : Game) (remainingPids : Array PlayerId)
       | _ => g
     (g, none, #[])
 
-@[noinline] private def execPlayerChoose (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+@[noinline] def execPlayerChoose (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (whoExpr : PlayerExpr) (kind : ResolutionChoiceKind) :
     Game × Option StepOutcome × Array InterpCont :=
   match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with

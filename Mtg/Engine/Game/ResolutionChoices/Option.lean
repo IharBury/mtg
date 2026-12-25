@@ -378,6 +378,28 @@ namespace Game
         | none => return g.finishResolutionChoice
       | _ => throw (if addSpec.allowColorless then "Choose a color (0-4) or decline for colorless"
           else "Choose a color (mode 0-4 or color name)")
+  | .chooseCommanderColor cmdId rem =>
+    let chosenColor? : Option Color :=
+      match answer with
+      | .mode idx => Color.all[idx]?
+      | .name s =>
+        let low := s.trimAscii.toString.toLower
+        Color.all.find? (fun c => c.englishName.toLower == low)
+      | _ => none
+    match chosenColor? with
+    | none =>
+      match answer with
+      | .mode _ => throw "Choose white, blue, black, red, or green (0-4)"
+      | .name _ => throw "Choose a color"
+      | _ => throw "Choose a color (mode 0-4 or color name)"
+    | some col =>
+      let cmdName := ((g.findObject? cmdId).map g.name).getD "commander"
+      let g := g.changePlayer p (.addCommanderColorIdentity col)
+      let g := g.createEffect
+        (.layered (.chooseColorCommander p) (.colors .set (ColorSet.singleton col) ColorSet.empty) .indefinite)
+        (cause := some (.gameRule .staticAbility)) (reconcileControl := false)
+      let g := g.logMsg s!"{g.playerName p} chooses {col.englishName} for {cmdName}"
+      return g.continuePregameCommanderColors rem
   | .gollumChooseKind owner opps =>
     let chosenIsLand? : Option Bool :=
       match answer with
@@ -2073,6 +2095,7 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
   match kind with
   | .mode target available _ => answerChooseOptionMode g p target available answer
   | .subtype .. | .cardType .. | .parity .. | .keyword .. | .player .. | .chooseTransformOpponent .. | .color ..
+  | .chooseCommanderColor ..
   | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. =>
     answerChooseOptionBasic g p kind answer
   | .counterKind .. | .counterModify .. =>

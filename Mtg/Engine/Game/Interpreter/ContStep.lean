@@ -2518,7 +2518,7 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
           let stack' := stack.push (.ext (.learnStep learnQueue (idx + 1) 0 0 true cause none))
           (g1, { ctx, queue := q, pc, stack := stack' })
 
-@[noinline] private def stepInterpContExt (g : Game) (ctx : InterpCtx)
+@[noinline] def stepInterpContExt (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)
     (sub : InterpContExt) : Game × InterpState :=
   match sub with

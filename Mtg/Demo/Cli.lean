@@ -302,6 +302,10 @@ def printObjectChoice (g : Game) (viewer : Option PlayerId := none) : IO Unit :=
 def printPlayerChoice (g : Game) : IO Unit :=
   printIndentedBlock (playerChoiceBlock g)
 
+/-- Print a pending kicker or multikicker announcement prompt (CR 702.33 / 601.2b). -/
+def printKickerChoice (g : Game) : IO Unit :=
+  printIndentedBlock (kickerChoiceBlock g)
+
 /-- Print a pending gift announcement prompt (CR 702.174 / 601.2b). -/
 def printGiftChoice (g : Game) : IO Unit :=
   printIndentedBlock (giftChoiceBlock g)
@@ -353,8 +357,8 @@ def randomPromptBlock (g : Game) : Option String :=
       some s!"Choose a number from 0 to {n - 1}: random <n>"
 
 /-- Pending cost, combat-damage assignment, legend-rule, trigger order,
-library search, library placement, object/player choice, gift announcement,
-replacement choice, or a `--norandom` result. -/
+library search, library placement, object/player choice, kicker/gift
+announcement, replacement choice, or a `--norandom` result. -/
 def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   printPendingCost g
   printCombatAssignment g
@@ -364,6 +368,7 @@ def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit :
   printLibraryPlacement g
   printObjectChoice g viewer
   printPlayerChoice g
+  printKickerChoice g
   printGiftChoice g
   printReplacementChoice g
   printIndentedBlock (randomPromptBlock g)
@@ -480,6 +485,7 @@ def helpInteractive (controlAll : Bool := false)
   cast <id> adventure  Cast an adventurer card as its Adventure (CR 716.3)
   cast <id> sneak <attacker>  Cast for the sneak cost, returning that unblocked attacker to hand
   cast <id> beam <creature>   Cast from graveyard for its beam me up cost, returning that creature to hand
+  kick [<n>|none]      Pay a spell's kicker cost (or multikicker <n> times), or decline with kick none / decline (CR 702.33)
   gift [name|opponent|none]  Promise a gift to an opponent while casting a spell with gift, or decline with gift none (CR 702.174)
   target <id|name|opponent> [n] ...  Announce every target of one “target” word together (CR 601.2c); n is damage when dividing (CR 601.2d)
   scry                 Finish scrying; keep looked-at cards on top
@@ -503,7 +509,7 @@ def helpInteractive (controlAll : Bool := false)
   discard              Choose to discard as an additional cost (CR 601.2b)
   attach <id>          Attach that Equipment you control
   connive              Have the entering Villain connive (Baron Strucker)
-  decline              Decline an optional discard, attach, cast, put, connive, gift, library search, replacement payment (such as paying life as a land enters), or choose no target
+  decline              Decline an optional discard, attach, cast, put, connive, gift, library search, kicker, replacement payment (such as paying life as a land enters), or choose no target
   accept               Agree to an optional action (such as paying life as a land enters or searching your library)
   choose <id> [id...]  Choose cards or permanents an effect asks for (such as during a library search)
   attack               Attack with every creature that can
