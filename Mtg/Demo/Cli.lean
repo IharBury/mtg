@@ -293,6 +293,15 @@ def printLibrarySearch (g : Game) (viewer : Option PlayerId := none) : IO Unit :
 def printLibraryPlacement (g : Game) : IO Unit :=
   printIndentedBlock (libraryPlacementBlock g)
 
+/-- Print a pending object-choice or ordering prompt and its eligible options
+(when visible to `viewer`). -/
+def printObjectChoice (g : Game) (viewer : Option PlayerId := none) : IO Unit :=
+  printIndentedBlock (objectChoiceBlock g viewer)
+
+/-- Print a pending player-choice prompt (`mode 1`, `mode 2`, ...). -/
+def printPlayerChoice (g : Game) : IO Unit :=
+  printIndentedBlock (playerChoiceBlock g)
+
 /-- Lines listing objects the host must name for a `--norandom` result. -/
 def randomChoiceLines (g : Game) (ids : Array ObjectId) : String :=
   String.intercalate "\n"
@@ -335,7 +344,7 @@ def randomPromptBlock (g : Game) : Option String :=
       some s!"Choose a number from 0 to {n - 1}: random <n>"
 
 /-- Pending cost, combat-damage assignment, legend-rule, trigger order,
-library search, library placement, or a `--norandom` result. -/
+library search, library placement, object/player choice, or a `--norandom` result. -/
 def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit := do
   printPendingCost g
   printCombatAssignment g
@@ -343,6 +352,8 @@ def printPendingPrompt (g : Game) (viewer : Option PlayerId := none) : IO Unit :
   printTriggerOrder g
   printLibrarySearch g viewer
   printLibraryPlacement g
+  printObjectChoice g viewer
+  printPlayerChoice g
   printIndentedBlock (randomPromptBlock g)
 
 /-- Print log, zone, life, mana, and pending-prompt updates after a step. -/

@@ -749,8 +749,10 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
       let kind := sdi.kind
       let isHandOnly := !sdi.shufflesLibrary && sdi.zones == #[.hand]
       let isGyOnly := !sdi.shufflesLibrary && sdi.zones == #[.graveyard]
+      let isOutsideOnly := !sdi.shufflesLibrary && sdi.zones == #[.outside]
       let isHandOrLib := sdi.zones.contains .hand && sdi.zones.contains .library
       let isGyOrLib := sdi.zones.contains .graveyard && sdi.zones.contains .library
+      let isOutsideOrLib := sdi.zones.contains .outside && sdi.zones.contains .library
       if isHandOnly then
         if canSeeSearch g viewer p then
           let lines := eligible.toList.map (searchLibraryCardLine g eligible)
@@ -772,6 +774,18 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
         some <| String.intercalate "\n"
           ([s!"{who} searches their graveyard for {kind} (library is not shuffled):",
             hint] ++ lines)
+      else if isOutsideOnly then
+        if viewer == none || viewer == some p then
+          let lines := eligible.toList.map (searchLibraryCardLine g eligible)
+          let hint :=
+            if eligible.isEmpty then "  decline  finish searching (find nothing)"
+            else if count == 1 then "  choose <id> (marked *)  or  decline (find nothing)"
+            else s!"  choose <id>... (up to {count} marked *)  or  decline (find nothing)"
+          some <| String.intercalate "\n"
+            ([s!"{who} searches outside the game for {kind} (library is not shuffled):",
+              hint] ++ lines)
+        else
+          some s!"{who} is searching outside the game for {kind} (hidden)"
       else if canSeeSearch g viewer p then
         let libOwner :=
           match spec.action with
@@ -785,6 +799,10 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
         let gyEligible :=
           if isGyOrLib then
             eligible.filter (fun id => (g.findObject? id).any (·.zone == .graveyard libOwner))
+          else #[]
+        let outEligible :=
+          if isOutsideOrLib && (viewer == none || viewer == some libOwner) then
+            eligible.filter (fun id => (g.findObject? id).any (·.zone == .outside libOwner))
           else #[]
         let hint :=
           if eligible.isEmpty then
@@ -805,6 +823,10 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
           if gyEligible.isEmpty then []
           else
             "  Eligible in graveyard:" :: gyEligible.toList.map (searchLibraryCardLine g eligible)
+        let outLines : List String :=
+          if outEligible.isEmpty then []
+          else
+            "  Eligible outside the game:" :: outEligible.toList.map (searchLibraryCardLine g eligible)
         let libHeader :=
           let suffix := if eligible.isEmpty then "" else "; * = eligible"
           let countStr := if lib.size == 1 then "1 card" else s!"{lib.size} cards"
@@ -812,15 +834,23 @@ def librarySearchBlock (g : Game) (viewer : Option PlayerId := none) : Option St
         let libLines : List String :=
           if lib.isEmpty then [libHeader, "    (empty)"]
           else libHeader :: lib.toList.map (searchLibraryCardLine g eligible)
-        let zoneLabel := if isGyOrLib then "library and graveyard" else "library"
+        let zoneLabel :=
+          if isGyOrLib && isOutsideOrLib then "library, graveyard, and outside the game"
+          else if isGyOrLib then "library and graveyard"
+          else if isOutsideOrLib then "library and outside the game"
+          else "library"
         let title :=
           if eligible.isEmpty then
             s!"{who} searches their {zoneLabel} for {kind} (CR 701.23a; no matching cards; library will be shuffled):"
           else
             s!"{who} searches their {zoneLabel} for {kind} (CR 701.23a; library will be shuffled):"
-        some <| String.intercalate "\n" ([title, hint] ++ handLines ++ gyLines ++ libLines)
+        some <| String.intercalate "\n" ([title, hint] ++ handLines ++ gyLines ++ outLines ++ libLines)
       else
-        let zoneLabel := if isGyOrLib then "library and graveyard" else "library"
+        let zoneLabel :=
+          if isGyOrLib && isOutsideOrLib then "library, graveyard, and outside the game"
+          else if isGyOrLib then "library and graveyard"
+          else if isOutsideOrLib then "library and outside the game"
+          else "library"
         some s!"{who} is searching their {zoneLabel} for {kind} (hidden)"
   | _ => none
 
@@ -1177,6 +1207,11 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
           s!"searching hand for {kind}"
       else if !sdi.shufflesLibrary && sdi.zones == #[ZoneKind.graveyard] then
         s!"search graveyard for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+      else if !sdi.shufflesLibrary && sdi.zones == #[ZoneKind.outside] then
+        if viewer == none || viewer == some p then
+          s!"search outside the game for {kind}: choose up to {count} of {eligible.size} card(s), or decline to find nothing"
+        else
+          s!"searching outside the game for {kind}"
       else if canSeeSearch g viewer p then
         if eligible.isEmpty then
           s!"search for {kind}: no matching cards (decline to finish and shuffle)"
@@ -1493,6 +1528,187 @@ def canSeeExiledObject (g : Game) (o : GameObject) (viewer : Option PlayerId) : 
           | _ => false
       byForetell || byPlayPerm || byLookedAt
 
+/-- True when a `ResolutionChoice.chooseObjects` prompt presents cards that were
+already revealed to all players (CR 701.16a), so every viewer may see them even
+while they sit in a hidden zone such as `Zone.outside` or `Zone.library`. -/
+def isRevealedObjectChoice (spec : ObjectChoiceSpec) : Bool :=
+  match spec.action with
+  | .extrapolatePick _
+  | .finishSearchOppHand ..
+  | .finishSearchOppDest ..
+  | .discardFromRevealedHand ..
+  | .exileOnePerControlledColor ..
+  | .takeOnePerCardType ..
+  | .takeOnePerExactColorPair .. => true
+  | _ => false
+
+/-- True when `viewer` may see the candidate objects in `live` for `chooser`'s
+pending object choice (CR 400.2, 406.3, 701.16a, 724.4, 724.5b). -/
+def canSeeObjectChoice (g : Game) (viewer : Option PlayerId) (chooser : PlayerId)
+    (spec : ObjectChoiceSpec) (live : Array ObjectId) : Bool :=
+  match viewer with
+  | none => true
+  | some vp =>
+    if isRevealedObjectChoice spec then true
+    else if vp == chooser then true
+    else if g.controllingPlayerOf? chooser == some vp then
+      live.all fun id =>
+        match g.findObject? id with
+        | some o => match o.zone with | .outside owner => owner == vp | _ => true
+        | none => true
+    else
+      live.all fun id =>
+        match g.findObject? id with
+        | none => true
+        | some o =>
+          match o.zone with
+          | .exile => canSeeExiledObject g o (some vp)
+          | .hand owner =>
+            canSeeZoneFaces (some vp) (.hand owner) ||
+              g.handRevealedThisTurn owner ||
+              g.controllingPlayerOf? owner == some vp
+          | z => canSeeZoneFaces (some vp) z
+
+/-- True when `viewer` may see the cards `chooser` is ordering (CR 400.2, 724.4). -/
+def canSeeOrderObjects (g : Game) (viewer : Option PlayerId) (chooser : PlayerId)
+    (live : Array ObjectId) : Bool :=
+  match viewer with
+  | none => true
+  | some vp =>
+    if vp == chooser || g.controllingPlayerOf? chooser == some vp then true
+    else
+      live.all fun id =>
+        match g.findObject? id with
+        | none => true
+        | some o =>
+          match o.zone with
+          | .exile => canSeeExiledObject g o (some vp)
+          | .hand owner =>
+            canSeeZoneFaces (some vp) (.hand owner) ||
+              g.handRevealedThisTurn owner ||
+              g.controllingPlayerOf? owner == some vp
+          | z => canSeeZoneFaces (some vp) z
+
+/-- One candidate object line for a pending object-choice or ordering prompt. -/
+def objectChoiceCandidateLine (g : Game) (id : ObjectId) : String :=
+  match g.findObject? id with
+  | none => s!"{id} (missing)"
+  | some o =>
+    match o.zone with
+    | .battlefield => objectLine g o
+    | .exile => exileLine g o
+    | .stack =>
+      match g.stack.find? (fun e => e.objectId == o.id) with
+      | some e => stackObjectLine g e true
+      | none => s!"{o.id} {g.nameWithToken o}{stackCreatureStats g o}{stackFaceExtras g o}{sourceClause g o}"
+    | _ => handLine g id
+
+/-- Command hint for a pending `ResolutionChoice.chooseObjects` prompt. -/
+def objectChoiceHint (spec : ObjectChoiceSpec) (liveCount : Nat) : String :=
+  let formatRange (lo hi : Nat) (canDecline : Bool) (quals : List String) : String :=
+    let effMin := Nat.min lo liveCount
+    let effMax := Nat.min hi liveCount
+    let qStr := String.intercalate ", " quals
+    if effMax == 0 then
+      if canDecline then "decline" else "choose <id>"
+    else
+      let base :=
+        if effMin == 1 && effMax == 1 then
+          if qStr.isEmpty then "choose <id>" else s!"choose <id> ({qStr})"
+        else if effMin == effMax && effMin > 1 then
+          let ids := if effMin == 2 then "<id> <id>" else "<id>..."
+          let detail := if qStr.isEmpty then s!"{effMin}" else s!"{effMin} {qStr}"
+          s!"choose {ids} ({detail})"
+        else if effMin == 0 && effMax == 1 then
+          if qStr.isEmpty then "choose <id>" else s!"choose <id> ({qStr})"
+        else if effMin == 0 then
+          let detail := if qStr.isEmpty then s!"up to {effMax}" else s!"up to {effMax} {qStr}"
+          s!"choose <id>... ({detail})"
+        else
+          let detail := if qStr.isEmpty then s!"{effMin}–{effMax}" else s!"{effMin}–{effMax} {qStr}"
+          s!"choose <id>... ({detail})"
+      if canDecline then s!"{base}  or  decline" else base
+  match spec.policy with
+  | .range lo hi canDecline distinctNames maxTotalMv? =>
+    let effMax := Nat.min hi liveCount
+    let quals : List String :=
+      (if distinctNames && effMax > 1 then ["with different names"] else []) ++
+      (if spec.distinctPowers && effMax > 1 then ["with different powers"] else []) ++
+      (if spec.distinctManaValues && effMax > 1 then ["with different mana values"] else []) ++
+      (if spec.shareLandType && effMax > 1 then ["sharing a land type"] else []) ++
+      (match maxTotalMv? with | some cap => [s!"total mana value ≤ {cap}"] | none => []) ++
+      (match spec.minCardTypes? with | some k => [s!"at least {k} card types"] | none => [])
+    formatRange lo hi canDecline quals
+  | .discardOrType count escapeType =>
+    if count == 1 then "choose <id>"
+    else s!"choose <id>... ({count}, or 1 {escapeType.oracleWord} card)"
+  | .costPick pick _ canDecline =>
+    let lo :=
+      match pick.atLeastMin? with
+      | some n => n
+      | none => if pick.isVariableCount then 1 else pick.count
+    let hi := if pick.isVariableCount then liveCount else pick.count
+    let effMax := Nat.min hi liveCount
+    let quals : List String :=
+      (if pick.requiresDistinctNames && effMax > 1 then ["with different names"] else []) ++
+      (if pick.requiresSharedCardType && effMax > 1 then ["sharing a card type"] else [])
+    formatRange lo hi canDecline quals
+  | .maxTotalPower maxPw =>
+    s!"choose <id>... (total power ≤ {maxPw})  or  decline"
+  | .party =>
+    "choose <id>... (up to 4 forming a party)  or  decline"
+
+/-- Snapshot and prompt section listing the legal options for a pending
+non-search `ResolutionChoice.chooseObjects` or `ResolutionChoice.orderObjects`
+choice (such as revealing cards from outside the game for *Extrapolate the
+Impossible*, choosing among revealed cards, learning a Lesson, or ordering
+looked-at cards), respecting hidden-zone privacy for `viewer` (CR 400.2,
+406.3, 701.16a, 724.4, 724.5b). -/
+def objectChoiceBlock (g : Game) (viewer : Option PlayerId := none) : Option String :=
+  match g.pending with
+  | .resolutionChoice p (.chooseObjects spec) =>
+    if spec.searchDisplay?.isSome then none
+    else
+      let live := g.liveObjectCandidates p spec
+      if live.isEmpty then none
+      else
+        let who := g.playerName p
+        if canSeeObjectChoice g viewer p spec live then
+          let hint := s!"  {objectChoiceHint spec live.size}"
+          let lines := live.toList.map fun id => s!"  {objectChoiceCandidateLine g id}"
+          some <| String.intercalate "\n" (s!"{who}: {spec.prompt}" :: hint :: lines)
+        else
+          some s!"{who}: {spec.prompt} (hidden)"
+  | .resolutionChoice p (.orderObjects ids _ prompt onTop) =>
+    let live := ids.filter fun id => (g.findObject? id).isSome
+    if live.isEmpty then none
+    else
+      let who := g.playerName p
+      if canSeeOrderObjects g viewer p live then
+        let hint :=
+          if onTop then "  choose <id>... (last card on top)"
+          else "  choose <id>... (first card on bottom)"
+        let lines := live.toList.map fun id => s!"  {objectChoiceCandidateLine g id}"
+        some <| String.intercalate "\n" (s!"{who}: {prompt}" :: hint :: lines)
+      else
+        some s!"{who}: {prompt} (hidden)"
+  | _ => none
+
+/-- Snapshot and prompt section listing the numbered `mode <n>` choices when a
+resolving effect asks a player to choose a player (for example, choosing an
+opponent in multiplayer *Extrapolate the Impossible*). -/
+def playerChoiceBlock (g : Game) : Option String :=
+  match g.pending with
+  | .resolutionChoice p (.chooseOption (.player players _ prompt)) =>
+    if players.isEmpty then none
+    else
+      let who := g.playerName p
+      let lines :=
+        (List.finRange players.size).map fun i =>
+          s!"  mode {i.val + 1}  {g.playerName players[i.val]}"
+      some <| String.intercalate "\n" (s!"{who}: {prompt}" :: lines)
+  | _ => none
+
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
   let exiled := g.zoneObjects .exile
@@ -1529,9 +1745,17 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     match libraryPlacementBlock g with
     | some block => [block]
     | none => []
+  let objectChoice :=
+    match objectChoiceBlock g viewer with
+    | some block => [block]
+    | none => []
+  let playerChoice :=
+    match playerChoiceBlock g with
+    | some block => [block]
+    | none => []
   String.intercalate "\n\n"
     (header g viewer :: cost ++ assign ++ legend ++ triggerOrder ++ librarySearch ++
-      libraryPlacement ++
+      libraryPlacement ++ objectChoice ++ playerChoice ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws, library rearrangements, and face-down exile card names that `viewer`
