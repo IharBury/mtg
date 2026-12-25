@@ -3235,7 +3235,7 @@ theorem materializeMovedObject_battlefield_faceUp_chosenColors
   dsimp only
   rw [materialize_status_chosenColors_cp]
   have hb : (Zone.battlefield == Zone.battlefield) = true := rfl
-  simp only [hb, Bool.true_or, Bool.true_and, hface, Bool.not_false, ↓reduceIte]
+  simp only [Zone.toOwnerZone_battlefield, hb, Bool.true_or, Bool.true_and, hface, Bool.not_false, ↓reduceIte]
 
 /-- CR 105.5 / 708.2a: Entering the battlefield face down masks `chosenColors` to
 `ColorSet.empty`. -/
@@ -3249,7 +3249,7 @@ theorem materializeMovedObject_battlefield_faceDown_chosenColors
   dsimp only
   rw [materialize_status_chosenColors_cp]
   have hb : (Zone.battlefield == Zone.battlefield) = true := rfl
-  simp only [hb, Bool.true_or, Bool.true_and, hface, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  simp only [Zone.toOwnerZone_battlefield, hb, Bool.true_or, Bool.true_and, hface, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
 
 /-- CR 105.5 / 400.7: Moving an object to any non-battlefield zone resets
 `status.chosenColors` to `ColorSet.empty`. -/

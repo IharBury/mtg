@@ -2308,6 +2308,7 @@ produces a fresh hand object with `id = newId`, `zone = .hand owner`, `owner = a
 theorem materializeMovedObject_soulshift_hand (before after : EventObject) (owner : PlayerId)
     (evIdx? : Option Nat) (newId : ObjectId) (ts : Nat) (printed : CardDef)
     (existing? : Option GameObject)
+    (howner : after.owner = owner)
     (hcnts : after.counters = #[])
     (hpr : after.printed = none) :
     let fresh := materializeMovedObject before after (.hand owner) #[] evIdx? newId ts printed existing?
@@ -2330,7 +2331,7 @@ theorem materializeMovedObject_soulshift_hand (before after : EventObject) (owne
         after.counters
       else after.counters.merge #[]) = #[] := by
     simp [hcnts]
-  simp only [hmc, hpr, Array.isEmpty_empty, ↓reduceIte]
+  simp only [Zone.toOwnerZone_hand, howner, hmc, hpr, Array.isEmpty_empty, ↓reduceIte]
   simp
 
 private theorem mem_replaceObjectMoved_objects_ss (g : Game) (oldId : ObjectId) (fresh : GameObject) :
@@ -2367,6 +2368,7 @@ theorem applyZoneMovedEvent_soulshift_graveyard_to_hand (g : Game) (before after
     (hbid : before.id = some existing.id)
     (hfind : g.findObject? existing.id = some existing)
     (hzone : existing.zone = .graveyard owner)
+    (howner : after.owner = owner)
     (hcnts : after.counters = #[])
     (hpr : after.printed = none)
     (htok : after.token = false)
@@ -2392,15 +2394,14 @@ theorem applyZoneMovedEvent_soulshift_graveyard_to_hand (g : Game) (before after
   let fresh := materializeMovedObject before after (.hand owner) #[] evIdx? newId
     (g.timestamp + 1) (adjustTokenCardDef false existing.printed) (some existing)
   have hmat := materializeMovedObject_soulshift_hand before after owner evIdx?
-    newId (g.timestamp + 1) (adjustTokenCardDef false existing.printed) (some existing) hcnts hpr
+    newId (g.timestamp + 1) (adjustTokenCardDef false existing.printed) (some existing) howner hcnts hpr
   dsimp only
-  rw [hex]
+  rw [Zone.toOwnerZone_hand, howner, hex]
   dsimp only
   rw [hpr, htok]
-  have h2 : (Zone.hand owner == Zone.battlefield || Zone.hand owner == Zone.stack) = false := rfl
   have h3 : (Zone.graveyard owner == Zone.stack) = false := rfl
-  simp only [h2, h3, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  refine ⟨fresh, ?_, hmat.1, hmat.2.1, hmat.2.2.1, hmat.2.2.2.1,
+  simp only [h3, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨fresh, ?_, hmat.1, hmat.2.1, hmat.2.2.1.trans howner, hmat.2.2.2.1,
     hmat.2.2.2.2.2.1.trans hadj, hmat.2.2.2.2.2.2.1⟩
   rw [insertIntoZoneList_preserves_objects_ss]
   dsimp only

@@ -80,9 +80,77 @@ def isOwned : Zone → Bool
   | .library _ | .hand _ | .graveyard _ => true
   | _ => false
 
+/-- Enforce CR 400.3: if an object would go to any library, graveyard, or hand
+other than its owner's, redirect it to its owner's corresponding zone. Shared
+zones and `outside` are left unchanged. -/
+def toOwnerZone (z : Zone) (owner : PlayerId) : Zone :=
+  match z with
+  | .library _ => .library owner
+  | .hand _ => .hand owner
+  | .graveyard _ => .graveyard owner
+  | other => other
+
 def owner? : Zone → Option PlayerId
   | .library p | .hand p | .graveyard p | .outside p => some p
   | _ => none
+
+@[simp] theorem toOwnerZone_library (p owner : PlayerId) :
+    (Zone.library p).toOwnerZone owner = .library owner := rfl
+
+@[simp] theorem toOwnerZone_hand (p owner : PlayerId) :
+    (Zone.hand p).toOwnerZone owner = .hand owner := rfl
+
+@[simp] theorem toOwnerZone_graveyard (p owner : PlayerId) :
+    (Zone.graveyard p).toOwnerZone owner = .graveyard owner := rfl
+
+@[simp] theorem toOwnerZone_battlefield (owner : PlayerId) :
+    Zone.battlefield.toOwnerZone owner = .battlefield := rfl
+
+@[simp] theorem toOwnerZone_stack (owner : PlayerId) :
+    Zone.stack.toOwnerZone owner = .stack := rfl
+
+@[simp] theorem toOwnerZone_exile (owner : PlayerId) :
+    Zone.exile.toOwnerZone owner = .exile := rfl
+
+@[simp] theorem toOwnerZone_command (owner : PlayerId) :
+    Zone.command.toOwnerZone owner = .command := rfl
+
+@[simp] theorem toOwnerZone_ante (owner : PlayerId) :
+    Zone.ante.toOwnerZone owner = .ante := rfl
+
+@[simp] theorem toOwnerZone_outside (p owner : PlayerId) :
+    (Zone.outside p).toOwnerZone owner = .outside p := rfl
+
+theorem toOwnerZone_idem (z : Zone) (p q : PlayerId) :
+    (z.toOwnerZone p).toOwnerZone q = z.toOwnerZone q := by
+  cases z <;> rfl
+
+theorem toOwnerZone_eq_self_of_not_isOwned (z : Zone) (owner : PlayerId)
+    (h : z.isOwned = false) :
+    z.toOwnerZone owner = z := by
+  cases z <;> simp [isOwned] at h ⊢
+
+theorem toOwnerZone_eq_self_of_owner (z : Zone) (owner : PlayerId)
+    (h : z.owner? = some owner) :
+    z.toOwnerZone owner = z := by
+  cases z <;> simp [owner?] at h <;> subst h <;> rfl
+
+theorem toOwnerZone_isOwned (z : Zone) (owner : PlayerId) :
+    (z.toOwnerZone owner).isOwned = z.isOwned := by
+  cases z <;> rfl
+
+theorem toOwnerZone_isPublic (z : Zone) (owner : PlayerId) :
+    (z.toOwnerZone owner).isPublic = z.isPublic := by
+  cases z <;> rfl
+
+theorem toOwnerZone_isHidden (z : Zone) (owner : PlayerId) :
+    (z.toOwnerZone owner).isHidden = z.isHidden := by
+  cases z <;> rfl
+
+theorem toOwnerZone_owner_of_isOwned (z : Zone) (owner : PlayerId)
+    (h : z.isOwned = true) :
+    (z.toOwnerZone owner).owner? = some owner := by
+  cases z <;> simp [isOwned] at h <;> rfl
 
 def englishName : Zone → String
   | .library p => s!"{p}'s library"

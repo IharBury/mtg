@@ -658,7 +658,7 @@ def distinctSearchMoveStep (g : Game) (ctx : InterpCtx) (controller : PlayerId)
       | some o =>
         let name := g.name o
         g := g.logMsg s!"{g.playerName controller} reveals {name}"
-        let (g', _) := g.move id (.hand controller) none (cause := some cause)
+        let (g', _) := g.move id (.hand o.owner) none (cause := some cause)
         g := g'
         if g.sbaPaused then
           let rem := remainingIds.extract (i + 1) remainingIds.size
@@ -674,6 +674,8 @@ def distinctSearchMoveStep (g : Game) (ctx : InterpCtx) (controller : PlayerId)
 move batch has closed, opening a fresh batch for `.graveyard`/`.exile` (CR 608.2c / 616.1). -/
 def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement)
     (rest : Array ObjectId) (cause : EventCause) : Game :=
+  if !g.stillInGame p then g
+  else
   match restSpec with
   | .bottomRandom =>
     let liveRest := rest.filter fun id => (g.findObject? id).isSome

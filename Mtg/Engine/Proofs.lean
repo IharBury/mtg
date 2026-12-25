@@ -146,6 +146,7 @@ import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
 import Mtg.Engine.Proofs.RulesOutlawCore
 import Mtg.Engine.Proofs.RulesOutlaw
+import Mtg.Engine.Proofs.RulesOwnerZone
 import Mtg.Engine.Proofs.RulesParty
 import Mtg.Engine.Proofs.RulesPhasing
 import Mtg.Engine.Proofs.RulesPoisonousLayer6

@@ -571,7 +571,7 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
       else placedCount
     | none => placedCount
   if match dest with
-    | .library p | .hand p | .graveyard p | .outside p => !g.stillInGame p
+    | .outside p => !g.stillInGame p
     | _ => false then
     if !log.isEmpty && placedCount > 0 then g.logMsg log else g
   else
@@ -580,26 +580,37 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
     Id.run do
       let mut g := g
       let mut placed := placedCount
+      let mut extraPlaced : Array (PlayerId × Nat) := #[]
+      let mut anyPlaced : Bool := placedCount > 0
       for h : i in [0:ids.size] do
-        if !g.stillInGame p then
-          if !log.isEmpty && placed > 0 then
-            g := g.logMsg log
-          return g
         let id := ids[i]'h.upper
-        let libSize := ((g.findPlayer? p).map (fun pl => (pl.library.filter (· != id)).size)).getD 0
+        let effOwner := match g.findObject? id with | some o => o.owner | none => p
+        if !g.stillInGame effOwner then
+          continue
+        let effDest : Zone := .library effOwner
+        let ownerPlaced : Nat :=
+          if effOwner == p then placed
+          else (extraPlaced.find? (·.1 == effOwner)).map (·.2) |>.getD 0
+        let libSize := ((g.findPlayer? effOwner).map (fun pl => (pl.library.filter (· != id)).size)).getD 0
         let pos : LibraryPosition :=
-          if placed == 0 then .bottom
-          else .fromTop (libSize - Nat.min placed libSize)
-        let (g', _) := g.move id dest none (libraryPosition := some pos) (cause := cause)
+          if ownerPlaced == 0 then .bottom
+          else .fromTop (libSize - Nat.min ownerPlaced libSize)
+        let (g', _) := g.move id effDest none (libraryPosition := some pos) (cause := cause)
         g := g'
         if isPaused g then
           let rem := ids.extract (i + 1) ids.size
           g := g.chainWork
-            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, .library p))))
+            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, effDest))))
           return g
-        if (g.followMovedToZone? id (· == .library p)).isSome then
-          placed := placed + 1
-      if !log.isEmpty && (placed > 0 || (ids.isEmpty && prevMoved.isNone)) then
+        if (g.followMovedToZone? id (· == effDest)).isSome then
+          anyPlaced := true
+          if effOwner == p then
+            placed := placed + 1
+          else
+            match extraPlaced.findIdx? (·.1 == effOwner) with
+            | some idx => extraPlaced := extraPlaced.setIfInBounds idx (effOwner, ownerPlaced + 1)
+            | none => extraPlaced := extraPlaced.push (effOwner, 1)
+      if !log.isEmpty && (anyPlaced || (ids.isEmpty && prevMoved.isNone && g.stillInGame p)) then
         g := g.logMsg log
       return g
   | _ =>
@@ -607,21 +618,23 @@ def moveIdsInOrderLoop (g : Game) (ids : Array ObjectId) (dest : Zone)
       let mut g := g
       let mut placed := placedCount
       for h : i in [0:ids.size] do
-        if match dest with
-          | .hand p | .graveyard p | .outside p => !g.stillInGame p
-          | _ => false then
-          if !log.isEmpty && placed > 0 then
-            g := g.logMsg log
-          return g
         let id := ids[i]'h.upper
-        let (g', _) := g.move id dest none (cause := cause)
+        let effDest :=
+          match g.findObject? id with
+          | some o => dest.toOwnerZone o.owner
+          | none => dest
+        if match effDest with
+          | .library q | .hand q | .graveyard q | .outside q => !g.stillInGame q
+          | _ => false then
+          continue
+        let (g', _) := g.move id effDest none (cause := cause)
         g := g'
         if isPaused g then
           let rem := ids.extract (i + 1) ids.size
           g := g.chainWork
-            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, dest))))
+            (.finishPostStep (.moveIdsInOrderLoop rem dest log cause placed (some (id, effDest))))
           return g
-        if (g.followMovedToZone? id (· == dest)).isSome then
+        if (g.followMovedToZone? id (· == effDest)).isSome then
           placed := placed + 1
       if !log.isEmpty && (placed > 0 || (ids.isEmpty && prevMoved.isNone)) then
         g := g.logMsg log
@@ -717,9 +730,17 @@ def putIdsOnTop (g : Game) (p : PlayerId) (ids : Array ObjectId) : Game :=
 other pending choice, becomes `Pending.resolveRandom`. -/
 def requestOrderInto (g : Game) (ids : Array ObjectId) (dest : Zone)
     (log : String) (cause : Option EventCause := none) : Game :=
-  if match dest with
-    | .library p | .hand p | .graveyard p | .outside p => !g.stillInGame p
-    | _ => false then g
+  let noLivingDest : Bool :=
+    match dest with
+    | .outside p => !g.stillInGame p
+    | .library p | .hand p | .graveyard p =>
+      if ids.isEmpty then !g.stillInGame p
+      else !ids.any fun id =>
+        match g.findObject? id with
+        | some o => g.stillInGame o.owner
+        | none => false
+    | _ => false
+  if noLivingDest then g
   else
   let (g, cause) : Game × Option EventCause :=
     match cause with

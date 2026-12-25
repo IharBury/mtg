@@ -1887,7 +1887,7 @@ theorem applyZoneCreatedEvent_jobSelectHero (g : Game) (eo : EventObject) (p : P
   have hcard : adjustTokenCardDef true eo.toCardDef = jobSelectHeroPrinted := by
     simp [EventObject.toCardDef, hprinted, adjustTokenCardDef, jobSelectHeroPrinted]
   simp only [hzone, howner, hctrl, hdefCtrl, htok, htapped, hphased, hfd, hatk, hcnts,
-    Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_js]
+    Zone.toOwnerZone_battlefield, Array.isEmpty_empty, ↓reduceIte, insertIntoZoneList_battlefield_js]
   exact ⟨_, mem_putObject_objects_js g _, rfl, rfl, rfl, rfl, rfl, hcard, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 603.3a / CR 702.182a: Putting a Job select triggered ability onto the stack via
