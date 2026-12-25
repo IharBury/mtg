@@ -1,5 +1,6 @@
 import Mtg.Engine.Card.CostManaPrint
 import Mtg.Engine.Deck
+import Mtg.Engine.Game.Continuations
 import Mtg.Engine.Game.Interpreter.Permanent
 import Mtg.Engine.Game.Interpreter.ContStep
 import Mtg.Engine.Game.TriggerMatch.Tasks
@@ -34,11 +35,20 @@ CR 702.16c, CR 702.26b, CR 712.8a, CR 800.4a, and CR 903.4 interactions):
     exclusion in `auraSwapUnattachedObjHosts`
   - Exact biconditionals for object-attached (CR 701.12e), player-attached (CR 701.12e), and
     unattached (CR 303.4f–g) sources, plus exact `auraSwapCandidates` membership characterization.
-- **CR 702.65b no-effect atomicity & resolution dispatch (`Game.executeAuraSwap`,
-  `Game.beginAuraSwapAttachStep`, `Game.execPermanent`, `Game.deliverObjectsChoice`,
-  `Game.deliverModeChoice`)**:
+- **CR 702.65b no-effect atomicity, pause-safe completion, & resolution dispatch
+  (`Game.auraSwapIncomingRedirected`, `Game.executeAuraSwap`, `Game.finishAuraSwap`,
+  `Game.finishAuraSwapOutgoing`, `Game.beginAuraSwapAttachStep`, `Game.stepWorkStepWith`,
+  `Game.deliverObjectsChoice`, `Game.deliverModeChoice`)**:
   - Missing source, missing hand card, illegal hand card, mismatched attachment vs. attached `src`
-    (CR 701.12e), and illegal host attachment all return `(g, false)` leaving `g` completely unchanged
+    (CR 701.12e), illegal host attachment, and incoming zone-change redirection (e.g.
+    `StaticReplacementSpec.exileIfNotCast`) all return `(g, some false)` leaving `g` completely
+    unchanged
+  - `finishAuraSwap` checks `followMovedToZone? handCardId (· == .battlefield)` after interactive
+    ETB pauses, skipping the outgoing return and delivering `{ succeeded := false }` whenever the
+    incoming Aura did not enter the battlefield (or `srcId` is no longer on the battlefield), and
+    returning `srcId` to `ctrl`'s hand (chaining `WorkStep.finishAuraSwapOutgoing` on outgoing
+    replacement pause) when both halves can complete
+  - Trampoline dispatch theorems for `WorkStep.finishAuraSwap` and `WorkStep.finishAuraSwapOutgoing`
   - `beginAuraSwapAttachStep` delegates attached object/player sources directly to `executeAuraSwap`
     and leaves `g` unchanged on illegal picks
   - Exact continuation delivery for `.auraSwapPick`, `.auraSwapAttachObj`, and `.auraSwapAttachAny`.
@@ -346,36 +356,54 @@ theorem auraSwapCandidates_mem_iff (g : Game) (ctrl : PlayerId) (src : GameObjec
       · intro ⟨hmem, hc, hf, hleg⟩
         exact ⟨hmem, by simp [hf, hleg]⟩
 
-/-! ### 4. CR 702.65b Atomicity, No-Effect Guards, & Continuation Delivery -/
+/-! ### 4. CR 702.65b Atomicity, No-Effect Guards, Pause-Safe Completion, & Continuation Delivery -/
 
-/-- CR 702.65b: If `srcId` no longer exists, `executeAuraSwap` is a strict no-op returning `(g, false)`. -/
+/-- CR 702.65b: If `replaceZoneMove` unconditionally redirects `handCard` away from `.battlefield`
+(e.g. via `StaticReplacementSpec.exileIfNotCast`), `auraSwapIncomingRedirected` returns `true`. -/
+theorem auraSwapIncomingRedirected_of_dest_ne (g : Game) (ctrl : PlayerId)
+    (handCard : GameObject) (cause : EventCause)
+    (hdest : (g.replaceZoneMove handCard (g.snapshot handCard) .battlefield
+      (verb := some .put) (actor := some ctrl)
+      (preBattlefield := some g.battlefield) (cause := some cause)).dest ≠ .battlefield) :
+    g.auraSwapIncomingRedirected ctrl handCard cause = true := by
+  unfold auraSwapIncomingRedirected
+  have hne : ((g.replaceZoneMove handCard (g.snapshot handCard) .battlefield
+      (verb := some .put) (actor := some ctrl)
+      (preBattlefield := some g.battlefield) (cause := some cause)).dest != .battlefield) = true := by
+    simp [bne_iff_ne, hdest]
+  simp [hne]
+
+/-- CR 702.65b: If `srcId` no longer exists, `executeAuraSwap` is a strict no-op returning
+`(g, some false)`. -/
 theorem executeAuraSwap_missing_src_noop (g : Game) (ctrl : PlayerId) (srcId handCardId : ObjectId)
     (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId) (cause : EventCause)
     (hmiss : g.findObject? srcId = none) :
-    g.executeAuraSwap ctrl srcId handCardId attachObj? attachPlayer? cause = (g, false) := by
+    g.executeAuraSwap ctrl srcId handCardId attachObj? attachPlayer? cause = (g, some false) := by
   simp [executeAuraSwap, hmiss]
 
-/-- CR 702.65b: If `handCardId` no longer exists, `executeAuraSwap` is a strict no-op returning `(g, false)`. -/
+/-- CR 702.65b: If `handCardId` no longer exists, `executeAuraSwap` is a strict no-op returning
+`(g, some false)`. -/
 theorem executeAuraSwap_missing_hand_noop (g : Game) (ctrl : PlayerId) (srcId handCardId : ObjectId)
     (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId) (cause : EventCause)
     (hmiss : g.findObject? handCardId = none) :
-    g.executeAuraSwap ctrl srcId handCardId attachObj? attachPlayer? cause = (g, false) := by
+    g.executeAuraSwap ctrl srcId handCardId attachObj? attachPlayer? cause = (g, some false) := by
   unfold executeAuraSwap
   cases g.findObject? srcId <;> simp [hmiss]
 
 /-- CR 702.65b: If `handCard` is not legal for Aura swap with `src`, `executeAuraSwap` leaves `g`
-unchanged and returns `(g, false)`. -/
+unchanged and returns `(g, some false)`. -/
 theorem executeAuraSwap_illegal_noop (g : Game) (ctrl : PlayerId)
     (src handCard : GameObject) (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId)
     (cause : EventCause)
     (hfSrc : g.findObject? src.id = some src)
     (hfHand : g.findObject? handCard.id = some handCard)
     (hill : g.auraSwapHandCardLegal ctrl src handCard = false) :
-    g.executeAuraSwap ctrl src.id handCard.id attachObj? attachPlayer? cause = (g, false) := by
+    g.executeAuraSwap ctrl src.id handCard.id attachObj? attachPlayer? cause = (g, some false) := by
   simp [executeAuraSwap, hfSrc, hfHand, hill]
 
 /-- CR 701.12e / CR 702.65b: If `src` is attached to `hostId` and `executeAuraSwap` is given a
-different object host (`attachObj? ≠ some hostId`), `executeAuraSwap` refuses and returns `(g, false)`. -/
+different object host (`attachObj? ≠ some hostId`), `executeAuraSwap` refuses and returns
+`(g, some false)`. -/
 theorem executeAuraSwap_attachedObj_mismatch_noop (g : Game) (ctrl : PlayerId)
     (src handCard : GameObject) (hostId : ObjectId)
     (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId) (cause : EventCause)
@@ -383,7 +411,7 @@ theorem executeAuraSwap_attachedObj_mismatch_noop (g : Game) (ctrl : PlayerId)
     (hfHand : g.findObject? handCard.id = some handCard)
     (hatt : src.attachedTo = some hostId)
     (hmis : attachObj? ≠ some hostId) :
-    g.executeAuraSwap ctrl src.id handCard.id attachObj? attachPlayer? cause = (g, false) := by
+    g.executeAuraSwap ctrl src.id handCard.id attachObj? attachPlayer? cause = (g, some false) := by
   unfold executeAuraSwap
   rw [hfSrc, hfHand]
   cases hleg : g.auraSwapHandCardLegal ctrl src handCard with
@@ -396,7 +424,8 @@ theorem executeAuraSwap_attachedObj_mismatch_noop (g : Game) (ctrl : PlayerId)
     simp [hleg, hatt, hbeq]
 
 /-- CR 303.4i / CR 702.65b: If the specified attachment is illegal for `probe` (including both
-`attachObj? = none` and `attachPlayer? = none`), `executeAuraSwap` returns `(g, false)` unchanged. -/
+`attachObj? = none` and `attachPlayer? = none`), `executeAuraSwap` returns `(g, some false)`
+unchanged. -/
 theorem executeAuraSwap_illegal_attachment_noop (g : Game) (ctrl : PlayerId)
     (src handCard : GameObject) (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId)
     (cause : EventCause)
@@ -404,10 +433,91 @@ theorem executeAuraSwap_illegal_attachment_noop (g : Game) (ctrl : PlayerId)
     (hfHand : g.findObject? handCard.id = some handCard)
     (hill : g.auraSwapProbeLegalAttachment src.id (g.auraSwapProbe ctrl src handCard)
       attachObj? attachPlayer? = false) :
-    g.executeAuraSwap ctrl src.id handCard.id attachObj? attachPlayer? cause = (g, false) := by
+    g.executeAuraSwap ctrl src.id handCard.id attachObj? attachPlayer? cause = (g, some false) := by
   unfold executeAuraSwap
   rw [hfSrc, hfHand]
   cases hleg : g.auraSwapHandCardLegal ctrl src handCard <;> simp [hill]
+
+/-- CR 702.65b / CR 701.12a: If a zone-change replacement unconditionally redirects the incoming
+Aura away from `.battlefield` (e.g. `exileIfNotCast`), `executeAuraSwap` leaves `g` completely
+unchanged (both cards stay in their original zones) and returns `(g, some false)`. -/
+theorem executeAuraSwap_redirected_noop (g : Game) (ctrl : PlayerId)
+    (src handCard : GameObject) (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId)
+    (cause : EventCause)
+    (hfSrc : g.findObject? src.id = some src)
+    (hfHand : g.findObject? handCard.id = some handCard)
+    (hred : g.auraSwapIncomingRedirected ctrl handCard cause = true) :
+    g.executeAuraSwap ctrl src.id handCard.id attachObj? attachPlayer? cause = (g, some false) := by
+  unfold executeAuraSwap
+  rw [hfSrc, hfHand]
+  cases hleg : g.auraSwapHandCardLegal ctrl src handCard <;> simp [hred]
+
+/-- CR 702.65b / CR 701.12a: When a paused incoming Aura swap fails to land `handCardId` on the
+battlefield (`followMovedToZone? = none`), `finishAuraSwap` skips returning `srcId` to hand and
+delivers `{ succeeded := false }`. -/
+theorem finishAuraSwap_notEntered_skips_outgoing (g : Game) (ctrl : PlayerId)
+    (srcId handCardId : ObjectId) (srcName handName : String) (cause : EventCause)
+    (hmiss : g.followMovedToZone? handCardId (· == .battlefield) = none) :
+    g.finishAuraSwap ctrl srcId handCardId srcName handName cause =
+      (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g := by
+  simp [finishAuraSwap, hmiss]
+
+/-- CR 702.65b / CR 701.12a: If `srcId` no longer exists when `finishAuraSwap` resumes, it skips
+moving `srcId` and delivers `{ succeeded := false }`. -/
+theorem finishAuraSwap_missing_src_skips_outgoing (g : Game) (ctrl : PlayerId)
+    (srcId handCardId : ObjectId) (srcName handName : String) (cause : EventCause)
+    (hmiss : g.findObject? srcId = none) :
+    g.finishAuraSwap ctrl srcId handCardId srcName handName cause =
+      (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g := by
+  unfold finishAuraSwap
+  cases g.followMovedToZone? handCardId (· == .battlefield) <;> simp [hmiss]
+
+/-- CR 702.65b / CR 701.12a: If `src` is no longer phased-in on the battlefield when
+`finishAuraSwap` resumes, it skips returning `src` and delivers `{ succeeded := false }`. -/
+theorem finishAuraSwap_offBattlefield_src_skips_outgoing (g : Game) (ctrl : PlayerId)
+    (src : GameObject) (handCardId : ObjectId) (srcName handName : String) (cause : EventCause)
+    (hfSrc : g.findObject? src.id = some src)
+    (hoff : src.isOnBattlefield = false) :
+    g.finishAuraSwap ctrl src.id handCardId srcName handName cause =
+      (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g := by
+  unfold finishAuraSwap
+  cases g.followMovedToZone? handCardId (· == .battlefield) <;> simp [hfSrc, hoff]
+
+/-- CR 702.65a / CR 616.1: When `handCardId` entered the battlefield (`followMovedToZone? = some _`)
+and `src` is still phased-in on the battlefield, `finishAuraSwap` returns `src` to `ctrl`'s hand
+(chaining `WorkStep.finishAuraSwapOutgoing` on outgoing replacement pause, or completing logging
+and `{ succeeded := true }` delivery synchronously). -/
+theorem finishAuraSwap_entered_returns_src (g : Game) (ctrl : PlayerId)
+    (src entered : GameObject) (handCardId : ObjectId) (srcName handName : String)
+    (cause : EventCause)
+    (hent : g.followMovedToZone? handCardId (· == .battlefield) = some entered)
+    (hfSrc : g.findObject? src.id = some src)
+    (hon : src.isOnBattlefield = true) :
+    g.finishAuraSwap ctrl src.id handCardId srcName handName cause =
+      let (g1, _) := g.move src.id (.hand ctrl) none
+        (verb := some .returnToHand) (actor := some ctrl) (cause := some cause)
+      if g1.sbaPaused then
+        g1.chainWork (.finishAuraSwapOutgoing ctrl srcName handName)
+      else
+        g1.finishAuraSwapOutgoing ctrl srcName handName := by
+  simp [finishAuraSwap, hent, hfSrc, hon]
+
+/-- CR 702.65a–b: Trampoline dispatch for `WorkStep.finishAuraSwap` delegates directly to
+`Game.finishAuraSwap`. -/
+theorem stepWorkStepWith_finishAuraSwap_as (g : Game) (drain : TrampolineDrain)
+    (ctrl : PlayerId) (srcId handCardId : ObjectId) (srcName handName : String)
+    (cause : EventCause) :
+    g.stepWorkStepWith drain (.finishAuraSwap ctrl srcId handCardId srcName handName cause) =
+      g.finishAuraSwap ctrl srcId handCardId srcName handName cause :=
+  g.stepWorkStepWith_finishAuraSwap drain ctrl srcId handCardId srcName handName cause
+
+/-- CR 702.65a: Trampoline dispatch for `WorkStep.finishAuraSwapOutgoing` delegates directly to
+`Game.finishAuraSwapOutgoing`. -/
+theorem stepWorkStepWith_finishAuraSwapOutgoing_as (g : Game) (drain : TrampolineDrain)
+    (ctrl : PlayerId) (srcName handName : String) :
+    g.stepWorkStepWith drain (.finishAuraSwapOutgoing ctrl srcName handName) =
+      g.finishAuraSwapOutgoing ctrl srcName handName :=
+  g.stepWorkStepWith_finishAuraSwapOutgoing drain ctrl srcName handName
 
 /-- CR 702.65b: `beginAuraSwapAttachStep` is a strict no-op returning `(g, #[], some false)` when
 `handCard` fails `auraSwapHandCardLegal`. -/
@@ -428,8 +538,8 @@ theorem beginAuraSwapAttachStep_attachedObj_eq (g : Game) (ctrl : PlayerId)
     (hfHand : g.findObject? handCard.id = some handCard)
     (hleg : g.auraSwapHandCardLegal ctrl src handCard = true)
     (hatt : src.attachedTo = some hostId) :
-    let (g1, ok) := g.executeAuraSwap ctrl src.id handCard.id (some hostId) none cause
-    g.beginAuraSwapAttachStep ctrl src.id handCard.id cause = (g1, #[], some ok) := by
+    let (g1, doneOk?) := g.executeAuraSwap ctrl src.id handCard.id (some hostId) none cause
+    g.beginAuraSwapAttachStep ctrl src.id handCard.id cause = (g1, #[], doneOk?) := by
   simp [beginAuraSwapAttachStep, hfSrc, hfHand, hleg, hatt]
 
 /-- CR 702.65a / CR 701.12e: When `src` is attached to player `hostP` and `handCard` is legal,
@@ -441,8 +551,8 @@ theorem beginAuraSwapAttachStep_attachedPlayer_eq (g : Game) (ctrl : PlayerId)
     (hfHand : g.findObject? handCard.id = some handCard)
     (hleg : g.auraSwapHandCardLegal ctrl src handCard = true)
     (hnoObj : src.attachedTo = none) (hattP : src.attachedToPlayer = some hostP) :
-    let (g1, ok) := g.executeAuraSwap ctrl src.id handCard.id none (some hostP) cause
-    g.beginAuraSwapAttachStep ctrl src.id handCard.id cause = (g1, #[], some ok) := by
+    let (g1, doneOk?) := g.executeAuraSwap ctrl src.id handCard.id none (some hostP) cause
+    g.beginAuraSwapAttachStep ctrl src.id handCard.id cause = (g1, #[], doneOk?) := by
   simp [beginAuraSwapAttachStep, hfSrc, hfHand, hleg, hnoObj, hattP]
 
 /-- Delivering chosen object IDs to a suspended `.onObjectsChoice (.auraSwapPick srcId cause)`

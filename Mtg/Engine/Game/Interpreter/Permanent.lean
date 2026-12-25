@@ -1591,16 +1591,68 @@ def auraSwapCandidates (g : Game) (ctrl : PlayerId) (src : GameObject) : Array O
     handIds.filter fun hid =>
       (g.findObject? hid).any (g.auraSwapHandCardLegal ctrl src ·)
 
+/-- True when zone-change replacement effects (such as `StaticReplacementSpec.exileIfNotCast`)
+unconditionally redirect `handCard` away from `.battlefield` (including when all competing
+CR 616.1 zone-move replacement choices redirect it away from `.battlefield`), preventing the
+incoming half of CR 702.65a–b Aura swap from completing. -/
+def auraSwapIncomingRedirected (g : Game) (ctrl : PlayerId) (handCard : GameObject)
+    (cause : EventCause) : Bool :=
+  let preBf := g.battlefield
+  let snap := g.snapshot handCard
+  let rep := g.replaceZoneMove handCard snap .battlefield
+    (verb := some .put) (actor := some ctrl)
+    (preBattlefield := some preBf) (cause := some cause)
+  if rep.dest != .battlefield then true
+  else
+    match rep.choice? with
+    | some (_, choices) =>
+      !choices.isEmpty && choices.all fun rid =>
+        let g' := { g with replacementOrder := g.replacementOrder.push rid }
+        let rep' := g'.replaceZoneMove handCard snap .battlefield
+          (verb := some .put) (actor := some ctrl)
+          (preBattlefield := some preBf) (cause := some cause)
+        rep'.dest != .battlefield
+    | none => false
+
+/-- Complete logging and interpreter `StepOutcome` delivery after a paused outgoing
+CR 702.65a Aura swap leave-battlefield replacement completes. -/
+def finishAuraSwapOutgoing (g : Game) (ctrl : PlayerId) (srcName handName : String) : Game :=
+  let g1 := g.logMsg s!"{g.playerName ctrl} exchanges {srcName} with {handName}"
+  (g1.deliverStepOutcomeToInterp? { succeeded := true }).getD g1
+
+/-- Complete the outgoing half of a CR 702.65a–b Aura swap after a CR 616.1 interactive ETB
+replacement pause on the incoming Aura finishes: returns `srcId` to `ctrl`'s hand and delivers
+`{ succeeded := true }` only when `handCardId` actually entered the battlefield
+(`followMovedToZone?`), otherwise skipping the outgoing return and delivering
+`{ succeeded := false }` (CR 702.65b / 701.12a). -/
+def finishAuraSwap (g : Game) (ctrl : PlayerId) (srcId handCardId : ObjectId)
+    (srcName handName : String) (cause : EventCause) : Game :=
+  if (g.followMovedToZone? handCardId (· == .battlefield)).isSome then
+    if (g.findObject? srcId).any (·.isOnBattlefield) then
+      let (g1, _) := g.move srcId (.hand ctrl) none
+        (verb := some .returnToHand) (actor := some ctrl) (cause := some cause)
+      if g1.sbaPaused then
+        g1.chainWork (.finishAuraSwapOutgoing ctrl srcName handName)
+      else
+        g1.finishAuraSwapOutgoing ctrl srcName handName
+    else
+      (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g
+  else
+    (g.deliverStepOutcomeToInterp? { succeeded := false }).getD g
+
 /-- Execute the simultaneous CR 702.65a–b / CR 701.12a,e exchange of `srcId` on the battlefield
 with `handCardId` in `ctrl`'s hand attached to `(attachObj?, attachPlayer?)` inside a single
-`withBatchCoreReturn` batch. Returns `(g, false)` with no state change when either half of the
-exchange cannot be completed (CR 702.65b). -/
+`withBatchReturn` batch. Returns `(g, some false)` with no state change when either half of the
+exchange cannot be completed (CR 702.65b), `(g', some true)` when both halves complete
+synchronously, or `(g', none)` when paused on a CR 616.1 replacement choice (with
+`WorkStep.finishAuraSwap` / `WorkStep.finishAuraSwapOutgoing` completing the exchange and
+delivering the final `StepOutcome` upon resumption). -/
 def executeAuraSwap (g : Game) (ctrl : PlayerId) (srcId handCardId : ObjectId)
     (attachObj? : Option ObjectId) (attachPlayer? : Option PlayerId)
-    (cause : EventCause) : Game × Bool :=
+    (cause : EventCause) : Game × Option Bool :=
   match g.findObject? srcId, g.findObject? handCardId with
   | some src, some handCard =>
-    if !g.auraSwapHandCardLegal ctrl src handCard then (g, false)
+    if !g.auraSwapHandCardLegal ctrl src handCard then (g, some false)
     else
       let attachmentMatchesSrc : Bool :=
         match src.attachedTo, src.attachedToPlayer with
@@ -1608,32 +1660,38 @@ def executeAuraSwap (g : Game) (ctrl : PlayerId) (srcId handCardId : ObjectId)
         | none, some hostP => attachObj?.isNone && attachPlayer? == some hostP
         | none, none => true
       let probe := g.auraSwapProbe ctrl src handCard
-      if !attachmentMatchesSrc || !g.auraSwapProbeLegalAttachment src.id probe attachObj? attachPlayer? then
-        (g, false)
+      if !attachmentMatchesSrc || !g.auraSwapProbeLegalAttachment src.id probe attachObj? attachPlayer? ||
+          g.auraSwapIncomingRedirected ctrl handCard cause then
+        (g, some false)
       else
         let srcName := g.name src
         let handName := g.name handCard
-        g.withBatchCoreReturn (some cause) fun g =>
-          let preBf := g.battlefield
-          let (g1, _) := g.move handCardId .battlefield (some ctrl)
+        let (gTry, res) := g.withBatchReturn (some cause) fun gBatch =>
+          let preBf := gBatch.battlefield
+          let (g1, _) := gBatch.move handCardId .battlefield (some ctrl)
             (verb := some .put) (actor := some ctrl)
             (preBattlefield := some preBf)
             (attachedTo := attachObj?) (attachedToPlayer := attachPlayer?)
             (cause := some cause)
           if g1.sbaPaused then
             let g2 := g1.chainWork
-              (.move srcId (.hand ctrl) none (some .returnToHand) (some ctrl) none false
-                false none false false false #[] none 0 true none none none none true none #[]
-                (some cause))
-            (g2, true)
-          else
-            let handStayed := (g1.findObject? handCardId).any (·.zone == Zone.hand ctrl)
-            if handStayed then (g1, false)
+              (.finishAuraSwap ctrl srcId handCardId srcName handName cause)
+            (g2, none)
+          else if (g1.followMovedToZone? handCardId (· == .battlefield)).isSome then
+            let (g2, _) := g1.move srcId (.hand ctrl) none
+              (verb := some .returnToHand) (actor := some ctrl) (cause := some cause)
+            if g2.sbaPaused then
+              let g3 := g2.chainWork
+                (.finishAuraSwapOutgoing ctrl srcName handName)
+              (g3, none)
             else
-              let (g2, _) := g1.move srcId (.hand ctrl) none
-                (verb := some .returnToHand) (actor := some ctrl) (cause := some cause)
-              (g2.logMsg s!"{g2.playerName ctrl} exchanges {srcName} with {handName}", true)
-  | _, _ => (g, false)
+              (g2.logMsg s!"{g2.playerName ctrl} exchanges {srcName} with {handName}", some true)
+          else
+            (gBatch, some false)
+        match res with
+        | some false => (g, some false)
+        | other => (gTry, other)
+  | _, _ => (g, some false)
 
 /-- Complete a chosen CR 702.65a Aura swap pick (`handCardId` for `srcId`): execute immediately
 when `src` is attached (CR 701.12e) or has a unique legal host under CR 303.4f, or prompt `ctrl`
@@ -1646,11 +1704,11 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
     else
       match src.attachedTo, src.attachedToPlayer with
       | some hostId, _ =>
-        let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId (some hostId) none cause
-        (g1, #[], some ok)
+        let (g1, doneOk?) := g.executeAuraSwap ctrl srcId handCardId (some hostId) none cause
+        (g1, #[], doneOk?)
       | none, some hostP =>
-        let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId none (some hostP) cause
-        (g1, #[], some ok)
+        let (g1, doneOk?) := g.executeAuraSwap ctrl srcId handCardId none (some hostP) cause
+        (g1, #[], doneOk?)
       | none, none =>
         let probe := g.auraSwapProbe ctrl src handCard
         let objHosts := g.auraSwapUnattachedObjHosts src.id probe
@@ -1660,14 +1718,14 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
         | 1, 0 =>
           match objHosts[0]? with
           | some h =>
-            let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId (some h.id) none cause
-            (g1, #[], some ok)
+            let (g1, doneOk?) := g.executeAuraSwap ctrl srcId handCardId (some h.id) none cause
+            (g1, #[], doneOk?)
           | none => (g, #[], some false)
         | 0, 1 =>
           match plHosts[0]? with
           | some hp =>
-            let (g1, ok) := g.executeAuraSwap ctrl srcId handCardId none (some hp) cause
-            (g1, #[], some ok)
+            let (g1, doneOk?) := g.executeAuraSwap ctrl srcId handCardId none (some hp) cause
+            (g1, #[], doneOk?)
           | none => (g, #[], some false)
         | _, 0 =>
           let hostIds := objHosts.map (·.id)

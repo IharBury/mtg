@@ -650,9 +650,13 @@ namespace Game
       let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
       g := g1; stack := st'
     | some hostId =>
-      let (g1, ok) := g.executeAuraSwap ctx.controller srcId handCardId (some hostId) none cause
-      let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
-      g := g2; stack := st'
+      let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId (some hostId) none cause
+      match doneOk? with
+      | some ok =>
+        let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+        g := g2; stack := st'
+      | none =>
+        g := g1
   | _ => pure ()
   return (g, { ctx, queue, pc, stack })
 
@@ -3476,9 +3480,13 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
       (g1, { ctx, queue, pc, stack := st' })
     | some hostP =>
-      let (g1, ok) := g.executeAuraSwap ctx.controller srcId handCardId none (some hostP) cause
-      let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
-      (g2, { ctx, queue, pc, stack := st' })
+      let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId none (some hostP) cause
+      match doneOk? with
+      | some ok =>
+        let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+        (g2, { ctx, queue, pc, stack := st' })
+      | none =>
+        (g1, { ctx, queue, pc, stack })
   | .auraSwapAttachAny srcId handCardId objHosts plHosts cause chosenIdx? =>
     match chosenIdx? with
     | none =>
@@ -3486,15 +3494,23 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       (g1, { ctx, queue, pc, stack := st' })
     | some idx =>
       if hObj : idx < objHosts.size then
-        let (g1, ok) := g.executeAuraSwap ctx.controller srcId handCardId (some objHosts[idx]) none cause
-        let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
-        (g2, { ctx, queue, pc, stack := st' })
+        let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId (some objHosts[idx]) none cause
+        match doneOk? with
+        | some ok =>
+          let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+          (g2, { ctx, queue, pc, stack := st' })
+        | none =>
+          (g1, { ctx, queue, pc, stack })
       else
         let pIdx := idx - objHosts.size
         if hPl : pIdx < plHosts.size then
-          let (g1, ok) := g.executeAuraSwap ctx.controller srcId handCardId none (some plHosts[pIdx]) cause
-          let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
-          (g2, { ctx, queue, pc, stack := st' })
+          let (g1, doneOk?) := g.executeAuraSwap ctx.controller srcId handCardId none (some plHosts[pIdx]) cause
+          match doneOk? with
+          | some ok =>
+            let (g2, st') := deliverStepOutcomeOverride g1 stack { succeeded := ok }
+            (g2, { ctx, queue, pc, stack := st' })
+          | none =>
+            (g1, { ctx, queue, pc, stack })
         else
           let (g1, st') := deliverStepOutcomeOverride g stack { objects := #[], movedCount := 0, succeeded := false }
           (g1, { ctx, queue, pc, stack := st' })

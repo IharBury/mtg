@@ -286,6 +286,53 @@ private def chooseColorProtAura : CardDef :=
     "Enchanted creature has protection from the chosen color. This effect doesn't remove this Aura."
   ]
 
+private def enchantmentContainment : CardDef :=
+  fromOracle [
+    "Enchantment Containment Test",
+    "{1}{W}",
+    "Creature — Human Cleric",
+    "2/2",
+    "If a nontoken enchantment would enter and it wasn't cast, exile it instead."
+  ]
+
+private def landOnlyAura : CardDef :=
+  fromOracle [
+    "Wild Land Aura Test",
+    "{G}",
+    "Enchantment — Aura",
+    "Enchant land",
+    "Enchanted land has \"{T}: Add {G}.\""
+  ]
+
+private def cloneAura : CardDef :=
+  fromOracle [
+    "Mirage Aura Test",
+    "{2}{U}",
+    "Enchantment — Aura",
+    "Enchant creature",
+    "You may have this enchantment enter as a copy of any enchantment on the battlefield.",
+    "Enchanted creature gets +1/+1."
+  ]
+
+private def basicForest : CardDef :=
+  fromOracle [
+    "Forest Test",
+    "Basic Land — Forest"
+  ]
+
+private def boundSwapWings : CardDef :=
+  { arcanumWings with
+    name := "Bound Swap Wings Test"
+    keywords := #[]
+    activatedAbilities := #[{
+      cost := CostSpec.ofMana { symbols := #[.generic 2, .colored .blue] }
+      effect := {
+        body := .bind ⟨0⟩ (.permanent (.swapAuraWithHand .this))
+          (.ifCond (.stepSucceeded ⟨0⟩) (.life (.gain .you (.const 7))) .noop)
+      }
+      tag? := some .auraSwap
+    }] }
+
 private def bestowCreature : CardDef :=
   fromOracle [
     "Bestow Eidolon Test",
@@ -829,6 +876,114 @@ private def fleetingSwapAura : CardDef :=
   asInExile gDone "Fleeting Swap Wings Test" &&
   !asInHand gDone ⟨0⟩ "Fleeting Swap Wings Test" &&
   (asOnBattlefield gDone "Colossus Mantle Test").any (·.attachedTo == some bearId)
+
+#guard
+  -- CR 702.65b / CR 701.12a: Incoming non-cast exile replacement (`exileIfNotCast`) prevents
+  -- the incoming Aura from entering the battlefield -> the ability has no effect and BOTH cards
+  -- stay in their original zones (nothing exiled, `replayEvents` deterministic), both with one
+  -- exiler and with two competing exilers.
+  let g0 := asAddBlueMana (addPermanent (addPermanent asMain grizzlyBear ⟨0⟩ ⟨0⟩) enchantmentContainment ⟨1⟩ ⟨1⟩) ⟨0⟩ 4
+  let bearId := (asOnBattlefield g0 "Grizzly Bear Test").get!.id
+  let (g1, wingsId) := asAttachPermanent g0 arcanumWings ⟨0⟩ ⟨0⟩ bearId
+  let g2 := addToHand g1 colossusAura ⟨0⟩
+  let colId := (handCardNamed g2 ⟨0⟩ "Colossus Mantle Test").id
+  let gDone := asPassAll (mustApply (asActivate g2 ⟨0⟩ (g2.object! wingsId)) ⟨0⟩ (.choosePermanents #[colId]))
+  let gRep := Game.replayEvents gDone.events
+  let replayOk :=
+    (asOnBattlefield gRep "Arcanum Wings").any (·.attachedTo == some bearId) &&
+    asInHand gRep ⟨0⟩ "Colossus Mantle Test" &&
+    !asInExile gRep "Colossus Mantle Test"
+  let singleOk :=
+    gDone.pending == .none &&
+    (asOnBattlefield gDone "Arcanum Wings").any (·.attachedTo == some bearId) &&
+    asInHand gDone ⟨0⟩ "Colossus Mantle Test" &&
+    !asInHand gDone ⟨0⟩ "Arcanum Wings" &&
+    !asInExile gDone "Colossus Mantle Test" &&
+    !asInExile gDone "Arcanum Wings" &&
+    replayOk
+  -- Two competing `exileIfNotCast` permanents: still no prompt and both cards remain unmoved.
+  let gTwo := addPermanent g2 enchantmentContainment ⟨1⟩ ⟨1⟩
+  let gTwoDone := asPassAll (mustApply (asActivate gTwo ⟨0⟩ (gTwo.object! wingsId)) ⟨0⟩ (.choosePermanents #[colId]))
+  let twoOk :=
+    gTwoDone.pending == .none &&
+    (asOnBattlefield gTwoDone "Arcanum Wings").any (·.attachedTo == some bearId) &&
+    asInHand gTwoDone ⟨0⟩ "Colossus Mantle Test" &&
+    !asInExile gTwoDone "Colossus Mantle Test"
+  -- Bound `"If you do"` step reports `succeeded := false` when `exileIfNotCast` blocks the swap.
+  let gb0 := asAddBlueMana (addPermanent (addPermanent asMain grizzlyBear ⟨0⟩ ⟨0⟩) enchantmentContainment ⟨1⟩ ⟨1⟩) ⟨0⟩ 4
+  let bBearId := (asOnBattlefield gb0 "Grizzly Bear Test").get!.id
+  let (gb1, bWingsId) := asAttachPermanent gb0 boundSwapWings ⟨0⟩ ⟨0⟩ bBearId
+  let gb2 := addToHand gb1 colossusAura ⟨0⟩
+  let bColId := (handCardNamed gb2 ⟨0⟩ "Colossus Mantle Test").id
+  let life0 := (gb2.player ⟨0⟩).life
+  let gbDone := asPassAll (mustApply (asActivate gb2 ⟨0⟩ (gb2.object! bWingsId)) ⟨0⟩ (.choosePermanents #[bColId]))
+  let boundBlockedOk :=
+    gbDone.pending == .none &&
+    (gbDone.player ⟨0⟩).life == life0 &&
+    (asOnBattlefield gbDone "Bound Swap Wings Test").any (·.attachedTo == some bBearId) &&
+    asInHand gbDone ⟨0⟩ "Colossus Mantle Test"
+  singleOk && twoOk && boundBlockedOk
+
+#guard
+  -- CR 702.65b / CR 701.12a / CR 616.1: Interactive ETB pause (`asEntersMayCopy`) via
+  -- `WorkStep.finishAuraSwap` waits for incoming entry completion before returning the outgoing
+  -- permanent or delivering `StepOutcome`:
+  -- (a) Copying `Wild Land Aura Test` (`Enchant land`) onto Grizzly Bear fails CR 303.4f
+  --     (`stayInOriginNoAuraHost`) -> Mirage Aura stays in hand, Bound Swap Wings stays on Bear,
+  --     and bound `"If you do"` gains 0 life (`succeeded := false`).
+  -- (b) Declining copy lets Mirage Aura enter attached to Grizzly Bear -> `WorkStep.finishAuraSwap`
+  --     returns Bound Swap Wings to hand and bound `"If you do"` gains 7 life (`succeeded := true`).
+  -- (c) Direct `finishAuraSwap` guard when the incoming hand card moved to exile instead of the
+  --     battlefield skips returning `srcId` to hand.
+  let g0 := asAddBlueMana (addPermanent (addPermanent asMain grizzlyBear ⟨0⟩ ⟨0⟩) basicForest ⟨0⟩ ⟨0⟩) ⟨0⟩ 4
+  let bearId := (asOnBattlefield g0 "Grizzly Bear Test").get!.id
+  let forestId := (asOnBattlefield g0 "Forest Test").get!.id
+  let (g1, landAuraId) := asAttachPermanent g0 landOnlyAura ⟨0⟩ ⟨0⟩ forestId
+  let (g2, wingsId) := asAttachPermanent g1 boundSwapWings ⟨0⟩ ⟨0⟩ bearId
+  let g3 := addToHand g2 cloneAura ⟨0⟩
+  let mirageId := (handCardNamed g3 ⟨0⟩ "Mirage Aura Test").id
+  let life0 := (g3.player ⟨0⟩).life
+  let gPaused := asPassAll (mustApply (asActivate g3 ⟨0⟩ (g3.object! wingsId)) ⟨0⟩ (.choosePermanents #[mirageId]))
+  let pauseBranchesOk : Bool :=
+    match gPaused.pending with
+    | .chooseReplacement p choices =>
+      let copyLand? := choices.find? fun (rid : ReplacementId) =>
+        rid.kind == .entersAsCopy && rid.grantor == some landAuraId
+      let decline? := choices.find? fun (rid : ReplacementId) =>
+        rid.kind == .declineEntersAsCopy
+      match copyLand?, decline? with
+      | some copyRid, some declineRid =>
+        -- While paused, outgoing Aura has NOT returned yet and `"If you do"` has NOT fired yet.
+        let midOk :=
+          (asOnBattlefield gPaused "Bound Swap Wings Test").any (·.attachedTo == some bearId) &&
+          asInHand gPaused ⟨0⟩ "Mirage Aura Test" &&
+          (gPaused.player ⟨0⟩).life == life0
+        let gFail := asPassAll (mustApply gPaused p (.chooseReplacement copyRid))
+        let fOk :=
+          gFail.pending == .none &&
+          (asOnBattlefield gFail "Bound Swap Wings Test").any (·.attachedTo == some bearId) &&
+          asInHand gFail ⟨0⟩ "Mirage Aura Test" &&
+          !asInHand gFail ⟨0⟩ "Bound Swap Wings Test" &&
+          (gFail.player ⟨0⟩).life == life0
+        let gOk := asPassAll (mustApply gPaused p (.chooseReplacement declineRid))
+        let sOk :=
+          gOk.pending == .none &&
+          asInHand gOk ⟨0⟩ "Bound Swap Wings Test" &&
+          (asOnBattlefield gOk "Mirage Aura Test").any (·.attachedTo == some bearId) &&
+          (gOk.player ⟨0⟩).life == life0 + 7
+        midOk && fOk && sOk
+      | _, _ => false
+    | _ => false
+  -- (c) Direct `finishAuraSwap` when `mirageId` was moved to exile (not `.battlefield`):
+  --     `followMovedToZone? mirageId (· == .battlefield)` is `none`, so `wingsId` stays on Bear.
+  let (gExiled, _) := g3.move mirageId .exile none (verb := some .exile) (actor := some ⟨0⟩)
+  let gAfterDirect := gExiled.finishAuraSwap ⟨0⟩ wingsId mirageId "Bound Swap Wings Test" "Mirage Aura Test"
+    (.oneShotEffect none none (some ⟨0⟩))
+  let directOk :=
+    (asOnBattlefield gAfterDirect "Bound Swap Wings Test").any (·.attachedTo == some bearId) &&
+    !asInHand gAfterDirect ⟨0⟩ "Bound Swap Wings Test" &&
+    asInExile gAfterDirect "Mirage Aura Test"
+  pauseBranchesOk && directOk
 
 #guard
   -- Non-mana cost (`Aura swap—Pay 2 life`), multi-instance Aura swap, Layer-6 removals,

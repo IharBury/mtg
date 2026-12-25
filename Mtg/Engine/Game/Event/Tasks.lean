@@ -624,6 +624,14 @@ inductive WorkStep where
       (gainedKeywords : Array CounterKind)
       (cause : EventCause)
       (resumeStep : WorkStep)
+  /-- CR 702.65a–b / CR 701.12a: Complete the outgoing half of an Aura swap after an incoming
+  CR 616.1 ETB replacement pause finishes, returning `srcId` to `ctrl`'s hand and delivering
+  `{ succeeded := true }` only if `handCardId` actually entered the battlefield. -/
+  | finishAuraSwap (ctrl : PlayerId) (srcId handCardId : ObjectId)
+      (srcName handName : String) (cause : EventCause)
+  /-- CR 702.65a: Complete logging and interpreter `StepOutcome` delivery after a paused
+  outgoing Aura swap leave-battlefield replacement finishes. -/
+  | finishAuraSwapOutgoing (ctrl : PlayerId) (srcName handName : String)
 deriving Inhabited, BEq
 
 /-- Replace the saved `etbResume?` state on a paused entering `WorkStep`. -/

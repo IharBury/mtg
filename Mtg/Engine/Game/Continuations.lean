@@ -1173,6 +1173,10 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     | (gDone, some finalGained) =>
       let updatedResume := resumeStep.withEtbResume (finalizeEtbResumeWithDiscards resumeStep.etbResume? finalGained)
       gDone.chainWork updatedResume
+  | .finishAuraSwap ctrl srcId handCardId srcName handName cause =>
+    g.finishAuraSwap ctrl srcId handCardId srcName handName cause
+  | .finishAuraSwapOutgoing ctrl srcName handName =>
+    g.finishAuraSwapOutgoing ctrl srcName handName
   | _ => g
 
 /-- Single-step executor for `TaskFrame.work step` on the trampoline. -/
@@ -1218,6 +1222,21 @@ theorem stepWorkStepWith_finishTrain (g : Game) (drain : TrampolineDrain)
     (targetId : ObjectId) (fallbackCtrl : PlayerId) (evIdxBefore : Nat) (cause : EventCause) :
     g.stepWorkStepWith drain (.finishTrain targetId fallbackCtrl evIdxBefore cause) =
       g.finishTrain targetId fallbackCtrl evIdxBefore cause := rfl
+
+/-- CR 702.65a–b: Resuming `WorkStep.finishAuraSwap` on the trampoline dispatches directly to
+`Game.finishAuraSwap`. -/
+theorem stepWorkStepWith_finishAuraSwap (g : Game) (drain : TrampolineDrain)
+    (ctrl : PlayerId) (srcId handCardId : ObjectId) (srcName handName : String)
+    (cause : EventCause) :
+    g.stepWorkStepWith drain (.finishAuraSwap ctrl srcId handCardId srcName handName cause) =
+      g.finishAuraSwap ctrl srcId handCardId srcName handName cause := rfl
+
+/-- CR 702.65a: Resuming `WorkStep.finishAuraSwapOutgoing` on the trampoline dispatches directly to
+`Game.finishAuraSwapOutgoing`. -/
+theorem stepWorkStepWith_finishAuraSwapOutgoing (g : Game) (drain : TrampolineDrain)
+    (ctrl : PlayerId) (srcName handName : String) :
+    g.stepWorkStepWith drain (.finishAuraSwapOutgoing ctrl srcName handName) =
+      g.finishAuraSwapOutgoing ctrl srcName handName := rfl
 
 end Game
 end Mtg.Engine
