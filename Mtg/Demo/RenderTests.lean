@@ -2464,6 +2464,217 @@ def freeCloudAfterDeath : Game :=
     !mentions h1 "1=Bob" &&
     !mentions h1 "voted for"
 
+-- Extrapolate the Impossible (2-player + 3-player + visibility + decline):
+-- 1. When resolving, `objectChoiceBlock` and `snapshot` display the revealer's
+--    outside-the-game options (with object IDs, full printed faces, and the
+--    `choose <id> <id> (2 with different names)  or  decline` hint) to the
+--    revealer and omniscient views, while hiding them from opponents and
+--    controlling players (CR 400.2 / 724.5b).
+-- 2. Once two cards are revealed, `objectChoiceBlock` and `snapshot` display
+--    both revealed cards (with IDs and faces, and NOT unrevealed sideboard
+--    cards) to the choosing opponent and all other viewers (CR 701.16a).
+-- 3. In 3-player games, `playerChoiceBlock` and `snapshot` display 1-based
+--    `mode <n>` opponent options matching `applyInteractiveAsActor "mode"`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let p2 : PlayerId := ⟨2⟩
+  let setupExtrap (gBase : Game) : Game :=
+    let g1 := gBase.changePlayer p0 (.sideboard #[hillGiant, crawWurm, grizzlyBears])
+    let g2 := (addToHand (emptyHand g1 p0) extrapolateTheImpossible p0)
+      |>.addMana p0 (.colored .black) 1
+      |>.addMana p0 .colorless 1
+    let card := handCardNamed g2 p0 "Extrapolate the Impossible"
+    let gCast := mustApply (mustApply g2 p0 (.cast card.id)) p0 .pay
+    let gRes := mustApply (mustApply gCast p0 .pass) p1 .pass
+    if gRes.pending == .none && gRes.priority == p2 then mustApply gRes p2 .pass else gRes
+  let gPrompt := setupExtrap (skipTo started .precombatMain 40)
+  let outIds := (gPrompt.outsideCards p0).map (·.id)
+  let hillId := (gPrompt.outsideCards p0).find? (·.name == "Hill Giant") |>.map (·.id) |>.getD ⟨0⟩
+  let wurmId := (gPrompt.outsideCards p0).find? (·.name == "Craw Wurm") |>.map (·.id) |>.getD ⟨0⟩
+  let bearId := (gPrompt.outsideCards p0).find? (·.name == "Grizzly Bears") |>.map (·.id) |>.getD ⟨0⟩
+  let selfBlock := (objectChoiceBlock gPrompt (some p0)).getD ""
+  let omniBlock := (objectChoiceBlock gPrompt none).getD ""
+  let oppBlock := (objectChoiceBlock gPrompt (some p1)).getD ""
+  let selfSnap := snapshot gPrompt (some p0)
+  let oppSnap := snapshot gPrompt (some p1)
+  let gCtrl := gPrompt.createEffect (.playerControl p1 p0)
+  let ctrlBlock := (objectChoiceBlock gCtrl (some p1)).getD ""
+  let ctrlChooseRejected :=
+    match applyInteractiveAction gCtrl p1 "choose" [toString hillId, toString wurmId] with
+    | .error msg => mentions msg "CR 724.5b"
+    | .ok _ => false
+  let ctrlDeclineOk :=
+    match applyInteractiveAction gCtrl p1 "decline" [] with
+    | .ok gDone => gDone.pending == .none
+    | .error _ => false
+  let ctrlLiveRes :=
+    let gBaseCtrl := (skipTo started .precombatMain 40).createEffect (.playerControl p1 p0)
+    let g1 := gBaseCtrl.changePlayer p0 (.sideboard #[hillGiant, crawWurm, grizzlyBears])
+    let g2 := (addToHand (emptyHand g1 p0) extrapolateTheImpossible p0)
+      |>.addMana p0 (.colored .black) 1
+      |>.addMana p0 .colorless 1
+    let card := handCardNamed g2 p0 "Extrapolate the Impossible"
+    let gCast := mustApply (mustApply g2 p1 (.cast card.id)) p1 .pay
+    mustApply (mustApply gCast p1 .pass) p1 .pass
+  let ctrlLiveOk :=
+    ctrlLiveRes.pending == .none &&
+    (ctrlLiveRes.outsideCards p0).isEmpty &&
+    ctrlLiveRes.log.any (fun s => mentions s "CR 724.5b") &&
+    ctrlChooseRejected &&
+    ctrlDeclineOk &&
+    (match Agent.choose gCtrl p1 with | some .decline => true | _ => false)
+  let step1Ok :=
+    outIds.size == 3 &&
+    mentions selfBlock "Chandra: may reveal two cards with different names from outside the game, or decline" &&
+    mentions selfBlock "choose <id> <id> (2 with different names)  or  decline" &&
+    mentions selfBlock s!"{hillId} Hill Giant" &&
+    mentions selfBlock s!"{wurmId} Craw Wurm" &&
+    mentions selfBlock s!"{bearId} Grizzly Bears" &&
+    omniBlock == selfBlock &&
+    mentions selfSnap s!"{hillId} Hill Giant" &&
+    mentions selfSnap s!"{wurmId} Craw Wurm" &&
+    mentions oppBlock "(hidden)" &&
+    !mentions oppBlock "Hill Giant" &&
+    !mentions oppBlock "Craw Wurm" &&
+    !mentions oppBlock (toString hillId) &&
+    !mentions oppSnap "Hill Giant" &&
+    mentions ctrlBlock "(hidden)" &&
+    mentions ctrlBlock "decline (cannot choose cards from outside the game under CR 724.5b)" &&
+    !mentions ctrlBlock "Hill Giant" &&
+    ctrlLiveOk
+  -- Declining finishes cleanly with no pending object-choice block.
+  let declineOk :=
+    match applyInteractiveAsActor gPrompt "decline" [] with
+    | .ok gDecl =>
+      gDecl.pending == .none &&
+      (objectChoiceBlock gDecl).isNone &&
+      !(gDecl.handObjects p0).any (·.name == "Hill Giant")
+    | .error _ => false
+  -- Revealing Hill Giant and Craw Wurm prompts Nissa with both revealed options.
+  let step2Ok :=
+    match applyInteractiveAsActor gPrompt "choose" [toString hillId, toString wurmId] with
+    | .error _ => false
+    | .ok gOpp =>
+      let nissaBlock := (objectChoiceBlock gOpp (some p1)).getD ""
+      let chandraBlock := (objectChoiceBlock gOpp (some p0)).getD ""
+      let nissaSnap := snapshot gOpp (some p1)
+      let doneOk :=
+        match applyInteractiveAsActor gOpp "choose" [toString hillId] with
+        | .ok gDone =>
+          gDone.pending == .none &&
+          (objectChoiceBlock gDone).isNone &&
+          (gDone.handObjects p0).any (·.name == "Hill Giant") &&
+          (gDone.outsideCards p0).any (·.name == "Craw Wurm")
+        | .error _ => false
+      mentions nissaBlock "Nissa: choose one of the revealed cards" &&
+        mentions nissaBlock "  choose <id>" &&
+        !mentions nissaBlock "decline" &&
+        mentions nissaBlock s!"{hillId} Hill Giant" &&
+        mentions nissaBlock s!"{wurmId} Craw Wurm" &&
+        !mentions nissaBlock "Grizzly Bears" &&
+        chandraBlock == nissaBlock &&
+        mentions nissaSnap s!"{hillId} Hill Giant" &&
+        mentions nissaSnap s!"{wurmId} Craw Wurm" &&
+        doneOk
+  -- 3-player game: Alice chooses between Bob (mode 1) and Charlie (mode 2), then Charlie picks.
+  let gPrompt3 := setupExtrap (skipTo miniThreePlayer .precombatMain 60)
+  let hillId3 := (gPrompt3.outsideCards p0).find? (·.name == "Hill Giant") |>.map (·.id) |>.getD ⟨0⟩
+  let wurmId3 := (gPrompt3.outsideCards p0).find? (·.name == "Craw Wurm") |>.map (·.id) |>.getD ⟨0⟩
+  let mp3Ok :=
+    match applyInteractiveAsActor gPrompt3 "choose" [toString hillId3, toString wurmId3] with
+    | .error _ => false
+    | .ok gPickOpp =>
+      let pHdr := header gPickOpp
+      let pBlock := (playerChoiceBlock gPickOpp).getD ""
+      let pSnap := snapshot gPickOpp (some p0)
+      mentions pHdr "choose an opponent to choose one of the revealed cards: mode 1 Bob, mode 2 Charlie" &&
+        !mentions pHdr "0 Bob" &&
+        mentions pBlock "Alice: choose an opponent to choose one of the revealed cards" &&
+        mentions pBlock "mode 1  Bob" &&
+        mentions pBlock "mode 2  Charlie" &&
+        mentions pSnap "mode 1  Bob" &&
+        mentions pSnap "mode 2  Charlie" &&
+        match applyInteractiveAsActor gPickOpp "mode" ["2"] with
+        | .error _ => false
+        | .ok gP2 =>
+          let p2Block := (objectChoiceBlock gP2 (some p2)).getD ""
+          let p1Block := (objectChoiceBlock gP2 (some p1)).getD ""
+          mentions p2Block "Charlie: choose one of the revealed cards" &&
+            mentions p2Block s!"{hillId3} Hill Giant" &&
+            mentions p2Block s!"{wurmId3} Craw Wurm" &&
+            p1Block == p2Block &&
+            match applyInteractiveAsActor gP2 "choose" [toString wurmId3] with
+            | .ok gDone3 =>
+              gDone3.pending == .none &&
+              (gDone3.handObjects p0).any (·.name == "Craw Wurm")
+            | .error _ => false
+  step1Ok && declineOk && step2Ok && mp3Ok
+
+-- `librarySearchBlock` also displays eligible cards outside the game (e.g.
+-- `alsoOutside := true` searches) to the owner / omniscient view while hiding
+-- them from opponents, excludes `.outside` under CR 724.5b when another player
+-- controls the searcher, and `objectChoiceBlock` renders `.orderObjects` cards.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let g0 := addToLibraryTop (emptyHand (emptyLibrary afterDraw p0) p0) forest p0
+  let g0 := insertObject g0 hillGiant p0 (.outside p0)
+  let hillOutId := (g0.outsideCards p0)[0]!.id
+  let gSearch := g0.beginLibrarySearchObj p0 (fun o => o.name == "Hill Giant" || o.name == "Forest")
+    "a card" .hand (count := 2) (alsoOutside := true) (distinctNames := true)
+  let selfSearch := (librarySearchBlock gSearch (some p0)).getD ""
+  let oppSearch := (librarySearchBlock gSearch (some p1)).getD ""
+  let gCtrlSearch := (g0.createEffect (.playerControl p1 p0)).beginLibrarySearchObj p0
+    (fun o => o.name == "Hill Giant" || o.name == "Forest")
+    "a card" .hand (count := 2) (alsoOutside := true) (distinctNames := true)
+  let ctrlSearchBlock := (librarySearchBlock gCtrlSearch (some p1)).getD ""
+  -- Mid-search control (already-open `alsoOutside` search when Nissa takes control):
+  -- header count reflects only the 1 legal library Forest (not 2), sideboard Hill Giant
+  -- is hidden and rejected by `choose` under CR 724.5b, library Forest can still be chosen,
+  -- and `Agent.choose` picks only the library Forest.
+  let gMidCtrlSearch := gSearch.createEffect (.playerControl p1 p0)
+  let midCtrlBlock := (librarySearchBlock gMidCtrlSearch (some p1)).getD ""
+  let midCtrlHdr := header gMidCtrlSearch (some p1)
+  let libId := (g0.player p0).library[0]!
+  let midCtrlOutsideRejected :=
+    match applyInteractiveAction gMidCtrlSearch p1 "choose" [toString hillOutId] with
+    | .error msg => mentions msg "CR 724.5b"
+    | .ok _ => false
+  let midCtrlLibOk :=
+    match applyInteractiveAction gMidCtrlSearch p1 "choose" [toString libId] with
+    | .ok gDone => (gDone.handObjects p0).any (·.name == "Forest")
+    | .error _ => false
+  let midCtrlAgentOk :=
+    match Agent.choose gMidCtrlSearch p1 with
+    | some (.choosePermanents ids) => ids == #[libId]
+    | _ => false
+  let gOrder := g0.change (.pending (.resolutionChoice p0
+    (.orderObjects #[libId] (.library p0) "order the cards on top of your library" true)))
+  let selfOrder := (objectChoiceBlock gOrder (some p0)).getD ""
+  let oppOrder := (objectChoiceBlock gOrder (some p1)).getD ""
+  mentions selfSearch "Eligible outside the game:" &&
+    mentions selfSearch s!"* {hillOutId} Hill Giant" &&
+    mentions selfSearch "library and outside the game" &&
+    mentions oppSearch "(hidden)" &&
+    !mentions oppSearch "Hill Giant" &&
+    mentions ctrlSearchBlock "Forest" &&
+    !mentions ctrlSearchBlock "Hill Giant" &&
+    !mentions ctrlSearchBlock "Eligible outside the game:" &&
+    mentions midCtrlBlock "Forest" &&
+    !mentions midCtrlBlock "Hill Giant" &&
+    !mentions midCtrlBlock "Eligible outside the game:" &&
+    mentions midCtrlHdr "of 1 card(s)" &&
+    !mentions midCtrlHdr "of 2 card(s)" &&
+    midCtrlOutsideRejected &&
+    midCtrlLibOk &&
+    midCtrlAgentOk &&
+    mentions selfOrder "Chandra: order the cards on top of your library" &&
+    mentions selfOrder "choose <id>... (last card on top)" &&
+    mentions selfOrder s!"{libId} Forest" &&
+    mentions oppOrder "(hidden)" &&
+    !mentions oppOrder "Forest"
+
 -- Hallowed Fountain (shock land): playing it pauses in `.chooseReplacement` and
 -- renders `replacementChoiceBlock` (used by `printPendingPrompt` and `snapshot`)
 -- showing `accept` to pay 2 life and `decline` to enter tapped without falsely

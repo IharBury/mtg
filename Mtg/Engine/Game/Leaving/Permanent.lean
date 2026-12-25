@@ -108,12 +108,29 @@ def withSourceOnBattlefield (g : Game) (sourceId : Option ObjectId)
   | none =>
     g.logMsg missing
 
-/-- Live subset of `spec.candidates` respecting `spec.liveZone?` and
-`spec.requireUntapped` (shared by `ResolutionChoices` and `Leaving`). -/
+/-- True when `o` is an unrevealed card outside the game that the current
+decision-maker for `p` cannot choose under CR 724.5b (MSH 349). Already-revealed
+prompts (`extrapolatePick`, `finishSearchOppHand`, `finishSearchOppDest`) are
+exempt because the cards are already revealed rather than chosen from outside
+the game. -/
+def isControlledOutsideForbidden (g : Game) (p : PlayerId) (spec : ObjectChoiceSpec)
+    (o : GameObject) : Bool :=
+  match o.zone with
+  | .outside owner =>
+    match spec.action with
+    | .extrapolatePick _ | .finishSearchOppHand .. | .finishSearchOppDest .. => false
+    | _ => !g.canChooseOutsideGame ((g.controllingPlayerOf? p).getD p) owner
+  | _ => false
+
+/-- Live subset of `spec.candidates` respecting `spec.liveZone?`,
+`spec.requireUntapped`, and CR 724.5b outside-the-game control restrictions
+(shared by `ResolutionChoices`, `Leaving`, and `Demo.Render`). -/
 def liveObjectCandidates (g : Game) (p : PlayerId) (spec : ObjectChoiceSpec) :
     Array ObjectId :=
   match spec.liveZone? with
-  | none => spec.candidates.filter fun id => (g.findObject? id).isSome
+  | none =>
+    spec.candidates.filter fun id =>
+      (g.findObject? id).any fun o => !g.isControlledOutsideForbidden p spec o
   | some .battlefield =>
     spec.candidates.filter fun id =>
       (g.findObject? id).any fun o => o.isOnBattlefield && (!spec.requireUntapped || !o.status.tapped)
@@ -121,7 +138,8 @@ def liveObjectCandidates (g : Game) (p : PlayerId) (spec : ObjectChoiceSpec) :
     spec.candidates.filter fun id =>
       (g.findObject? id).any (fun o => o.zone == .hand p && isDiscardableCard o)
   | some .outside =>
-    spec.candidates.filter fun id => (g.findObject? id).any (·.zone == .outside p)
+    spec.candidates.filter fun id =>
+      (g.findObject? id).any fun o => o.zone == .outside p && !g.isControlledOutsideForbidden p spec o
   | some zk =>
     spec.candidates.filter fun id => (g.findObject? id).any (·.zone.kind == zk)
 

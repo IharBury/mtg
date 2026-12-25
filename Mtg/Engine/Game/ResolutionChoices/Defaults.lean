@@ -43,6 +43,9 @@ namespace Game
 
 @[noinline] private def defaultChooseObjectsAction (g : Game) (p : PlayerId)
     (spec : ObjectChoiceSpec) (forAgent : Bool) : Action :=
+  if spec.liveZone? == some .outside && !g.canChooseOutsideGame ((g.controllingPlayerOf? p).getD p) p then
+    .decline
+  else
   let live :=
     match spec.action with
     | .discardFromRevealedHand victim permanentOnly => g.revealedHandChoices victim permanentOnly

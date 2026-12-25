@@ -3024,25 +3024,29 @@ any leftover cards via `rest`. -/
     match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
     | none => (g, none, #[])
     | some revealer =>
-      let g1 := g.materializeSideboard revealer
-      let outCards := g1.outsideCards revealer
-      let names := outCards.foldl (fun acc o =>
-        let nm := g1.name o
-        if acc.contains nm then acc else acc.push nm) (#[] : Array String)
-      if names.size < 2 then
-        (g1.logMsg s!"{g1.playerName revealer} has no two cards with different names outside the game", none, #[])
+      if !g.canChooseOutsideGame ((g.controllingPlayerOf? revealer).getD revealer) revealer then
+        (g.logMsg s!"{g.playerName revealer} cannot choose cards from outside the game while controlled by another player (CR 724.5b)", none, #[])
       else
-        (g1.beginResolutionChoice revealer
-          (.chooseObjects {
-            candidates := outCards.map (·.id)
-            prompt := "may reveal two cards with different names from outside the game, or decline"
-            policy := .range 2 2 true (distinctNames := true)
-            defaultPick := .distinctNames 2
-            action := .resumeInterp
-          })
-          s!"{g1.playerName revealer} may reveal two cards with different names from outside the game",
-         none,
-         #[.onObjectsChoice (.extrapolateReveal revealer spec.chooser)])
+        let g1 := g.materializeSideboard revealer
+        let outCards := g1.outsideCards revealer
+        let names := outCards.foldl (fun acc o =>
+          let nm := g1.name o
+          if acc.contains nm then acc else acc.push nm) (#[] : Array String)
+        if names.size < 2 then
+          (g1.logMsg s!"{g1.playerName revealer} has no two cards with different names outside the game", none, #[])
+        else
+          (g1.beginResolutionChoice revealer
+            (.chooseObjects {
+              candidates := outCards.map (·.id)
+              prompt := "may reveal two cards with different names from outside the game, or decline"
+              policy := .range 2 2 true (distinctNames := true)
+              defaultPick := .distinctNames 2
+              action := .resumeInterp
+              liveZone? := some .outside
+            })
+            s!"{g1.playerName revealer} may reveal two cards with different names from outside the game",
+           none,
+           #[.onObjectsChoice (.extrapolateReveal revealer spec.chooser)])
   | _ => (g, none, #[])
 
 @[noinline] def execInspectLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
@@ -3188,7 +3192,11 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let alsoGraveyard := spec.zones.zones.contains .graveyard
       let includeLibrary := spec.zones.zones.contains .library
       let alsoOutside := spec.zones.zones.contains .outside
-      let g := if alsoOutside then g.materializeSideboard libOwner else g
+      let searchCtrl :=
+        (if includeLibrary && libOwner == searcher then g.searchControllerOverride? searcher else none).getD searcher
+      let allowOutside := alsoOutside &&
+        g.canChooseOutsideGame ((g.controllingPlayerOf? searchCtrl).getD searchCtrl) libOwner
+      let g := if allowOutside then g.materializeSideboard libOwner else g
       let distinctNames := spec.groupConstraint? == some .distinctNames
       let shareLandType := spec.groupConstraint? == some (.shareCharacteristic .landType)
       let maxTotalMv? : Option Nat :=
