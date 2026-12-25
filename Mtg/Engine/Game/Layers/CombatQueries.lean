@@ -477,17 +477,20 @@ def mustBlockIfAble (g : Game) (o : GameObject) : Bool :=
       notYetInCombat && g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
-/-- Active direction from the most recently resolved `GameRule.attackNearestOpponent`
-effect (Teyo, Geometric Tactician: `some false` = left, `some true` = right). -/
-def attackNearestOpponentDirection? (g : Game) : Option Bool := Id.run do
-  let mut dir? : Option Bool := none
+/-- Active directions from all currently active `GameRule.attackNearestOpponent`
+effects (Teyo, Geometric Tactician: `false` = left, `true` = right; CR 508.1c /
+ruling 13992). Every active direction restriction applies simultaneously, so when
+active effects disagree in a 3+-player game, no opponent satisfies both and no
+player can attack at all. -/
+def attackNearestOpponentDirections (g : Game) : Array Bool := Id.run do
+  let mut dirs : Array Bool := #[]
   for (_, s) in g.activeEffects do
     match s with
     | .gameRule (.attackNearestOpponent dirRight) d =>
-      if g.durationActive d then
-        dir? := some dirRight
+      if g.durationActive d && !dirs.contains dirRight then
+        dirs := dirs.push dirRight
     | _ => pure ()
-  return dir?
+  return dirs
 
 /-- Nearest living opponent of `attacker` in seat order (`dirRight = false` = left / `+1`,
 `dirRight = true` = right / `-1`; Teyo, Geometric Tactician, CR 801 / 508.1c). -/
@@ -506,13 +509,13 @@ def nearestOpponentInDirection? (g : Game) (attacker : PlayerId) (dirRight : Boo
     ordered[0]?
 
 /-- Whether `attacker` is forbidden from attacking `defender` (or planeswalkers
-`defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`
+`defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`,
+`GameRule.attackNearestOpponent` (including conflicting directions per ruling 13992),
 or static `.player (.cantAttack ...)` (CR 508.1b,d / Chronomantic Escape Ruling 1381). -/
 def playerCantAttackTarget (g : Game) (attacker defender : PlayerId)
     (isPlaneswalker : Bool := false) : Bool :=
-  (match g.attackNearestOpponentDirection? with
-   | some dirRight => g.nearestOpponentInDirection? attacker dirRight != some defender
-   | none => false) ||
+  g.attackNearestOpponentDirections.any (fun dirRight =>
+    g.nearestOpponentInDirection? attacker dirRight != some defender) ||
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .playerRule q (.cantAttackPlayer tgt?) d =>

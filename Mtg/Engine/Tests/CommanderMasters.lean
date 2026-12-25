@@ -68,7 +68,7 @@ private def addPlaneswalkerCmmR (g : Game) (c : CardDef) (p : PlayerId) : Game :
       if o.id == id then { o with status := { o.status with counters := CounterBag.set o.status.counters .loyalty loy.toNat } } else o }
 
 private def nextTurnMainCmmR (g : Game) : Game :=
-  skipTo (skipTo g .end 25) .precombatMain 35
+  skipTo (skipTo g .end 50) .precombatMain 50
 
 private def testDivinationCmmR : CardDef :=
   fromOracle [
@@ -157,8 +157,25 @@ private def testElfCmmR : CardDef :=
   let gT4 := match Agent.choose gT3 ⟨0⟩ with
     | some act => skipTo (mustApply gT3 ⟨0⟩ act) .postcombatMain 30
     | none => gT3
+  -- Teyo -2 conflicting directions (3-player, ruling 13992) -> Agent.choose legally declares #[] and replays!
+  let gTC0 := readyBfCmmR (addPermanent (addPlaneswalkerCmmR (addPlaneswalkerCmmR cmmReplay3p
+    teyoGeometricTactician ⟨0⟩) teyoGeometricTactician ⟨1⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let teyoC0 := (gTC0.battlefield.find? fun o => o.controller == some ⟨0⟩ && gTC0.name o == "Teyo, Geometric Tactician").get!
+  let teyoC1 := (gTC0.battlefield.find? fun o => o.controller == some ⟨1⟩ && gTC0.name o == "Teyo, Geometric Tactician").get!
+  let gTC1 := Idle.settle (mustApply (mustApply (passBoth (mustApply gTC0 ⟨0⟩ (.activate teyoC0.id 1))) ⟨2⟩ .pass) ⟨0⟩ (.chooseMode 0)) 15
+  let gTC2 := nextTurnMainCmmR gTC1
+  let gTC3 := Idle.settle (mustApply (mustApply (passBoth (mustApply gTC2 ⟨1⟩ (.activate teyoC1.id 1))) ⟨0⟩ .pass) ⟨1⟩ (.chooseMode 1)) 15
+  let gTC4 := skipToPending gTC3 .declareAttackers 20
+  let agTeyoConflict :=
+    (match Agent.choose gTC4 ⟨1⟩ with
+     | some (.declareAttackers ids ..) => ids.isEmpty
+     | _ => false) && agentCanActCmm gTC4 ⟨1⟩
+  let gTC5 := match Agent.choose gTC4 ⟨1⟩ with
+    | some act => skipTo (mustApply gTC4 ⟨1⟩ act) .postcombatMain 40
+    | none => gTC4
   agGid && (g3.object! gid.id).status.loyaltyCounters == 6 && replayMatchesCmm g0 g3 &&
-    agDir && agTeyoAtk && replayMatchesCmm gT0 gT4
+    agDir && agTeyoAtk && replayMatchesCmm gT0 gT4 &&
+    agTeyoConflict && replayMatchesCmm gTC0 gTC5
 
 /-! ### 4. Odric, Master Tactician + Abundant Harvest + Harsh Mercy + Minds Aglow + Agent.choose + Replay -/
 

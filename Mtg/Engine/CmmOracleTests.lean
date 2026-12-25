@@ -634,7 +634,7 @@ private def setLoyaltyCmm (g : Game) (oid : ObjectId) (n : Nat) : Game :=
     if o.id == oid then { o with status := { o.status with counters := CounterBag.set o.status.counters .loyalty n } } else o }
 
 private def nextTurnMainCmm (g : Game) : Game :=
-  skipTo (skipTo g .end 25) .precombatMain 35
+  skipTo (skipTo g .end 50) .precombatMain 50
 
 private def testZeroFourCmm : CardDef :=
   fromOracle [
@@ -1044,7 +1044,7 @@ private def testUntapArtCmm : CardDef :=
   -- All 4 attackers hit unblocked (3 + 2 + 1 + 1 = 7 damage -> P1 at 13 life)!
   actorIsP0 && p1Rejected && (g3.player ⟨1⟩).life == 13
 
-/-! ### 10. Teyo, Geometric Tactician (13992, 14133, 14204, 14205): 3-player left/right -/
+/-! ### 10. Teyo, Geometric Tactician (13992, 14133, 14204, 14205): 3-player left/right & conflict -/
 
 #guard
   let g0 := readyBfCmm (addPermanent (addPlaneswalkerCmm cmmMain3p teyoGeometricTactician ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩)
@@ -1062,7 +1062,42 @@ private def testUntapArtCmm : CardDef :=
   let gRAtk := skipToPending gR2 .declareAttackers 15
   let rightAllowsP2 := (gRAtk.apply ⟨0⟩ (.declareAttackers #[bear.id] (defender := some ⟨2⟩))).isOk
   let rightBlocksP1 := isErrCmm (gRAtk.apply ⟨0⟩ (.declareAttackers #[bear.id] (defender := some ⟨1⟩)))
-  leftAllowsP1 && leftBlocksP2 && rightAllowsP2 && rightBlocksP1
+  -- Ruling 13992 (3-player conflict): P0's Teyo chooses Left on Turn 1, then P1's Teyo chooses Right on Turn 2;
+  -- both effects stay active and disagree -> players can't attack ANY player or planeswalker (only #[] is legal)!
+  let gC0 := readyBfCmm (addPermanent (addPlaneswalkerCmm (addPlaneswalkerCmm cmmMain3p
+    teyoGeometricTactician ⟨0⟩) teyoGeometricTactician ⟨1⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let teyoP0 := (gC0.battlefield.find? fun o => o.controller == some ⟨0⟩ && gC0.name o == "Teyo, Geometric Tactician").get!
+  let teyoP1 := (gC0.battlefield.find? fun o => o.controller == some ⟨1⟩ && gC0.name o == "Teyo, Geometric Tactician").get!
+  let bearP1 := (gC0.battlefield.find? fun o => o.controller == some ⟨1⟩ && gC0.name o == "Grizzly Bears").get!
+  let gC1 := mustApply (passBoth (mustApply gC0 ⟨0⟩ (.activate teyoP0.id 1))) ⟨2⟩ .pass
+  let gC2 := Idle.settle (mustApply gC1 ⟨0⟩ (.chooseMode 0)) 15
+  let gC3 := nextTurnMainCmm gC2
+  let gC4 := mustApply (passBoth (mustApply gC3 ⟨1⟩ (.activate teyoP1.id 1))) ⟨0⟩ .pass
+  let gC5 := Idle.settle (mustApply gC4 ⟨1⟩ (.chooseMode 1)) 15
+  let gCAtk := skipToPending gC5 .declareAttackers 20
+  let conflictBlocksP2 := isErrCmm (gCAtk.apply ⟨1⟩ (.declareAttackers #[bearP1.id] (defender := some ⟨2⟩)))
+  let conflictBlocksP0 := isErrCmm (gCAtk.apply ⟨1⟩ (.declareAttackers #[bearP1.id] (defender := some ⟨0⟩)))
+  let conflictBlocksPw := isErrCmm (gCAtk.apply ⟨1⟩ (.declareAttackers #[bearP1.id] (planeswalkers := #[some teyoP0.id])))
+  let conflictAllowsNone := (gCAtk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  -- Matching directions (both Left): P1 can still attack nearest left (P2) and cannot attack P0!
+  let gM5 := Idle.settle (mustApply gC4 ⟨1⟩ (.chooseMode 0)) 15
+  let gMAtk := skipToPending gM5 .declareAttackers 20
+  let matchAllowsP2 := (gMAtk.apply ⟨1⟩ (.declareAttackers #[bearP1.id] (defender := some ⟨2⟩))).isOk
+  let matchBlocksP0 := isErrCmm (gMAtk.apply ⟨1⟩ (.declareAttackers #[bearP1.id] (defender := some ⟨0⟩)))
+  -- Ruling 13992 (2-player): disagreeing Left + Right with only 2 players still allows attacking the sole opponent!
+  let g2p0 := readyBfCmm (addPermanent (addPlaneswalkerCmm (addPlaneswalkerCmm cmmMain
+    teyoGeometricTactician ⟨0⟩) teyoGeometricTactician ⟨1⟩) grizzlyBears ⟨1⟩ ⟨1⟩)
+  let t2P0 := (g2p0.battlefield.find? fun o => o.controller == some ⟨0⟩ && g2p0.name o == "Teyo, Geometric Tactician").get!
+  let t2P1 := (g2p0.battlefield.find? fun o => o.controller == some ⟨1⟩ && g2p0.name o == "Teyo, Geometric Tactician").get!
+  let b2P1 := (g2p0.battlefield.find? fun o => o.controller == some ⟨1⟩ && g2p0.name o == "Grizzly Bears").get!
+  let g2p1 := Idle.settle (mustApply (passBoth (mustApply g2p0 ⟨0⟩ (.activate t2P0.id 1))) ⟨0⟩ (.chooseMode 0)) 15
+  let g2p2 := nextTurnMainCmm g2p1
+  let g2p3 := Idle.settle (mustApply (passBoth (mustApply g2p2 ⟨1⟩ (.activate t2P1.id 1))) ⟨1⟩ (.chooseMode 1)) 15
+  let g2pAtk := skipToPending g2p3 .declareAttackers 20
+  let twoPlayerStillAttacks := (g2pAtk.apply ⟨1⟩ (.declareAttackers #[b2P1.id])).isOk
+  leftAllowsP1 && leftBlocksP2 && rightAllowsP2 && rightBlocksP1 &&
+    conflictBlocksP2 && conflictBlocksP0 && conflictBlocksPw && conflictAllowsNone &&
+    matchAllowsP2 && matchBlocksP0 && twoPlayerStillAttacks
 
 /-! ### 11. Calix, Destiny's Hand (14025, 14083): -3 exile until target enchantment leaves -/
 
