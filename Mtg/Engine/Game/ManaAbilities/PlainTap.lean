@@ -60,7 +60,7 @@ def hulkPowerUpGenericReduction (g : Game) (p : PlayerId) (sourceId : ObjectId) 
     let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
     (g.staticAbilities o).foldl (fun acc ab =>
       match ab with
-      | .costModifier cond? (.abilities act (some .powerUp) sc none none) (.reduceGeneric amt) =>
+      | .costModifier cond? (.abilities act (some .powerUp) sc none none _ _) (.reduceGeneric amt) =>
         if EvalExpr.matchesPlayerFilter g env act p &&
             cond?.all (EvalExpr.evalCondition g env) &&
             srcObj?.any (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred) then
@@ -122,7 +122,7 @@ def hasFirstEquipFree (g : Game) (p : PlayerId) (ab : ActivatedAbility)
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).any fun sab =>
         match sab with
-        | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1) yourTurnOnly) .alternativeFree =>
+        | .costModifier cond? (.abilities act (some (.equip _)) sc none (some 1) yourTurnOnly _) .alternativeFree =>
           EvalExpr.matchesPlayerFilter g env act p &&
             (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
             cond?.all (EvalExpr.evalCondition g env) &&
@@ -145,7 +145,7 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).any fun sab =>
           match sab with
-          | .costModifier cond? (.abilities act (some .powerUp) sc none (some 1) yourTurnOnly) .alternativeFree =>
+          | .costModifier cond? (.abilities act (some .powerUp) sc none (some 1) yourTurnOnly _) .alternativeFree =>
             EvalExpr.matchesPlayerFilter g env act p &&
               (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
               cond?.all (EvalExpr.evalCondition g env) &&
@@ -159,7 +159,8 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).foldl (fun (incAcc, redAcc, minAcc) sab =>
           let matchesAbility (cond? : Option Condition) (act : PlayerFilter)
-              (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (yourTurnOnly : Bool) : Bool :=
+              (tag? : Option ActivationMechanicTag) (sc : ObjectFilter) (yourTurnOnly : Bool)
+              (excludeMana : Bool) : Bool :=
             let tagOk := match tag? with
               | none => true
               | some t => ab.tag? == some t ||
@@ -168,18 +169,19 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
                     | .reinforce _ => ab.isReinforce
                     | .exhaust => ab.isExhaust
                     | _ => false)
-            tagOk && EvalExpr.matchesPlayerFilter g env act p &&
+            (!excludeMana || !ab.isManaAbility) &&
+              tagOk && EvalExpr.matchesPlayerFilter g env act p &&
               (!yourTurnOnly || g.isOnActiveTeam srcCtrl) &&
               cond?.all (EvalExpr.evalCondition g env) &&
               source.any (fun s =>
                 sc.zones.zones.contains s.zone.kind &&
                   EvalExpr.evalObjectPred g env (.live s) sc.pred)
           match sab with
-          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.increaseGeneric amt) =>
-            if matchesAbility cond? act tag? sc yourTurnOnly then
+          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly exMana) (.increaseGeneric amt) =>
+            if matchesAbility cond? act tag? sc yourTurnOnly exMana then
               (incAcc + (EvalExpr.evalValue g env amt).toNat, redAcc, minAcc)
             else (incAcc, redAcc, minAcc)
-          | .costModifier cond? (.abilities act tag? sc none nth? yourTurnOnly) (.reduceGeneric amt) =>
+          | .costModifier cond? (.abilities act tag? sc none nth? yourTurnOnly exMana) (.reduceGeneric amt) =>
             let nthOk : Bool :=
               match nth? with
               | none => true
@@ -198,11 +200,11 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
                         EvalExpr.evalObjectPred g env (.live pr.original) sc.pred
                 !alreadyActivated && !otherProposalInProgress
               | some _ => false
-            if nthOk && matchesAbility cond? act tag? sc yourTurnOnly then
+            if nthOk && matchesAbility cond? act tag? sc yourTurnOnly exMana then
               (incAcc, redAcc + (EvalExpr.evalValue g env amt).toNat, minAcc)
             else (incAcc, redAcc, minAcc)
-          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly) (.reduceGenericMin amt floor) =>
-            if matchesAbility cond? act tag? sc yourTurnOnly then
+          | .costModifier cond? (.abilities act tag? sc none none yourTurnOnly exMana) (.reduceGenericMin amt floor) =>
+            if matchesAbility cond? act tag? sc yourTurnOnly exMana then
               (incAcc, redAcc, minAcc.push ((EvalExpr.evalValue g env amt).toNat, floor))
             else (incAcc, redAcc, minAcc)
           | _ => (incAcc, redAcc, minAcc)) (incAcc, redAcc, minAcc)) (0, 0, #[])
@@ -532,7 +534,7 @@ def evalActivatedManaMode (g : Game) (o : GameObject) (p : PlayerId)
       | _ => if rawOut.amount == 0 then .fixed #[] else rawOut
     { effect := mode
       output? := some normOut
-      restriction := mp.restriction.map (·.resolveChosenSubtype o.status.chosenCreatureType)
+      restriction := mp.restriction.map (fun r => (r.resolveChosenSubtype o.status.chosenCreatureType).resolveChosenColor o.status.chosenColor)
       riders := mp.allRiders
       damageYou := mp.damageYou
       keepUntilEndOfTurn := mp.dontLoseUntilEot }
@@ -593,7 +595,7 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
             else some { ab.effect with body := .seq restSteps }
           { base with
             output := normOut
-            restriction := mp.restriction.map (·.resolveChosenSubtype o.status.chosenCreatureType)
+            restriction := mp.restriction.map (fun r => (r.resolveChosenSubtype o.status.chosenCreatureType).resolveChosenColor o.status.chosenColor)
             riders := mp.allRiders
             damageYou := mp.damageYou
             keepUntilEndOfTurn := mp.dontLoseUntilEot
@@ -617,7 +619,7 @@ private def populateManaAbilityOutputs (g : Game) (p : PlayerId) (o : GameObject
           | _ => if rawOut.amount == 0 then .fixed #[] else rawOut
         { base with
           output := normOut
-          restriction := mp.restriction.map (·.resolveChosenSubtype o.status.chosenCreatureType)
+          restriction := mp.restriction.map (fun r => (r.resolveChosenSubtype o.status.chosenCreatureType).resolveChosenColor o.status.chosenColor)
           riders := mp.allRiders
           damageYou := mp.damageYou
           keepUntilEndOfTurn := mp.dontLoseUntilEot

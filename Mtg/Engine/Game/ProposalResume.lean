@@ -1691,6 +1691,10 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
         extraPicks := extraPicks ++ costPicksOfEntwineWithX bbCs chosenX
       if let some permExtraCs := prop.origPerm.bind (·.extraCost?) then
         extraPicks := extraPicks ++ costPicksOfCostSpec permExtraCs
+      if let some flashCs := prop.flashExtraCost? then
+        let flashNonBeholdLife : CostSpec :=
+          { flashCs with items := flashCs.items.filter fun | .behold .. | .payLife .. => false | _ => true }
+        extraPicks := extraPicks ++ costPicksOfCostSpec flashNonBeholdLife
       if prop.needsForage then
         extraPicks := extraPicks.push (.custom .forage)
       if let some minMv := prop.needsCollectEvidence then

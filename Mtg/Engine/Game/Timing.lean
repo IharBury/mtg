@@ -314,6 +314,11 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
             exclId.all (id != ·) &&
               (g.findObject? id).any (fun o => !o.status.faceDown && (g.baseCard o).subtypes.contains sub)).size
           bfN + handN ≥ cnt
+        | .tapObjects cnt pred =>
+          let n := match cnt with | .count v => (EvalExpr.evalValue g selfEnv v).toNat | _ => 1
+          let matchesN := ((g.permanentsOf p).filter fun perm =>
+            !perm.status.tapped && EvalExpr.evalObjectPred g selfEnv (.live perm) pred).size
+          matchesN ≥ n
         | _ => true
   let hasSelfFlash :=
     faceStatics.any fun ab =>

@@ -31,6 +31,7 @@ def name : PredefinedToken → String
   | .monsterRole => "Monster Role"
   | .royalRole => "Royal Role"
   | .sorcererRole => "Sorcerer Role"
+  | .virtuousRole => "Virtuous Role"
   | .wickedRole => "Wicked Role"
   | .youngHeroRole => "Young Hero Role"
   | .questingRole => "Questing Role"
@@ -58,6 +59,7 @@ def ofOracle? (s : String) : Option PredefinedToken :=
   | "monster role" => some .monsterRole
   | "royal role" => some .royalRole
   | "sorcerer role" => some .sorcererRole
+  | "virtuous role" => some .virtuousRole
   | "wicked role" => some .wickedRole
   | "young hero role" => some .youngHeroRole
   | "questing role" => some .questingRole
@@ -66,7 +68,7 @@ def ofOracle? (s : String) : Option PredefinedToken :=
 
 /-- True iff `p` is one of the predefined Role Aura tokens (CR 111.10j–r / 303.7). -/
 def isRole : PredefinedToken → Bool
-  | .cursedRole | .monsterRole | .royalRole | .sorcererRole | .wickedRole
+  | .cursedRole | .monsterRole | .royalRole | .sorcererRole | .virtuousRole | .wickedRole
   | .youngHeroRole | .questingRole => true
   | _ => false
 

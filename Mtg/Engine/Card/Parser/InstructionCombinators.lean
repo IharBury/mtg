@@ -650,6 +650,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             s2Low.startsWith "that creature " || s2Low.startsWith "that permanent " ||
             s2Low.startsWith "it becomes " || s2Low.startsWith "it gains " || s2Low.startsWith "it gets " ||
             s2Low.startsWith "that card " || s2Low.startsWith "if that creature " ||
+            s2Low.startsWith "if that spell would be put into a graveyard" ||
+            s2Low.startsWith "if a spell cast this way would be put into a graveyard" ||
             s2Low.startsWith "if that permanent " || s2Low.startsWith "if it would leave the battlefield" ||
             s2Low.startsWith "return it to the battlefield" || s2Low.startsWith "return it onto the battlefield" ||
             s2Low.startsWith "return them to the battlefield" || s2Low.startsWith "return them onto the battlefield" ||

@@ -1569,7 +1569,8 @@ selection (CR 303.4f–g). -/
 @[noinline] private def collectEtbOtherReplacements (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (bc : CardDef) (retains applyHope leavingPlay forceBackFace nonCastBattlefield : Bool)
     (preBattlefield : Option (Array GameObject)) (curApplied : Array ReplacementId)
-    (preBfOk : GameObject → Bool) (originStackId? : Option ObjectId) (st : EtbLoopState) (specs : Array ReplacementSpec) :
+    (preBfOk : GameObject → Bool) (originStackId? : Option ObjectId) (st : EtbLoopState) (specs : Array ReplacementSpec)
+    (onlyEnchantCreatures : Bool := false) :
     EtbLoopState × Array ReplacementSpec := Id.run do
   let mut specs := specs
   -- 616.1d: intrinsic daybound / back-face-up replacement (CR 702.145b / 712.11)
@@ -1762,9 +1763,19 @@ selection (CR 303.4f–g). -/
   -- its origin zone / go to graveyard / cease to exist if none exists).
   if nonCastBattlefield && !cur.status.faceDown && board.isAura curBf then
     if let some attachedP := cur.attachedToPlayer then
-      if !board.auraObjCanEnchantPlayer attachedP curBf then
+      if onlyEnchantCreatures || !board.auraObjCanEnchantPlayer attachedP curBf then
         return ({ st with stayInOriginNoAuraHost := true }, #[])
-    else if cur.attachedTo.isNone then
+    else if let some hostId := cur.attachedTo then
+      let hostOk :=
+        match board.findObject? hostId with
+        | some h =>
+          h.id != cur.id && h.isOnBattlefield &&
+            (!onlyEnchantCreatures || board.isCreature h) &&
+            board.auraObjCanEnchant h curBf
+        | none => false
+      if !hostOk then
+        return ({ st with stayInOriginNoAuraHost := true }, #[])
+    else
       let pendingCtrlCopyFace :=
         specs.any (fun s => !curApplied.contains s.id && s.tier.rank < ReplacementTier.auraHost.rank)
       let hostDecided :=
@@ -1782,6 +1793,7 @@ selection (CR 303.4f–g). -/
         let legalHosts :=
           candidatePool.filter (fun (h : GameObject) =>
             h.id != cur.id && (g.findObject? h.id).any GameObject.isOnBattlefield &&
+              (!onlyEnchantCreatures || board.isCreature h) &&
               board.auraObjCanEnchant h curBf)
         if legalHosts.isEmpty then
           return ({ st with stayInOriginNoAuraHost := true }, #[])
@@ -2168,7 +2180,8 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
     (preBattlefield : Option (Array GameObject) := none)
     (originStackId? : Option ObjectId := none)
     (coEnteringIds : Array ObjectId := #[])
-    (resumeState? : Option (EtbLoopState × Array ReplacementId) := none) : EtbReplacementResult := Id.run do
+    (resumeState? : Option (EtbLoopState × Array ReplacementId) := none)
+    (onlyEnchantCreatures : Bool := false) : EtbReplacementResult := Id.run do
   let _ := asOf
   let preBfOk (c : GameObject) : Bool :=
     c.isOnBattlefield && c.id != candidate.id &&
@@ -2250,6 +2263,7 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
         let (st', specs) := collectEtbOtherReplacements g board cur curBf ctrl bc
           retains applyHope leavingPlay forceBackFace nonCastBattlefield
           preBattlefield curApplied preBfOk originStackId? st specs2
+          (onlyEnchantCreatures := onlyEnchantCreatures)
         (st', specs.map (fun s =>
           ((ReplacementOrPrevention.replacement s).toCandidate, (s, board, curBf, flatSelfReps)))))
       (applyChosen := fun st chosen (spec, board, curBf, flatSelfReps) =>

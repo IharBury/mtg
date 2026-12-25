@@ -648,6 +648,16 @@ def woeRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.WoeRulingTests
 
+namespace Mtg.Engine.WocRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def wocRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.WocRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

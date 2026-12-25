@@ -69,7 +69,7 @@ def isHauntTargetOnlyMods (mods : MoveMods) : Bool :=
   !mods.enterFaceDownAsCyberman && !mods.controllerMayLookAt && !mods.becomesPlotted &&
   !mods.becomesForetold && mods.enterAsEnchant?.isNone && mods.blocking?.isNone &&
   (match mods.hauntTarget? with | some (.target 0) => true | _ => false) &&
-  !mods.craftReturn
+  !mods.craftReturn && !mods.onlyEnchantCreatures
 
 /-- Structural recognizer matching exclusively `KeywordAbility.hauntPermanentTrigger`. -/
 def isHauntPermanentTrigger (tr : TriggeredAbility) : Bool :=

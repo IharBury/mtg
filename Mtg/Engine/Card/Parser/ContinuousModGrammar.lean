@@ -536,14 +536,28 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
     if let some eqRest := (dropPrefixCI? ptRest "each equal to ").orElse (fun _ => dropPrefixCI? ptRest "equal to ") then
       if let some v := (parseCountVal? eqRest).orElse (fun _ => parseValueExpr eqRest) then
         return some (.setBasePT (some v) (some v), ctx)
-    match ptRest.splitOn "/" with
+    let (ptCore, kwTail?) : String × Option String :=
+      match splitFirstCI? ptRest ", " with
+      | some (a, b) => (a, some b)
+      | none =>
+        match splitFirstCI? ptRest " and " with
+        | some (a, b) => (a, some b)
+        | none => (ptRest, none)
+    match ptCore.splitOn "/" with
     | [p0, p1] =>
       let parsePtVal (s : String) : Option ValueExpr :=
         let ls := lower (cleanClause s)
         if ls == "it's mana value" || ls == "its mana value" then some (.objectStat .manaValue .candidate)
         else (parseCountVal? s).orElse (fun _ => parseValueExpr s)
       match parsePtVal p0, parsePtVal p1 with
-      | some pv, some tv => return some (.setBasePT (some pv) (some tv), ctx)
+      | some pv, some tv =>
+        let ptMod : ContinuousModification := .setBasePT (some pv) (some tv)
+        match kwTail? with
+        | none => return some (ptMod, ctx)
+        | some kwTail =>
+          if let some (kwMod, ctx2) := parseContinuousModGains? qp ctx kwTail then
+            let kwItems := match kwMod with | .all ms => ms | m => #[m]
+            return some (.all (#[ptMod] ++ kwItems), ctx2)
       | _, _ => pure ()
     | _ => pure ()
   if let some pRest0 := (sl.dropPrefixLow? "has base power equal to ").orElse

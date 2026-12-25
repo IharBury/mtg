@@ -53,8 +53,12 @@ def applyTriggeredTapForMana (g : Game) (p : PlayerId) (srcSnap : EventObject)
           sourceId := trigSrcId
           cause? := some (.gameRule .abilityActivated)
         }
+        let trigSrcObj? := trigSrcId.bind g.findObject?
+        let resolvedRest := mp.restriction.map fun r =>
+          (r.resolveChosenSubtype (trigSrcObj?.bind (·.status.chosenCreatureType))).resolveChosenColor
+            (trigSrcObj?.bind (·.status.chosenColor))
         g.beginResolutionChoice trigCtrl
-          (.chooseOption (.color 1 mp.restriction prompt addSpec))
+          (.chooseOption (.color 1 resolvedRest prompt addSpec))
           s!"{g.playerName trigCtrl} chooses a mana type for triggered mana ability"
       else
         let addTypes : Array ManaType :=
@@ -62,8 +66,12 @@ def applyTriggeredTapForMana (g : Game) (p : PlayerId) (srcSnap : EventObject)
           else match opts[0]? with | some t => Array.replicate n t | none => #[]
         if addTypes.isEmpty then g
         else
+          let trigSrcObj? := trigSrcId.bind g.findObject?
+          let resolvedRest := mp.restriction.map fun r =>
+            (r.resolveChosenSubtype (trigSrcObj?.bind (·.status.chosenCreatureType))).resolveChosenColor
+              (trigSrcObj?.bind (·.status.chosenColor))
           let units := addTypes.map fun t =>
-            ({ mana := t, source := trigSrcId, restriction := mp.restriction,
+            ({ mana := t, source := trigSrcId, restriction := resolvedRest,
                riders := mp.allRiders, keepUntilEndOfTurn := mp.dontLoseUntilEot,
                keepUntilEndOfCombat := mp.dontLoseUntilEndOfCombat } : ManaUnit)
           let shown := String.join (units.toList.map (fun u => toString u.mana))

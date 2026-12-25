@@ -736,9 +736,9 @@ def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .spells caster pred nth notFrom az fromZ yourTurn once fromZ2 =>
     .spells (tr.expr.mapPlayerFilter caster) (tr.expr.mapObjectPred pred) nth notFrom az
       fromZ yourTurn once fromZ2
-  | .abilities act tag? sc tgt? nth dyt =>
+  | .abilities act tag? sc tgt? nth dyt exMana =>
     .abilities (tr.expr.mapPlayerFilter act) (tag?.map tr.mapActivationMechanicTag)
-      (tr.expr.mapObjectFilter sc) (tgt?.map tr.expr.mapObjectPred) nth dyt
+      (tr.expr.mapObjectFilter sc) (tgt?.map tr.expr.mapObjectPred) nth dyt exMana
   | .unlockDoors who => .unlockDoors (tr.expr.mapPlayerFilter who)
   | .plotFromHand who => .plotFromHand (tr.expr.mapPlayerFilter who)
 
@@ -1564,7 +1564,7 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
   | some custom => custom
   | none =>
     match ab with
-    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures⟩ =>
+    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor⟩ =>
       ⟨tr.mapCostSpec cost,
        mapEffect tr effect,
        timing, activeZones, turnLimit?, lifetimeLimit?,
@@ -1575,7 +1575,8 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
        opponentsOnlyCanActivate,
        xCantBeZero,
        cantBeCopied,
-       convokeCreatures⟩
+       convokeCreatures,
+       spendOnlyChosenColor⟩
 termination_by sizeOf ab
 
 def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredAbility :=

@@ -172,6 +172,10 @@ inductive ManaObjectPred where
   | isCommander
   | isColorless
   | isMulticolored
+  /-- Monocolored spell of `color` (exact color set `{color}`, CR 105.2a; e.g. Throne of Eldraine). -/
+  | isMonocoloredOfColor (color : Color)
+  /-- Monocolored spell of the color chosen on the mana-producing source (resolved on mana production). -/
+  | isMonocoloredOfChosenColor
   | manaValueAtLeast (n : Nat)
   | manaValueAtMost (n : Nat)
   | isOutlaw
@@ -245,14 +249,26 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaObjectPred → Man
   | .or a b => .or (a.resolveChosenSubtype chosen?) (b.resolveChosenSubtype chosen?)
   | other => other
 
-/-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander, manaValue, hasXInManaCost, isColorless, hasFreerunning, hasDevoid, notOwnedByCaster)`. -/
+/-- Resolve `.isMonocoloredOfChosenColor` against a concrete chosen color (or `.not .any`
+when no color was chosen, making the mana unspendable). -/
+def resolveChosenColor (chosen? : Option Color) : ManaObjectPred → ManaObjectPred
+  | .isMonocoloredOfChosenColor =>
+    match chosen? with
+    | some c => .isMonocoloredOfColor c
+    | none => .not .any
+  | .not p => .not (p.resolveChosenColor chosen?)
+  | .and a b => .and (a.resolveChosenColor chosen?) (b.resolveChosenColor chosen?)
+  | .or a b => .or (a.resolveChosenColor chosen?) (b.resolveChosenColor chosen?)
+  | other => other
+
+/-- Evaluate `pred` against an object's `(types, supertypes, subtypes, isCommander, manaValue, hasXInManaCost, isColorless, hasFreerunning, hasDevoid, notOwnedByCaster, isFaceDown, isMulticolored, colors)`. -/
 def satisfies (pred : ManaObjectPred) (types : Array CardType)
     (supertypes : Array Supertype) (subtypes : Array CardSubtype)
     (isCommander : Bool := false) (manaValue : Nat := 0)
     (hasXInManaCost : Bool := false) (isColorless : Bool := false)
     (hasFreerunning : Bool := false) (hasDevoid : Bool := false)
     (notOwnedByCaster : Bool := false) (isFaceDown : Bool := false)
-    (isMulticolored : Bool := false) : Bool :=
+    (isMulticolored : Bool := false) (colors : ColorSet := ColorSet.empty) : Bool :=
   match pred with
   | .any => true
   | .hasType t => types.contains t
@@ -262,6 +278,8 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
   | .isCommander => isCommander
   | .isColorless => isColorless
   | .isMulticolored => isMulticolored
+  | .isMonocoloredOfColor c => !isColorless && !isMulticolored && colors == ColorSet.singleton c
+  | .isMonocoloredOfChosenColor => false
   | .manaValueAtLeast n => manaValue ≥ n
   | .manaValueAtMost n => manaValue ≤ n
   | .isOutlaw =>
@@ -272,13 +290,13 @@ def satisfies (pred : ManaObjectPred) (types : Array CardType)
   | .hasFreerunning => hasFreerunning
   | .hasDevoid => hasDevoid
   | .faceDown => isFaceDown
-  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored
+  | .not p => !p.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored colors
   | .and a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored &&
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored colors &&
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored colors
   | .or a b =>
-    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored ||
-      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored
+    a.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored colors ||
+      b.satisfies types supertypes subtypes isCommander manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored colors
 
 /-- Short English modifier phrase for `pred` (used in `ManaSpendRestriction.label`). -/
 def label : ManaObjectPred → String
@@ -290,6 +308,8 @@ def label : ManaObjectPred → String
   | .isCommander => "commander"
   | .isColorless => "colorless"
   | .isMulticolored => "multicolored"
+  | .isMonocoloredOfColor c => s!"monocolored {c.englishName}"
+  | .isMonocoloredOfChosenColor => "monocolored of the chosen color"
   | .manaValueAtLeast n => s!"with mana value {n} or greater"
   | .manaValueAtMost n => s!"with mana value {n} or less"
   | .isOutlaw => "outlaw"
@@ -332,6 +352,14 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : SpellRiderSpec → Spe
     .onCastMayExileLinkedToSource (pred.resolveChosenSubtype chosen?)
   | other => other
 
+/-- Resolve any `.isMonocoloredOfChosenColor` inside `r` against a concrete chosen color. -/
+def resolveChosenColor (chosen? : Option Color) : SpellRiderSpec → SpellRiderSpec
+  | .cantBeCounteredIf pred => .cantBeCounteredIf (pred.resolveChosenColor chosen?)
+  | .entersWithPlusOneCountersIf pred n => .entersWithPlusOneCountersIf (pred.resolveChosenColor chosen?) n
+  | .gainsHasteIf pred => .gainsHasteIf (pred.resolveChosenColor chosen?)
+  | .onCastMayExileLinkedToSource pred => .onCastMayExileLinkedToSource (pred.resolveChosenColor chosen?)
+  | other => other
+
 end SpellRiderSpec
 
 /-- What a payment is for, as far as `ManaSpendRestriction` checks care (CR 106.6).
@@ -355,6 +383,8 @@ structure ManaSpend where
   spellIsColorless : Bool := false
   /-- True when the spell being cast is multicolored (two or more colors; CR 105.2b, e.g. Pillar of the Paruns). -/
   spellIsMulticolored : Bool := false
+  /-- Exact colors of the spell being cast (CR 105.2; e.g. Throne of Eldraine monocolored color check). -/
+  spellColors : ColorSet := ColorSet.empty
   /-- True when the spell's mana cost contains `{X}` (CR 107.3). -/
   hasXInManaCost : Bool := false
   /-- True when the spell being cast has the freerunning keyword (CR 702.173a, e.g. Brotherhood Headquarters). -/
@@ -402,9 +432,20 @@ structure ManaSpend where
   /-- Colors of mana that may be spent as though they were mana of any color
   (CR 609.4b, e.g. Quicksilver Elemental's `{U}` for its activated abilities). -/
   spendColorAsAny : ColorSet := ColorSet.empty
+  /-- When `some (some c)`, only mana of color `c` may be spent to pay this cost (e.g. Throne of
+  Eldraine: "Spend only mana of the chosen color to activate this ability."). When `some none`,
+  no mana may be spent (e.g. no color was chosen on the source). -/
+  onlyManaColor? : Option (Option Color) := none
 deriving DecidableEq, Inhabited, BEq
 
 namespace ManaSpend
+
+/-- Whether mana of type `t` satisfies `s.onlyManaColor?` (CR 106.6). -/
+def allowsManaType (s : ManaSpend) (t : ManaType) : Bool :=
+  match s.onlyManaColor? with
+  | none => true
+  | some (some c) => t == .colored c
+  | some none => false
 
 /-- Mana payment context for casting a spell (CR 106.6). -/
 def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[])
@@ -414,12 +455,12 @@ def forSpell (types : Array CardType := #[]) (supertypes : Array Supertype := #[
     (costContainsX : Bool := false) (isColorless : Bool := false)
     (hasFreerunning : Bool := false) (hasDevoid : Bool := false)
     (notOwnedByCaster : Bool := false) (isFaceDown : Bool := false)
-    (isMulticolored : Bool := false) : ManaSpend :=
+    (isMulticolored : Bool := false) (colors : ColorSet := ColorSet.empty) : ManaSpend :=
   { spell := true
     fromHand := fromHand || castFromZone == some .hand
     castFromZone := castFromZone.orElse (fun _ => if fromHand then some .hand else none)
     supertypes, types, subtypes, isCommander, manaValue, spellIsColorless := isColorless,
-    spellIsMulticolored := isMulticolored, hasXInManaCost
+    spellIsMulticolored := isMulticolored, spellColors := colors, hasXInManaCost
     spellHasFreerunning := hasFreerunning
     spellHasDevoid := hasDevoid
     spellNotOwnedByCaster := notOwnedByCaster
@@ -434,7 +475,8 @@ def forAbility (sourceTypes : Array CardType := #[])
     (powerUp : Bool := false)
     (costContainsX : Bool := false)
     (sourceOnBattlefield : Bool := true)
-    (sourceIsColorless : Bool := false) : ManaSpend :=
+    (sourceIsColorless : Bool := false)
+    (onlyManaColor? : Option (Option Color) := none) : ManaSpend :=
   { abilitySourceTypes := sourceTypes
     abilitySourceSupertypes := sourceSupertypes
     abilitySourceSubtypes := sourceSubtypes
@@ -442,7 +484,8 @@ def forAbility (sourceTypes : Array CardType := #[])
     abilitySourceOnBattlefield := sourceOnBattlefield
     equip
     powerUp
-    costContainsX }
+    costContainsX
+    onlyManaColor? }
 
 /-- Mana payment context for unlocking a locked Room door (CR 106.6 / 116.2m / 709.5e). -/
 def forUnlockDoor : ManaSpend :=
@@ -511,6 +554,12 @@ def label : ManaAbilityPred → String
 def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaAbilityPred → ManaAbilityPred
   | .sourceMatches pred bfOnly => .sourceMatches (pred.resolveChosenSubtype chosen?) bfOnly
   | .or a b => .or (a.resolveChosenSubtype chosen?) (b.resolveChosenSubtype chosen?)
+  | other => other
+
+/-- Resolve `.isMonocoloredOfChosenColor` inside a `ManaAbilityPred` (CR 106.6). -/
+def resolveChosenColor (chosen? : Option Color) : ManaAbilityPred → ManaAbilityPred
+  | .sourceMatches pred bfOnly => .sourceMatches (pred.resolveChosenColor chosen?) bfOnly
+  | .or a b => .or (a.resolveChosenColor chosen?) (b.resolveChosenColor chosen?)
   | other => other
 
 end ManaAbilityPred
@@ -587,6 +636,23 @@ def resolveChosenSubtype (chosen? : Option CardSubtype) : ManaSpendRestriction �
   | .onlyForCostsWithX => .onlyForCostsWithX
   | .cantPayGeneric => .cantPayGeneric
 
+/-- Resolve any `.isMonocoloredOfChosenColor` inside `r` against a concrete chosen color
+(or unmatchable `.not .any` when `chosen?` is `none`, CR 106.6). -/
+def resolveChosenColor (chosen? : Option Color) : ManaSpendRestriction → ManaSpendRestriction
+  | .onlyForSpells pred rs =>
+    .onlyForSpells (pred.resolveChosenColor chosen?) (rs.map (·.resolveChosenColor chosen?))
+  | .onlyForAbilities ab => .onlyForAbilities (ab.resolveChosenColor chosen?)
+  | .onlyForSpellsOrAbilities sp ab rs =>
+    .onlyForSpellsOrAbilities (sp.resolveChosenColor chosen?)
+      (ab.resolveChosenColor chosen?)
+      (rs.map (·.resolveChosenColor chosen?))
+  | .cantSpendOnSpells pred => .cantSpendOnSpells (pred.resolveChosenColor chosen?)
+  | .notFromZone z => .notFromZone z
+  | .onlyForSpellsFromZone z pred => .onlyForSpellsFromZone z (pred.resolveChosenColor chosen?)
+  | .onlyForSpellsNotFromZone z pred => .onlyForSpellsNotFromZone z (pred.resolveChosenColor chosen?)
+  | .onlyForCostsWithX => .onlyForCostsWithX
+  | .cantPayGeneric => .cantPayGeneric
+
 /-- Spell riders carried by this spending restriction (CR 106.6 / 106.12). -/
 def riders : ManaSpendRestriction → Array SpellRiderSpec
   | .onlyForSpells _ rs | .onlyForSpellsOrAbilities _ _ rs => rs
@@ -607,14 +673,14 @@ def isNarrow : ManaSpendRestriction → Bool
 def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
   match r with
   | .onlyForSpells pred _ =>
-    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored
+    s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored s.spellColors
   | .onlyForAbilities pred =>
     pred.satisfies s
   | .onlyForSpellsOrAbilities spellPred abPred _ =>
-    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored) ||
+    (s.spell && spellPred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored s.spellColors) ||
       abPred.satisfies s
   | .cantSpendOnSpells pred =>
-    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored)
+    !(s.spell && pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored s.spellColors)
   | .notFromZone z =>
     if !s.spell then true
     else
@@ -626,13 +692,13 @@ def allows (r : ManaSpendRestriction) (s : ManaSpend) : Bool :=
       (match z with
        | .hand => s.fromHand || s.castFromZone == some .hand
        | other => s.castFromZone == some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored s.spellColors
   | .onlyForSpellsNotFromZone z pred =>
     s.spell &&
       (match z with
        | .hand => !(s.fromHand || s.castFromZone == some .hand)
        | other => s.castFromZone != some other) &&
-      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored
+      pred.satisfies s.types s.supertypes s.subtypes s.isCommander s.manaValue s.hasXInManaCost s.spellIsColorless s.spellHasFreerunning s.spellHasDevoid s.spellNotOwnedByCaster s.spellIsFaceDown s.spellIsMulticolored s.spellColors
   | .onlyForCostsWithX => s.costContainsX
   | .cantPayGeneric => !s.forGeneric
 

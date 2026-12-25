@@ -1460,6 +1460,7 @@ def canPayAnnouncedAdditional (g : Game) (p : PlayerId) (o : GameObject)
         manaValue := g.objectManaValue o
         spellIsColorless := (g.colors o).isColorless
         spellIsMulticolored := (g.colors o).count ≥ 2
+        spellColors := g.colors o
         spellHasDevoid := KeywordAbility.hasDevoid (g.currentKeywords o)
         spellNotOwnedByCaster := o.owner != p
         hasXInManaCost := hasX
@@ -2709,8 +2710,8 @@ def lockInTargetCostReduction (g : Game) : Game :=
               let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
               (g.staticAbilities o).foldl (fun acc sab =>
                 match sab with
-                | .costModifier cond? (.abilities act tag? sc (some tgtPred) none) (.reduceGeneric amt) =>
-                  let tagOk := match tag? with
+                | .costModifier cond? (.abilities act tag? sc (some tgtPred) none _ exMana) (.reduceGeneric amt) =>
+                  let tagOk := (!exMana || !ab.isManaAbility) && match tag? with
                     | none => true
                     | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
                   let srcOk := match prop.sourceId.bind g.findObject? with
@@ -2743,13 +2744,13 @@ def lockInTargetCostReduction (g : Game) : Game :=
                   let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
                   (g.staticAbilities bObj).foldl (fun acc sab =>
                     match sab with
-                    | .costModifier cond? (.abilities act tag? sc (some tgtPred) nth? yourTurnOnly) (.reduceGeneric amt) =>
+                    | .costModifier cond? (.abilities act tag? sc (some tgtPred) nth? yourTurnOnly exMana) (.reduceGeneric amt) =>
                       let isSelfEquipRule :=
                         nth?.isNone && !yourTurnOnly &&
                           permTargetObjs.any (fun tObj => tObj.id == bObj.id)
                       if isSelfEquipRule then acc
                       else
-                        let tagOk := match tag? with
+                        let tagOk := (!exMana || !ab.isManaAbility) && match tag? with
                           | none => true
                           | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
                         let srcOk := match prop.sourceId.bind g.findObject? with
@@ -2803,8 +2804,8 @@ def lockInTargetCostReduction (g : Game) : Game :=
                   let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
                   (g.staticAbilities bObj).foldl (fun acc sab =>
                     match sab with
-                    | .costModifier cond? (.abilities act tag? sc (some tgtPred) none yourTurnOnly) (.increaseGeneric amt) =>
-                      let tagOk := match tag? with
+                    | .costModifier cond? (.abilities act tag? sc (some tgtPred) none yourTurnOnly exMana) (.increaseGeneric amt) =>
+                      let tagOk := (!exMana || !ab.isManaAbility) && match tag? with
                         | none => true
                         | some t => ab.tag? == some t || (match t with | .equip _ => ab.isEquip | _ => false)
                       let srcOk := match prop.sourceId.bind g.findObject? with

@@ -608,6 +608,8 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
         | some cond, some cs =>
           return some #[.costModifier (some cond) .thisSpell (.alternativeCost cs)]
         | _, _ => pure ()
+  if sl.low == "enchanted creature's controller may have it assign its combat damage as though it weren't blocked" then
+    return some #[.ruleModifying none (.combat (.mayAssignDamageAsUnblocked StaticAbility.scopeEnchantedCreature))]
   if let some rest := sl.dropPrefixLow? "for each " then
     if let some (nounStr, _) := splitFirstCI? rest ", you may have that creature assign its combat damage as though it weren't blocked" then
       if let some np := parseNounPhrase nounStr then

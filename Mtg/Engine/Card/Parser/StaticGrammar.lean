@@ -1865,6 +1865,34 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         if let some mc := parseManaCost? amtStr then
           if let some scope := parseStaticScope? scopeStr cardName then
             return some #[.costModifier cond? (.abilities .any none scope none none) (.increaseGeneric (.const (Int.ofNat mc.genericCount)))]
+  let parseSimpleAbilityCostMod? (abSl : LowerSlice) : Option (Array StaticAbility) := Id.run do
+    for (abPfx, actPf) in #[("abilities your opponents activate cost ", PlayerFilter.opponent),
+                            ("abilities you activate cost ", PlayerFilter.you),
+                            ("abilities players activate cost ", PlayerFilter.any)] do
+      if let some rest0 := abSl.dropPrefixLow? abPfx then
+        let (rest, exMana) : String × Bool :=
+          match dropSuffixCI? rest0 " unless they're mana abilities" with
+          | some pre => (pre, true)
+          | none => (rest0, false)
+        if let some amtStr := dropSuffixCI? rest " more to activate" then
+          if let some mc := parseManaCost? amtStr then
+            return some #[.costModifier cond?
+              (.abilities actPf none { zones := .allZones, pred := .anyObject } none none false exMana)
+              (.increaseGeneric (.const (Int.ofNat mc.genericCount)))]
+        if let some amtStr := dropSuffixCI? rest " less to activate" then
+          if let some mc := parseManaCost? amtStr then
+            return some #[.costModifier cond?
+              (.abilities actPf none { zones := .allZones, pred := .anyObject } none none false exMana)
+              (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
+    return none
+  -- `Tithe Taker`: compound `"spells your opponents cast cost {N} more to cast and abilities your opponents activate cost {M} more to activate[ unless they're mana abilities]"`
+  if let some (spPart, abPart) := b1Sl.splitFirstLow? " and abilities " false then
+    if let some spSas := parseCdaAndCastRuleStatic? cond? (LowerSlice.of spPart) cardName then
+      if let some abSas := parseSimpleAbilityCostMod? (LowerSlice.of ("abilities " ++ abPart)) then
+        return some (spSas ++ abSas)
+  -- Standalone `"abilities <who> activate cost {N} more/less to activate[ unless they're mana abilities]"`
+  if let some abSas := parseSimpleAbilityCostMod? b1Sl then
+    return some abSas
   return none
 
 /-- Sections 3b–3e: CDAs, cast/hand/trigger rules, combat & untap rules, and ability cost modifiers. -/
@@ -2341,7 +2369,30 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       if let some (_, embStr) := splitFirstUnquotedCI? body0 ", you get " then
         if let some emb := parseEmblemSpec? qp embStr then
           return some #[.replacement none (.asTransformsCreateEmblem emb)]
-    let (cond?, body1) := peelStaticCond body0 cardName
+    let (cond?, body1Raw) := peelStaticCond body0 cardName
+    let b0Sl := LowerSlice.of body0
+    let condAboutAttachedHost : Bool :=
+      b0Sl.startsWithLow "as long as equipped creature " ||
+      b0Sl.startsWithLow "as long as fortified land " ||
+      b0Sl.startsWithLow "as long as enchanted creature " ||
+      b0Sl.startsWithLow "as long as enchanted permanent " ||
+      match cond? with
+      | some (.exists (.filter .attachedHost _)) => true
+      | _ => false
+    let attachedHostLabel :=
+      if b0Sl.startsWithLow "as long as enchanted creature " || b0Sl.low.contains "enchanted creature" then
+        "enchanted creature "
+      else if b0Sl.startsWithLow "as long as fortified land " || b0Sl.low.contains "fortified land" then
+        "fortified land "
+      else if b0Sl.low.contains "enchanted permanent" then
+        "enchanted permanent "
+      else "equipped creature "
+    let body1 :=
+      if condAboutAttachedHost then
+        if let some rest := dropPrefixCI? body1Raw "it's " then attachedHostLabel ++ "is " ++ rest
+        else if let some rest := dropPrefixCI? body1Raw "it " then attachedHostLabel ++ rest
+        else body1Raw
+      else body1Raw
     let b1Sl := LowerSlice.of body1
     if let some (subjStr, hasRest) := b1Sl.splitFirstLow? " can't be attacked and has " then
       let subjNorm := replaceCardNameOutsideQuotes subjStr cardName "this permanent"
@@ -2662,6 +2713,7 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
     normSl.startsWithLow "as long as equipped creature " ||
     normSl.startsWithLow "as long as fortified land " ||
     normSl.startsWithLow "as long as enchanted creature " ||
+    normSl.startsWithLow "as long as enchanted permanent " ||
     match cond? with
     | some (.exists (.filter .attachedHost _)) => true
     | _ => false

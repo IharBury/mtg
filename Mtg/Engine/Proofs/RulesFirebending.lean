@@ -1788,10 +1788,11 @@ private theorem foldl_count_eq_list_filter_length_fb (xs : Array ManaUnit) (pred
 
 /-- CR 702.189a / CR 106.4 / CR 106.6: Adding unrestricted red firebending `ManaUnit`s increases
 `pool.red`, `pool.total`, `pool.unrestricted (.colored .red)`, and
-`pool.usable (.colored .red) spend` (for arbitrary `spend : ManaSpend`) by exact `units.size`,
-while preserving `white`, `blue`, `black`, `green`, and `colorless`. -/
+`pool.usable (.colored .red) spend` (for any `spend : ManaSpend` permitting red mana) by exact
+`units.size`, while preserving `white`, `blue`, `black`, `green`, and `colorless`. -/
 theorem manaPool_addUnits_red_firebending (pool : ManaPool) (units : Array ManaUnit)
     (spend : ManaSpend)
+    (hallow : spend.allowsManaType (.colored .red) = true)
     (hred : ∀ u ∈ units, u.mana = .colored .red)
     (hrest : ∀ u ∈ units, u.restriction = none) :
     (pool.addUnits units).red = pool.red + units.size ∧
@@ -1844,7 +1845,9 @@ theorem manaPool_addUnits_red_firebending (pool : ManaPool) (units : Array ManaU
   · unfold ManaPool.total; rw [manaPool_addUnits_units, Array.size_append]
   · change (pool.addUnits units).units.foldl _ 0 = pool.units.foldl _ 0 + units.size
     rw [hfold_add, hfilter_unr]
-  · change (pool.addUnits units).units.foldl (fun acc u => if predUsable u then acc + 1 else acc) 0 =
+  · unfold ManaPool.usable
+    simp only [hallow, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    change (pool.addUnits units).units.foldl (fun acc u => if predUsable u then acc + 1 else acc) 0 =
       pool.units.foldl (fun acc u => if predUsable u then acc + 1 else acc) 0 + units.size
     rw [hfold_add predUsable, hfilter_usable]
   · change (pool.addUnits units).units.foldl _ 0 = pool.units.foldl _ 0
@@ -1866,6 +1869,7 @@ per CR 810.5) untouched, and preserves `players.size`, `life`, `poison`, `object
 `activeEffects`. -/
 theorem applyPlayerManaEvent_manaAdded_firebending (g : Game) (p : PlayerId)
     (units : Array ManaUnit) (spend : ManaSpend) (hp : p.idx < g.players.size)
+    (hallow : spend.allowsManaType (.colored .red) = true)
     (hred : ∀ u ∈ units, u.mana = .colored .red)
     (hrest : ∀ u ∈ units, u.restriction = none) :
     let g' := applyPlayerManaEvent g (.manaAdded p units)
@@ -1884,7 +1888,7 @@ theorem applyPlayerManaEvent_manaAdded_firebending (g : Game) (p : PlayerId)
         g'.players[j]'(hsz ▸ hj) = g.players[j]'hj) ∧
       g'.objects = g.objects ∧
       g'.activeEffects = g.activeEffects := by
-  have hm := manaPool_addUnits_red_firebending (g.players[p.idx]'hp).manaPool units spend hred hrest
+  have hm := manaPool_addUnits_red_firebending (g.players[p.idx]'hp).manaPool units spend hallow hred hrest
   have hsz : (applyPlayerManaEvent g (.manaAdded p units)).players.size = g.players.size := by
     simp [applyPlayerManaEvent, hp]
   refine ⟨hsz, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -1930,7 +1934,7 @@ theorem foldl_applyPlayerManaEvent_firebending_multi (g : Game) (p : PlayerId)
       subst heq
       rfl
     rcases applyPlayerManaEvent_manaAdded_firebending g p
-        (Array.replicate n (firebendingRawManaUnit src?)) {} hp hred hrest with
+        (Array.replicate n (firebendingRawManaUnit src?)) {} hp rfl hred hrest with
       ⟨hsz1, _, hred1, htot1, _⟩
     have hp1 : p.idx < (applyPlayerManaEvent g
         (.manaAdded p (Array.replicate n (firebendingRawManaUnit src?)))).players.size :=
