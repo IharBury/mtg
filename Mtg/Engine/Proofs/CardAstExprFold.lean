@@ -68,7 +68,7 @@ theorem foldSubtypeRef_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     R acc (f.foldSubtypeRef acc sr) := by
   cases sr with
   | literal _ | chosenOnSource => exact h.refl acc
-  | fromStep v => exact h.onVar v acc
+  | fromStep v | anyFromStep v => exact h.onVar v acc
 
 theorem foldColorRef_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (cr : ColorRef) :
@@ -119,7 +119,7 @@ private theorem foldObjectPredLeaf_rel {α : Type} {f : ExprFold α} {R : α →
   | hasColor cr => exact foldColorRef_rel h acc cr
   | statParity _ pr | counterParity _ pr => exact foldParityRef_rel h acc pr
   | sameAs r | otherThan r | pairedWith r | adjacentTo r | hostedAt r => exact foldObjectRef_rel h acc r
-  | hasCardTypeFromStep v => exact h.onVar v acc
+  | hasCardTypeFromStep v | matchesChosenLandOrNonland v => exact h.onVar v acc
   | _ => exact h.refl acc
 
 private theorem foldObjectExprLeaf_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
@@ -201,7 +201,7 @@ theorem foldPlayerExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   apply step_if h.trans (h.onPlayerExpr pe acc)
   match pe with
   | .you | .activePlayer | .attackingPlayer | .defendingPlayer | .monarch | .target _ | .allTargets | .targetOrController _ | .triggerPlayer _
-  | .enchantedPlayer => exact h.refl _
+  | .enchantedPlayer | .otherChosenPlayer => exact h.refl _
   | .stepPlayers v | .stepSecondaryPlayers v => exact h.onVar v _
   | .controllerOf obj | .ownerOf obj => exact foldObjectExpr_rel h _ obj
   | .playerToRight who | .playerToLeft who => exact foldPlayerExpr_rel h _ who
@@ -325,7 +325,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .manaCostOneOf _ | .hasSubtypeOnBuddyList | .hasNonbasicLandType
     | .couldBeTargetedByTriggerSpell _ | .hasActivatedAbility | .hasAdventure => exact h.refl _
     | .hasSubtype sr => exact foldSubtypeRef_rel h _ sr
-    | .hasCardTypeFromStep v => exact h.onVar v _
+    | .hasCardTypeFromStep v | .matchesChosenLandOrNonland v => exact h.onVar v _
     | .hasColor cr => exact foldColorRef_rel h _ cr
     | .stat _ _ rhs _ | .counterCount _ _ rhs => exact foldValueExpr_rel h _ rhs
     | .statParity _ pr | .counterParity _ pr => exact foldParityRef_rel h _ pr
@@ -481,7 +481,7 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | untilEndOfTurn | untilEndOfCombat | duringNextCombat | untilEndOfStepOrPhase _
   | untilStepOrPhase _ | untilYourNextStep _ | untilControllersNextUntap
   | indefinite | perpetual | untilControllerPaysToEnd _ => exact h.refl acc
-  | untilNextTurnOf w | untilEndOfNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ | whilePlayerIsMonarch w =>
+  | untilNextTurnOf w | untilEndOfNextTurnOf w | duringNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ | whilePlayerIsMonarch w =>
     exact foldPlayerExpr_rel h acc w
   | whileControlledBy o w =>
     exact step_if h.trans (foldObjectExpr_rel h acc o) (foldPlayerExpr_rel h _ w)

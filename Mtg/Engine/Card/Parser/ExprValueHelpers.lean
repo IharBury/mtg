@@ -63,6 +63,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("those exiled cards's mana value", .objectStat .manaValue .costPaidObjects),
     ("the mana value of the returned creature", .objectStat .manaValue .costPaidObjects),
     ("the returned creature's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the revealed card's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the revealed creature card's mana value", .objectStat .manaValue .costPaidObjects),
+    ("the revealed card's power", .objectStat .power .costPaidObjects),
+    ("the revealed creature card's power", .objectStat .power .costPaidObjects),
+    ("the revealed card's toughness", .objectStat .toughness .costPaidObjects),
+    ("the revealed creature card's toughness", .objectStat .toughness .costPaidObjects),
     ("that object's mana value", .objectStat .manaValue .triggerSubject),
     ("that spell's mana value", .objectStat .manaValue .triggerSubject),
     ("that permanent's mana value", .objectStat .manaValue .triggerSubject),
@@ -359,6 +365,11 @@ def exactValueMap : Std.HashMap String ValueExpr :=
   -- Player metrics (`<who>'s life total`, `your life`, `the number of cards in <who> hand/library/graveyard`, etc.).
   if sl.low == "your life" then
     return some (.playerMetric .life .you)
+  if let some colRest := (sl.dropPrefixLow? "the amount of unspent ").orElse
+      (fun _ => sl.dropPrefixLow? "for each unspent ") then
+    if let some colStr := dropSuffixCI? colRest " mana you have" then
+      if let some col := parseColorWord? colStr then
+        return some (.playerMetric (.unspentManaOfColor col) .you)
   if sl.low == "their life" || sl.low == "his or her life" then
     return some (.playerMetric .life (.triggerPlayer .actor))
   if let some pre := sl.dropSuffixLow? " life total" then
@@ -487,6 +498,12 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     if let some objsStr := (dropSuffixCI? rest " that have a creature type in common").orElse
         (fun _ => dropSuffixCI? rest " that share a creature type") then
       return (parseObj objsStr).map ValueExpr.maxSharingCreatureType
+    if let some predStr := dropSuffixCI? rest " a player controls" then
+      if let some (.inZones _ pred) := parseObj predStr then
+        return some (.maxControlled .any pred)
+    if let some predStr := dropSuffixCI? rest " an opponent controls" then
+      if let some (.inZones _ pred) := parseObj predStr then
+        return some (.maxControlled .opponent pred)
   if let some rest := (sl.dropPrefixLow? "the number of card types among ").orElse
       (fun _ => sl.dropPrefixLow? "for each card type among ") then
     return (parseObj rest).map ValueExpr.cardTypeCount

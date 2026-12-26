@@ -149,6 +149,7 @@ inductive PostStep where
       (enterCounters : Array (CounterKind × Nat) := #[])
       (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
       (enterTransformed : Bool := false)
+      (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
   | finishExileUntilNextEndStepUnlessPays (controller : PlayerId) (fromId : ObjectId) (cost : CostSpec)
       (cause : EventCause) (tapped : Bool := false) (underController : Option PlayerId := none)
   | logGiftTreasureGiven (recipient : PlayerId)
@@ -677,6 +678,28 @@ inductive InterpContExt where
   /-- CR 702.65a / 303.4f (Aura swap on unattached permanent): controller chose among permanent and player hosts. -/
   | auraSwapAttachAny (srcId handCardId : ObjectId) (objHosts : Array ObjectId) (plHosts : Array PlayerId)
       (cause : EventCause) (chosenIdx? : Option Nat := none)
+  /-- Harsh Mercy: in APNAP order each player chooses a creature type, collecting all chosen types
+  into `StepOutcome.chosenSubtypes`. -/
+  | eachPlayerChoosesCreatureTypeStep (order : Array PlayerId) (idx : Nat)
+      (chosen : Array CardSubtype) (cause : EventCause) (delivered? : Option CardSubtype := none)
+  /-- Minds Aglow (Join forces): starting with controller in turn order, each player chooses an amount
+  of generic mana to pay (0..available); sum X is delivered in `StepOutcome.chosenNumber`. -/
+  | joinForcesPayManaStep (order : Array PlayerId) (idx : Nat) (totalPaid : Nat)
+      (cause : EventCause) (chosenX? : Option (Option Nat) := none)
+  /-- Guff Rewrites History (phase 1): each player in `order` exiles cards from top of library until
+  a nonland card is exiled, then puts the rest on bottom in random order. -/
+  | eachExileUntilNonlandLoop (order : Array PlayerId) (idx : Nat)
+      (hits : Array (PlayerId × ObjectId)) (missed : Array ObjectId)
+      (cause : EventCause) (pendingTop? : Option ObjectId := none)
+  /-- Guff Rewrites History (phase 2): each player in `remaining` may cast their exiled nonland card
+  without paying its mana cost. -/
+  | eachExileUntilNonlandCastStep (remaining : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- Resolution choice of two distinct players: after choosing `first`, pick a distinct second player. -/
+  | chooseSecondPlayerStep (first : PlayerId) (remaining : Array PlayerId) (cause : EventCause)
+      (delivered? : Option PlayerId := none)
+  /-- CR 121.6c (Jace, Mirror Mage ruling 14051): finalize `"draw a card and reveal it"` after a
+  paused draw completes, revealing and binding drawn cards iff no replacement effect modified the draw. -/
+  | afterDrawReveal (pids : Array PlayerId) (startIdx : Nat) (effCause : EventCause)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/
@@ -961,6 +984,7 @@ inductive InterpCont where
       (cause : EventCause) (deliveredChoice? : Option ObjectId := none)
       (secret : Bool := false) (upToOne : Bool := false) (destroyInstead : Bool := false)
       (deliveredDeclined : Bool := false) (currentOptional : Bool := false)
+      (dest? : Option DestZoneSpec := none)
   /-- CR 119.4 pay-any-amount-of-life choice continuation (e.g. Necrodominance). -/
   | payAnyLifeStep (payer : PlayerId) (onYes onNo : Instruction) (cause : EventCause)
       (chosenAmount? : Option Nat := none)

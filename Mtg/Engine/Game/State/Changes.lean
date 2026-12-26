@@ -64,6 +64,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .warpedTurn v => { o with status := { o.status with warpedTurn := v } }
   | .plottedTurn v => { o with status := { o.status with plottedTurn := v } }
   | .chosenPlayer v => { o with status := { o.status with chosenPlayer := v } }
+  | .secondChosenPlayer v => { o with status := { o.status with secondChosenPlayer := v } }
   | .meldCards v => { o with meldCards := v }
   | .abilityCantBeCopied v => { o with abilityCantBeCopied := v }
   | .splicedEffects v => { o with splicedEffects := v }
@@ -375,6 +376,8 @@ namespace ProposedSpell
   | .offspringPaidSpecs specs => { p with offspringPaidSpecs := specs }
   | .additionalChoiceMana mc => { p with additionalChoiceMana := mc }
   | .needsForage v => { p with needsForage := v }
+  | .sacrificeOtherPred pred => { p with sacrificeOtherPred? := pred }
+  | .additionalChoiceCostSpec cs => { p with additionalChoiceCostSpec? := cs }
   | .buybackAnnounced v => { p with buybackAnnounced := v }
   | .buybackPaid v => { p with buybackPaid := v }
   | .buybackNextIdx n => { p with buybackNextIdx := n }
@@ -392,6 +395,8 @@ namespace ProposedSpell
       untapSource := false
       sacrificeSource := false
       needsSacrificeOther := false
+      sacrificeOtherPred? := none
+      additionalChoiceCostSpec? := none
       payLife := 0
       discardSource := false
       removePlusOneX := false
@@ -487,6 +492,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .lateChooseX _ | .timesOffspring _ | .offspringAnnounced _
   | .offspringPendingIdx _ | .offspringPaidSpecs _
   | .additionalChoiceMana _ | .needsForage _
+  | .sacrificeOtherPred _ | .additionalChoiceCostSpec _
   | .buybackAnnounced _ | .buybackPaid _ | .buybackNextIdx _
   | .buybackCostSpecs _ | .buybackPendingCostSpec _ | .buybackPayLife _
   | .mutateAnnounced _ | .mutateCost _ | .mutateCostOptions _

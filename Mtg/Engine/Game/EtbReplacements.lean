@@ -737,6 +737,25 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
                 affectedPlayer := ctrl
                 kind := .asEntersChoosePlayer cur.id pl.id
               }
+      | .asEntersChoose .twoPlayers =>
+        if cur.status.chosenPlayer.isNone && cur.status.secondChosenPlayer.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseTwoPlayers _ _ => true | _ => false) then
+          let pls := board.livingPlayers
+          if pls.size ≥ 2 then
+            pushedInteractive616e := true
+            for h1 : i in [0:pls.size] do
+              let p1 := pls[i]'h1.upper
+              for h2 : j in [i + 1:pls.size] do
+                let p2 := pls[j]'h2.upper
+                specs := specs.push {
+                  id := { kind := .asEntersChooseTwoPlayers p1.id p2.id, object := some cur.id, player := some ctrl }
+                  source := some cur.id
+                  controller := some ctrl
+                  affectedPlayer := ctrl
+                  kind := .asEntersChooseTwoPlayers cur.id p1.id p2.id
+                }
       | .asEntersChoose .oddOrEven =>
         if cur.status.chosenOdd.isNone &&
             !curApplied.any (fun rid =>
@@ -1836,6 +1855,8 @@ selection (CR 303.4f–g). -/
     ({ st with cur := { cur with status := { cur.status with protector := some prot } } }, #[], false)
   | .asEntersChoosePlayer _ pl =>
     ({ st with cur := { cur with status := { cur.status with chosenPlayer := some pl } } }, #[], false)
+  | .asEntersChooseTwoPlayers _ p1 p2 =>
+    ({ st with cur := { cur with status := { cur.status with chosenPlayer := some p1, secondChosenPlayer := some p2 } } }, #[], false)
   | _ => (st, #[], false)
 
 @[noinline] private def applyEtbEntersAsCopy (st : EtbLoopState)
@@ -2129,7 +2150,8 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
   | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
   | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
   | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer .. =>
+  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
+  | .asEntersChooseTwoPlayers .. =>
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
   | .mimeoplasmExileCopy .. | .entersBackFaceUp .. | .asEntersAttachAura .. =>

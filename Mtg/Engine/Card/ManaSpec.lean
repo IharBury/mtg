@@ -52,6 +52,8 @@ inductive ManaSpec where
   | oneOf (palette : ManaPoolPalette) (amount : ValueExpr := .const 1)
   /-- `amount` mana in any combination of types from `palette`. -/
   | combination (palette : ManaPoolPalette) (amount : ValueExpr := .const 1)
+  /-- `amount` mana of different colors chosen from `palette` (e.g. Firemind Vessel, Interplanar Beacon). -/
+  | distinctColors (palette : ManaPoolPalette) (amount : ValueExpr := .const 2)
   /-- One mana of a type among `palette` (empty palette adds 0 mana, CR 106.1 / 106.7).
   When `includeColorless` is `false` ("any color", e.g. Exotic Orchard), `{C}` is excluded;
   when `true` ("any type", e.g. Reflecting Pool), `{C}` is included. -/
@@ -67,6 +69,7 @@ def ofOutput : ManaOutput → ManaSpec
   | .fixed m => .sequence (m.map (fun t => (t, .const 1)))
   | .oneOf ts n => .oneOf (.explicit ts) (.const (Int.ofNat n))
   | .combination ts n => .combination (.explicit ts) (.const (Int.ofNat n))
+  | .distinctColors ts n => .distinctColors (.explicit ts) (.const (Int.ofNat n))
   | .colorAmong ts incC => .colorAmong (.explicit ts) incC
 
 /-- Single fixed mana type (`{C}`, `{G}`, etc.). -/
@@ -93,37 +96,40 @@ def toConstantOutput? : ManaSpec → Option ManaOutput
   | .combination (.explicit ts) amt => (amt.evalConst? 0).map (fun n => .combination ts n.toNat)
   | .combination .anyColor amt =>
     (amt.evalConst? 0).map (fun n => .combination anyColorMana n.toNat)
+  | .distinctColors (.explicit ts) amt => (amt.evalConst? 0).map (fun n => .distinctColors ts n.toNat)
+  | .distinctColors .anyColor amt =>
+    (amt.evalConst? 0).map (fun n => .distinctColors anyColorMana n.toNat)
   | .colorAmong (.explicit ts) incC => some (.colorAmong ts incC)
   | .colorAmong .anyColor incC => some (.colorAmong anyColorMana incC)
   | _ => none
 
 /-- Whether this `ManaSpec` queries CR 106.7 "could produce" on lands. -/
 def usesLandsCouldProduce : ManaSpec → Bool
-  | .oneOf pal _ | .combination pal _ | .colorAmong pal _ => pal.usesLandsCouldProduce
+  | .oneOf pal _ | .combination pal _ | .distinctColors pal _ | .colorAmong pal _ => pal.usesLandsCouldProduce
   | .sequence _ | .oneOfEachColor _ => false
 
 /-- Best-effort static mana types this spec may produce (used by card-level
 color-identity / summary queries). -/
 def staticPossibleTypes : ManaSpec → Array ManaType
   | .sequence items => items.map Prod.fst
-  | .oneOf (.explicit ts) _ | .combination (.explicit ts) _ | .colorAmong (.explicit ts) _ => ts
-  | .oneOf .anyColor _ | .combination .anyColor _ | .colorAmong .anyColor _
-  | .oneOf (.explicitPlusChosenColor _) _ | .combination (.explicitPlusChosenColor _) _
+  | .oneOf (.explicit ts) _ | .combination (.explicit ts) _ | .distinctColors (.explicit ts) _ | .colorAmong (.explicit ts) _ => ts
+  | .oneOf .anyColor _ | .combination .anyColor _ | .distinctColors .anyColor _ | .colorAmong .anyColor _
+  | .oneOf (.explicitPlusChosenColor _) _ | .combination (.explicitPlusChosenColor _) _ | .distinctColors (.explicitPlusChosenColor _) _
   | .colorAmong (.explicitPlusChosenColor _) _
-  | .oneOf .chosenColorOnSource _ | .combination .chosenColorOnSource _
+  | .oneOf .chosenColorOnSource _ | .combination .chosenColorOnSource _ | .distinctColors .chosenColorOnSource _
   | .colorAmong .chosenColorOnSource _
-  | .oneOf (.chosenColorFromStep _) _ | .combination (.chosenColorFromStep _) _
+  | .oneOf (.chosenColorFromStep _) _ | .combination (.chosenColorFromStep _) _ | .distinctColors (.chosenColorFromStep _) _
   | .colorAmong (.chosenColorFromStep _) _
-  | .oneOf (.commanderColorIdentity _) _ | .combination (.commanderColorIdentity _) _
+  | .oneOf (.commanderColorIdentity _) _ | .combination (.commanderColorIdentity _) _ | .distinctColors (.commanderColorIdentity _) _
   | .colorAmong (.commanderColorIdentity _) _
-  | .oneOf (.colorsAmong _) _ | .combination (.colorsAmong _) _
+  | .oneOf (.colorsAmong _) _ | .combination (.colorsAmong _) _ | .distinctColors (.colorsAmong _) _
   | .colorAmong (.colorsAmong _) _
   | .oneOfEachColor _ => anyColorMana
-  | .oneOf .lastNotedManaType _ | .combination .lastNotedManaType _
+  | .oneOf .lastNotedManaType _ | .combination .lastNotedManaType _ | .distinctColors .lastNotedManaType _
   | .colorAmong .lastNotedManaType _
-  | .oneOf .typesProducedByTrigger _ | .combination .typesProducedByTrigger _
+  | .oneOf .typesProducedByTrigger _ | .combination .typesProducedByTrigger _ | .distinctColors .typesProducedByTrigger _
   | .colorAmong .typesProducedByTrigger _ => anyColorMana.push .colorless
-  | .oneOf (.typesLandsCouldProduce _) _ | .combination (.typesLandsCouldProduce _) _
+  | .oneOf (.typesLandsCouldProduce _) _ | .combination (.typesLandsCouldProduce _) _ | .distinctColors (.typesLandsCouldProduce _) _
   | .colorAmong (.typesLandsCouldProduce _) _ => #[]
 
 end ManaSpec

@@ -19,6 +19,18 @@ Single authoritative mana solver consolidating:
 namespace Mtg.Engine
 namespace Game
 
+/-- True when colorless mana `{C}` from a non-snow, non-legendary source (such as
+Channel's life-for-`{C}` mana ability) can legally pay at least one symbol of
+`cost` under `spend` (CR 106.1b / 107.4b–f / 609.4b). -/
+private def costAcceptsChannelColorless (cost : ManaCost) (spend : ManaSpend) : Bool :=
+  spend.allowsManaType .colorless &&
+    cost.symbols.any fun
+      | .generic n => n > 0
+      | .colorless | .colorlessHybrid _ | .twobrid _ | .phyrexianColorless => true
+      | .colored _ | .hybrid _ _ | .phyrexian _ =>
+        spend.spendAsAnyColor || spend.spendAsAnyType
+      | .snow | .landDrop | .legendary | .x => false
+
 /-- True when the locked-in mana cost has exactly one legal payment. -/
 def hasUniqueManaPayment (g : Game) : Bool :=
   match g.pending, g.proposedSpell with
@@ -28,6 +40,17 @@ def hasUniqueManaPayment (g : Game) : Bool :=
     else if !g.sourceStillPayable prop then false
     else if !g.tapPreservesPostManaCosts p prop #[] then false
     else
+      let spend := g.proposedManaSpend prop
+      if costAcceptsChannelColorless prop.cost spend &&
+          g.playerCanPayLifeForColorlessAsManaAbility p &&
+          g.canPayLife p (prop.payLife + 1) then false
+      else
+      let canWaterbend : Bool :=
+        prop.waterbendActive && prop.waterbendGenericCap > 0 && prop.cost.genericCount > 0 &&
+          (g.permanentsOf p).any (fun o =>
+            !o.status.tapped && !prop.teamworkCreatures.contains o.id &&
+              !(prop.tapSource && prop.sourceId == some o.id) &&
+              (g.isArtifact o || g.isCreature o))
       let canConvokeOrImprovise : Bool :=
         prop.cost.includesManaPayment &&
           if prop.kind == .activatedAbility && prop.activation.any (·.convokeCreatures) then
@@ -47,10 +70,9 @@ def hasUniqueManaPayment (g : Game) : Bool :=
                       ((hasConvoke && g.isCreature o &&
                           (prop.cost.convokePayOne (g.colors o)).isSome) ||
                         (hasImprovise && g.isArtifact o && prop.cost.genericCount > 0)))
-      if canConvokeOrImprovise then false
+      if canConvokeOrImprovise || canWaterbend then false
       else
         let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}
-        let spend := g.proposedManaSpend prop
         let sources := g.manaSourcesForProposed p prop
         let interest := spellManaSpentInterest g spend (some prop)
         let anyOutcomeMatters :=

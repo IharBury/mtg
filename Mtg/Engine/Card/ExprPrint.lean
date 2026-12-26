@@ -167,6 +167,10 @@ private structure PredPartAcc where
       "the number of players who discarded a card this turn"
     else if subj == "each player who is being attacked" then "the number of players being attacked"
     else if subj == "each opponent who is being attacked" then "the number of opponents being attacked"
+    else if subj.startsWith "each player who controls " then
+      s!"the number of players who control {(subj.drop "each player who controls ".length).copy}"
+    else if subj.startsWith "each player who " then
+      s!"the number of players who {(subj.drop "each player who ".length).copy}"
     else s!"the number of players matching {subj}"
   | .life => s!"{poss} life total"
   | .handSize => s!"the number of cards in {poss} hand"
@@ -201,6 +205,9 @@ private structure PredPartAcc where
   | .unspentMana =>
     if isYou then "the amount of unspent mana you have"
     else s!"the amount of unspent mana {subj} has"
+  | .unspentManaOfColor c =>
+    if isYou then s!"the amount of unspent {c.englishName} mana you have"
+    else s!"the amount of unspent {c.englishName} mana {subj} has"
   | .poisonCounters =>
     if isYou then "the number of poison counters you have"
     else s!"the number of poison counters {subj} has"
@@ -402,6 +409,7 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
       | .lifeGainedThisTurn => "life gained this turn"
       | .lifeLostThisTurn => "life lost this turn"
       | .unspentMana => "unspent mana"
+      | .unspentManaOfColor c => s!"unspent {c.englishName} mana"
       | .poisonCounters => "poison counters"
       | .opponentsCount => "number of opponents"
       | .dilemmasFacedThisTurn => "number of dilemmas faced this turn"
@@ -517,6 +525,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .randomPlayer { relation := .opponent, pred := .any } => "a random opponent"
   | .randomPlayer { relation := .anyPlayer, pred := .any } => "a random player"
   | .randomPlayer filter => s!"a random {printPlayerFilter { ctx with capitalize := false } filter}"
+  | .otherChosenPlayer => "the other chosen player"
 
 private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Option String :=
   if zs.zones == #[.battlefield] then none
@@ -771,6 +780,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
     { acc with thatClauses := acc.thatClauses ++
         [if ctx.plural then "that aren't of the chosen type" else "that isn't of the chosen type"] }
+  | .hasSubtype (.anyFromStep _) =>
+    { acc with thatClauses := acc.thatClauses ++
+        [if ctx.plural then "that aren't of a type chosen this way" else "that isn't of a type chosen this way"] }
   | .isKind .outlaw => { acc with preMods := acc.preMods ++ ["non-outlaw"] }
   | .hasType t => { acc with nonTypeMods := acc.nonTypeMods ++ [s!"non{t.oracleWord}"] }
   | .controlledBy { relation := .you, pred := .any } =>
@@ -1000,6 +1012,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["with activated abilities"] }
   | .hasAdventure =>
     { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that have an Adventure" else "that has an Adventure"] }
+  | .matchesChosenLandOrNonland _ =>
+    { acc with thatClauses := acc.thatClauses ++ ["of the chosen kind"] }
   | .inZone z =>
     { acc with thatClauses := acc.thatClauses ++ [s!"in {renderZonePhrase z}"] }
   | _ => acc
@@ -1077,6 +1091,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [(s.englishName, s.pluralName)] }
   | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
     { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
+  | .hasSubtype (.anyFromStep _) =>
+    { acc with thatClauses := acc.thatClauses ++ ["of a type chosen this way"] }
   | .hasType t =>
     { acc with typeWords := acc.typeWords ++ [if ctx.plural && typeIsHead then t.pluralName else t.oracleWord] }
   | .isKind .singleTargetSpell => { acc with withClauses := acc.withClauses ++ ["a single target"] }
@@ -1384,6 +1400,7 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let subS := match sr with
       | .literal s => s.englishName
       | .chosenOnSource | .fromStep _ => "chosen type"
+      | .anyFromStep _ => "type chosen this way"
     s!"the amount of mana from {indefinite subS} {subS} spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .castCount k obj =>
     printValueCastCount k (printObjectExpr { ctx with plural := false, capitalize := false } obj)
@@ -2273,6 +2290,9 @@ instance : ToOracle DurationExpr where
       | .untilNextTurnOf .you => "until your next turn"
       | .untilNextTurnOf who =>
         s!"until {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
+      | .duringNextTurnOf .you => "during your next turn"
+      | .duringNextTurnOf who =>
+        s!"during {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
       | .untilEndOfNextTurnOf .you => "until the end of your next turn"
       | .untilEndOfNextTurnOf who =>
         s!"until the end of {printPlayerExpr { ctx with capitalize := false } who}'s next turn"

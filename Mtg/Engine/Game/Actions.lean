@@ -72,6 +72,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
         match choices[idx]? with
         | some id => g.chooseReplacement p id
         | none => throw "No such choice"
+    | .chooseAdditionalCost _ => g.announceAdditionalCostBranch p idx
     | _ => g.announceMode p idx
   | .chooseX n =>
     match g.pending with
@@ -262,7 +263,7 @@ def rawActor (g : Game) : Option PlayerId :=
       if !g.stillInGame p then some (g.nextLiving p) else some p
     match g.pending with
     | .declareAttackers => who g.activePlayer
-    | .declareBlockers => who g.currentBlockersPlayer
+    | .declareBlockers => who (g.blockerChooser?.getD g.currentBlockersPlayer)
     | .activateManaAbilities caster => who caster
     | .chooseMode p
     | .chooseX p

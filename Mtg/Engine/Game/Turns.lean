@@ -222,6 +222,10 @@ def clearEOT (g : Game) : Game :=
             | .untilEndOfNextTurnOf q =>
               (q == pre.activePlayer || pre.areTeammates q pre.activePlayer) &&
                 pre.isSharedTurnFinalSeat && pre.hasTurnBegunSince eid q
+            | .duringNextTurnOf q createdTurn =>
+              pre.turnNumber > createdTurn &&
+                (q == pre.activePlayer || pre.areTeammates q pre.activePlayer) &&
+                pre.isSharedTurnFinalSeat
             | _ => false
         g := g.expireEffectSet (fun _ eid e => endsAtEot eid (e.duration)) {
           cause := cause
@@ -251,6 +255,12 @@ def clearEOT (g : Game) : Game :=
             | .untilEndOfNextTurnOf q =>
               if (q == acc.activePlayer || acc.areTeammates q acc.activePlayer) &&
                   acc.isSharedTurnFinalSeat && acc.hasTurnBegunSince eid q then
+                acc.expireEffectById eid (cause := cause)
+              else acc
+            | .duringNextTurnOf q createdTurn =>
+              if acc.turnNumber > createdTurn &&
+                  (q == acc.activePlayer || acc.areTeammates q acc.activePlayer) &&
+                  acc.isSharedTurnFinalSeat then
                 acc.expireEffectById eid (cause := cause)
               else acc
             | _ => acc) g
@@ -414,7 +424,8 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
           match e with
           | .layered _ (.copy _) d | .layered _ (.control _) d | .gameRule (.commandEmblem _) d =>
             match d with
-            | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q => matchesDeparted q
+            | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q
+            | .duringNextTurnOf q _ => matchesDeparted q
             | _ => false
           | .playerRule q .lifeCantChange (.untilNextTurnOf q')
           | .playerRule q .protectionFromEverything (.untilNextTurnOf q')
@@ -427,7 +438,8 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
           | .permission _ (.playFromExile ..) _ => false
           | e =>
             match e.duration with
-            | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q => matchesDeparted q
+            | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q
+            | .duringNextTurnOf q _ => matchesDeparted q
             | _ => false
         let expireSelfProtAndLife (g0 : Game) (_ : Game) (_ : Array ObjectId) : Game :=
           targets.foldl (fun acc t =>

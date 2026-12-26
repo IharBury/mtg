@@ -160,6 +160,7 @@ private def parseBasePlayerExpr? (s : String) : Option PlayerExpr :=
   | "the player to your left" => some (.playerToLeft .you)
   | "the player to their left" => some (.playerToLeft (.triggerPlayer .actor))
   | "the chosen player" => some (.matching .anyPlayer .isChosenPlayer)
+  | "the other chosen player" => some .otherChosenPlayer
   | "enchanted player" => some .enchantedPlayer
   | "an opponent of your choice" | "a player of your choice" =>
     if s.contains "opponent" then some (.chosenBy .you (.exact 1) .opponent)
@@ -346,6 +347,16 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
         else if predStr == "controls more creatures than they do and is their opponent" ||
             predStr == "controls more creatures than that player and is an opponent of that player" then
           some { relation := rel, pred := .all #[.controlsMoreThan (.triggerPlayer .actor) (.hasType .creature), .isOpponentOf (.triggerPlayer .actor)] }
+        else if let some moreRest := (dropPrefixCI? predStr "controls more ").orElse (fun _ => dropPrefixCI? predStr "control more ") then
+          if let some objStr := dropSuffixCI? moreRest " than you" then
+            let ol := lower (cleanClause objStr)
+            let pred? : Option ObjectPred :=
+              if ol == "permanents" || ol == "permanent" then some .anyObject
+              else match CardType.ofOracle? ol with
+                | some ty => some (.hasType ty)
+                | none => (CardSubtype.ofOracle? ol).map fun sub => .hasSubtype (.literal sub)
+            pred?.map fun p => { relation := rel, pred := .controlsMoreThan .you p }
+          else none
         else if let some mostRest := (dropPrefixCI? predStr "controls the most ").orElse (fun _ => dropPrefixCI? predStr "control the most ") then
           let ml := lower (cleanClause mostRest)
           if ml == "permanents" || ml == "permanent" then
@@ -416,7 +427,8 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
       else none
     else if s == "the sacrificed artifact" || s == "sacrificed artifact" then
       some (.stepObjects ⟨0⟩)
-    else if s == "a card exiled with this permanent" || s == "a card exiled with this creature" ||
+    else if s == "the exiled card" || s == "the exiled creature card" || s == "the exiled cards" ||
+        s == "a card exiled with this permanent" || s == "a card exiled with this creature" ||
         s == "a card exiled with this artifact" || s == "a card exiled with this" ||
         s == "cards exiled with this permanent" || s == "the cards exiled with this permanent" then
       some (.linkedExile .this)

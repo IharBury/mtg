@@ -331,6 +331,7 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "stack" => applyStack g p args
   | "mulligan" => g.apply p .takeMulligan
   | "bottom" => applyBottom g p args
+  | "top" => applyTop g p args
   | "pass" => g.apply p .pass
   | "your" => applyYourTurn g p args |>.map (·.game)
   | "my" => applyMyTurn g p args |>.map (·.game)
@@ -338,11 +339,14 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "ignore" => applyIgnore g p args |>.map (·.game)
   | "pay" =>
     match g.pending with
-    | .resolutionChoice _ (.chooseBool _ (some cost) ..) =>
-      if cost.mana.includesManaPayment then g.apply p .payGeneric else g.apply p .pay
+    | .resolutionChoice _ (.chooseBool _ (some _) ..) =>
+      g.apply p .payGeneric
+    | .resolutionChoice _ (.chooseObjects { action := .waterbendResolutionTap .., .. }) =>
+      g.apply p (.choosePermanents #[])
     | .payWard _ _ cost _ =>
       let hasManaOption :=
-        (cost.isManaOnly && cost.mana.includesManaPayment) ||
+        cost.waterbendExpr?.isSome ||
+          (cost.isManaOnly && cost.mana.includesManaPayment) ||
           cost.items.any fun
             | .or choices => choices.any fun ch => ch.isManaOnly && ch.mana.includesManaPayment
             | _ => false
@@ -350,6 +354,10 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
     | _ => g.apply p .pay
   | "autopay" => applyAutopay g p args |>.map (·.game)
   | "pay-extra" => applyPayExtra g p args
+  | "pay-life" => applyPayLife g p args
+  | "forage" => applyForage g p args
+  | "behold" => applyBehold g p args
+  | "blight" => applyBlight g p args
   | "sacrifice" => applySacrifice g p args
   | "concede" => g.apply p .concede
   | "attack" =>
@@ -362,13 +370,20 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "assign" => applyAssign g p args
   | "play" => applyPlay g p args
   | "activate" => applyActivate g p args
+  | "unlock" => applyUnlock g p args
   | "mode" => applyMode g p args
   | "x" => applyX g p args
   | "tap" => applyTap g p args
   | "mana" => applyManaAbility g p args
   | "cast" => applyCast g p args
+  | "alt" => applyAlt g p args
   | "kick" => applyKick g p args
+  | "squad" => applySquad g p args
+  | "replicate" => applyReplicate g p args
+  | "repeat" => applyRepeat g p args
+  | "teamwork" => applyTeamwork g p args
   | "gift" => applyGift g p args
+  | "suspend" => applyObjectCommand g p args "usage: suspend <id>" Action.suspend
   | "foretell" => applyObjectCommand g p args "usage: foretell <id>" Action.foretell
   | "plot" =>
     match commandTokens args with
@@ -391,6 +406,7 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "timetravel" => applyTimeTravel g p args
   | "convoke" => applyConvoke g p args
   | "improvise" => applyConvoke g p args
+  | "waterbend" => applyWaterbend g p args
   | "discard" => applyDiscard g p args
   | "attach" => applyAttach g p args
   | "connive" => applyConniveChoice g p args
@@ -398,9 +414,9 @@ def applyInteractiveAction (g : Game) (p : PlayerId) (cmd : String) (args : List
   | "accept" => applyAccept g p args
   | "choose" => applyChoose g p args
   | "name" =>
-    match args with
-    | [] => .error "usage: name <card name>"
-    | _ => g.apply p (.chooseName (" ".intercalate args))
+    let joined := (" ".intercalate (commandTokens args)).trimAscii.copy
+    if joined.isEmpty then .error "usage: name <card name>"
+    else g.apply p (.chooseName joined)
   | "shuffle" => applyShuffle g args
   | "order" => applyOrder g args
   | "pick" => applyPick g args

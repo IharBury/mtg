@@ -558,7 +558,7 @@ def isEmpty (p : ManaPool) : Bool :=
 def total (p : ManaPool) : Nat :=
   p.units.size
 
-private def countWhere (p : ManaPool) (pred : ManaUnit → Bool) : Nat :=
+def countWhere (p : ManaPool) (pred : ManaUnit → Bool) : Nat :=
   p.units.foldl (fun acc u => if pred u then acc + 1 else acc) 0
 
 /-- Remove and return the first element of `xs` satisfying `pred`. -/

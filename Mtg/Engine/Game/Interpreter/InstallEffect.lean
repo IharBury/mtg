@@ -537,7 +537,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       g.createEffect (.gameRule (.cantAttackPlayer o.id defP pw?.isSome incl pw?) dur) (cause := some cause)) g
   | .combat (.cantBlockMatching _ attackerPred) =>
     g.createEffect (.gameRule (.cantBlockMatching o.id ctx.controller attackerPred) dur) (cause := some cause)
-  | .combat (.attacksEachCombatIfAble _ (some tgtP) none _) =>
+  | .combat (.attacksEachCombatIfAble _ (some tgtP) none _ none) =>
     (EvalExpr.evalPlayer g env tgtP).foldl (fun g p =>
       g.createEffect (.gameRule (.mustAttackPlayer o.id p) dur) (cause := some cause)) g
   | .game (.cantBecomeUntapped .self) =>
@@ -599,6 +599,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       match sr with
       | .literal s => some s
       | .fromStep sv => (env.stepOutcome? sv).bind (·.chosenSubtype?)
+      | .anyFromStep _ => none
       | .chosenOnSource => ctx.sourceId.bind g.findObject? |>.bind (·.status.chosenCreatureType)
     match resolveSub fromRef, resolveSub toRef with
     | some fromS, some toS =>
@@ -818,6 +819,9 @@ termination_by p => sizeOf p
         (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
           (g.createEffect (.playerRule p (.cantSacrificeObjects ids) dur) (cause := some cause)).logMsg
             s!"{g.playerName p} can't sacrifice those permanent(s)") g
+    | .extraAbilityActivation tag sc n setMax =>
+      (g.createEffect (.playerRule ctx.controller (.extraAbilityActivation tag sc n setMax) dur) (cause := some cause)).logMsg
+        s!"{g.playerName ctx.controller} may activate additional abilities"
     | _ => g
   | .play pr =>
     match pr with
@@ -833,9 +837,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.jaceLoyaltyAtInstantSpeedThisTurn p) (cause := some cause)).logMsg
           s!"Until end of turn, {g.playerName p} may activate loyalty abilities of planeswalkers they control any time they could cast an instant") g
-    | .grantKeywordToSpells who spellPred kw true _ _ _ _ _ _ _ =>
+    | .grantKeywordToSpells who spellPred kw true _ _ _ _ _ _ _ count =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g
+        (List.range (max 1 count)).foldl (fun g _ =>
+          g.createEffect (.playerRule p (.nextSpellHasKeyword spellPred kw) dur) (cause := some cause)) g) g
     | .grantForetell who cardPred red =>
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         g.createEffect (.playerRule p (.grantForetell cardPred red) dur) (cause := some cause)) g
@@ -1036,7 +1041,7 @@ termination_by p => sizeOf p
         atks.foldl (fun g atk =>
           (g.createEffect (.gameRule (.mustBlockObject o.id atk.id) dur) (cause := some cause)).logMsg
             s!"{g.name o} blocks {g.name atk} if able") g) g
-    | .attacksEachCombatIfAble subj none none (some otherThanExpr) =>
+    | .attacksEachCombatIfAble subj none none (some otherThanExpr) none =>
       let filter : ObjectFilter :=
         match subj with
         | .matching f => f
@@ -1046,6 +1051,38 @@ termination_by p => sizeOf p
         (g.createEffect (.gameRule (.mustAttackOtherThan ctx.controller filter excl) dur)
           (cause := some cause)).logMsg
           s!"Each creature attacks each combat if able and attacks a player other than {g.playerName excl} if able") g
+    | .attacksEachCombatIfAble subj none _ _ (some tgtObjExpr) =>
+      let rawFilter : ObjectFilter :=
+        match subj with
+        | .matching f => f
+        | .self => { zones := .battlefield, pred := .hasType .creature }
+      -- Resolve target-player references (e.g. Gideon Jura +2: "During target opponent's next turn,
+      -- creatures that player controls attack Gideon Jura if able") into a durable `.isSeat` filter
+      -- so it still matches on that opponent's next turn when `env.targetSlots` is no longer present.
+      let resolveTargetSeats : ObjectPred → ObjectPred := fun p =>
+        match dur with
+        | .duringNextTurnOf oppId _ =>
+          let tr : AstTransform := {
+            expr := {
+              onPlayerPred := fun
+                | .matchesExpr (.target _) | .thatPlayer => .isSeat oppId.idx
+                | pp => pp
+            }
+          }
+          tr.expr.mapObjectPred p
+        | _ => p
+      let filter : ObjectFilter := { rawFilter with pred := resolveTargetSeats rawFilter.pred }
+      let tgts := (resolveLiveObjects g env tgtObjExpr).filter (·.isOnBattlefield)
+      tgts.foldl (fun g tgt =>
+        (g.createEffect (.gameRule (.mustAttackObject ctx.controller filter tgt.id) dur) (cause := some cause)).logMsg
+          s!"Matching creatures attack {g.name tgt} if able") g
+    | .youChooseBlockers =>
+      (g.createEffect (.gameRule (.youChooseBlockers ctx.controller) dur) (cause := some cause)).logMsg
+        s!"{g.playerName ctx.controller} chooses which creatures block this combat and how those creatures block"
+    | .attackNearestOpponent dirStep =>
+      let dirRight := ((env.stepOutcome? dirStep).bind (·.chosenDirectionRight?)).getD false
+      (g.createEffect (.gameRule (.attackNearestOpponent dirRight) dur) (cause := some cause)).logMsg
+        s!"Each player may attack only the nearest opponent to the {if dirRight then "right" else "left"} and planeswalkers controlled by that opponent"
     | _ => g
   | .game gr =>
     match gr with
@@ -1481,7 +1518,7 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
             kind := .preventNextDamageToPermanent o.id amt
           }
           g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamageToPlayer who amount? _ srcPred? _ dealBack putSrcCtr? nextTimeOnly dealBackToController millEachOpponent =>
+  | .preventDamageToPlayer who amount? _ srcPred? _ dealBack putSrcCtr? nextTimeOnly dealBackToController millEachOpponent noncombatOnly =>
     let chosenSrcId? : Option ObjectId :=
       match srcPred? with
       | some (.sameAs (.stepVar v)) => (resolveObjectIds g env (.stepObjects v))[0]?
@@ -1508,13 +1545,13 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
               source := ctx.sourceId
               controller := some ctx.controller
               affectedPlayer := p
-              kind := .preventDamageToPlayerWith p effSrcPred? hasDealBack putSrcCtr? chosenSrcId? nextTimeOnly dealBackToController }
+              kind := .preventDamageToPlayerWith p effSrcPred? hasDealBack putSrcCtr? chosenSrcId? nextTimeOnly dealBackToController noncombatOnly }
           else
             { id := { kind := .preventAllDamageToPlayer, player := some p }
               source := ctx.sourceId
               controller := some ctx.controller
               affectedPlayer := p
-              kind := .preventAllDamageToPlayer p }
+              kind := .preventAllDamageToPlayer p noncombatOnly }
         (g.createEffect (.prevention spec dur) (cause := some cause)).logMsg
           s!"Prevent {if nextTimeOnly then "the next" else "all"} damage that would be dealt to {g.playerName p}") g
     | some amtExpr =>

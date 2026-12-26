@@ -254,6 +254,14 @@ private structure InspectSourceParse where
     | some (a, b) => (a, parseValueWithCtx c1 b)
     | none => (untilPart1, none)
   let untilPart := (pDropSuffixCI? untilPart2 " this way").getD untilPart2
+  let uLow := pLower (pClean untilPart)
+  if uLow == "a card of the chosen kind" || uLow == "a card matching the chosen kind" then
+    let v := c1.lastActionVar?.getD ⟨0⟩
+    return some {
+      source := .revealUntil who (.matchesChosenLandOrNonland v) (.const 1) exileWhile
+      ctx := { c1 with lastPlayer? := some who }
+      inlineAction? := ruInlineAct?
+    }
   if exileWhile then
     if let some mvRest := pDropPrefixCI? untilPart "cards with total mana value " then
       if let some (.ge, v) := parseCmpBound? mvRest then
@@ -1154,6 +1162,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
     return some (parseInspectPileSplit ctx1 sents idx consumed src pileDesc restPlace)
 
   let mut loseLifeMv := false
+  let mut chooser : PlayerExpr := .you
   -- Check inline action first (`Through the Forest Gate`, `Synthetic Destiny`, mill inline)
   if let some inlineTake := sp.inlineAction? then
     if let some (act, er?, lmv, c2) := parseInspectActionSent? inlineTake ctx1 then
@@ -1282,6 +1291,39 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
                   consumed := consumed + 1
             handledSplitReveal := true
           | _, _, _, _ => pure ()
+    -- Opponent chooses a matching card (`Animal Magnetism`):
+    -- `"An opponent chooses <what> from among them. Put that card <dest>[ and the rest <rest>]."`
+    if !handledSplitReveal then
+      if h2 : idx + consumed + 1 < sents.size then
+        let sCh := pClean (sents[idx + consumed]'(by omega))
+        let sPut := pClean sents[idx + consumed + 1]
+        if let some (whoStr, chRest) := pSplitFirstCI? sCh " chooses " then
+          if let some whatPart := pDropSuffixCI? chRest " from among them" then
+            let chWho? : Option PlayerExpr :=
+              if pLower whoStr == "an opponent" || pLower whoStr == "opponent" then some .opponents
+              else (parsePlayerWithCtx ctx1 whoStr).map Prod.fst
+            if let some chWho := chWho? then
+              if let some (putAct, er?, lmv, c2) := parseInspectActionSent? sPut ctx1 then
+                match putAct with
+                | .moveAll d m _ | .takeMatching .anyObject (.exact (.const 1)) d m _ _ none none none none none false =>
+                  let (cnt0, fRaw0) := (parseExprCountRange? whatPart).getD (.exact (.const 1), whatPart)
+                  let fRaw :=
+                    if pLower fRaw0 == "permanent card" || pLower fRaw0 == "permanent cards" then "permanent card"
+                    else ((pDropSuffixCI? fRaw0 " card(s)").orElse fun _ =>
+                      (pDropSuffixCI? fRaw0 " cards").orElse fun _ => pDropSuffixCI? fRaw0 " card") |>.getD fRaw0
+                  let rawPred :=
+                    if fRaw.isEmpty then .anyObject
+                    else (parseNounPhrase fRaw).map (·.filter.pred)
+                      |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                      |>.getD .anyObject
+                  chooser := chWho
+                  action := .takeMatching (stripCardKindPred rawPred) cnt0 d m false false
+                  ctx1 := c2
+                  consumed := consumed + 2
+                  loseLifeMv := loseLifeMv || lmv
+                  if let some er := er? then restPlace := er
+                  handledSplitReveal := true
+                | _ => pure ()
     if !handledSplitReveal then
       if h : idx + consumed < sents.size then
         if let some (act, er?, lmv, c2) := parseInspectActionSent? sents[idx + consumed] ctx1 then
@@ -1316,8 +1358,8 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
   match trail.altCondAction? with
   | some (cond, altAct) =>
     let baseI := Instruction.ifCond cond
-      (.player (.inspectLibrary { source := src, action := altAct, rest := restPlace }))
-      (.player (.inspectLibrary { source := src, action, rest := restPlace }))
+      (.player (.inspectLibrary { source := src, chooser, action := altAct, rest := restPlace }))
+      (.player (.inspectLibrary { source := src, chooser, action, rest := restPlace }))
     let (resI, ctxOut) := wrapLoseMv (wrapOpt baseI) ctx1
     return some (resI, consumed, ctxOut)
   | none =>
@@ -1325,7 +1367,7 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
     | .millCards _ _, .none, .leaveInPlace =>
       if !loseLifeMv then return none
     | _, _, _ => pure ()
-    let baseI := Instruction.player (.inspectLibrary { source := src, action, rest := restPlace })
+    let baseI := Instruction.player (.inspectLibrary { source := src, chooser, action, rest := restPlace })
     let (resI, ctxOut) := wrapLoseMv (wrapOpt baseI) ctx1
     return some (resI, consumed, ctxOut)
 

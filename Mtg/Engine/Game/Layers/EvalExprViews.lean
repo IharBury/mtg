@@ -445,6 +445,10 @@ def viewChosenPlayer? : ObjectView → Option PlayerId
   | .live o => o.status.chosenPlayer
   | .lki eo => eo.chosenPlayer
 
+def viewSecondChosenPlayer? : ObjectView → Option PlayerId
+  | .live o => o.status.secondChosenPlayer
+  | .lki eo => eo.secondChosenPlayer
+
 def viewCounterCount (v : ObjectView) (kind? : Option CounterKind) : Nat :=
   let bag : CounterBag :=
     match v with
@@ -897,6 +901,10 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .counterCount k => Int.ofNat ((pl?.map (·.counterCount k)).getD 0)
   | .countersLostThisTurn k => Int.ofNat (GameEvent.playerCountersRemoved st.events st.turnNumber p k lo hi)
   | .partySize => Int.ofNat (st.partySize p)
+  | .unspentManaOfColor c =>
+    match pl? with
+    | some pl => Int.ofNat (pl.manaPool.units.filter (fun u => u.mana == .colored c)).size
+    | none => 0
   | .one => 1
 
 /-- Pre-resolved `.sameAs`/`.otherThan`/`.attachedTo` lookup tables hoisted once

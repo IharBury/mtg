@@ -67,6 +67,8 @@ inductive CopyModification where
   | setHalfOriginalPT (roundUp : Bool := true)
   /-- CR 702.129a / 707.9b: Remove mana cost from the token copy (mana value 0, e.g. Eternalize). -/
   | removeManaCost
+  /-- CR 707.9b: Override starting loyalty of the planeswalker token copy (Jace, Mirror Mage). -/
+  | setStartingLoyalty (loyalty : Nat)
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
 inductive TokenSpec where
@@ -158,6 +160,9 @@ inductive StaticReplacementSpec where
   (e.g. Notion Thief). -/
   | redirectDraw (fromWho : PlayerFilter := .opponent) (toWho : PlayerFilter := .you)
       (exceptFirstDrawStep : Bool := true)
+  /-- CR 614.1a / 121.2 (Alms Collector): If a player matching `fromWho` would draw `minCards` or more cards,
+  instead controller and that player each draw a card. -/
+  | replaceMultiDraw (fromWho : PlayerFilter := .opponent) (minCards : Nat := 2)
   | extraDrawOnConnive (who : PlayerFilter := .you) (scope : ObjectFilter)
       (extraCards : Nat := 1)
   | modifyCountersPut (scope : ObjectFilter) (kind? : Option CounterKind := none)
@@ -180,7 +185,7 @@ inductive StaticReplacementSpec where
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
       (putCountersOnSource? : Option CounterKind := none)
       (nextTimeOnly : Bool := false) (dealBackToController : Bool := false)
-      (millEachOpponent : Bool := false)
+      (millEachOpponent : Bool := false) (noncombatOnly : Bool := false)
   /-- CR 615 / 603.12: Prevent damage that would be dealt to `who` and create a reflexive trigger
   executing `reflexiveEffect` with `eventAmount` set to the damage prevented (e.g. Judgment of Alexander). -/
   | preventDamageToPlayerReflexive (who : PlayerFilter) (amount? : Option ValueExpr := none)

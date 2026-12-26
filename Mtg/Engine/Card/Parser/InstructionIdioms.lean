@@ -1135,6 +1135,8 @@ multi-sentence mana production, and Emergent Ultimatum. -/
     let isSpecialChoose :=
       crLow.contains "target " || crLow.contains "from outside the game" ||
       crLow == "odd or even" || crLow == "a color" || crLow == "a creature type" ||
+      crLow == "land or nonland" || crLow == "two players" || crLow == "a planeswalker type" ||
+      crLow == "left or right" ||
       crLow == "a card name" || crLow == "one of them" ||
       crLow.startsWith "a player" || crLow.startsWith "an opponent" ||
       crLow.startsWith "a card name"
@@ -1734,7 +1736,7 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               if let some (iA, bA, ctx1) := parseSingleClause qp ctx lhsA then
                 if let some (who, ctx2) := parsePlayerWithCtx ctx1 whoStr then
                   if let some (iB0, _, ctx3) := parseSingleClause qp { ctx2 with lastPlayer? := some who } mayAct then
-                    let iB := match iB0 with | .player (.drawCards .you n upTo) => .player (.drawCards who n upTo) | other => other
+                    let iB := match iB0 with | .player (.drawCards .you n upTo rev) => .player (.drawCards who n upTo rev) | other => other
                     if let some (iC, _, ctx4) := parseSingleClause qp { ctx3 with lastPlayer? := some who } ifDoBody then
                       let (vA?, ctx5) := if bA then let (v, c) := ctx4.allocVar; (some v, c) else (none, ctx4)
                       return some {
@@ -2557,7 +2559,18 @@ private def reflPassiveSuffixes : Array String := #[
         | none => (trigStr0, none)
     let hdrs := parseTriggerClauses trigStr cardName
     if let some hdr := hdrs[0]? then
-      let pat := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern
+      let pat0 := match boundSubj? with | some subj => substTriggerPatSubj subj hdr.pattern | none => hdr.pattern
+      let rec rebindSub (v : VarId) : ObjectPred → ObjectPred
+        | .all ps => .all (ps.map (rebindSub v))
+        | .any ps => .any (ps.map (rebindSub v))
+        | .not q => .not (rebindSub v q)
+        | .hasSubtype (.fromStep _) | .hasSubtype .chosenOnSource => .hasSubtype (.fromStep v)
+        | q => q
+      let pat :=
+        match ctx.lastActionVar?, pat0 with
+        | some v, .activateAbility w pr ak po fz tr sr os =>
+          .activateAbility w (rebindSub v pr) ak po fz tr sr os
+        | _, _ => pat0
       let bodySents : Array String := #[hdr.effectText] ++ (sents.extract (idx + 1) sents.size).map cleanClause
       let bodyJoined := String.intercalate ". " bodySents.toList
       let isObjEventPat : Bool :=
@@ -9349,12 +9362,156 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
 
   return none
 
+/-- CMM (Commander Masters) multi-sentence idioms (`Custodi Squire`, `Minds Aglow`,
+`Guff Rewrites History`, `Demonlord Belzenlok`, `Faerie Artisans`). -/
+@[noinline] private def tryParseCmmMultiSentenceIdiom? (cardName : String) (sents : Array String)
+    (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let { ctx, steps, idx } := st
+  let sLow := sl.low
+
+  -- 1. `Custodi Squire`: Will of the council — vote for an artifact, creature, or enchantment card in your graveyard; return most votes to hand
+  if sLow == "starting with you, each player votes for an artifact, creature, or enchantment card in your graveyard" ||
+      sLow == "starting with you, each player votes for an artifact, creature, or enchantment in your graveyard" ||
+      sLow == "starting with you, each player votes for a artifact, creature, or enchantment card in your graveyard" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "return each card with the most votes or tied for most votes to your hand" ||
+          s1 == "return each card with the most votes or tied for most votes into your hand" then
+        let pred : ObjectPred := .any #[.hasType .artifact, .hasType .creature, .hasType .enchantment]
+        let body : Instruction := .player (.willOfTheCouncilExile pred false false false .yourGraveyard (some (.hand .controller)))
+        return some { ctx, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 2. `Minds Aglow`: Join forces — pay any amount of mana; each player draws X cards
+  if sLow == "starting with you, each player may pay any amount of mana" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "each player draws x cards, where x is the total amount of mana paid this way" then
+        return some { ctx, steps := steps.push (none, .player .joinForcesPayMana), idx := idx + 2 }
+
+  -- 3. `Guff Rewrites History`:
+  --    (a) For each player, choose target nonenchantment, nonland permanent that player controls; owners shuffle into libraries
+  if sLow == "for each player, choose target nonenchantment, nonland permanent that player controls" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "those permanents' owners shuffle them into their libraries" then
+        let (_, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (ObjectPred.andAll (rankObjectPreds #[
+            .not (.hasType .enchantment), .not (.hasType .land), .controlledBy .thatPlayer
+          ]))
+          count := .exact 1
+          forEach? := some .any
+        }
+        let shufI : Instruction := .moveZone .allTargets (.library .owner .top) .put { shuffleAfter := true }
+        return some { ctx := { ctx1 with lastSubject? := some .allTargets }, steps := steps.push (none, shufI), idx := idx + 2 }
+  --    (b) Each player who controlled one of those permanents exiles until nonland, rest bottom random, may cast free
+  if sLow == "each player who controlled one of those permanents exiles cards from the top of their library until they exile a nonland card, then puts the rest on the bottom of their library in a random order" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "each player may cast the nonland card they exiled without paying its mana cost" then
+        return some { ctx, steps := steps.push (none, .player (.eachExileUntilNonlandAndCast (.controllerOf .allTargets))), idx := idx + 2 }
+
+  -- 4. `Demonlord Belzenlok`: exile until nonland -> hand; if MV >= 4 repeat; deal 1 damage per card put into hand this way
+  let mkBelzenlok (ctx0 : DiscourseCtx) (steps0 : Array (Option VarId × Instruction)) (newIdx : Nat) : EffectLoopState :=
+    let (vLoop, ctx1) := ctx0.allocVar
+    let (vStep, ctx2) := ctx1.allocVar
+    let inspectI : Instruction := .player (.inspectLibrary {
+      source := .revealUntil .you (.not (.hasType .land)) (.const 1) true
+      action := .moveAll (.hand .controller) {}
+      rest := .leaveInPlace
+    })
+    let repI : Instruction := .repeatWhile
+      (.exists (.filter (.stepObjects vStep) (.stat .manaValue .ge (.const 4))))
+      vStep inspectI false
+    let dmgI : Instruction := .damage (.deal .this (.players .you) (.aggregate .count .one (.stepObjects vLoop)) {})
+    { ctx := ctx2, steps := steps0.push (some vLoop, repI) |>.push (none, dmgI), idx := newIdx }
+  if sLow == "exile cards from the top of your library until you exile a nonland card, then put that card into your hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 2]'(by omega)) cardName "this permanent"))
+      if s1 == "if the card's mana value is 4 or greater, repeat this process" &&
+          s2 == "this permanent deals 1 damage to you for each card put into your hand this way" then
+        return some (mkBelzenlok ctx steps (idx + 3))
+  if sLow == "exile cards from the top of your library until you exile a nonland card" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 3]'(by omega)) cardName "this permanent"))
+      if (s1 == "put all of them into your hand" || s1 == "put those cards into your hand") &&
+          (s2.startsWith "if " && s2.contains "mana value 4 or greater" && s2.endsWith ", repeat this process") &&
+          ((s3.startsWith "this permanent deals the number of " && s3.endsWith " damage to you") ||
+           s3 == "this permanent deals 1 damage to you for each card put into your hand this way") then
+        return some (mkBelzenlok ctx steps (idx + 4))
+
+  -- 5. `Faerie Artisans`: create artifact copy token linked to source, then exile all other tokens created with this creature
+  if sLow == "create a token that's a copy of that creature except it's an artifact in addition to its other types" ||
+      sLow == "create a token that's a copy of that object, except it's an artifact in addition to its other types (linked to this permanent)" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 1]'(by omega)) cardName "this permanent"))
+      if s1 == "then exile all other tokens created with this creature" ||
+          s1 == "then exile all other tokens created with this permanent" ||
+          s1 == "exile all other tokens created with this creature" ||
+          s1 == "exile all other tokens created with this permanent" ||
+          s1 == "exile objects linked with this permanent other than those objects" then
+        let (vTok, ctx1) := ctx.allocVar
+        let tokI : Instruction := .create (.tokens .you (.const 1) (.copyOf .triggerSubject #[.addTypes #[.artifact]]) { linkCreatedToSource := true })
+        let exI : Instruction := .moveZone (.diff (.linkedObjects .this) (.stepObjects vTok)) .exile .exile {}
+        return some { ctx := ctx1, steps := steps.push (some vTok, tokI) |>.push (none, exI), idx := idx + 2 }
+
+  -- 6. `Jace, Mirror Mage` (0): draw a card and reveal it (CR 121.6c); remove loyalty counters equal to its mana value from this permanent
+  if sLow == "draw a card and reveal it" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 1]'(by omega)) cardName "this permanent"))
+      if s1 == "remove a number of loyalty counters equal to that card's mana value from this permanent" ||
+          s1 == "remove a number of loyalty counters equal to that card's mana value from this planeswalker" then
+        let (vDraw, ctx1) := ctx.allocVar
+        let drawI : Instruction := .player (.drawCards .you (.const 1) false true)
+        let remI : Instruction := .permanent (.modifyCounters (.remove (some .loyalty) (.exact (.objectStat .manaValue (.stepObjects vDraw)))) .this)
+        return some {
+          ctx := { ctx1 with lastSubject? := some (.stepObjects vDraw) }
+          steps := steps.push (some vDraw, drawI) |>.push (none, remI)
+          idx := idx + 2
+        }
+
+  -- 7. `Yennett, Cryptic Sovereign`: reveal top card; may cast free if MV is odd; if you don't, draw a card
+  if sLow == "reveal the top card of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if (s1 == "you may cast it without paying its mana cost if its mana value is odd" ||
+          s1 == "you may cast those objects now without paying their mana costs if its mana value is odd" ||
+          s1 == "you may cast those cards now without paying their mana costs if its mana value is odd") &&
+          (s2 == "if you don't cast it, draw a card" || s2 == "if you don't, draw a card" ||
+           s2 == "if not (you do), draw a card") then
+        let (vRev, ctx1) := ctx.allocVar
+        let (vCast, ctx2) := ctx1.allocVar
+        let revI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 1) true
+          action := .none
+          rest := .leaveInPlace
+        })
+        let castI : Instruction := .stack (.mayCastOrPlay (.stepObjects vRev) {
+          duration := .untilEndOfTurn
+          landsAllowed := false
+          freeCast := true
+          castNow := true
+          filter? := some (.statParity .manaValue .odd)
+        })
+        let drawI : Instruction := .ifCond (.not (.stepSucceeded vCast)) (.player (.drawCards .you (.const 1))) .noop
+        return some {
+          ctx := ctx2
+          steps := steps.push (some vRev, revI) |>.push (some vCast, castI) |>.push (none, drawI)
+          idx := idx + 3
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseCmmMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseWocMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseWoeMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseWhoMultiSentenceIdiom? opts.cardName recParse opts sents sl st then return some r

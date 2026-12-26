@@ -41,6 +41,7 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     (tappedIfPred? : Option ObjectPred) (enterCounters : Array (CounterKind × Nat))
     (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat))
     (enterTransformed : Bool)
+    (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr))
     (cause : EventCause) : Game :=
   match g.findObject? id with
   | none => g
@@ -51,9 +52,15 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
         g.logMsg s!"{g.name o} remains in its current zone (CR 800.4b)"
       else
         let isLand := g.isLand o
+        let env : EvalEnv := { controller := controller }
         let enterTapped := tapped || tappedIfPred?.any fun pred =>
-          EvalExpr.evalObjectPred g { controller := controller } (.live o) pred
-        let extraBag : CounterBag := enterCounters.foldl (fun bag (k, n) => bag.add k n) #[]
+          EvalExpr.evalObjectPred g env (.live o) pred
+        let condCtrs : Array (CounterKind × Nat) := enterCountersIf.filterMap fun (pred, ck, vExpr) =>
+          if EvalExpr.evalObjectPred g env (.live o) pred then
+            let n := (EvalExpr.evalValue g env vExpr).toNat
+            if n > 0 then some (ck, n) else none
+          else none
+        let extraBag : CounterBag := (enterCounters ++ condCtrs).foldl (fun bag (k, n) => bag.add k n) #[]
         let (g', _) := g.putOntoBattlefield id dstP (tapped := enterTapped)
           (extraEntersWith := extraBag) (nightBack := enterTransformed) (cause := some cause)
         if g'.sbaPaused then
@@ -444,8 +451,8 @@ def resolveDelayedTrigger (g : Game) (controller : PlayerId) (kind : DelayedTrig
           g.applyUnifiedAbility controller eff targets sourceId
       if g.currentBatch.isSome then run g
       else g.withBatch (some cause) run
-  | .endStepReturn id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed =>
-    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed cause
+  | .endStepReturn id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed enterCountersIf =>
+    resolveDelayedEndStepReturn g controller id tapped underController tappedIfPred? enterCounters ifEnteredUnderYourControl? enterTransformed enterCountersIf cause
   | .devourerFirstUpkeep owner lookCount keepTopCount =>
     if !g.stillInGame owner then g
     else

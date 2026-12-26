@@ -670,8 +670,9 @@ inductive ObjectChoiceAction where
   | chooseEscalateDiscard (spellId : ObjectId)
   /-- Choose a creature or `[quality]` permanent to sacrifice for Emerge (CR 702.119a–c). -/
   | chooseEmergeSacrifice (spellId : ObjectId) (emergeOpt : EmergeOption)
-  /-- Choose object(s) to pay a spell's `CostItem.chooseObject` additional cost (Close Encounter, CR 601.2h). -/
-  | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true)
+  /-- Choose object(s) to pay a spell's `CostItem.chooseObject` or `CostItem.reveal`
+  additional cost (Close Encounter, Monstrous Emergence, Thunderherd Migration, CR 601.2h). -/
+  | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true) (isReveal : Bool := false)
   /-- Choose which attached Equipment to unattach at CR 601.2b before dividing damage (Captain America). -/
   | choosePreUnattach (spellId : ObjectId)
   /-- Opponent chooses cards from a revealed search (`allFound`) to move to `chosenDest` (`chosenMods`);
@@ -963,6 +964,9 @@ structure ManaAddChoiceSpec where
   /-- When `manaLeft == 0`, allow choosing colorless (`.decline`, `.mode 5`, or `.name "colorless"`)
   in addition to the five colors (e.g. Giver of Runes). -/
   allowColorless : Bool := false
+  /-- When true (`ManaOutput.distinctColors`, Firemind Vessel / Interplanar Beacon), each chosen color
+  is removed from `options` for subsequent picks so all produced mana are of different colors. -/
+  distinctColors : Bool := false
 deriving Inhabited, BEq
 
 /-- Counter modification choice mode for `OptionChoiceKind.counterModify` (CR 122.1). -/
@@ -1245,6 +1249,10 @@ inductive OptionChoiceKind where
   for each remaining bonus before surveilling `baseN + chosenExtra`. -/
   | extraSurveil (player : PlayerId) (baseN : Nat)
       (remainingBonuses : Array Nat) (chosenExtra : Nat)
+  /-- Choose land (0) or nonland (1) during resolution (Abundant Harvest). -/
+  | landOrNonland (prompt : String := "choose land (0) or nonland (1)")
+  /-- Choose left (0) or right (1) during resolution (Teyo, Geometric Tactician). -/
+  | leftOrRight (prompt : String := "choose left (0) or right (1)")
   /-- CR 105.4 / 903.4b (*Clara Oswald*): before the game begins, the owner of a commander
   with `RulebreakerSpec.chooseCommanderColor` must choose one of the five colors; adds that
   color to the player's `commanderColorIdentity` and installs an indefinite all-zones Layer-5

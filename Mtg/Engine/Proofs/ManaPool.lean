@@ -2094,6 +2094,98 @@ private theorem multisetChoices_mem (ts : Array ManaType) (n : Nat)
     · have hres := multisetChoicesGo_mem ts 0 n #[] (fun _ ht => by simp at ht) m hm
       simpa using hres
 
+private theorem filter_beq_length_of_pairwise :
+    ∀ (l : List ManaType) (t : ManaType), l.Pairwise (· ≠ ·) → t ∈ l →
+      (l.filter (· == t)).length = 1
+  | [], _, _, hmem => by cases hmem
+  | x :: xs, t, hpw, hmem => by
+    have ⟨hxnot, hxs⟩ := List.pairwise_cons.mp hpw
+    cases List.mem_cons.mp hmem with
+    | inl hEq =>
+      subst hEq
+      have hzero : (xs.filter (· == t)).length = 0 := by
+        rw [List.length_eq_zero_iff, List.filter_eq_nil_iff]
+        intro y hy hbeq
+        exact hxnot y hy (eq_of_beq hbeq).symm
+      simp [hzero]
+    | inr htail =>
+      have hne : (x == t) = false := by
+        cases h : (x == t)
+        · rfl
+        · exact absurd (eq_of_beq h) (hxnot t htail)
+      simp [hne, filter_beq_length_of_pairwise xs t hxs htail]
+
+private theorem distinctChoicesLoop_mem (ts : Array ManaType) (acc : Array ManaType)
+    (go : Nat → Array ManaType → Array (Array ManaType))
+    (rem' : Nat)
+    (hgo : ∀ idx acc', acc'.size = acc.size + 1 → (∀ t ∈ acc', t ∈ ts) → acc'.toList.Pairwise (· ≠ ·) →
+      ∀ m ∈ go idx acc', m.size = acc'.size + rem' ∧ (∀ t ∈ m, t ∈ ts) ∧ m.toList.Pairwise (· ≠ ·))
+    (hacc : ∀ t ∈ acc, t ∈ ts) (hpw : acc.toList.Pairwise (· ≠ ·))
+    (idx : Nat) (out : Array (Array ManaType))
+    (hout : ∀ m ∈ out, m.size = acc.size + (rem' + 1) ∧ (∀ t ∈ m, t ∈ ts) ∧ m.toList.Pairwise (· ≠ ·)) :
+    ∀ m ∈ distinctChoicesLoop ts acc go idx out,
+      m.size = acc.size + (rem' + 1) ∧ (∀ t ∈ m, t ∈ ts) ∧ m.toList.Pairwise (· ≠ ·) := by
+  unfold distinctChoicesLoop
+  split
+  · next hidx =>
+    apply distinctChoicesLoop_mem ts acc go rem' hgo hacc hpw (idx + 1)
+    intro m hm
+    split at hm
+    · exact hout m hm
+    · next hnotc =>
+      rcases Array.mem_append.mp hm with hprev | hsub
+      · exact hout m hprev
+      · have hpush_mem : ∀ t ∈ acc.push (ts[idx]'hidx), t ∈ ts := by
+          intro t ht
+          rcases Array.mem_push.mp ht with ha | rfl
+          · exact hacc t ha
+          · exact Array.getElem_mem hidx
+        have hnotmem : ts[idx]'hidx ∉ acc.toList := by
+          intro hmemL
+          exact hnotc (Array.contains_iff_mem.mpr (Array.mem_def.mpr hmemL))
+        have hpush_pw : (acc.push (ts[idx]'hidx)).toList.Pairwise (· ≠ ·) := by
+          rw [Array.toList_push]
+          exact List.pairwise_append.mpr ⟨hpw, List.pairwise_singleton _ _, fun x hx y hy => by
+            simp only [List.mem_singleton] at hy; subst hy; intro hEq; subst hEq; exact hnotmem hx⟩
+        have hres := hgo (idx + 1) (acc.push (ts[idx]'hidx)) (by simp) hpush_mem hpush_pw m hsub
+        exact ⟨by simp [Array.size_push] at hres; omega, hres.2⟩
+  · exact hout
+termination_by ts.size - idx
+
+private theorem distinctChoicesGo_mem (ts : Array ManaType) (startIdx rem : Nat)
+    (acc : Array ManaType) (hacc : ∀ t ∈ acc, t ∈ ts) (hpw : acc.toList.Pairwise (· ≠ ·)) :
+    ∀ m ∈ distinctChoicesGo ts startIdx rem acc,
+      m.size = acc.size + rem ∧ (∀ t ∈ m, t ∈ ts) ∧ m.toList.Pairwise (· ≠ ·) := by
+  induction rem generalizing startIdx acc with
+  | zero =>
+    unfold distinctChoicesGo
+    intro m hm
+    have hEq : m = acc := by simpa using hm
+    subst hEq
+    exact ⟨by omega, hacc, hpw⟩
+  | succ rem' ih =>
+    unfold distinctChoicesGo
+    exact distinctChoicesLoop_mem ts acc
+      (fun idx acc' => distinctChoicesGo ts idx rem' acc') rem'
+      (fun idx acc' _ hacc' hpw' => ih idx acc' hacc' hpw')
+      hacc hpw startIdx #[] (fun _ hm => by simp at hm)
+
+private theorem distinctChoices_mem (ts : Array ManaType) (n : Nat)
+    (m : Array ManaType) (hm : m ∈ distinctChoices ts n) :
+    m.size = n ∧ (∀ t ∈ m, t ∈ ts) ∧ m.toList.Pairwise (· ≠ ·) := by
+  unfold distinctChoices at hm
+  split at hm
+  · next h0 =>
+    have hn : n = 0 := eq_of_beq h0
+    subst hn
+    have hEq : m = #[] := by simpa using hm
+    subst hEq
+    exact ⟨rfl, fun _ ht => by simp at ht, List.Pairwise.nil⟩
+  · split at hm
+    · simp at hm
+    · have hres := distinctChoicesGo_mem ts 0 n #[] (fun _ ht => by simp at ht) List.Pairwise.nil m hm
+      simpa using hres
+
 theorem allows_of_mem_allChoices (out : ManaOutput)
     (dedupTypes : Array ManaType → Array ManaType)
     (hsub : ∀ xs t, t ∈ dedupTypes xs → t ∈ xs)
@@ -2142,6 +2234,26 @@ theorem allows_of_mem_allChoices (out : ManaOutput)
       rw [Array.all_eq_true]
       intro i hi
       exact Array.contains_iff_mem.mpr (hsub ts (mana[i]'hi) (hmemTs _ (Array.getElem_mem hi)))
+  | distinctColors ts n =>
+    simp only [allChoices] at hmem
+    split at hmem
+    · simp at hmem
+    · have ⟨hsz, hmemTs, hpw⟩ := distinctChoices_mem (dedupTypes ts) n mana hmem
+      unfold allows
+      dsimp only
+      rw [Bool.and_eq_true, Bool.and_eq_true]
+      refine ⟨⟨by simp [hsz], ?_⟩, ?_⟩
+      · rw [Array.all_eq_true]
+        intro i hi
+        exact Array.contains_iff_mem.mpr (hsub ts (mana[i]'hi) (hmemTs _ (Array.getElem_mem hi)))
+      · rw [Array.all_eq_true]
+        intro i hi
+        have hlen := filter_beq_length_of_pairwise mana.toList (mana[i]'hi) hpw
+          (Array.mem_def.mp (Array.getElem_mem hi))
+        have hszf : (mana.filter (· == mana[i]'hi)).size = 1 := by
+          rw [← Array.length_toList, Array.toList_filter]
+          exact hlen
+        simp [hszf]
   | colorAmong allowed includeColorless =>
     simp only [allChoices] at hmem
     rw [Array.mem_map] at hmem

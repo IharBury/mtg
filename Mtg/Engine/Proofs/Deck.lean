@@ -458,6 +458,9 @@ private theorem instructionManaColors_preserves_subset :
       | .player .resolveRadiation | .player (.secretNumberMatch ..) | .player (.drawThenDiscardCompareMv ..)
       | .player (.collectEvidence ..) | .player (.secretChooseSubtype ..)
       | .player (.willOfTheCouncilExile ..)
+      | .player .eachPlayerChoosesCreatureType
+      | .player .joinForcesPayMana
+      | .player (.eachExileUntilNonlandAndCast ..)
       | .player (.flipCoin ..) | .player (.flipCoinForEach ..) | .player (.rollDie ..)
       | .player (.emptyManaPool ..) | .player (.clash ..) | .player (.modifySpeed ..)
       | .player (.schemeAction ..) | .player (.putOnePerCardTypeFromHand ..)

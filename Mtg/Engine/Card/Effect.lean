@@ -261,8 +261,8 @@ def movesToOrFromLibraryFold : AstFold Bool := {
   onInstruction := fun instr acc =>
     acc || match instr with
       | .moveZone objs dest _ _ => destIsLibrary dest || objExprReadsLibrary objs
-      | .player (.drawCards _ (.const 0) _) => false
-      | .player (.drawCards _ _ _) => true
+      | .player (.drawCards _ (.const 0) _ _) => false
+      | .player (.drawCards _ _ _ _) => true
       | .player (.learn _ (.const 0)) => false
       | .player (.learn _ _) => true
       | .player (.surveil _ _) => true
@@ -730,7 +730,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
   | .permanent (.setTapped _ true _) => .pump
   | .permanent (.phaseOut _ _ _) => .counter
   | .player (.airbend _) => .destroyCreature
-  | .player (.drawCards _ _ _) | .player (.scry _ _) | .player (.surveil _ _)
+  | .player (.drawCards _ _ _ _) | .player (.scry _ _) | .player (.surveil _ _)
   | .player (.fateseal _ _) | .player (.timeTravel _ _)
   | .player (.inspectLibrary _) | .player (.searchLibrary _)
   | .player (.addMana _ _) => .draw

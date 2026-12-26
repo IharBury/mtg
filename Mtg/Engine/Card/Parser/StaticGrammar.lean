@@ -613,7 +613,17 @@ open Mtg.Engine.OracleNorm
         | none => none
       | none => none
   if let some (subjStr, kwStr, isGainAsYouCast) := spellGrantSplit? then
-    if !kwStr.contains '"' then
+    let kwParsed? : Option (String × Nat) :=
+      if !kwStr.contains '"' then some (kwStr, 1)
+      else
+        let unq := stripTrailingPeriod ((kwStr.replace "\"" "").trimAscii.copy)
+        let parts := (unq.splitOn ",").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+        match parts with
+        | p0 :: rest =>
+          if rest.all (fun p => lower p == lower p0) then some (p0, parts.length)
+          else none
+        | [] => none
+    if let some (kwInner, kwCount) := kwParsed? then
       let (sSl, grantFromZone?) : LowerSlice × Option ZoneKind :=
         match (LowerSlice.of subjStr).dropSuffixLow? " from exile" with
         | some pre => (LowerSlice.of pre, some .exile)
@@ -624,6 +634,25 @@ open Mtg.Engine.OracleNorm
       let casterPred? : Option (PlayerFilter × ObjectPred) :=
         if sSl.low == "spells you cast" then some (.you, .anyObject)
         else if sSl.low == "spells you cast from your hand" then some (.you, .castFrom .hand)
+        else if let some (pStr0, withTail) := sSl.splitFirstLow? " spells you cast from your hand with " false then
+          let (pStr, isPermSpell) :=
+            match dropSuffixCI? pStr0 " permanent" with
+            | some pre => (pre, true)
+            | none => (pStr0, false)
+          (parseNounPhrase (pStr ++ " spells with " ++ withTail)).map fun np =>
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            let withPerm := if isPermSpell then basePs.push (.isKind .permanentCard) else basePs
+            (.you, ObjectPred.andAll (rankObjectPreds (withPerm.push (.castFrom .hand))))
+        else if let some withTail := sSl.dropPrefixLow? "spells you cast from your hand with " then
+          (parseNounPhrase ("spells with " ++ withTail)).map fun np =>
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            (.you, ObjectPred.andAll (rankObjectPreds (basePs.push (.castFrom .hand))))
         else if let some pStr0 := sSl.dropSuffixLow? " spells you cast from your hand" then
           let (pStr, isPermSpell) :=
             match dropSuffixCI? pStr0 " permanent" with
@@ -659,22 +688,22 @@ open Mtg.Engine.OracleNorm
             (.any, if basePs.isEmpty then .anyObject else ObjectPred.andAll basePs)
         else none
       if let some (caster, sp) := casterPred? then
-        let kwLow := lower (stripTrailingPeriod (cleanClause kwStr))
+        let kwLow := lower (stripTrailingPeriod (cleanClause kwInner))
         if kwLow == "replicate. the replicate cost is equal to its mana cost" ||
             kwLow == "replicate. the replicate cost is equal to their mana costs" then
           return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp (.replicate {}) false (fromZone? := grantFromZone?) (costEqualManaCost := true)))]
         if kwLow == "emerge. the emerge cost is equal to its mana cost" ||
             kwLow == "emerge. the emerge cost is equal to their mana costs" then
           return some #[.ruleModifying cond? (.play (.grantEmerge caster sp none none))]
-        if let some afterEf := dropPrefixCI? kwStr "emerge from " then
+        if let some afterEf := dropPrefixCI? kwInner "emerge from " then
           if let some (qStr, tailStr) := splitFirstCI? afterEf ". " then
             let tLow := lower (stripTrailingPeriod (cleanClause tailStr))
             if tLow == "the emerge cost is equal to its mana cost" ||
                 tLow == "the emerge cost is equal to their mana costs" then
               if let some qual := parseEmergeQuality? qStr then
                 return some #[.ruleModifying cond? (.play (.grantEmerge caster sp (some qual) none))]
-        if let some kw := parseKeywordAbility kwStr then
-          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false (gainAsYouCast := isGainAsYouCast) (fromZone? := grantFromZone?)))]
+        if let some kw := parseKeywordAbility kwInner then
+          return some #[.ruleModifying cond? (.play (.grantKeywordToSpells caster sp kw false (gainAsYouCast := isGainAsYouCast) (fromZone? := grantFromZone?) (count := kwCount)))]
   return none
 
 @[noinline] private def parseNovelEachGrantStatic? (cond? : Option Condition) (bSl : LowerSlice) :
@@ -1509,6 +1538,26 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
     if let some cs := parseCostSpec costStr then
       return some #[.ruleModifying cond? (.combat (.attackTax (.hasType .creature) .you cs true false))]
+  if let some r := b1Sl.dropPrefixLow? "creatures can't attack planeswalkers you control unless their controller pays " then
+    let costStr := (splitFirstUnquotedCI? r " for each").map Prod.fst |>.getD r
+    if let some cs := parseCostSpec costStr then
+      return some #[.ruleModifying cond? (.combat (.attackPlaneswalkerTax (.hasType .creature) (.all #[.hasType .planeswalker, .controlledBy .you]) cs))]
+  if let some (subjStr, blkTail) := b1Sl.splitFirstLow? " can block " false then
+    if let some cntPart := dropSuffixCI? blkTail " each combat" then
+      let n? : Option Nat :=
+        let cLow := lower (cleanClause cntPart)
+        if cLow == "an additional creature" then some 1
+        else (dropSuffixCI? cntPart " additional creatures").bind parseNatWord?
+      if let (some subj, some n) := (parseStaticRuleSubject? subjStr cardName, n?) then
+        return some #[.ruleModifying cond? (.combat (.canBlockAdditional subj n))]
+  if let some subjStr := b1Sl.dropSuffixLow? " can't be blocked unless all creatures defending player controls block it" then
+    if let some subj := parseStaticRuleSubject? subjStr cardName then
+      return some #[.ruleModifying cond? (.combat (.cantBeBlockedUnlessAllBlock subj))]
+  if let some restLethal := b1Sl.dropPrefixLow? "lethal damage dealt to " then
+    if let some scopeStr := (dropSuffixCI? restLethal " is determined by their power rather than their toughness").orElse
+        (fun _ => dropSuffixCI? restLethal " is determined by its power rather than its toughness") then
+      if let some scope := parseStaticScope? scopeStr cardName then
+        return some #[.ruleModifying cond? (.game (.lethalDamageByPower scope))]
   if let some r := b1Sl.dropPrefixLow? "creatures can't attack you unless their controller pays " then
     if let some (costForPart, wherePart) := splitFirstUnquotedCI? r ", where x is " then
       let _ := costForPart
@@ -2604,6 +2653,12 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       if let some uCond := parseStaticOrInstrCond? unlessCondStr cardName then
         return some #[.continuous (some (.not uCond)) StaticAbility.scopeSelf
           (.modifyTypes { mode := .add, removeTypes := #[.creature] })]
+  -- `Tromokratis`: `"<self> has <kws> unless <cond>"`
+  if let some (lhsStr, unlessCondStr) := normSl.splitFirstLow? " unless " then
+    if let some (subjStr, kwStr) := splitFirstCI? lhsStr " has " then
+      if DiscourseCtx.isSelfPhrase subjStr && !kwStr.contains '"' then
+        if let (some kws, some uCond) := (parseKeywordList? kwStr, parseStaticOrInstrCond? unlessCondStr cardName) then
+          return some #[.continuous (some (.not uCond)) StaticAbility.scopeSelf (.grantKeywords kws)]
   -- `Grist, the Hunger Tide`: `"As long as <self> isn't on the battlefield, it's a P/T <Subtype> creature in addition to its other types"`
   if let some (condPart, bodyPart) := normSl.splitFirstLow? " isn't on the battlefield, " then
     if let some subjStr := dropPrefixCI? condPart "as long as " then
@@ -2622,6 +2677,16 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   -- `Leyline of Transformation`: `"Creatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
   if normSl.low == "creatures you control are the chosen type in addition to their other types. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
     return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .addChosenCreatureType]
+  -- `Rukarumel, Biologist`: `"<Sub>s you control and nontoken creatures you control are the chosen type in addition to their other [creature ]types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
+  if let some preRuka := (normSl.dropSuffixLow? " and nontoken creatures you control are the chosen type in addition to their other creature types. the same is true for creature spells you control and creature cards you own that aren't on the battlefield").orElse
+      (fun _ => normSl.dropSuffixLow? " and nontoken creatures you control are the chosen type in addition to their other types. the same is true for creature spells you control and creature cards you own that aren't on the battlefield") then
+    if let some subStr := dropSuffixCI? preRuka " you control" then
+      if let some sub := CardSubtype.ofOracle? subStr then
+        return some #[.continuous none
+          { zones := .allZones
+            pred := .any #[.all #[.hasSubtype (.literal sub), .controlledBy .you],
+                           .all #[.isToken false, .hasType .creature, .controlledBy .you]] }
+          .addChosenCreatureType]
   -- `Conspiracy`: `"Creatures you control are the chosen type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
   if normSl.low == "creatures you control are the chosen type. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
     return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .setChosenCreatureType]

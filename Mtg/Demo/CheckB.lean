@@ -47,15 +47,24 @@ layered `g.nameWithToken` and `g.isPlaneswalker` rather than printed fields. -/
   let cloneGroveDef : CardDef := { forest with name := "Cloned Grove" }
   let tokDef : CardDef := { grizzlyBears with name := "Printed Cub", isToken := true }
   let cloneTokDef : CardDef := { grizzlyBears with name := "Cloned Wolf" }
+  let battleDef : CardDef := {
+    name := "Test Siege"
+    types := #[.battle]
+    subtypes := #[.siege]
+    defense := some 4
+  }
   let g0 :=
     addPermanent
       (addPermanent
-        (addPermanent (addPermanent afterDraw grizzlyBears p1 p1) pwDef p1 p1)
-        grizzlyBears p0 p0)
-      forest p0 p0
+        (addPermanent
+          (addPermanent (addPermanent afterDraw grizzlyBears p1 p1) pwDef p1 p1)
+          grizzlyBears p0 p0)
+        forest p0 p0)
+      battleDef p1 p1
   let (g0, tokObj) := g0.createOneToken p0 tokDef (cause := some (.gameRule .staticAbility))
   let p1BearId := (g0.permanentsOf p1).find? (·.name == grizzlyBears.name) |>.get!.id
   let p1PwId := (g0.permanentsOf p1).find? (·.name == "Printed Walker") |>.get!.id
+  let p1BattleId := (g0.permanentsOf p1).find? (·.name == "Test Siege") |>.get!.id
   let p0BearId := (g0.permanentsOf p0).find? (·.name == grizzlyBears.name) |>.get!.id
   let p0ForestId := (g0.permanentsOf p0).find? (·.name == forest.name) |>.get!.id
   -- Apply Layer 1 copy names and Layer 4 type modifications:
@@ -70,15 +79,19 @@ layered `g.nameWithToken` and `g.isPlaneswalker` rather than printed fields. -/
   let choiceStr := randomChoiceLines g #[p0BearId, tokObj.id]
   let randomChoiceOk :=
     choiceStr == s!"  {p0BearId} Cloned Relic\n  {tokObj.id} Cloned Wolf (token)"
-  -- 2. `parseAttackDest` accepts a creature granted `.planeswalker` in Layer 4, and rejects a
-  --    printed planeswalker that lost `.planeswalker` in Layer 4 using its Layer 1 name:
+  -- 2. `parseAttackDest` accepts a creature granted `.planeswalker` in Layer 4, accepts a Battle,
+  --    and rejects a printed planeswalker that lost `.planeswalker` in Layer 4 using its Layer 1 name:
   let attackGrantedPwOk :=
     match parseAttackDest g p0 s!"{p1BearId}" with
     | .ok (pid, oid) => pid == p1 && oid == some p1BearId
     | .error _ => false
+  let attackBattleOk :=
+    match parseAttackDest g p0 s!"{p1BattleId}" with
+    | .ok (pid, oid) => pid == p1 && oid == some p1BattleId
+    | .error _ => false
   let attackLostPwOk :=
     match parseAttackDest g p0 s!"{p1PwId}" with
-    | .error msg => msg == "Cloned Relic is not a planeswalker on the battlefield"
+    | .error msg => msg == "Cloned Relic is not a planeswalker or battle on the battlefield"
     | .ok _ => false
   -- 3. `applyTap` error messages use `g.nameWithToken`:
   let tapNoManaOk :=
@@ -89,7 +102,8 @@ layered `g.nameWithToken` and `g.isPlaneswalker` rather than printed fields. -/
     match applyTap g p0 [s!"{p0ForestId}", "R"] with
     | .error msg => msg == s!"Cloned Grove cannot produce {ManaType.colored .red}"
     | .ok _ => false
-  randomChoiceOk && attackGrantedPwOk && attackLostPwOk && tapNoManaOk && tapWrongColorOk
+  randomChoiceOk && attackGrantedPwOk && attackBattleOk && attackLostPwOk &&
+    tapNoManaOk && tapWrongColorOk
 
 
 private def mustHoldCheck9 (label : String) (ok : Bool) : Bool :=
@@ -3310,6 +3324,90 @@ private def sampleDeckCatalog : Array CardDef := #[
 #guard (hobbitDeck .black).any (fun c => c.name == "Gollum, Silent Slinker")
 #guard (hobbitDeck .red).any (fun c => c.name == "Smaug, the Great Calamity")
 #guard (hobbitDeck .green).any (fun c => c.name == "Elvish Archdruid")
+
+/-! ### Auto-pass & auto-pay guards for Channel (`payLifeForColorless`) and Waterbend -/
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let gEmpty := Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0
+  let noActionBefore := !gEmpty.hasGameStatePriorityAction p0
+  let gChannel := gEmpty.createEffect (.playerRule p0 .payLifeForColorlessAsManaAbility .untilEndOfTurn)
+  let actionWithChannel := gChannel.hasGameStatePriorityAction p0
+  let gCantPay := gChannel.createEffect (.playerRule p0 .lifeCantChange .untilEndOfTurn)
+  let noActionWhenCantPay := !gCantPay.hasGameStatePriorityAction p0
+  noActionBefore && actionWithChannel && noActionWhenCantPay
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let addColorless (g : Game) (p : PlayerId) (n : Nat) : Game :=
+    g.record (GameEvent.manaAdded g.turnNumber p (Array.replicate n { mana := .colorless }))
+  let sorc : CardDef := {
+    name := "Generic Two"
+    manaCost := ManaCost.ofGeneric 2
+    types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let g0 := addColorless (Mtg.Engine.Tests.insertObject (Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0) sorc p0 (.hand p0)) p0 2
+  let sid := (g0.player p0).hand.back!
+  let gProposed := Mtg.Engine.mustApply g0 p0 (.cast sid)
+  -- With exact {C}{C} in pool and no lands/alternatives, payment is unique.
+  let uniqueBaseline := gProposed.hasUniqueManaPayment
+  -- Channel life-for-{C} adds an alternative mana source, disabling auto-pay.
+  let gWithChannel := gProposed.createEffect (.playerRule p0 .payLifeForColorlessAsManaAbility .untilEndOfTurn)
+  let channelBlocksAutoPay := !gWithChannel.hasUniqueManaPayment
+  -- Waterbend with an untapped creature/artifact also disables auto-pay,
+  -- while tapping that creature restores unique payment.
+  let gWithBear := Mtg.Engine.Tests.addPermanent gProposed Catalog.grizzlyBears p0 p0
+  let bearId := (gWithBear.permanentsOf p0).find? (·.name == Catalog.grizzlyBears.name) |>.get!.id
+  let propWb : ProposedSpell := {
+    (gWithBear.proposedSpell.get!) with
+    waterbendActive := true
+    waterbendGenericCap := 2
+  }
+  let gWbUntapped := gWithBear.change (.proposedSpell (some propWb))
+  let wbUntappedBlocksAutoPay := !gWbUntapped.hasUniqueManaPayment
+  let gWbTapped := Mtg.Engine.Tests.setTapped gWbUntapped bearId true
+  let wbTappedUnique := gWbTapped.hasUniqueManaPayment
+  -- Channel must NOT disable auto-pay on a pure colored `{G}` cost with a single untapped Forest,
+  -- because `{C}` cannot pay `{G}` unless `spendAsAnyColor` applies.
+  let greenSorc : CardDef := {
+    name := "Pure Green"
+    manaCost := ManaCost.ofColor .green
+    types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gGreenBase :=
+    Mtg.Engine.Tests.addPermanent
+      (Mtg.Engine.Tests.insertObject (Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0) greenSorc p0 (.hand p0))
+      Catalog.forest p0 p0
+  let gGreenProp := Mtg.Engine.mustApply gGreenBase p0 (.cast (gGreenBase.player p0).hand.back!)
+  let gGreenChannel := gGreenProp.createEffect (.playerRule p0 .payLifeForColorlessAsManaAbility .untilEndOfTurn)
+  let coloredStaysUnique :=
+    gGreenProp.hasUniqueManaPayment &&
+      gGreenChannel.hasUniqueManaPayment &&
+      shouldAutoPay gGreenChannel []
+  -- With `spendAsAnyColor` (Chromatic Orrery), Channel `{C}` CAN pay `{G}`, so payment is non-unique.
+  let gGreenAnyColor := gGreenChannel.createEffect
+    (.playerRule p0 (.spendManaAsAnyColor none none none false none) .untilEndOfTurn)
+  let coloredAnyColorNonUnique := !gGreenAnyColor.hasUniqueManaPayment
+  -- Colorless `{C}`, colorless hybrid `{C/G}`, and twobrid `{2/G}` costs CAN use Channel `{C}`.
+  let mkColorlessTest (nm : String) (sym : ManaSymbol) : Bool :=
+    let c : CardDef := {
+      name := nm
+      manaCost := { symbols := #[sym] }
+      types := #[.sorcery]
+      spellAbility := some { effect := Effect.gainLife 1 }
+    }
+    let g1 := addColorless (Mtg.Engine.Tests.insertObject (Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0) c p0 (.hand p0)) p0 2
+    let gP := Mtg.Engine.mustApply g1 p0 (.cast (g1.player p0).hand.back!)
+    let gC := gP.createEffect (.playerRule p0 .payLifeForColorlessAsManaAbility .untilEndOfTurn)
+    !gC.hasUniqueManaPayment
+  let colorlessSymbolsNonUnique :=
+    mkColorlessTest "Pure Colorless" .colorless &&
+    mkColorlessTest "Colorless Hybrid" (.colorlessHybrid .green) &&
+    mkColorlessTest "Twobrid Green" (.twobrid .green)
+  uniqueBaseline && channelBlocksAutoPay && wbUntappedBlocksAutoPay && wbTappedUnique &&
+    coloredStaysUnique && coloredAnyColorNonUnique && colorlessSymbolsNonUnique
 
 end Mtg.Demo
 end

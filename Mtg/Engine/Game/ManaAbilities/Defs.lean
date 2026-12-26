@@ -131,6 +131,9 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           | .combination ts n =>
             let dedupTs := ts.foldl (fun a t => if a.contains t then a else a.push t) #[]
             if n > 0 && !dedupTs.isEmpty then acc.push (recip, trigSrcId, dedupTs, n, mp) else acc
+          | .distinctColors ts n =>
+            let dedupTs := ts.foldl (fun a t => if a.contains t then a else a.push t) #[]
+            if n > 0 && dedupTs.size ≥ n then acc.push (recip, trigSrcId, dedupTs, n, mp) else acc
           | .colorAmong ts incC =>
             let dedupTs := ts.foldl (fun a t => if a.contains t then a else a.push t) #[]
             let opts := if incC && !dedupTs.contains .colorless then dedupTs.push .colorless else dedupTs
@@ -696,6 +699,27 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
                   let (out', c') := pushChoice i tup d #[] out singleTapCache
                   out := out'
                   singleTapCache := c'
+            | .distinctColors comboTs n =>
+              let allowedTs := types.filter comboTs.contains
+              let collapsedTs : Array ManaType := Id.run do
+                let mut acc : Array ManaType := #[]
+                let mut zeroCnt : Nat := 0
+                for t in allowedTs do
+                  match t with
+                  | .colored c =>
+                    if cost.symbolsIncludingColor c == 0 then
+                      if zeroCnt < n then
+                        zeroCnt := zeroCnt + 1
+                        acc := acc.push t
+                    else
+                      acc := acc.push t
+                  | .colorless =>
+                    acc := acc.push t
+                return acc
+              for tup in d.output.allChoices (fun _ => collapsedTs) do
+                let (out', c') := pushChoice i tup d #[] out singleTapCache
+                out := out'
+                singleTapCache := c'
             | _ =>
               let prodTs := d.output.producibleTypes
               let allowedTs := types.filter prodTs.contains
