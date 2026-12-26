@@ -1386,6 +1386,35 @@ def canCastFused (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     | some fusedFace =>
       g.canCastFrontFace p { o with printed := fusedFace }
 
+/-- Evaluate the minimum number of objects required by a `CostCountSpec` (CR 118.3). -/
+def costCountSpecNeed (g : Game) (env : EvalEnv) : CostCountSpec → Nat
+  | .count valExpr => (EvalExpr.evalValue g env valExpr).toNat
+  | .countDistinctNames valExpr => (EvalExpr.evalValue g env valExpr).toNat
+  | _ => 1
+
+/-- Candidate objects `p` may choose to pay a `CostItem.chooseObject` additional cost
+(excluding `excludeId`, CR 118.8 / 601.2b,h). -/
+def chooseObjectCostCandidates (g : Game) (p : PlayerId) (excludeId : ObjectId)
+    (filters : Array ObjectFilter) : Array ObjectId := Id.run do
+  let env : EvalEnv := { controller := p, sourceId := some excludeId }
+  let mut out : Array ObjectId := #[]
+  for f in filters do
+    for v in EvalExpr.evalObjects g env f.toExpr do
+      if let .live o := v then
+        if o.id != excludeId && !out.contains o.id then
+          out := out.push o.id
+  return out
+
+/-- Candidate cards in `p`'s hand matching `pred` to pay a `CostItem.reveal`
+additional cost (excluding `excludeId`, CR 118.8 / 601.2b,h / 701.20). -/
+def revealHandCostCandidates (g : Game) (p : PlayerId) (excludeId : ObjectId)
+    (pred : ObjectPred) : Array ObjectId :=
+  let env : EvalEnv := { controller := p, sourceId := some excludeId }
+  (((g.findPlayer? p).map (·.hand)).getD #[]).filter fun id =>
+    id != excludeId &&
+      (g.findObject? id).any fun card =>
+        isDiscardableCard card && EvalExpr.evalObjectPred g env (.live card) pred
+
 /-- Shared checker for whether `p` can satisfy `o`'s mandatory behold/sacrifice/discard
 or generic-mana additional cost choice (`canPayMana` checks affordability of the
 generic-mana branch; CR 118.8 / 601.2b,g). -/
@@ -1435,7 +1464,19 @@ def canPayAnnouncedAdditionalWith (g : Game) (p : PlayerId) (o : GameObject)
             id != o.id && (g.findObject? id).any (fun c => EvalExpr.evalObjectPred g env (.live c) pred))
         | .forage =>
           g.costPicksPayable p (some o.id) #[.custom .forage]
-        | _ => true
+        | .payLife amtExpr =>
+          let n := (EvalExpr.evalValue g env amtExpr).toNat
+          n == 0 || g.canPayLife p n
+        | .chooseObject cnt filters =>
+          let need := g.costCountSpecNeed env cnt
+          need == 0 || (g.chooseObjectCostCandidates p o.id filters).size ≥ need
+        | .reveal cnt pred =>
+          let need := g.costCountSpecNeed env cnt
+          need == 0 || (g.revealHandCostCandidates p o.id pred).size ≥ need
+        | other =>
+          match costPickOfItem? other with
+          | some pk => g.costPicksPayable p (some o.id) #[pk]
+          | none => true
 
 /-- Whether `p` can pay a mandatory additional cost of `o` from `available`
 (another card to discard, a permanent to sacrifice, or the generic
@@ -2472,14 +2513,10 @@ def canCastOmen (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
           g.castFaceHasLegalTarget p face tcs (some o.id) (allowOverload := false) (allowCleave := false)
       else true
 
-/-- Permanents `p` may sacrifice to pay “sacrifice another creature or artifact”. -/
-def sacrificeCreatureOrArtifactChoices (g : Game) (p : PlayerId) (sourceId : ObjectId) :
-    Array GameObject :=
-  let src := g.findObject? sourceId
-  let isSpellSource (s : GameObject) : Bool :=
-    s.zone == .stack && g.proposedSpell.all (fun pr => pr.spellId != sourceId || pr.kind == .spell)
-  let pred? := src.bind fun s =>
-    if isSpellSource s then g.spellSacrificeCostPredFor? s (g.baseCard s) else none
+/-- Permanents `p` may sacrifice to pay a spell or ability's sacrifice cost
+matching `pred?` (defaulting to another creature or artifact when `pred? = none`). -/
+def sacrificeOtherChoicesWithPred (g : Game) (p : PlayerId) (sourceId : ObjectId)
+    (pred? : Option ObjectPred) : Array GameObject :=
   match pred? with
   | some pred =>
     let env : EvalEnv := { controller := p, sourceId := some sourceId }
@@ -2488,6 +2525,22 @@ def sacrificeCreatureOrArtifactChoices (g : Game) (p : PlayerId) (sourceId : Obj
   | none =>
     g.permanentsOf p |>.filter fun o =>
       o.id != sourceId && !g.cantSacrificeObject p o && (g.isCreature o || g.isArtifact o)
+
+/-- Permanents `p` may sacrifice to pay “sacrifice another creature or artifact”,
+honoring `ProposedSpell.sacrificeOtherPred?` when a specific sacrifice branch
+was announced (CR 601.2b,h). -/
+def sacrificeCreatureOrArtifactChoices (g : Game) (p : PlayerId) (sourceId : ObjectId) :
+    Array GameObject :=
+  let src := g.findObject? sourceId
+  let isSpellSource (s : GameObject) : Bool :=
+    s.zone == .stack && g.proposedSpell.all (fun pr => pr.spellId != sourceId || pr.kind == .spell)
+  let propPred? : Option ObjectPred :=
+    g.proposedSpell.bind fun pr =>
+      if pr.spellId == sourceId && pr.kind == .spell then pr.sacrificeOtherPred? else none
+  let pred? := propPred?.orElse fun _ =>
+    src.bind fun s =>
+      if isSpellSource s then g.spellSacrificeCostPredFor? s (g.baseCard s) else none
+  g.sacrificeOtherChoicesWithPred p sourceId pred?
 
 /-- Whether tapping `preTappedIds` for mana leaves `prop`'s unpaid post-mana
 costs payable (teamwork, behold, sneak-excluded sacrifice, discard, `.crew`,
@@ -2525,7 +2578,14 @@ def tapPreservesPostManaCosts (g : Game) (p : PlayerId) (prop : ProposedSpell)
         !prop.needsSacrificeOther ||
           !(gSneak.sacrificeCreatureOrArtifactChoices p excludeId).isEmpty
       let discardOk := gSneak.proposalDiscardPayable p prop
-      sacOk && discardOk
+      let extraChoiceOk :=
+        match prop.additionalChoiceCostSpec? with
+        | none => true
+        | some cs =>
+          let picks := costPicksOfCostSpec cs
+          picks.isEmpty ||
+            gSneak.costPicksPayable p (some prop.spellId) picks (preTappedIds := preTappedIds)
+      sacOk && discardOk && extraChoiceOk
     else
       match prop.sourceId, prop.activation with
       | some sid, some ab =>

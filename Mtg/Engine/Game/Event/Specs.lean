@@ -242,6 +242,8 @@ inductive ProposalChange where
   | offspringPaidSpecs (specs : Array CostSpec)
   | additionalChoiceMana (mc : ManaCost)
   | needsForage (v : Bool)
+  | sacrificeOtherPred (pred : Option ObjectPred)
+  | additionalChoiceCostSpec (cs : Option CostSpec)
   | buybackAnnounced (v : Bool)
   | buybackPaid (v : Bool)
   | buybackNextIdx (n : Nat)

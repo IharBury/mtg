@@ -114,8 +114,72 @@ def pay (g : Game) (p : PlayerId) : Except String Game := do
         | none => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
   | _ => throw "No spell or ability is waiting to be paid for (CR 601.2h)"
 
-/-- Prefer paying extra generic mana when the non-mana additional-cost
-option cannot be paid. -/
+/-- True when an additional-cost choice branch is a pure mana payment
+(generic or colored, e.g. `"or pay {2}"` / `"or pay {B}"`). -/
+def isManaAdditionalBranch (cs : CostSpec) : Bool :=
+  cs.isManaOnly && (cs.mana.includesManaPayment || cs.soleGenericMana?.isSome)
+
+/-- True when `announceAdditionalCostBranch` knows how to announce and collect
+payment for `branch` (mana, forage, behold, blight, pay-life, sacrifice,
+discard, choose-object, reveal, or any `CostPick`-based cost such as exile). -/
+def isSupportedAdditionalBranch (branch : CostSpec) : Bool :=
+  isManaAdditionalBranch branch ||
+  branch.items.contains .forage ||
+  branch.items.any (fun
+    | .behold .. | .blight .. | .payLife .. | .sacrifice .. | .discard ..
+    | .chooseObject .. | .reveal .. => true
+    | _ => false) ||
+  !(costPicksOfCostSpec branch).isEmpty
+
+/-- True when `branch` of a spell's mandatory additional-cost choice is both
+supported by `announceAdditionalCostBranch` and currently payable by `p`
+(CR 601.2b). Returns `false` for unsupported branch kinds so agents never pick
+a branch the engine would reject. -/
+def additionalCostBranchPayable (g : Game) (p : PlayerId) (prop : ProposedSpell)
+    (branch : CostSpec) : Bool :=
+  let gSneak := g.probeAfterUnpaidSneak prop
+  let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+  if isManaAdditionalBranch branch then true
+  else if branch.items.contains .forage then
+    gSneak.costPicksPayable p (some prop.spellId) #[.custom .forage]
+  else if let some (quality, cnt) := branch.items.findSome? (fun
+      | .behold sub cnt _ => some (sub, cnt) | _ => none) then
+    g.beholdCandidateCount p quality (some prop.spellId) ≥ cnt
+  else if let some amtExpr := branch.items.findSome? (fun
+      | .blight amtExpr => some amtExpr | _ => none) then
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    n == 0 || !(gSneak.blightCandidates p (some prop.spellId) n).isEmpty
+  else if let some amtExpr := branch.items.findSome? (fun
+      | .payLife amtExpr => some amtExpr | _ => none) then
+    let n := (EvalExpr.evalValue g env amtExpr).toNat
+    n == 0 || g.canPayLife p n
+  else if let some sacPred? := branch.items.findSome? (fun
+      | .sacrifice _ (.filter pred) => some (some pred)
+      | .sacrifice .. => some none
+      | _ => none) then
+    !(gSneak.sacrificeOtherChoicesWithPred p prop.spellId sacPred?).isEmpty
+  else if let some discPred? := branch.items.findSome? (fun
+      | .discard _ .hand => some none
+      | .discard _ (.matching pred) => some (some pred)
+      | _ => none) then
+    (gSneak.discardableHandIdsMatching p discPred?).size ≥
+      (if prop.needsJumpStartDiscard then 2 else 1)
+  else if let some (cnt, filters) := branch.items.findSome? (fun
+      | .chooseObject cnt filters => some (cnt, filters) | _ => none) then
+    let need := g.costCountSpecNeed env cnt
+    need == 0 || (g.chooseObjectCostCandidates p prop.spellId filters).size ≥ need
+  else if let some (cnt, pred) := branch.items.findSome? (fun
+      | .reveal cnt pred => some (cnt, pred) | _ => none) then
+    let need := g.costCountSpecNeed env cnt
+    need == 0 || (g.revealHandCostCandidates p prop.spellId pred).size ≥ need
+  else
+    let picks := costPicksOfCostSpec branch
+    !picks.isEmpty && gSneak.costPicksPayable p (some prop.spellId) picks
+
+/-- Prefer paying extra generic mana when a mana additional-cost branch exists
+and no non-mana additional-cost option is currently payable. Returns `false`
+when the spell has no mana branch (e.g. Dusk Mangler, Monstrous Emergence,
+Lethal Throwdown, Demand Answers). -/
 def additionalCostChoosesGeneric (g : Game) (p : PlayerId) (prop : ProposedSpell) :
     Bool :=
   match g.findObject? prop.spellId with
@@ -123,36 +187,19 @@ def additionalCostChoosesGeneric (g : Game) (p : PlayerId) (prop : ProposedSpell
   | some spell =>
     let face := g.baseCard spell
     let gSneak := g.probeAfterUnpaidSneak prop
-    let hasSacChoice :=
-      !(gSneak.sacrificeCreatureOrArtifactChoices p prop.spellId).isEmpty
     match g.additionalChoiceCostFor? spell face with
-    | none => !hasSacChoice
+    | none => (gSneak.sacrificeCreatureOrArtifactChoices p prop.spellId).isEmpty
     | some branches =>
-      let behold? := branches.findSome? fun cs =>
-        cs.items.findSome? fun | .behold sub cnt _ => some (sub, cnt) | _ => none
-      let blight? := branches.findSome? fun cs =>
-        cs.items.findSome? fun | .blight amtExpr => some amtExpr | _ => none
-      let hasForage := branches.any fun cs => cs.items.contains .forage
-      let hasDiscard := branches.any fun cs =>
-        cs.items.any fun | .discard .. => true | _ => false
-      if hasForage then
-        !gSneak.costPicksPayable p (some prop.spellId) #[.custom .forage]
+      if !branches.any isManaAdditionalBranch then false
       else
-      match behold?, blight? with
-      | some (quality, cnt), _ =>
-        g.beholdCandidateCount p quality (some prop.spellId) < cnt
-      | none, some amtExpr =>
-        let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
-        let n := (EvalExpr.evalValue g env amtExpr).toNat
-        n > 0 && (gSneak.blightCandidates p (some prop.spellId) n).isEmpty
-      | none, none =>
-        if hasDiscard then (gSneak.discardableHandIds p).isEmpty
-        else !hasSacChoice
+        !(branches.any fun cs =>
+          !isManaAdditionalBranch cs && g.additionalCostBranchPayable p prop cs)
 
-/-- Announce whether to pay extra generic mana or the non-mana option
-(sacrifice an artifact or creature, or discard a card) as an additional
-cost (CR 601.2b), before targets (CR 601.2c). -/
-def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
+/-- Announce a specific 0-based branch `branchIdx` of a pending mandatory
+additional-cost choice (CR 601.2b), supporting two-branch and multi-branch
+choices (mana, forage, behold, blight, pay-life, sacrifice, discard,
+choose-object, reveal, and `CostPick`-based costs such as exile). -/
+def announceAdditionalCostBranch (g : Game) (p : PlayerId) (branchIdx : Nat) :
     Except String Game := do
   match g.pending with
   | .chooseAdditionalCost q =>
@@ -163,56 +210,59 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
     let some spell := g.findObject? prop.spellId
       | throw "The spell left the stack"
     let baseFace := g.baseCard spell
-    let announceExtraGeneric (g : Game) (n : Nat) : Game :=
-      let g := g.record (GameEvent.announced g.turnNumber spell.id
-        (costs := #[.genericMana n]))
-      let prop' : ProposedSpell :=
-        { prop with
-          additionalGeneric := n
-          needsBehold := none
-          needsSacrificeOther := false
-          needsDiscardCard := false }
-      let (_, newCost) := prop'.effectiveFaceAndCost g spell
-      g.changeProposals #[
-        .cost newCost,
-        .additionalGeneric n,
-        .needsBehold none,
-        .needsBlight 0,
-        .needsSacrificeOther false,
-        .needsDiscardCard false ]
-        |>.logMsg
-          s!"{g.playerName p} chooses to pay \{{n}} as an additional cost (CR 601.2b)"
     let some branches := g.additionalChoiceCostFor? spell baseFace
       | throw "That spell has no alternative additional cost"
-    let genericN : Nat :=
-      (branches.findSome? CostSpec.soleGenericMana?).getD 0
-    let soleMana? : Option ManaCost :=
-      branches.findSome? fun cs =>
-        if cs.isManaOnly && cs.mana.includesManaPayment then some cs.mana else none
-    let hasForage := branches.any fun cs => cs.items.contains .forage
-    let behold? := branches.findSome? fun cs =>
-      cs.items.findSome? fun | .behold quality cnt ex => some (quality, cnt, ex) | _ => none
-    let blight? := branches.findSome? fun cs =>
-      cs.items.findSome? fun | .blight amtExpr => some amtExpr | _ => none
-    let payLife? := branches.findSome? fun cs =>
-      cs.items.findSome? fun | .payLife amtExpr => some amtExpr | _ => none
-    let hasSac := branches.any fun cs =>
-      cs.items.any fun | .sacrifice .. => true | _ => false
-    let hasDisc := branches.any fun cs =>
-      cs.items.any fun | .discard .. => true | _ => false
-    if payGeneric then
-      if genericN > 0 || soleMana?.isNone then
-        return (announceExtraGeneric g genericN).afterAdditionalCostAnnounced
-      else
-        let extraMc := soleMana?.getD ManaCost.empty
+    let some branch := branches[branchIdx]?
+      | throw "Invalid additional cost choice (CR 601.2b)"
+    let gSneak := g.probeAfterUnpaidSneak prop
+    let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
+    if isManaAdditionalBranch branch then
+      match branch.soleGenericMana? with
+      | some n =>
+        let g := g.record (GameEvent.announced g.turnNumber spell.id
+          (costs := #[.genericMana n]))
+        let prop' : ProposedSpell :=
+          { prop with
+            additionalGeneric := n
+            additionalChoiceMana := ManaCost.empty
+            needsForage := false
+            needsBehold := none
+            needsBlight := 0
+            needsSacrificeOther := false
+            sacrificeOtherPred? := none
+            additionalChoiceCostSpec? := none
+            needsDiscardCard := false
+            discardCardPred? := none }
+        let (_, newCost) := prop'.effectiveFaceAndCost g spell
+        let g := g.changeProposals #[
+          .cost newCost,
+          .additionalGeneric n,
+          .additionalChoiceMana ManaCost.empty,
+          .needsForage false,
+          .needsBehold none,
+          .needsBlight 0,
+          .needsSacrificeOther false,
+          .sacrificeOtherPred none,
+          .additionalChoiceCostSpec none,
+          .needsDiscardCard false,
+          .discardCardPred none ]
+          |>.logMsg
+            s!"{g.playerName p} chooses to pay \{{n}} as an additional cost (CR 601.2b)"
+        return g.afterAdditionalCostAnnounced
+      | none =>
+        let extraMc := branch.mana
         let prop' : ProposedSpell :=
           { prop with
             additionalGeneric := 0
             additionalChoiceMana := extraMc
             needsForage := false
             needsBehold := none
+            needsBlight := 0
             needsSacrificeOther := false
-            needsDiscardCard := false }
+            sacrificeOtherPred? := none
+            additionalChoiceCostSpec? := none
+            needsDiscardCard := false
+            discardCardPred? := none }
         let (_, newCost) := prop'.effectiveFaceAndCost g spell
         let g := g.changeProposals #[
           .cost newCost,
@@ -222,99 +272,223 @@ def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
           .needsBehold none,
           .needsBlight 0,
           .needsSacrificeOther false,
-          .needsDiscardCard false ]
+          .sacrificeOtherPred none,
+          .additionalChoiceCostSpec none,
+          .needsDiscardCard false,
+          .discardCardPred none ]
           |>.logMsg s!"{g.playerName p} chooses to pay {extraMc} as an additional cost (CR 601.2b)"
         return g.afterAdditionalCostAnnounced
-    else
-      if hasForage then
-        let gSneak := g.probeAfterUnpaidSneak prop
-        if !gSneak.costPicksPayable p (some prop.spellId) #[.custom .forage] then
-          throw s!"{g.name spell} requires foraging (exile three cards from your graveyard or sacrifice a Food)"
-        let g := g.changeProposals #[
-          .additionalGeneric 0,
-          .additionalChoiceMana ManaCost.empty,
-          .needsForage true,
-          .needsBehold none,
-          .needsBlight 0,
-          .needsSacrificeOther false,
-          .needsDiscardCard false ]
-          |>.logMsg s!"{g.playerName p} chooses to forage as an additional cost (CR 601.2b / 701.61)"
-        return g.afterAdditionalCostAnnounced
-      else
-      match behold?, blight? with
-      | some (quality, cnt, ex), _ =>
-        if g.beholdCandidateCount p quality (some prop.spellId) < cnt then
-          throw s!"{g.name spell} requires beholding {cnt} {quality}(s)"
-        let g := g.changeProposals #[
-          .additionalGeneric 0,
-          .needsBehold (some quality),
-          .needsBeholdCount cnt,
-          .needsBeholdExile ex,
-          .needsBeholdChosen #[],
-          .needsBlight 0,
-          .needsSacrificeOther false,
-          .needsDiscardCard false ]
-        let g := g.logMsg
+    else if branch.items.contains .forage then
+      if !gSneak.costPicksPayable p (some prop.spellId) #[.custom .forage] then
+        throw s!"{g.name spell} requires foraging (exile three cards from your graveyard or sacrifice a Food)"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage true,
+        .needsBehold none,
+        .needsBlight 0,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec none,
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg s!"{g.playerName p} chooses to forage as an additional cost (CR 601.2b / 701.61)"
+      return g.afterAdditionalCostAnnounced
+    else if let some (quality, cnt, ex) := branch.items.findSome? (fun
+        | .behold quality cnt ex => some (quality, cnt, ex) | _ => none) then
+      if g.beholdCandidateCount p quality (some prop.spellId) < cnt then
+        throw s!"{g.name spell} requires beholding {cnt} {quality}(s)"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .needsBehold (some quality),
+        .needsBeholdCount cnt,
+        .needsBeholdExile ex,
+        .needsBeholdChosen #[],
+        .needsBlight 0,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec none,
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg
           s!"{g.playerName p} chooses to behold a {quality} as an additional cost (CR 601.2b)"
-        return g.afterAdditionalCostAnnounced
-      | none, some amtExpr =>
-        let gSneak := g.probeAfterUnpaidSneak prop
-        let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
-        let n := (EvalExpr.evalValue g env amtExpr).toNat
-        if n > 0 && (gSneak.blightCandidates p (some prop.spellId) n).isEmpty then
-          throw s!"{g.name spell} requires blighting {n} (no creature can receive -1/-1 counters)"
-        let g := g.changeProposals #[
-          .additionalGeneric 0,
-          .needsBehold none,
-          .needsBlight n,
-          .needsSacrificeOther false,
-          .needsDiscardCard false ]
-        let g := g.logMsg
+      return g.afterAdditionalCostAnnounced
+    else if let some amtExpr := branch.items.findSome? (fun
+        | .blight amtExpr => some amtExpr | _ => none) then
+      let n := (EvalExpr.evalValue g env amtExpr).toNat
+      if n > 0 && (gSneak.blightCandidates p (some prop.spellId) n).isEmpty then
+        throw s!"{g.name spell} requires blighting {n} (no creature can receive -1/-1 counters)"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .needsBehold none,
+        .needsBlight n,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec none,
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg
           s!"{g.playerName p} chooses to blight {n} as an additional cost (CR 601.2b / 701.68)"
-        return g.afterAdditionalCostAnnounced
-      | none, none =>
-        let gSneak := g.probeAfterUnpaidSneak prop
-        if let some amtExpr := payLife? then
-          let env : EvalEnv := { controller := p, sourceId := some prop.spellId }
-          let n := (EvalExpr.evalValue g env amtExpr).toNat
-          if n > 0 && !g.canPayLife p n then
-            throw s!"{g.name spell} requires paying {n} life"
-          let g := g.changeProposals #[
-            .additionalGeneric 0,
-            .payLife (prop.payLife + n),
-            .needsBehold none,
-            .needsBlight 0,
-            .needsSacrificeOther false,
-            .needsDiscardCard false ]
-          let g := g.logMsg
-            s!"{g.playerName p} chooses to pay {n} life as an additional cost (CR 601.2b)"
-          return g.afterAdditionalCostAnnounced
-        else if hasSac then
-          if (gSneak.sacrificeCreatureOrArtifactChoices p prop.spellId).isEmpty then
-            throw s!"{g.name spell} requires sacrificing an artifact or creature"
-          let g := g.changeProposals #[
-            .additionalGeneric 0,
-            .needsBehold none,
-            .needsBlight 0,
-            .needsSacrificeOther true,
-            .needsDiscardCard false ]
-          let g := g.logMsg
-            s!"{g.playerName p} chooses to sacrifice an artifact or creature (CR 601.2b)"
-          return g.afterAdditionalCostAnnounced
-        else if hasDisc then
-          if (gSneak.discardableHandIds p).size < (if prop.needsJumpStartDiscard then 2 else 1) then
-            throw s!"{g.name spell} requires discarding a card"
-          let g := g.changeProposals #[
-            .additionalGeneric 0,
-            .needsBehold none,
-            .needsBlight 0,
-            .needsSacrificeOther false,
-            .needsDiscardCard true ]
-          let g := g.logMsg
-            s!"{g.playerName p} chooses to discard a card as an additional cost (CR 601.2b)"
-          return g.afterAdditionalCostAnnounced
-        else
-          throw "That spell has no alternative additional cost"
+      return g.afterAdditionalCostAnnounced
+    else if let some amtExpr := branch.items.findSome? (fun
+        | .payLife amtExpr => some amtExpr | _ => none) then
+      let n := (EvalExpr.evalValue g env amtExpr).toNat
+      if n > 0 && !g.canPayLife p n then
+        throw s!"{g.name spell} requires paying {n} life"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .payLife (prop.payLife + n),
+        .needsBehold none,
+        .needsBlight 0,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec none,
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg
+          s!"{g.playerName p} chooses to pay {n} life as an additional cost (CR 601.2b)"
+      return g.afterAdditionalCostAnnounced
+    else if let some sacPred? := branch.items.findSome? (fun
+        | .sacrifice _ (.filter pred) => some (some pred)
+        | .sacrifice .. => some none
+        | _ => none) then
+      let phrase := branch.toInlinePhrase
+      let what :=
+        if phrase.startsWith "sacrifice " then (phrase.drop 10).copy
+        else if !phrase.isEmpty then phrase
+        else "an artifact or creature"
+      if (gSneak.sacrificeOtherChoicesWithPred p prop.spellId sacPred?).isEmpty then
+        throw s!"{g.name spell} requires sacrificing {what}"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .needsBehold none,
+        .needsBlight 0,
+        .needsSacrificeOther true,
+        .sacrificeOtherPred sacPred?,
+        .additionalChoiceCostSpec none,
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg
+          s!"{g.playerName p} chooses to sacrifice {what} (CR 601.2b)"
+      return g.afterAdditionalCostAnnounced
+    else if let some discPred? := branch.items.findSome? (fun
+        | .discard _ .hand => some none
+        | .discard _ (.matching pred) => some (some pred)
+        | _ => none) then
+      if (gSneak.discardableHandIdsMatching p discPred?).size < (if prop.needsJumpStartDiscard then 2 else 1) then
+        throw s!"{g.name spell} requires discarding a card"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .needsBehold none,
+        .needsBlight 0,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec none,
+        .needsDiscardCard true,
+        .discardCardPred discPred? ]
+        |>.logMsg
+          s!"{g.playerName p} chooses to discard a card as an additional cost (CR 601.2b)"
+      return g.afterAdditionalCostAnnounced
+    else if let some (cnt, filters) := branch.items.findSome? (fun
+        | .chooseObject cnt filters => some (cnt, filters) | _ => none) then
+      let need := g.costCountSpecNeed env cnt
+      if need > 0 && (g.chooseObjectCostCandidates p prop.spellId filters).size < need then
+        throw s!"{g.name spell} requires {branch.toInlinePhrase}"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .needsBehold none,
+        .needsBlight 0,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec (some branch),
+        .chooseObjectCostDone false,
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg
+          s!"{g.playerName p} chooses to {branch.toInlinePhrase} as an additional cost (CR 601.2b)"
+      return g.afterAdditionalCostAnnounced
+    else if let some (cnt, pred) := branch.items.findSome? (fun
+        | .reveal cnt pred => some (cnt, pred) | _ => none) then
+      let need := g.costCountSpecNeed env cnt
+      if need > 0 && (g.revealHandCostCandidates p prop.spellId pred).size < need then
+        throw s!"{g.name spell} requires {branch.toInlinePhrase}"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .needsBehold none,
+        .needsBlight 0,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec (some branch),
+        .chooseObjectCostDone false,
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg
+          s!"{g.playerName p} chooses to {branch.toInlinePhrase} as an additional cost (CR 601.2b)"
+      return g.afterAdditionalCostAnnounced
+    else
+      let picks := costPicksOfCostSpec branch
+      if picks.isEmpty then
+        throw "That spell has no alternative additional cost"
+      if !gSneak.costPicksPayable p (some prop.spellId) picks then
+        throw s!"{g.name spell} requires {branch.toInlinePhrase}"
+      let g := g.changeProposals #[
+        .additionalGeneric 0,
+        .additionalChoiceMana ManaCost.empty,
+        .needsForage false,
+        .needsBehold none,
+        .needsBlight 0,
+        .needsSacrificeOther false,
+        .sacrificeOtherPred none,
+        .additionalChoiceCostSpec (some branch),
+        .needsDiscardCard false,
+        .discardCardPred none ]
+        |>.logMsg
+          s!"{g.playerName p} chooses to {branch.toInlinePhrase} as an additional cost (CR 601.2b)"
+      return g.afterAdditionalCostAnnounced
+  | _ => throw "Not time to choose an additional cost (CR 601.2b)"
+
+/-- Announce whether to pay extra mana (`payGeneric = true`) or the non-mana
+option (`payGeneric = false`) as an additional cost (CR 601.2b), before targets
+(CR 601.2c). Rejects `payGeneric = true` when the spell has no mana branch; for
+multi-branch non-mana choices (e.g. Dusk Mangler), use `Action.chooseMode idx`
+to select a specific branch. -/
+def announceAdditionalCost (g : Game) (p : PlayerId) (payGeneric : Bool) :
+    Except String Game := do
+  match g.pending with
+  | .chooseAdditionalCost q =>
+    if p != q then
+      throw s!"Only {g.playerName q} may choose an additional cost (CR 601.2b)"
+    let some prop := g.proposedSpell
+      | throw "No spell is waiting for an additional cost (CR 601.2b)"
+    let some spell := g.findObject? prop.spellId
+      | throw "The spell left the stack"
+    let some branches := g.additionalChoiceCostFor? spell (g.baseCard spell)
+      | throw "That spell has no alternative additional cost"
+    if payGeneric then
+      match branches.findIdx? isManaAdditionalBranch with
+      | some idx => g.announceAdditionalCostBranch p idx
+      | none => throw "That spell has no extra-mana additional cost option (CR 601.2b)"
+    else
+      let nonManaIdx? : Option Nat :=
+        branches.findIdx? (fun cs => !isManaAdditionalBranch cs && g.additionalCostBranchPayable p prop cs)
+          <|> branches.findIdx? (fun cs => !isManaAdditionalBranch cs && isSupportedAdditionalBranch cs)
+      match nonManaIdx? with
+      | some idx => g.announceAdditionalCostBranch p idx
+      | none => throw "That spell has no alternative additional cost"
   | _ => throw "Not time to choose an additional cost (CR 601.2b)"
 
 def pass (g : Game) (p : PlayerId) : Except String Game := do
@@ -949,7 +1123,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
           allGyObjs.any (g.canPlayBackFaceLand p) ||
           ((pl?.bind (·.library.back?)).bind g.findObject?).any (g.canPlayBackFaceLand p))
     if canPlayLand || !(g.manaSources p).isEmpty || g.hasUsableNonPlainManaAbility p ||
-        g.hasUsableZeroOutputTapManaAbility p then
+        g.hasUsableZeroOutputTapManaAbility p ||
+        (g.playerCanPayLifeForColorlessAsManaAbility p && g.canPayLife p 1) then
       true
     else
       let perms := g.permanentsOf p

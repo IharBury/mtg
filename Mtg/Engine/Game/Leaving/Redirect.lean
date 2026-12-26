@@ -363,7 +363,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
       else (g, pending)
-  | .chooseSpellCostObject _ _ =>
+  | .chooseSpellCostObject .. =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
     else

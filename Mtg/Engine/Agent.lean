@@ -1121,7 +1121,15 @@ def choose (g : Game) (actor : PlayerId) : Option Action :=
     | .fateseal _ opp n _ => some (.fateseal (g.scryLookedIds opp n) #[])
     | .chooseAdditionalCost _ =>
       match g.proposedSpell with
-      | some prop => some (.chooseAdditionalCost (g.additionalCostChoosesGeneric p prop))
+      | some prop =>
+        let branches :=
+          match g.findObject? prop.spellId with
+          | some spell => (g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]
+          | none => #[]
+        if branches.any Game.isManaAdditionalBranch then
+          some (.chooseAdditionalCost (g.additionalCostChoosesGeneric p prop))
+        else
+          (branches.findIdx? (g.additionalCostBranchPayable p prop)).map .chooseMode
       | none => some .pass
     | .assignCombatDamage _ _ => some (.assignCombatDamage #[])
     | .chooseLegend q name ids =>

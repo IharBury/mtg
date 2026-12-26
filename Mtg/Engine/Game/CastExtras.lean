@@ -481,11 +481,14 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       muldrothaSlotAnnounced := mAnn
       muldrothaCandidates := mCands
       needsSacrificeOther := false
+      sacrificeOtherPred? := none
+      additionalChoiceCostSpec? := none
       needsDiscardCard := false }
   let (_, cost) := prop'.effectiveFaceAndCost g spell'
   return g.changeProposals
     (#[.chosenAltCast (some .morph), .morphAnnounced true, .cost cost, .payLife extraLife,
        .alternativeCost true, .origPerm effMorphPerm, .needsSacrificeOther false,
+       .sacrificeOtherPred none, .additionalChoiceCostSpec none,
        .needsDiscardCard false] ++ gyPropChanges)
 
 @[noinline] private def applyImpendingToProposed (g : Game) (prop : ProposedSpell)
