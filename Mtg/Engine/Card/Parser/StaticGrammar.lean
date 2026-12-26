@@ -139,6 +139,22 @@ open Mtg.Engine.OracleNorm
       match splitFirstCI? playCastRest "." with
       | some (_, r) => cleanClause r
       | none => ""
+    if let some spStr := dropSuffixCI? firstSent " from your graveyard" then
+      if restAfterDot.isEmpty then
+        let spPred? : Option ObjectPred :=
+          if lower (cleanClause spStr) == "permanent spells" then some (.isKind .permanentCard)
+          else (parseNounPhrase spStr).map fun np =>
+            match np.filter.pred with
+            | .isKind .spell => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+            | other => other
+        if let some spPred := spPred? then
+          let combinedPred : ObjectPred :=
+            if spPred == .isKind .permanentCard then .isKind .permanentCard
+            else match spPred with
+              | .any ps => .any (#[.hasType .land] ++ ps)
+              | other => .any #[.hasType .land, other]
+          return some #[.ruleModifying cond? (.play (.mayPlayFrom .you .graveyard combinedPred true))]
     if let some spStr := dropSuffixCI? firstSent " from the top of your library" then
       if let some np := parseNounPhrase spStr then
         let spPred : ObjectPred := match np.filter.pred with
@@ -2195,7 +2211,11 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       (splitFirstUnquotedCI? ifRest " would die, instead exile that card").orElse fun _ =>
       splitFirstUnquotedCI? ifRest " would die, instead exile it"
     if let some (scopeStr, afterDie) := dieExileSplit? then
-      if let some np := parseNounPhrase scopeStr then
+      let scopeFilter? : Option ObjectFilter :=
+        if isSelfObjectPhrase scopeStr then
+          some { zones := .battlefield, pred := .sameAs .this }
+        else (parseNounPhrase scopeStr).map (·.filter)
+      if let some scFlt := scopeFilter? then
         let bonusTok? : Option TokenSpec :=
           match splitFirstUnquotedCI? afterDie "create " with
           | some (_, tokRest) =>
@@ -2206,7 +2226,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
             else none
           | none => none
         let bonusReflexive := bonusTok?.isNone || (lower afterDie).contains "when you do"
-        return some #[.replacement none (.exileInsteadOfDying np.filter bonusTok? 0 bonusReflexive)]
+        return some #[.replacement none (.exileInsteadOfDying scFlt bonusTok? 0 bonusReflexive)]
   if let some ifRest := normSl.dropPrefixLow? "if one or more " then
     if let some afterPlus := dropPrefixCI? ifRest "tokens would be created under your control, those tokens plus that many " then
       if let some tokStr := dropSuffixCI? afterPlus " are created instead" then
@@ -2370,9 +2390,13 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
         | none => (srcStr0, false)
       if let some srcObj := parseObjectExpr? srcStr then
         return some #[.continuous cond? scope (.copyActivatedFromExpr srcObj onceEachTurn)]
-  if let some (subjStr, srcStr0) := (normSl.splitFirstLow? " has all activated abilities of ").orElse
+  if let some (subjStr, srcStr00) := (normSl.splitFirstLow? " has all activated abilities of ").orElse
       (fun _ => normSl.splitFirstLow? " have all activated abilities of ") then
     if let some scope := parseStaticScope? subjStr cardName then
+      let (srcStr0, spendAnyForThose) : String × Bool :=
+        match splitFirstCI? srcStr00 ". you may spend mana as though it were mana of any color to activate those abilities" with
+        | some (pre, _) => (pre, true)
+        | none => (srcStr00, false)
       let (srcStr, exclMana) :=
         match dropSuffixCI? srcStr0 " except mana abilities" with
         | some pre => (pre, true)
@@ -2384,9 +2408,9 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
           srcLow == "card exiled with this permanent" || srcLow == "card exiled with this artifact" ||
           srcLow == "cards exiled with it" || srcLow == "the card exiled with this permanent" ||
           srcLow == "the card exiled with this artifact" then
-        return some #[.continuous cond? scope (.copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } false false exclMana)]
+        return some #[.continuous cond? scope (.copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } false false exclMana spendAnyForThose)]
       if let some np := parseNounPhrase srcClean then
-        return some #[.continuous none scope (.copyActivatedFrom np.filter false false exclMana)]
+        return some #[.continuous none scope (.copyActivatedFrom np.filter false false exclMana spendAnyForThose)]
 
   -- 3h5. Graveyard encore-equal-mana-value grant (`"Each outlaw creature card in your graveyard has encore {X}, where X is its mana value."`, `Graywater's Fixer`)
   if let some (scopeStr, afterEnc) := (b1Sl.splitFirstLow? " has encore {x}" false).orElse

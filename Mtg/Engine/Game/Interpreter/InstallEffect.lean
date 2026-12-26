@@ -401,10 +401,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .grantStatic abs =>
     g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := abs } .none) dur)
       (cause := some cause)
-  | .copyActivatedFrom filter includeTriggered =>
+  | .copyActivatedFrom filter includeTriggered _ _ spendAnyColor =>
     let srcs := resolveLiveObjects g env filter.toExpr
-    let copiedAct : Array ActivatedAbility :=
+    let copiedAct0 : Array ActivatedAbility :=
       srcs.foldl (fun acc src => acc ++ (g.evalLayer6Fast src).activated) #[]
+    let copiedAct : Array ActivatedAbility :=
+      copiedAct0.map fun ab => { ab with spendManaAsAnyColor := spendAnyColor }
     let copiedTrig : Array TriggeredAbility :=
       if includeTriggered then
         srcs.foldl (fun acc src => acc ++ (g.evalLayer6Fast src).triggers) #[]

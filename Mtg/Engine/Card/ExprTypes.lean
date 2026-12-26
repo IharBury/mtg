@@ -1580,6 +1580,10 @@ inductive ObjectCategory where
   /-- A card currently in exile that was exiled by the delayed triggered ability created by a warp
   ability (CR 702.185b, e.g. Close Encounter). -/
   | warpedInExile
+  /-- CR 712.11: A transforming double-faced permanent with its back face up (excludes modal
+  double-faced permanents and melded permanents; e.g. Gargantuan Slabhorn, Mutagen Connoisseur,
+  Oculus Whelp, Corruption of Towashi). -/
+  | transformed
   /-- An activated or triggered ability on the stack (not a spell; CR 113.1c / 405, e.g. Summary Dismissal). -/
   | stackAbility
   /-- A permanent with at least one activated ability that isn't a mana ability (CR 605.1, e.g. Tsabo's Web). -/

@@ -344,6 +344,8 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
   if let some afterAnother := dropPrefixCI? afterQuant "another target " then
     if lower afterAnother == "permanent or opponent" then
       return some (mkSlot (.anyOf #[.object .battlefield (.otherThan .this), .player .opponent]) qCount qXBound?)
+    if lower afterAnother == "battle or opponent" then
+      return some (mkSlot (.anyOf #[.object .battlefield (.all #[.otherThan .this, .hasType .battle]), .player .opponent]) qCount qXBound?)
     if let some (.player pf) := parseTargetPlayerDomain? afterAnother then
       if pf.relation == .anyPlayer && pf.pred == .any then
         return some (mkSlot (.player { relation := .anyPlayer, pred := .not (.matchesExpr .you) }) qCount qXBound?)
@@ -443,6 +445,12 @@ partial def parseTargetSlot (raw : String) : Option TargetSlot := Id.run do
       return some (mkSlot (.anyOf #[.object .battlefield (.hasType .creature), .object .stack .isSpell]) qCount qXBound?)
     if atLow == "permanent or player" || atLow == "permanents or players" then
       return some (mkSlot TargetDomain.permanentOrPlayer qCount qXBound?)
+    if atLow == "planeswalker that player controls or battle that player protects" ||
+        atLow == "planeswalker that opponent controls or battle that opponent protects" then
+      return some (mkSlot (.anyOf #[
+        .object .battlefield (.all #[.hasType .planeswalker, .controlledBy .thatPlayer]),
+        .object .battlefield (.all #[.hasType .battle, .protectedBy .thatPlayer])
+      ]) qCount qXBound?)
     if atLow == "opponent, creature an opponent controls, or planeswalker an opponent controls" then
       return some (mkSlot (.anyOf #[
         .player .opponent,

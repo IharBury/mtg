@@ -1461,7 +1461,24 @@ theorem addManaUnits_preserves_firebending_fields (g : Game) (p : PlayerId)
             | some eo => eo.subtypes
             | none => #[]
         | none => #[]
+    let isCreatureSrc :=
+      u.fromCreature ||
+        match u.source with
+        | some srcId =>
+          match g.findObject? srcId with
+          | some src =>
+            if src.isOnBattlefield then g.isCreature src
+            else
+              match g.lastKnownBefore? srcId with
+              | some eo => eo.types.contains .creature
+              | none => src.printed.types.contains .creature
+          | none =>
+            match g.lastKnownBefore? srcId with
+            | some eo => eo.types.contains .creature
+            | none => false
+        | none => false
     { u with fromTreasure := isTreasureSrc, fromArtifact := isArtifactSrc,
+             fromCreature := isCreatureSrc,
              fromSnow := isSnowSrc, fromLegendary := isLegendarySrc,
              sourceSubtypes := srcSubs }
   refine ⟨units.map enrich, by simp, ?_, rfl⟩
@@ -2083,7 +2100,7 @@ theorem manaUnit_beq_self_unrestricted (u : ManaUnit)
     (hrest : u.restriction = none) (hriders : u.riders = #[]) :
     (u == u) = true := by
   cases u with
-  | mk m src rest ft fa fs fl srcSubs fll rid keot keoc =>
+  | mk m src rest ft fa fc fs fl srcSubs fll rid keot keoc =>
     dsimp only at hrest hriders
     subst hrest; subst hriders
     have hsrc : (src == src) = true := by

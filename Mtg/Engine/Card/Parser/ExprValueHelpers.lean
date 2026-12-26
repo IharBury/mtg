@@ -154,6 +154,24 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       .playerMetric .one (.matching .opponent (.metric .timesDescendedThisTurn .ge (.const 1)))),
     ("the number of cards you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
     ("for each card you've drawn this turn", .playerMetric .cardsDrawnThisTurn .you),
+    ("the number of cards your opponents have drawn this turn", .playerMetric .cardsDrawnThisTurn .opponents),
+    ("the number of cards your opponents drew this turn", .playerMetric .cardsDrawnThisTurn .opponents),
+    ("the number of cards each opponent has drawn this turn", .playerMetric .cardsDrawnThisTurn .opponents),
+    ("the number of cards each opponent drew this turn", .playerMetric .cardsDrawnThisTurn .opponents),
+    ("for each card your opponents have drawn this turn", .playerMetric .cardsDrawnThisTurn .opponents),
+    ("for each card your opponents drew this turn", .playerMetric .cardsDrawnThisTurn .opponents),
+    ("the number of creatures that convoked this creature", .aggregate .count .one .convokedByThis),
+    ("the number of creatures that convoked this permanent", .aggregate .count .one .convokedByThis),
+    ("the number of creatures that convoked this spell", .aggregate .count .one .convokedByThis),
+    ("the number of creatures that convoked it", .aggregate .count .one .convokedByThis),
+    ("for each creature that convoked this creature", .aggregate .count .one .convokedByThis),
+    ("for each creature that convoked this permanent", .aggregate .count .one .convokedByThis),
+    ("for each creature that convoked this spell", .aggregate .count .one .convokedByThis),
+    ("for each creature that convoked it", .aggregate .count .one .convokedByThis),
+    ("creature that convoked this creature", .aggregate .count .one .convokedByThis),
+    ("creature that convoked this permanent", .aggregate .count .one .convokedByThis),
+    ("creature that convoked this spell", .aggregate .count .one .convokedByThis),
+    ("creature that convoked it", .aggregate .count .one .convokedByThis),
     ("the number of cards you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
     ("for each card you've discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
     ("for each card you've cycled or discarded this turn", .playerMetric .cardsDiscardedThisTurn .you),
@@ -457,6 +475,16 @@ def exactValueMap : Std.HashMap String ValueExpr :=
           else parseObj objRaw
         if let some obj := obj? then
           return some (.manaSpent obj false false (some (.literal sub)))
+  -- Mana spent from creatures (`the amount of mana from creatures spent to cast <obj>`).
+  if let some rest := (sl.dropPrefixLow? "the amount of mana from creatures spent to cast ").orElse
+      (fun _ => sl.dropPrefixLow? "mana from creatures spent to cast ") then
+    let oLow := lower (cleanClause rest)
+    let obj? : Option ObjectExpr :=
+      if oLow == "this spell" || oLow == "it" || oLow == "this permanent" || oLow == "this creature" then some .this
+      else if oLow == "that spell" || oLow == "that object" || oLow == "that creature" then some .triggerSubject
+      else parseObj rest
+    if let some obj := obj? then
+      return some (.manaSpent obj false false none true)
   -- Player counter counts (`the number of <kind> counters you have`, `for each <kind> counter you have`).
   if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
     if let some (kindPart, whoPart) := (splitFirstCI? rest " counters ").orElse

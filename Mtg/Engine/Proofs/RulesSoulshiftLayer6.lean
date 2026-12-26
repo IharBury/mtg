@@ -152,16 +152,16 @@ private def soulshiftTargetSlotVal? (slot : TargetSlot) : Option Nat :=
 def soulshiftTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .when,
     .zoneChange (.sameAs .this) (.inZones fz) (.inZones tz) none none none,
     .perOccurrence, none, [.battlefield], .unlimited, [slot], [],
-    .optional .you none (.moveZone (.target 0) (.hand .owner) .returnToHand mods) .noop 1 =>
+    .optional .you none (.moveZone (.target 0) (.hand .owner) .returnToHand mods) .noop 1, false =>
     match fz.zones.toList, fz.owner, tz.zones.toList, tz.owner with
     | [.battlefield], .any, [.graveyard], .any =>
       if isEmptyMoveMods mods then soulshiftTargetSlotVal? slot else none
     | _, _, _, _ => none
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -461,7 +461,7 @@ theorem soulshiftTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     soulshiftTriggerVal? tr = some n ↔ tr = soulshiftTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold soulshiftTriggerVal? at h
     dsimp only at h
     split at h

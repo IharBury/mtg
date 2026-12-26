@@ -113,7 +113,7 @@ termination_by sizeOf pe
 theorem id_mapCombatRolePred (r : CombatRolePred) :
     ({} : ExprTransform).mapCombatRolePred r = r := by
   match r with
-  | .attacking | .attackingAlone | .blocking | .blockingAlone | .blocked | .unblocked => unfold mapCombatRolePred; rfl
+  | .attacking | .attackingAlone | .attackingBattle | .blocking | .blockingAlone | .blocked | .unblocked => unfold mapCombatRolePred; rfl
   | .attackingPlayer who => unfold mapCombatRolePred; rw [id_mapPlayerExpr who]
   | .attackingPlayerOrPlaneswalker who => unfold mapCombatRolePred; rw [id_mapPlayerExpr who]
   | .blockingObject atk => unfold mapCombatRolePred; rw [id_mapObjectExpr atk]
@@ -160,7 +160,7 @@ theorem id_mapObjectHistoryPred (h : ObjectHistoryPred) :
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
   | .drawnThisTurn | .discardedThisTurn | .milledThisTurn | .enlistedThisCombat
-  | .firstCounterPutThisTurn | .playedFromHand | .turnedFaceUpThisTurn | .surveilledIntoGraveyardThisTurn
+  | .firstCounterPutThisTurn _ | .attackedBattleThisTurn | .playedFromHand | .turnedFaceUpThisTurn | .surveilledIntoGraveyardThisTurn
   | .enteredByThisAbility | .activatedThisTurn => unfold mapObjectHistoryPred; rfl
   | .dealtDamageThisTurn _ rec? _ =>
     unfold mapObjectHistoryPred
@@ -227,6 +227,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .ownedBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .attachedTo host _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr host]
   | .attachedToPlayer pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
+  | .protectedBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .hasAttachment flt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectFilter flt]
   | .targets tgt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectOrPlayerExpr tgt]
   | .shares _ o => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr o]
@@ -285,7 +286,7 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     rw [id_mapObjectExpr o, rebuildValueExprSingleObj_id hso]
   · split
     · rename_i who _ _; rw [id_mapPlayerExpr who]
-    · rename_i o _ _ fs? _ _; rw [id_mapObjectExpr o]; cases fs? <;> simp [id_mapSubtypeRef]
+    · rename_i o _ _ fs? _ _ _; rw [id_mapObjectExpr o]; cases fs? <;> simp [id_mapSubtypeRef]
     · rename_i pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
     · rename_i who pred _ _ _; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
     · rename_i _ pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]

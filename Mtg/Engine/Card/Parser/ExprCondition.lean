@@ -231,6 +231,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
   if l == "it attacked this turn" || l == "that creature attacked this turn" || l == "that permanent attacked this turn" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
     return some (.all #[.exists subj, .forAll subj (.history .attackedThisTurn)])
+  if l == "it's attacking a battle" || l == "it is attacking a battle" ||
+      l == "that creature is attacking a battle" || l == "that permanent is attacking a battle" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.exists (.filter subj (.combatRole .attackingBattle)))
+  if l == "an opponent protects it" || l == "it's protected by an opponent" ||
+      l == "it is protected by an opponent" || l == "that battle is protected by an opponent" then
+    let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)
+    return some (.exists (.filter subj (.protectedBy .opponent)))
   if l == "it was dealt excess damage this turn" || l == "that creature was dealt excess damage this turn" ||
       l == "that permanent was dealt excess damage this turn" then
     let subj := opts.lastSubject?.getD (if opts.isTrigger && !opts.isSelfTrigger then .triggerSubject else .this)

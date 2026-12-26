@@ -10095,12 +10095,165 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
 
   return none
 
+/-- March of the Machine (`MOM`) multi-sentence idioms (`Breach the Multiverse`,
+`Omnath, Locus of All`, `Rona, Tolarian Obliterator`, `Invasion of Tarkir`). -/
+@[noinline] private def tryParseMomMultiSentenceIdiom? (cardName : String)
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := lower (cleanClause (replaceCardNameOutsideQuotes sl.orig cardName "this permanent"))
+
+  -- 1. `Breach the Multiverse`: `"For each player, choose a <pred> card in that player's graveyard. Put those cards onto the battlefield under your control."`
+  if let some restCh := (dropPrefixCI? sLow "for each player, choose a ").orElse
+      (fun _ => dropPrefixCI? sLow "for each player, choose an ") then
+    if let some predStr := dropSuffixCI? restCh " in that player's graveyard" then
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1 == "put those cards onto the battlefield under your control" then
+          if let some np := parseNounPhrase ("a " ++ predStr) then
+            let moveI : Instruction :=
+              .moveZone (.inZones .anyGraveyard np.filter.pred) (.battlefield .controller) .put {
+                choice? := some {
+                  chooser := .controller
+                  count := .exact (.const 1)
+                  onePerPlayer := true
+                }
+              }
+            return some {
+              ctx
+              steps := steps.push (none, moveI)
+              idx := idx + 2
+            }
+
+  -- 2. `Omnath, Locus of All`: look top 1, optional reveal if 3+ colored mana symbols -> add 3 mana in any combination of its colors + put in hand; else put in hand
+  if sLow == "look at the top card of your library" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      if s1 == "you may reveal that card if it has three or more colored mana symbols in its mana cost" &&
+          s2 == "if you do, add three mana in any combination of its colors and put it into your hand" &&
+          s3 == "if you don't reveal it, put it into your hand" then
+        let (v0, ctx1) := ctx.allocVar
+        let lookI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 1) false
+          action := .none
+          rest := .leaveInPlace
+          chooser := .you
+        })
+        let putHand : Instruction := .moveZone (.stepObjects v0) (.hand .controller) .put {}
+        let onReveal : Instruction := .seq #[
+          .player (.reveal .you (.stepObjects v0) none false false),
+          .player (.addMana .you { spec := .combination (.colorsAmong (.stepObjects v0)) (.const 3) }),
+          putHand
+        ]
+        let cond3 : Condition := .cmp .ge (.manaSymbols (ColorSet.ofList Color.all) (.stepObjects v0)) (.const 3)
+        let cont : Instruction :=
+          .ifCond (.exists (.stepObjects v0))
+            (.ifCond cond3 (.optional .you none onReveal putHand 1) putHand)
+            .noop
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .bind v0 lookI cont)
+          idx := idx + 4
+        }
+
+  -- 3. `Rona, Tolarian Obliterator`: that source's controller exiles a card from their hand at random; if land may put on bf under your control; otherwise may cast free
+  if sLow == "that source's controller exiles a card from their hand at random" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1 == "if it's a land card, you may put it onto the battlefield under your control" &&
+          s2 == "otherwise, you may cast it without paying its mana cost" then
+        let (v0, ctx1) := ctx.allocVar
+        let srcCtrl : PlayerExpr := .controllerOf .triggerSubject
+        let exI : Instruction :=
+          .moveZone (.inZones (.handOf srcCtrl) .anyObject) .exile .exile {
+            choice? := some { chooser := .player srcCtrl, count := .exact (.const 1), atRandom := true }
+          }
+        let putLand : Instruction :=
+          .optional .you none (.moveZone (.stepObjects v0) (.battlefield .controller) .put {}) .noop 1
+        let castFree : Instruction :=
+          .optional .you none (.stack (.mayCastOrPlay (.stepObjects v0) {
+            duration := .untilEndOfTurn
+            landsAllowed := false
+            freeCast := true
+            castNow := true
+          })) .noop 1
+        let cont : Instruction :=
+          .ifCond (.exists (.stepObjects v0))
+            (.ifCond (.exists (.filter (.stepObjects v0) (.hasType .land))) putLand castFree)
+            .noop
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .bind v0 exI cont)
+          idx := idx + 3
+        }
+
+  -- 4. `Invasion of Tarkir`: reveal any number of Dragon cards from your hand; when you do, deals X + 2 to any other target (X can be 0)
+  if sLow == "reveal any number of dragon cards from your hand" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 1]'(by omega)) cardName "this permanent"))
+      if s1 == "when you do, this siege deals x plus 2 damage to any other target, where x is the number of cards revealed this way" ||
+          s1 == "when you do, this permanent deals x plus 2 damage to any other target, where x is the number of cards revealed this way" then
+        let (v0, ctx1) := ctx.allocVar
+        let revI : Instruction :=
+          .player (.reveal .you (.inZones .yourHand (.all #[.hasSubtype (.literal .dragon), .isKind .card])) (some .anyNumber) false false)
+        let reflEff : Effect := {
+          targets := TargetSpec.single { domain := .anyTarget (.otherThan .this) }
+          body := .damage (.deal .this (.targetSlot 0) (.binary .add (.stepMetric .movedCount v0) (.const 2)) {})
+        }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .bind v0 revI (mkReflexiveWhenYouDo reflEff))
+          idx := idx + 2
+        }
+
+  -- 5. `Invasion of Alara`: exile until 2 nonland MV<=4; may cast 1 free; put 1 into hand; put other exiled cards on bottom random (MOM 14897, 14962)
+  if sLow == "exile cards from the top of your library until you exile two nonland cards with mana value 4 or less" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      if s1 == "you may cast one of those two cards without paying its mana cost" &&
+          s2 == "put one of them into your hand" &&
+          (s3 == "then put the other cards exiled this way on the bottom of your library in a random order" ||
+           s3 == "put the other cards exiled this way on the bottom of your library in a random order") then
+        let (v0, ctx1) := ctx.allocVar
+        let exI : Instruction := .player (.inspectLibrary {
+          source := .revealUntil .you (.all #[.not (.hasType .land), .stat .manaValue .le (.const 4)]) (.const 2) true
+          action := .none
+          rest := .bottomRandom
+          chooser := .you
+        })
+        let castOne : Instruction :=
+          .stack (.mayCastOrPlay (.stepObjects v0) {
+            duration := .untilEndOfTurn
+            landsAllowed := false
+            freeCast := true
+            castNow := true
+            maxCasts? := some 1
+          })
+        let putHand : Instruction :=
+          .moveZone (.filter (.stepObjects v0) (.inZone .exile)) (.hand .controller) .put {
+            choice? := some { chooser := .controller, count := .exact (.const 1) }
+          }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .bind v0 exI (.seq #[castOne, putHand]))
+          idx := idx + 4
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseMomMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseMocMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseMatMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseCmmMultiSentenceIdiom? opts.cardName sents sl st then return some r

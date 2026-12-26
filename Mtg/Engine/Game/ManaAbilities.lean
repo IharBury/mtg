@@ -187,6 +187,7 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     return abortDepartedManaAbilityCont g drain p prevPending (wasPaused := wasPaused)
   let isTreasure := srcSnap.subtypes.contains .treasure
   let isArtifact := srcSnap.types.contains .artifact
+  let isCreature := srcSnap.types.contains .creature
   let isSnow := srcSnap.supertypes.contains .snow
   let isLegendary := srcSnap.supertypes.contains .legendary
   let tappedSrc? := (g.findObject? id).orElse (fun _ => some (Game.lkiEventObjectAsGameObject srcSnap))
@@ -195,7 +196,7 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
   if !effMana.isEmpty || extraEffect?.isNone then
     let addedUnits := effMana.map (fun t =>
       ({ mana := t, source := some id, restriction := restriction, riders := riders,
-         fromTreasure := isTreasure, fromArtifact := isArtifact,
+         fromTreasure := isTreasure, fromArtifact := isArtifact, fromCreature := isCreature,
          fromSnow := isSnow, fromLegendary := isLegendary,
          sourceSubtypes := srcSnap.subtypes,
          keepUntilEndOfTurn := keepUntilEot } : ManaUnit))
@@ -986,7 +987,8 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   if effCost.containsX then
     throw s!"{pl.name} cannot pay {effCost}"
   let abSpend := g.withSpendAsAnyColor p
-    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)) (forSource? := some id)
+    { ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless) with
+      spendAsAnyColor := d.ability.spendManaAsAnyColor } (forSource? := some id)
   let (spentUnits?, extraManaLife) ←
     if effCost.includesManaPayment then
       match pl.manaPool.payUnits? effCost abSpend with

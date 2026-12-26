@@ -508,11 +508,83 @@ private theorem matchDamageAndLifePattern_poisonous_eq_spec (pre : GameSnapshot)
           | _ => rfl
         | _ => rfl
       | _ => rfl
+  have hnoRo : ∀ row ∈ poisonousCollectMatches pre post batch src, row.2.2.1 = none := by
+    have hpkt : ∀ eIdx (pkts : Array DamagePacket) (acc : Array PoMatchedRow),
+        (∀ r ∈ acc, r.2.2.1 = none) →
+        ∀ r ∈ pkts.foldl (poisonousPktStep pre post src eIdx) acc, r.2.2.1 = none := by
+      intro eIdx pkts acc hacc
+      rw [← Array.foldl_toList]
+      induction pkts.toList generalizing acc with
+      | nil => exact hacc
+      | cons pkt rest ih =>
+        apply ih
+        intro r hr
+        unfold poisonousPktStep at hr
+        cases h1 : (decide (pkt.amount > 0) && pkt.combat) with
+        | false =>
+          simp only [h1, Bool.false_eq_true, ↓reduceIte] at hr
+          exact hacc r hr
+        | true =>
+          simp only [h1, ↓reduceIte] at hr
+          cases h2 : (src.id == (resolveTriggerDamageSrc pre post pkt.source).id) with
+          | false =>
+            simp only [h2, Bool.false_eq_true, ↓reduceIte] at hr
+            exact hacc r hr
+          | true =>
+            simp only [h2, ↓reduceIte] at hr
+            cases hrec : pkt.recipient with
+            | player d =>
+              simp only [hrec] at hr
+              cases h3 : post.stillInGame d with
+              | false =>
+                simp only [h3, Bool.false_eq_true, ↓reduceIte] at hr
+                exact hacc r hr
+              | true =>
+                simp only [h3, ↓reduceIte] at hr
+                rcases Array.mem_push.mp hr with hr | rfl
+                · exact hacc r hr
+                · rfl
+            | permanent _ =>
+              simp only [hrec] at hr
+              exact hacc r hr
+            | battle _ =>
+              simp only [hrec] at hr
+              exact hacc r hr
+    unfold poisonousCollectMatches
+    suffices ∀ (idxs : List Nat) (acc : Array PoMatchedRow),
+        (∀ r ∈ acc, r.2.2.1 = none) →
+        ∀ r ∈ idxs.foldl (fun matched i =>
+          match batch[i]? with
+          | some e => poisonousEventStep pre post src i matched e
+          | none => matched) acc, r.2.2.1 = none by
+      exact this (List.range' 0 batch.size 1) #[] (fun _ h => nomatch h)
+    intro idxs
+    induction idxs with
+    | nil => intro acc hacc; exact hacc
+    | cons i rest ih =>
+      intro acc hacc
+      apply ih
+      dsimp only
+      cases batch[i]? with
+      | none => exact hacc
+      | some e =>
+        unfold poisonousEventStep
+        dsimp only
+        cases e.change with
+        | rules r =>
+          cases r with
+          | damage d =>
+            cases d with
+            | dealt pkts => exact hpkt i pkts acc hacc
+            | _ => exact hacc
+          | _ => exact hacc
+        | _ => exact hacc
   have hgroup : ∀ (matched : Array PoMatchedRow),
-      (forIn (m := Id) matched ((#[] : Array PlayerId), (#[] : Array TriggerMatchPayload))
+      (∀ row ∈ matched, row.2.2.1 = none) →
+      (forIn (m := Id) matched ((#[] : Array PlayerId), (#[] : Array ObjectId), (#[] : Array TriggerMatchPayload))
         fun row st =>
-          match row.2.2.2.1 with
-          | some d =>
+          match row.2.2.2.1, row.2.2.1 with
+          | some d, _ =>
             if (!st.1.contains d) = true then
               let players := st.1.push d
               let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
@@ -522,34 +594,146 @@ private theorem matchDamageAndLifePattern_poisonous_eq_spec (pre : GameSnapshot)
                   if acc.contains ds.id then acc else acc.push ds.id) #[]
                 match grp[0]? with
                 | some (eIdx0, ds0, _, _, _) =>
-                  pure (ForInStep.yield (players, st.2.push {
+                  pure (ForInStep.yield (players, st.2.1, st.2.2.push {
                     eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
                     causeController := some d,
                     lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
                     matchedDamagePackets := grp.map (·.2.2.2.2) }))
-                | _ => pure (ForInStep.yield (players, st.2))
-              else pure (ForInStep.yield (players, st.2))
-            else pure (ForInStep.yield (st.1, st.2))
-          | _ => pure (ForInStep.yield (st.1, st.2))) =
-        pure (matched.foldl (poisonousGroupStep matched) (#[], #[])) := by
-    intro matched
-    rw [← forIn_array_foldl_id_po matched (#[], #[]) (poisonousGroupStep matched)]
-    congr 1
-    funext row st
-    rcases st with ⟨players, out⟩
-    unfold poisonousGroupStep
-    dsimp only
-    cases row.2.2.2.1 with
-    | none => rfl
-    | some d =>
-      by_cases hcont : players.contains d = true
-      · simp only [hcont, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      · simp only [hcont, Bool.not_false, ↓reduceIte, Option.all_none]
-        cases h0 : (matched.filter (fun (_, _, _, p?, _) => p? == some d))[0]? with
+                | _ => pure (ForInStep.yield (players, st.2.1, st.2.2))
+              else pure (ForInStep.yield (players, st.2.1, st.2.2))
+            else pure (ForInStep.yield (st.1, st.2.1, st.2.2))
+          | none, some ro =>
+            if (!st.2.1.contains ro.id) = true then
+              let permRecs := st.2.1.push ro.id
+              let grp := matched.filter (fun (_, _, r?, p?, _) => p?.isNone && r?.any (·.id == ro.id))
+              let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
+              if (none : Option Nat).all (· ≤ tot) = true then
+                let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+                  if acc.contains ds.id then acc else acc.push ds.id) #[]
+                match grp[0]? with
+                | some (eIdx0, ds0, _, _, _) =>
+                  pure (ForInStep.yield (st.1, permRecs, st.2.2.push {
+                    eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                    causeController := ro.status.protector.orElse (fun _ => post.controllerOf ro),
+                    lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ro.id,
+                    matchedDamagePackets := grp.map (·.2.2.2.2) }))
+                | _ => pure (ForInStep.yield (st.1, permRecs, st.2.2))
+              else pure (ForInStep.yield (st.1, permRecs, st.2.2))
+            else pure (ForInStep.yield (st.1, st.2.1, st.2.2))
+          | none, none => pure (ForInStep.yield (st.1, st.2.1, st.2.2))) =
+        pure (let r := matched.foldl (poisonousGroupStep matched) (#[], #[]); (r.1, #[], r.2)) := by
+    intro matched hmr
+    rw [← Array.forIn_toList, ← Array.foldl_toList]
+    suffices ∀ (xs : List PoMatchedRow) (st2 : Array PlayerId × Array TriggerMatchPayload),
+        (∀ row ∈ xs, row.2.2.1 = none) →
+        (forIn (m := Id) xs (st2.1, (#[] : Array ObjectId), st2.2)
+          fun row st =>
+            match row.2.2.2.1, row.2.2.1 with
+            | some d, _ =>
+              if (!st.1.contains d) = true then
+                let players := st.1.push d
+                let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
+                let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
+                if (none : Option Nat).all (· ≤ tot) = true then
+                  let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+                    if acc.contains ds.id then acc else acc.push ds.id) #[]
+                  match grp[0]? with
+                  | some (eIdx0, ds0, _, _, _) =>
+                    pure (ForInStep.yield (players, st.2.1, st.2.2.push {
+                      eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                      causeController := some d,
+                      lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
+                      matchedDamagePackets := grp.map (·.2.2.2.2) }))
+                  | _ => pure (ForInStep.yield (players, st.2.1, st.2.2))
+                else pure (ForInStep.yield (players, st.2.1, st.2.2))
+              else pure (ForInStep.yield (st.1, st.2.1, st.2.2))
+            | none, some ro =>
+              if (!st.2.1.contains ro.id) = true then
+                let permRecs := st.2.1.push ro.id
+                let grp := matched.filter (fun (_, _, r?, p?, _) => p?.isNone && r?.any (·.id == ro.id))
+                let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
+                if (none : Option Nat).all (· ≤ tot) = true then
+                  let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+                    if acc.contains ds.id then acc else acc.push ds.id) #[]
+                  match grp[0]? with
+                  | some (eIdx0, ds0, _, _, _) =>
+                    pure (ForInStep.yield (st.1, permRecs, st.2.2.push {
+                      eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                      causeController := ro.status.protector.orElse (fun _ => post.controllerOf ro),
+                      lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ro.id,
+                      matchedDamagePackets := grp.map (·.2.2.2.2) }))
+                  | _ => pure (ForInStep.yield (st.1, permRecs, st.2.2))
+                else pure (ForInStep.yield (st.1, permRecs, st.2.2))
+              else pure (ForInStep.yield (st.1, st.2.1, st.2.2))
+            | none, none => pure (ForInStep.yield (st.1, st.2.1, st.2.2))) =
+          pure (let r := xs.foldl (poisonousGroupStep matched) st2; (r.1, #[], r.2)) by
+      exact this matched.toList (#[], #[]) (fun row hr => hmr row (Array.mem_toList_iff.mp hr))
+    intro xs
+    induction xs with
+    | nil => intro st2 _; rfl
+    | cons row rest ih =>
+      intro st2 hxs
+      have hrow : row.2.2.1 = none := hxs row (List.mem_cons_self ..)
+      have hrest : ∀ r ∈ rest, r.2.2.1 = none := fun r hr => hxs r (List.mem_cons_of_mem row hr)
+      simp only [List.forIn_cons, List.foldl_cons]
+      have hstep :
+          (match row.2.2.2.1, row.2.2.1 with
+            | some d, _ =>
+              if (!st2.1.contains d) = true then
+                let players := st2.1.push d
+                let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
+                let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
+                if (none : Option Nat).all (· ≤ tot) = true then
+                  let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+                    if acc.contains ds.id then acc else acc.push ds.id) #[]
+                  match grp[0]? with
+                  | some (eIdx0, ds0, _, _, _) =>
+                    pure (ForInStep.yield (players, (#[] : Array ObjectId), st2.2.push {
+                      eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                      causeController := some d,
+                      lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
+                      matchedDamagePackets := grp.map (·.2.2.2.2) }))
+                  | _ => pure (ForInStep.yield (players, #[], st2.2))
+                else pure (ForInStep.yield (players, #[], st2.2))
+              else pure (ForInStep.yield (st2.1, #[], st2.2))
+            | none, some ro =>
+              if (!(#[] : Array ObjectId).contains ro.id) = true then
+                let permRecs := (#[] : Array ObjectId).push ro.id
+                let grp := matched.filter (fun (_, _, r?, p?, _) => p?.isNone && r?.any (·.id == ro.id))
+                let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
+                if (none : Option Nat).all (· ≤ tot) = true then
+                  let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+                    if acc.contains ds.id then acc else acc.push ds.id) #[]
+                  match grp[0]? with
+                  | some (eIdx0, ds0, _, _, _) =>
+                    pure (ForInStep.yield (st2.1, permRecs, st2.2.push {
+                      eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                      causeController := ro.status.protector.orElse (fun _ => post.controllerOf ro),
+                      lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ro.id,
+                      matchedDamagePackets := grp.map (·.2.2.2.2) }))
+                  | _ => pure (ForInStep.yield (st2.1, permRecs, st2.2))
+                else pure (ForInStep.yield (st2.1, permRecs, st2.2))
+              else pure (ForInStep.yield (st2.1, #[], st2.2))
+            | none, none => pure (ForInStep.yield (st2.1, #[], st2.2)) :
+            Id (ForInStep (Array PlayerId × Array ObjectId × Array TriggerMatchPayload))) =
+          pure (ForInStep.yield (let r := poisonousGroupStep matched st2 row; (r.1, #[], r.2))) := by
+        unfold poisonousGroupStep
+        rw [hrow]
+        cases row.2.2.2.1 with
         | none => rfl
-        | some x =>
-          rcases x with ⟨eIdx0, ds0, a, b, c⟩
-          rfl
+        | some d =>
+          dsimp only
+          by_cases hcont : st2.1.contains d = true
+          · simp only [hcont, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          · simp only [hcont, Bool.not_false, ↓reduceIte, Option.all_none]
+            cases h0 : (matched.filter (fun (_, _, _, p?, _) => p? == some d))[0]? with
+            | none => rfl
+            | some x =>
+              rcases x with ⟨eIdx0, ds0, a, b, c⟩
+              rfl
+      change Bind.bind _ _ = _
+      rw [hstep]
+      exact ih (poisonousGroupStep matched st2 row) hrest
   unfold matchDamageAndLifePattern
   simp only [Bool.false_and, Bool.false_eq_true, Bool.not_false, Bool.true_or, ↓reduceIte]
   rw [Std.Legacy.Range.forIn_eq_forIn_range']
@@ -566,7 +750,7 @@ private theorem matchDamageAndLifePattern_poisonous_eq_spec (pre : GameSnapshot)
   | true => rfl
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
-    exact hbind _ _ _ (hgroup _)
+    exact hbind _ _ _ (hgroup _ hnoRo)
 
 private theorem poisonousCollectMatches_singleton_damagedPlayer (pre : GameSnapshot) (post : Game)
     (src : GameObject) (turn : Nat) (eo : EventObject) (d : PlayerId) (amt : Nat)

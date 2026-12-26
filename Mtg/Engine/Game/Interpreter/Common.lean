@@ -184,6 +184,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
       ({ out with
         players := pushUniq out.players p
         objects := objs
+        movedCount := out.movedCount + ids.size
         succeeded := out.succeeded || !ids.isEmpty }, movedByPlayer)
     | .stackObject (.copied _ copy _) =>
       let objs :=

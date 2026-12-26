@@ -108,7 +108,8 @@ the Machine: The Aftermath (MAT) live in
 Machine Commander (MOC) live in
 `Mtg.Engine.Catalog.MarchOfTheMachineCommander`. Cards from March of the
 Machine Multiverse Legends (MUL) live in
-`Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends`.
+`Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends`. Cards from March of the
+Machine (MOM) live in `Mtg.Engine.Catalog.MarchOfTheMachine`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

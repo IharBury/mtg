@@ -1021,7 +1021,7 @@ def canPayAbilityCostFromSources (g : Game) (p : PlayerId) (o : GameObject)
       (if isTurnFaceUp then { ManaSpend.forTurnFaceUp with turnFaceUpIsCreature := g.isCreature o }
        else
          let abSp := ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (equip := ab.isEquip) (powerUp := ab.isPowerUp) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless) (onlyManaColor? := if ab.spendOnlyChosenColor then some o.status.chosenColor else none)
-         { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX })
+         { abSp with costContainsX := ab.cost.mana.containsX || cost.containsX, spendAsAnyColor := ab.spendManaAsAnyColor })
       (forSource? := if isTurnFaceUp then none else some o.id)
   let sources :=
     ((g.manaSources p).filter (fun (src, _) => !excludeIds.contains src.id)).toList

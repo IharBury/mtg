@@ -861,17 +861,17 @@ private theorem eq_tasks_singleton_receivePriority (ts : Array TaskFrame) (p : P
     rw [hback] at hb; injection hb
 
 private def isEnlistReflexivePattern : TriggerPattern → Bool
-  | .attacks (.sameAs .this) .any false minAtk none false none false => decide (minAtk = 1)
+  | .attacks (.sameAs .this) .any false minAtk none false none false none => decide (minAtk = 1)
   | _ => false
 
 private theorem eq_enlistReflexivePattern (p : TriggerPattern)
     (h : isEnlistReflexivePattern p = true) :
     p = enlistReflexiveAbility.pattern := by
   cases p with
-  | attacks f d alone minAtk minPow mustSelf exactAtk firstTime =>
+  | attacks f d alone minAtk minPow mustSelf exactAtk firstTime otherAtt =>
     cases f with
     | sameAs o =>
-      cases o <;> cases d <;> cases alone <;> cases minPow <;> cases mustSelf <;> cases exactAtk <;> cases firstTime <;> try cases h
+      cases o <;> cases d <;> cases alone <;> cases minPow <;> cases mustSelf <;> cases exactAtk <;> cases firstTime <;> cases otherAtt <;> try cases h
       have hm : minAtk = 1 := of_decide_eq_true h
       subst hm; rfl
     | _ => cases h
@@ -917,15 +917,16 @@ private def isEnlistReflexiveAbility (ab : TriggeredAbility) : Bool :=
   (match ab.limit with | .unlimited => true | _ => false) &&
   ab.effect.targets.slots.isEmpty &&
   ab.effect.targets.crossSlotConstraints.isEmpty &&
-  isEnlistReflexiveBody ab.effect.body
+  isEnlistReflexiveBody ab.effect.body &&
+  !ab.isBackup
 
 private theorem eq_enlistReflexiveAbility (ab : TriggeredAbility)
     (h : isEnlistReflexiveAbility ab = true) :
     ab = enlistReflexiveAbility := by
-  rcases ab with ⟨word, pat, grp, iif, az, lim, ⟨⟨slots, xcons⟩, body⟩⟩
+  rcases ab with ⟨word, pat, grp, iif, az, lim, ⟨⟨slots, xcons⟩, body⟩, isBak⟩
   unfold isEnlistReflexiveAbility at h
   simp only [Bool.and_eq_true] at h
-  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨hword, hpat⟩, hgrp⟩, hiif⟩, hsz⟩, haz0⟩, hlim⟩, hslots⟩, hxcons⟩, hbody⟩
+  rcases h with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hword, hpat⟩, hgrp⟩, hiif⟩, hsz⟩, haz0⟩, hlim⟩, hslots⟩, hxcons⟩, hbody⟩, hisBak⟩
   have hwordEq : word = .whenever := by cases word <;> first | rfl | cases hword
   have hpatEq : pat = enlistReflexiveAbility.pattern := eq_enlistReflexivePattern pat hpat
   have hgrpEq : grp = .perOccurrence := by cases grp <;> first | rfl | cases hgrp
@@ -944,8 +945,9 @@ private theorem eq_enlistReflexiveAbility (ab : TriggeredAbility)
   have hslotsEq : slots = #[] := eq_array_empty slots hslots
   have hxconsEq : xcons = #[] := eq_array_empty xcons hxcons
   have hbodyEq : body = enlistReflexiveAbility.effect.body := eq_enlistReflexiveBody body hbody
+  have hisBakEq : isBak = false := by cases isBak <;> first | rfl | cases hisBak
   subst hwordEq; subst hpatEq; subst hgrpEq; subst hiifEq; subst hazEq; subst hlimEq
-  subst hslotsEq; subst hxconsEq; subst hbodyEq; rfl
+  subst hslotsEq; subst hxconsEq; subst hbodyEq; subst hisBakEq; rfl
 
 private theorem allObjectIdsBelow_of_all (g : Game) (bound : Nat)
     (h : g.objects.all (fun o => decide (o.id.raw < bound)) = true) :

@@ -98,20 +98,20 @@ def renownCount (ks : Array KeywordAbility) : Nat :=
 def renownTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .when,
     .damageDealt (.sameAs .this) (.player ⟨.anyPlayer, .any⟩) true false false none none,
     .perPlayerInBatch,
     some (.not (.all conds)),
     [.battlefield], .unlimited, [], [],
-    .seq steps =>
+    .seq steps, false =>
     match conds.toList, steps.toList with
     | [.exists .this, .forAll .this (.hasDesignation .renowned)],
       [.permanent (.modifyCounters (.put .plusOnePlusOne (.const (Int.ofNat n)) false) .this none),
        .permanent (.setDesignation .this .renowned true)] =>
       some n
     | _, _ => none
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 /-- Bridge between production `KeywordAbility.hasRenown` and parametric `hasCounted .renown`. -/
 theorem hasRenown_eq_hasCounted (ks : Array KeywordAbility) :
@@ -286,7 +286,7 @@ theorem renownTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     renownTriggerVal? tr = some n ↔ tr = renownTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold renownTriggerVal? at h
     dsimp only at h
     split at h

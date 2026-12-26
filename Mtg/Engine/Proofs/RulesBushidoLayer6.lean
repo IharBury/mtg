@@ -46,13 +46,13 @@ def bushidoCount (ks : Array KeywordAbility) : Nat :=
 def bushidoTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .whenever, .or (.blocks (.sameAs .this)) (.becomesBlocked (.sameAs .this) 1), .perOccurrence,
     none, [.battlefield], .unlimited, [], [],
     .installEffect (.applyContinuous .untilEndOfTurn .this
-      (.modifyPT (.const (Int.ofNat n)) (.const (Int.ofNat m)))) =>
+      (.modifyPT (.const (Int.ofNat n)) (.const (Int.ofNat m)))), false =>
     if n == m then some n else none
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -231,7 +231,7 @@ theorem bushidoTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     bushidoTriggerVal? tr = some n ↔ tr = bushidoTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold bushidoTriggerVal? at h
     dsimp only at h
     split at h

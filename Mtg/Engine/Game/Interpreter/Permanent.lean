@@ -2722,7 +2722,9 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
       (g1, some ov, #[])
   | .setTapped objs tapped choice? =>
     let (g1, cs) := execPermanentSetTapped g ctx env cause objs tapped choice?
-    (g1, none, cs)
+    let ov? : Option StepOutcome :=
+      if choice?.any (·.count == .anyNumber) then some { succeeded := true } else none
+    (g1, ov?, cs)
   | .modifyCounters (.moveAll fromExpr kind?) objs none =>
     -- CR 122.5 (Black Panther rulings 7–9): moving counters from a permanent onto
     -- itself is a no-op; `countersChanged` equals the counters removed from the

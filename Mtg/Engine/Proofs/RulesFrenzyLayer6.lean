@@ -46,12 +46,12 @@ def frenzyCount (ks : Array KeywordAbility) : Nat :=
 def frenzyTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .whenever, .attackersUnblocked (.sameAs .this) .any, .perOccurrence, none,
     [.battlefield], .unlimited, [], [],
     .installEffect (.applyContinuous .untilEndOfTurn .this
-      (.modifyPT (.const (Int.ofNat n)) (.const 0))) => some n
-  | _, _, _, _, _, _, _, _, _ => none
+      (.modifyPT (.const (Int.ofNat n)) (.const 0))), false => some n
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -197,7 +197,7 @@ theorem frenzyTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     frenzyTriggerVal? tr = some n ↔ tr = frenzyTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold frenzyTriggerVal? at h
     dsimp only at h
     split at h

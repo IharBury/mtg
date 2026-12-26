@@ -268,7 +268,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .zoneChange (.sameAs .this) .. => true
   | .zoneChange (.all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]]) .. => true
   | .attacks (.sameAs .this) .. => true
-  | .attacks _ _ _ _ _ true _ _ => true
+  | .attacks _ _ _ _ _ true _ _ _ => true
   | .unlockThisDoor => true
   | .attacksWithGreaterPower (.sameAs .this) => true
   | .blocks (.sameAs .this) => true

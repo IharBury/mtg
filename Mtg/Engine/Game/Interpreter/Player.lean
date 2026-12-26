@@ -682,8 +682,9 @@ def execRevealLoopStep (g : Game) (env : EvalEnv) (_ctx : InterpCtx)
                 #[.onObjectsChoice (.revealObjects p cause rem whoExpr objsExpr count? objs players)])
   return (g, some {
     objects := objs, players,
+    movedCount := objs.size,
     matchingManaValueCount := countMatchingManaValues g objs,
-    succeeded := !objs.isEmpty
+    succeeded := !objs.isEmpty || count? == some .anyNumber
   }, #[])
 
 /-- Put `chosen` from the revealed cards onto the battlefield, then the other

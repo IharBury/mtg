@@ -331,7 +331,7 @@ theorem foldAttackTargetFilter_rel {α : Type} {f : AstFold α} {R : α → α �
     (h : f.Preserves R) (acc : α) (a : AttackTargetFilter) :
     R acc (f.foldAttackTargetFilter acc a) := by
   cases a with
-  | any => exact h.expr.refl acc
+  | any | battle => exact h.expr.refl acc
   | player pf | playerOrPlaneswalker pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
 
 theorem foldTargetSubjectFilter_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -401,7 +401,10 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | putCounters putter? _ subj _ =>
     have h1 := f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) acc putter?
     exact step_if h.expr.trans h1 (ExprFold.foldObjectPred_rel h.expr _ subj)
-  | attacks att tgt _ _ _ _ _ | attackersUnblocked att tgt =>
+  | attacks att tgt _ _ _ _ _ _ otherAtt? =>
+    have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc att) (foldAttackTargetFilter_rel h _ tgt)
+    exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ otherAtt?)
+  | attackersUnblocked att tgt =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc att) (foldAttackTargetFilter_rel h _ tgt)
   | damageDealt src rec _ _ _ _ _ _ singleTgt? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc src) (ExprFold.foldRecipientFilter_rel h.expr _ rec)
@@ -1373,7 +1376,7 @@ private theorem foldContinuousModificationLeaf_rel {α : Type} {f : AstFold α} 
   cases cm with
   | grantKeywords ks | loseKeywords ks =>
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc ks
-  | copyActivatedFrom src _ _ => exact ExprFold.foldObjectFilter_rel h.expr acc src
+  | copyActivatedFrom src _ _ _ _ => exact ExprFold.foldObjectFilter_rel h.expr acc src
   | copyActivatedFromExpr src _ => exact ExprFold.foldObjectExpr_rel h.expr acc src
   | gainOtherAbilitiesOf src => exact ExprFold.foldObjectExpr_rel h.expr acc src
   | setEnchantRestriction sl => exact foldTargetSlot_rel h acc sl
@@ -1692,7 +1695,7 @@ theorem foldActivatedAbility_rel {α : Type} {f : AstFold α} {R : α → α →
   split
   · exact h.expr.refl acc
   · match ab with
-    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _, _⟩ =>
+    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _, _, _⟩ =>
       have h1 := step_sc h (foldCostSpec_rel h acc cost) (foldEffect_rel h _ effect)
       have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ condition?)
       have h3 := h.expr.trans _ _ _ h2 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldActivationCostReduction_rel h) _ costReductions)
@@ -1706,7 +1709,7 @@ theorem foldTriggeredAbility_rel {α : Type} {f : AstFold α} {R : α → α →
   split
   · exact h.expr.refl acc
   · match ab with
-    | ⟨_, pattern, _, interveningIf?, _, _, effect⟩ =>
+    | ⟨_, pattern, _, interveningIf?, _, _, effect, _⟩ =>
       have h1 := h.expr.trans _ _ _ (foldTriggerPattern_rel h acc pattern)
         (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldCondition_rel h.expr) _ interveningIf?)
       exact step_if h.expr.trans h1 (foldEffect_rel h _ effect)

@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, LCI, REX, LTR, LTC, WHO, WOE, WOC, WOT, CMM, MAT, MOC, and MUL against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, LCI, REX, LTR, LTC, WHO, WOE, WOC, WOT, CMM, MAT, MOC, MUL, and MOM against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 17274),
+    ("supportedCatalogCards", supportedCatalogCards.size, 17570),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -197,7 +197,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("commanderMastersCards", commanderMastersCards.size, 737),
     ("marchOfTheMachineTheAftermathCards", marchOfTheMachineTheAftermathCards.size, 50),
     ("marchOfTheMachineCommanderCards", marchOfTheMachineCommanderCards.size, 388),
-    ("marchOfTheMachineMultiverseLegendsCards", marchOfTheMachineMultiverseLegendsCards.size, 65)
+    ("marchOfTheMachineMultiverseLegendsCards", marchOfTheMachineMultiverseLegendsCards.size, 65),
+    ("marchOfTheMachineCards", marchOfTheMachineCards.size, 296)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -1006,6 +1007,20 @@ def checkSpotChecksAndDeckList : IO Nat := do
       "Squee, the Immortal", "Taigam, Ojutai Master", "Umori, the Collector",
       "Urabrask the Hidden", "Vorinclex, Voice of Hunger", "Zirda, the Dawnwaker"
     ].all fun nm => (supportedCard? nm).isSome))
+  fails := fails + (← checkInvariant "supportedCard? MOM lookups"
+    (#[
+      "Ancient Imperiosaur", "Borborygmos and Fblthp", "Botanical Brawler",
+      "Breach the Multiverse", "Corruption of Towashi", "Drana and Linvala",
+      "Elesh Norn", "Faerie Mastermind", "Ghalta and Mavren",
+      "Heliod, the Radiant Dawn", "Hoarding Broodlord", "Inga and Esika",
+      "Invasion of Alara", "Invasion of Amonkhet", "Invasion of Ikoria",
+      "Invasion of New Phyrexia", "Invasion of Segovia", "Invasion of Tarkir",
+      "Jin-Gitaxias", "Knight-Errant of Eos", "Mirror-Shield Hoplite",
+      "Omnath, Locus of All", "Rankle and Torbran", "Realmbreaker, the Invasion Tree",
+      "Rona, Herald of Invasion", "See Double", "Sheoldred",
+      "Surge of Salvation", "Urabrask", "Vorinclex",
+      "Wrenn and Realmbreaker", "Zimone and Dina", "Zurgo and Ojutai"
+    ].all fun nm => (supportedCard? nm).isSome))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
     (match parseDeckList (hobbitRed.map (·.name)) with
       | .ok cards => cards.size == 40 && cards.map (·.name) == hobbitRed.map (·.name)
@@ -1087,7 +1102,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("CMM", commanderMastersCards),
     ("MAT", marchOfTheMachineTheAftermathCards),
     ("MOC", marchOfTheMachineCommanderCards),
-    ("MUL", marchOfTheMachineMultiverseLegendsCards)
+    ("MUL", marchOfTheMachineMultiverseLegendsCards),
+    ("MOM", marchOfTheMachineCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -1198,7 +1214,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "cmm", setLabel := "CMM", catalogLabel := "commanderMastersCards", rulings := uniqueCmmOracleRulings, cards := commanderMastersCards, expCards := 549, expAssocs := 2065, splitSlash := true },
     { setCode := "mat", setLabel := "MAT", catalogLabel := "marchOfTheMachineTheAftermathCards", rulings := uniqueMatOracleRulings, cards := marchOfTheMachineTheAftermathCards, expCards := 42, expAssocs := 161 },
     { setCode := "moc", setLabel := "MOC", catalogLabel := "marchOfTheMachineCommanderCards", rulings := uniqueMocOracleRulings, cards := marchOfTheMachineCommanderCards, expCards := 286, expAssocs := 1116, splitSlash := true },
-    { setCode := "mul", setLabel := "MUL", catalogLabel := "marchOfTheMachineMultiverseLegendsCards", rulings := uniqueMulOracleRulings, cards := marchOfTheMachineMultiverseLegendsCards, expCards := 63, expAssocs := 369 }
+    { setCode := "mul", setLabel := "MUL", catalogLabel := "marchOfTheMachineMultiverseLegendsCards", rulings := uniqueMulOracleRulings, cards := marchOfTheMachineMultiverseLegendsCards, expCards := 63, expAssocs := 369 },
+    { setCode := "mom", setLabel := "MOM", catalogLabel := "marchOfTheMachineCards", rulings := uniqueMomOracleRulings, cards := marchOfTheMachineCards, expCards := 187, expAssocs := 1205, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards
