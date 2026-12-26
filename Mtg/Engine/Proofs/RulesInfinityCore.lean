@@ -931,9 +931,7 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
                       aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
                     else aKw
                   (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
-            let copiedAct :=
-              if spendAnyColor then copiedAct.map fun ab => { ab with spendManaAsAnyColor := true }
-              else copiedAct
+            let copiedAct := copiedAct.map fun ab => { ab with spendManaAsAnyColor := spendAnyColor }
             let acc1 :=
               if copiedAct.isEmpty && copiedMana.isEmpty then acc
               else { acc with addActivated := acc.addActivated ++ copiedAct, addMana := acc.addMana ++ copiedMana }

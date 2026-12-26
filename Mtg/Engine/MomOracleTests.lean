@@ -1059,8 +1059,36 @@ private def testPlaneswalkerMom : CardDef :=
         copiedPaid.power (namedPermanent copiedPaid "Drana and Linvala") == 4
       auraStillRejectsW && copiedAcceptsW
     | _, _ => false
+  -- (c) Re-copying Drana and Linvala's gained ability onto Quicksilver Elemental clears
+  --     `spendManaAsAnyColor` (Drana and Linvala alone may spend {W} on the {R} pump;
+  --     Quicksilver Elemental cannot spend {W}, though its own static still lets it spend {U}).
+  let qe0 := addPermanent (addPermanent (addPermanent momMain dranaAndLinvala ⟨0⟩ ⟨0⟩) quicksilverElemental ⟨0⟩ ⟨0⟩) testRedPumperMom ⟨1⟩ ⟨1⟩
+  let qe0 := withBlueMana (readyBfMom qe0) ⟨0⟩ 1
+  let qe := namedPermanent qe0 "Quicksilver Elemental"
+  let dlQe := namedPermanent qe0 "Drana and Linvala"
+  let qe1 := Idle.settle (mustApply (mustApply (mustApply qe0 ⟨0⟩ (.activate qe.id 0)) ⟨0⟩ (.target (.permanent dlQe.id))) ⟨0⟩ .pay) 25
+  let qeCur := namedPermanent qe1 "Quicksilver Elemental"
+  let qeAbs := qe1.activatedAbilitiesOf qeCur
+  let qePumpIdx? := qeAbs.findIdx? fun ab => toString ab.cost.mana == "{R}"
+  let recopyOk :=
+    match qePumpIdx? with
+    | none => false
+    | some pi =>
+      let clearedFlag := qeAbs[pi]?.any (!·.spendManaAsAnyColor)
+      let qeW := withWhiteMana qe1 ⟨0⟩ 1
+      let qeWAttempt := Idle.settle (mustApply (mustApply qeW ⟨0⟩ (.activate qeCur.id pi)) ⟨0⟩ .pay) 25
+      let qeRejectsWhite := qeWAttempt.stack.isEmpty && (qeWAttempt.player ⟨0⟩).manaPool.total == 1 &&
+        qeWAttempt.power (namedPermanent qeWAttempt "Quicksilver Elemental") == 3
+      let dlWPaid := Idle.settle (mustApply (mustApply qeW ⟨0⟩ (.activate dlQe.id 0)) ⟨0⟩ .pay) 25
+      let dlAcceptsWhite := (dlWPaid.player ⟨0⟩).manaPool.total == 0 &&
+        dlWPaid.power (namedPermanent dlWPaid "Drana and Linvala") == 4
+      let qeU := withBlueMana qe1 ⟨0⟩ 1
+      let qeUPaid := Idle.settle (mustApply (mustApply qeU ⟨0⟩ (.activate qeCur.id pi)) ⟨0⟩ .pay) 25
+      let qeAcceptsBlue := (qeUPaid.player ⟨0⟩).manaPool.total == 0 &&
+        qeUPaid.power (namedPermanent qeUPaid "Quicksilver Elemental") == 4
+      clearedFlag && qeRejectsWhite && dlAcceptsWhite && qeAcceptsBlue
   oppBlocked && noStaticLord && stolePing && bothLocked &&
-    auraRejectsWhite && auraAcceptsRed && splitSpendOk
+    auraRejectsWhite && auraAcceptsRed && splitSpendOk && recopyOk
 
 /-! ### 19. Elesh Norn (14889, 15008) & Sheoldred (15068, 15087) -/
 
