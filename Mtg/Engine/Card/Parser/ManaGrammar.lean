@@ -327,6 +327,8 @@ def parseOracle? (raw : String) : Option ManaSpendRestriction := Id.run do
           return some (.onlyForSpells (.and (.hasType ty) (.manaValueAtLeast n)) riders)
   if ccSl.low == "spells with {x} in their mana costs" || ccSl.low == "a spell with {x} in its mana cost" then
     return some (.onlyForSpells .hasXInManaCost riders)
+  if ccSl.low == "spells" || ccSl.low == "a spell" then
+    return some (.onlyForSpells .any riders)
 
   -- 3. Short-hand `"<Subtype> spells and abilities"`.
   if let some stem := cSl.dropSuffixLow? " spells and abilities" then
@@ -533,6 +535,9 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
   if lowS == "one mana of any of the exiled card's colors" ||
       lowS == "one mana of any of the exiled cards' colors" then
     return some (.colorAmong (.colorsAmong (.linkedExile .this)) false)
+  if lowS == "one mana of any of this creature's colors" ||
+      lowS == "one mana of any of this permanent's colors" then
+    return some (.colorAmong (.colorsAmong .this) false)
   if let some objsStr := sl.dropPrefixLow? "one mana of any color among " then
     if lower objsStr == "legendary creatures and planeswalkers you control" then
       return some (.colorAmong (.colorsAmong .legendaryCreaturesAndPlaneswalkersYouControl) false)

@@ -468,6 +468,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     landEntersTapped := spec.landEntersTapped
     afterTurn := if spec.afterCurrentTurn then some g.turnNumber else none
     filter? := spec.filter?
+    optionalFreeCastFilter? := spec.optionalFreeCastFilter?
     mayLookAt := spec.mayLookAt
     faceDown := spec.mayLookAt
     ownerDrawsOnPlay := spec.ownerDrawsOnPlay

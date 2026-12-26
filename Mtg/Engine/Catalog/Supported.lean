@@ -70,6 +70,7 @@ import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Catalog.WildsOfEldraineCommander
 import Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales
 import Mtg.Engine.Catalog.CommanderMasters
+import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
 
 /-!
 # Supported catalog
@@ -158,5 +159,6 @@ open Catalog
     ++ Catalog.wildsOfEldraineCommanderCards
     ++ Catalog.wildsOfEldraineEnchantingTalesCards
     ++ Catalog.commanderMastersCards
+    ++ Catalog.marchOfTheMachineTheAftermathCards
 
 end Mtg.Engine

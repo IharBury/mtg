@@ -822,6 +822,7 @@ theorem applyActionFor_asEntersChooseCreatureType_outlaw_error (g : Game) (p cho
     (hpending : g.pending = .chooseReplacement chooser choices)
     (hfind : choices.find? (fun c =>
         c.kind == .asEntersChooseCreatureTypePrompt ||
+          c.kind == .asEntersChoosePlaneswalkerTypePrompt ||
           c.kind == .asEntersChooseCardNamePrompt ||
           c.kind == .asEntersChooseAnyCardNamePrompt) = some promptId)
     (hprompt : promptId.kind = .asEntersChooseCreatureTypePrompt) :
@@ -837,6 +838,7 @@ theorem applyActionFor_asEntersChooseCreatureType_outlaw_lower_error (g : Game)
     (hpending : g.pending = .chooseReplacement chooser choices)
     (hfind : choices.find? (fun c =>
         c.kind == .asEntersChooseCreatureTypePrompt ||
+          c.kind == .asEntersChoosePlaneswalkerTypePrompt ||
           c.kind == .asEntersChooseCardNamePrompt ||
           c.kind == .asEntersChooseAnyCardNamePrompt) = some promptId)
     (hprompt : promptId.kind = .asEntersChooseCreatureTypePrompt) :

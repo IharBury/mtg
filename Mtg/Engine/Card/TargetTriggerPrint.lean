@@ -1074,12 +1074,15 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       else ""
     s!"a spell or ability {ctrlS} causes {whoObj} to lose {amtS}{sfx}"
   | .loseLife who (some n) none duringTheirTurn firstTime =>
-    let sfx :=
-      if duringTheirTurn && firstTime then " for the first time during each of their turns"
-      else if duringTheirTurn then " during their turn"
-      else if firstTime then " for the first time each turn"
-      else ""
-    s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} exactly {n} life{sfx}"
+    if grouping == .oncePerBatch && who == .opponent && !duringTheirTurn && !firstTime then
+      s!"one or more opponents each lose exactly {n} life"
+    else
+      let sfx :=
+        if duringTheirTurn && firstTime then " for the first time during each of their turns"
+        else if duringTheirTurn then " during their turn"
+        else if firstTime then " for the first time each turn"
+        else ""
+      s!"{playerClause ctx who} {pluralVerb who "loses" "lose"} exactly {n} life{sfx}"
   | .loseLife who none none duringTheirTurn firstTime =>
     let base :=
       if grouping == .oncePerBatch && who == .opponent then
@@ -1312,7 +1315,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if minRem == 0 then s!"{w} {v} a loyalty ability{xS}"
       else s!"{w} {v} a loyalty ability{xS}, if you removed {minRem} or more loyalty counters to activate it"
     | .manaAbility =>
-      if src == .anyObject && fromZone?.isNone then s!"{w} {v} a mana ability{permS}{xS}"
+      if act == .any && src == .sameAs .this && fromZone?.isNone && !hasX && !permOnly then
+        s!"a mana ability of {ctx.selfRef} resolves"
+      else if src == .anyObject && fromZone?.isNone then s!"{w} {v} a mana ability{permS}{xS}"
       else s!"{w} {v} a mana ability{xS} of {srcOfS}"
     | .tappedForMana (some mt) =>
       let tapVerb := pluralVerb act "taps" "tap"
@@ -1716,6 +1721,18 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         s!"{renderZoneAndCardClause ctx grouping limit a} or {renderZoneAndCardClause ctx grouping limit b}"
     | a@(.damageDealt ..), b@(.loseLife ..) =>
       s!"{renderCombatDamageLifeClause ctx grouping a} and whenever {renderCombatDamageLifeClause ctx grouping b}"
+    | a@(.attacks pred .any false 1 none false none false),
+      b@(.zoneChange (.all ps) (.notIn .battlefield) (.inZones { zones := #[.battlefield], owner := .any }) none none none none) =>
+      if ps == #[pred, .combatRole .attacking] ||
+          (match pred with
+           | .all p0 => ps == p0.push (.combatRole .attacking)
+           | _ => false) then
+        let subj :=
+          if grouping == .oncePerBatch then s!"one or more {subjPhrase ctx pred (plural := true)}"
+          else subjPhrase ctx pred (plural := false)
+        s!"{subj} {if grouping == .oncePerBatch then "attack or enter attacking" else "attacks or enters attacking"}"
+      else
+        s!"{renderCombatDamageLifeClause ctx grouping a} or {renderZoneAndCardClause ctx grouping limit b}"
     | .stepBegins .precombatMain (.player { relation := .you, pred := .any }) false,
       .stepBegins .postcombatMain (.player { relation := .you, pred := .any }) false =>
       "the beginning of each of your main phases"

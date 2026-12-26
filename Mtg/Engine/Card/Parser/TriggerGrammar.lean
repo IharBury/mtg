@@ -693,6 +693,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
   if l == "the final chapter ability of a saga you control resolves" then
     return some (.stackObjectResolves (.all #[.hasSubtype (.literal .saga), .controlledBy .you]),
       .perOccurrence, .unlimited, #[.battlefield])
+  if l == "a mana ability of this creature resolves" || l == "a mana ability of this permanent resolves" then
+    return some (.activateAbility .any (.sameAs .this) .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
   if l == "a creature you control attacking causes a triggered ability of that creature to trigger" then
     return some (.abilityTriggers (.all #[.hasType .creature, .controlledBy .you]) true,
       .perOccurrence, .unlimited, #[.battlefield])
@@ -825,6 +827,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         fun p => TriggerPattern.or (.permanentEnters p) (.damageDealt p (.player .any) true)),
       (" enters or attacks", fun p => TriggerPattern.or (.permanentEnters p) (.attacks p)),
       (" enter or attack", fun p => TriggerPattern.or (.permanentEnters p) (.attacks p)),
+      (" attacks or enters attacking", fun p => TriggerPattern.or (.attacks p) (.permanentEnters (ObjectPred.andAll #[p, .combatRole .attacking]))),
+      (" attack or enter attacking", fun p => TriggerPattern.or (.attacks p) (.permanentEnters (ObjectPred.andAll #[p, .combatRole .attacking]))),
       (" enters or becomes tapped", fun p => TriggerPattern.or (.permanentEnters p) (.becomesTapped p)),
       (" enter or become tapped", fun p => TriggerPattern.or (.permanentEnters p) (.becomesTapped p)),
       (" enters or becomes monstrous", fun p => TriggerPattern.or (.permanentEnters p) (.becomesDesignation p .monstrous)),

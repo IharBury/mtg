@@ -256,6 +256,12 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
           (g.subtypes o).foldl (fun acc s =>
             if s.isCreatureType && !acc.contains s then acc.push s else acc) acc) #[]
       some { c with kind := .asEntersChooseCreatureType (yours[0]?.getD .human) }
+    | .asEntersChoosePlaneswalkerTypePrompt =>
+      let yours :=
+        (g.permanentsOf p).foldl (fun acc o =>
+          (g.subtypes o).foldl (fun acc s =>
+            if s.isPlaneswalkerType && !acc.contains s then acc.push s else acc) acc) #[]
+      some { c with kind := .asEntersChoosePlaneswalkerType (yours[0]?.getD (CardSubtype.ofName "Chandra")) }
     | .asEntersChooseCardNamePrompt =>
       let opp := g.objects.find? (fun o => o.owner != p && !g.isLand o && g.isNonlandCardName o.name)
       let any := g.knownCardFaces.find? (fun card => !card.isLand)

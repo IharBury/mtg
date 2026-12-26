@@ -968,8 +968,9 @@ theorem applyChange_delayedTriggerConsumed_hasObject_iff (g : Game) (dt : Delaye
   · exact Iff.rfl
 
 theorem applyChange_triggered_hasObject_iff (g : Game) (src : EventObject) (ctrl : PlayerId)
-    (ab : TriggeredAbility) (orig : BatchId) (evIdx? : Option Nat) (id : ObjectId) :
-    (g.applyChange (.rules (.triggerQueue (.triggered src ctrl ab orig))) evIdx?).HasObject id ↔ g.HasObject id := by
+    (ab : TriggeredAbility) (orig : BatchId) (resolved : Bool := false)
+    (grantorId? : Option ObjectId := none) (evIdx? : Option Nat) (id : ObjectId) :
+    (g.applyChange (.rules (.triggerQueue (.triggered src ctrl ab orig resolved grantorId?))) evIdx?).HasObject id ↔ g.HasObject id := by
   rw [applyChange_hasObject_iff_step]
   exact Iff.rfl
 

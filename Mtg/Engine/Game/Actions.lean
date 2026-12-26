@@ -239,6 +239,7 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     | .chooseReplacement _ choices =>
       match choices.find? (fun c =>
           c.kind == .asEntersChooseCreatureTypePrompt ||
+            c.kind == .asEntersChoosePlaneswalkerTypePrompt ||
             c.kind == .asEntersChooseCardNamePrompt ||
             c.kind == .asEntersChooseAnyCardNamePrompt) with
       | some promptId =>
@@ -247,6 +248,10 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
           let some sub := (CardSubtype.ofOracle? name).filter CardSubtype.isCreatureType
             | throw s!"{name} is not a creature type"
           g.chooseReplacement p { promptId with kind := .asEntersChooseCreatureType sub }
+        | .asEntersChoosePlaneswalkerTypePrompt => do
+          let some sub := (CardSubtype.ofOracle? name).filter CardSubtype.isPlaneswalkerType
+            | throw s!"{name} is not a planeswalker type"
+          g.chooseReplacement p { promptId with kind := .asEntersChoosePlaneswalkerType sub }
         | _ =>
           g.chooseReplacement p { promptId with kind := .asEntersChooseCardName name }
       | none => g.answerResolutionChoice p (.name name)

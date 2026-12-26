@@ -789,6 +789,7 @@ inductive AsEntersChoiceKind where
   | twoColors
   | creatureType
   | creatureTypeOf (allowed : Array CardSubtype)
+  | planeswalkerType
   | cardType (allowed : Array CardType := #[])
   /-- Choose any card type other than `excluded` (optionally after looking at an opponent's hand;
   CR 614.12 / 205.2a, e.g. Arachne, Psionic Weaver). -/
@@ -1028,6 +1029,9 @@ structure GrantPlayPermSpec where
   /-- Whenever the beneficiary plays a land or casts a spell via this permission, the source deals
   `dealDamageToEachPlayerOnPlay` damage to each player (CR 603.7, e.g. Fires of Mount Doom). -/
   dealDamageToEachPlayerOnPlay : Nat := 0
+  /-- Spells matching `pred` cast via this permission may optionally be cast without paying their
+  mana costs (CR 118.9 / 601.2b, e.g. Nahiri, Forged in Fury: Equipment spells). -/
+  optionalFreeCastFilter? : Option ObjectPred := none
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/
@@ -1053,6 +1057,9 @@ inductive DelayedReturnSpec where
   player's next declare attackers step (after attackers are declared, CR 508.8 / Noctis, Heir Apparent). -/
   | atOwnersNextDeclareAttackers (tapped : Bool := true) (attacking : Bool := true)
       (cantBeBlockedThisCombat : Bool := true)
+  /-- Return to the battlefield at the beginning of the next upkeep of `whose` (CR 603.7, e.g. Nahiri's Resolve). -/
+  | atNextUpkeep (whose : TurnOwnerSpec := .player .you) (tapped : Bool := false)
+      (under : DestOwnerSpec := .owner)
   /-- Return the moved permanent to `dest` at the beginning of the next `step`
   (CR 603.7, e.g. Arthur, Marigold Knight: return to owner's hand at end of combat). -/
   | toZoneAtStep (step : Step) (dest : DestZoneSpec)

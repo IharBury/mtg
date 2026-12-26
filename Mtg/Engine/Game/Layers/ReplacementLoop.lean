@@ -647,6 +647,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand ..
   | .mayEnterTappedGetCounters .. | .declineMayEnterTappedGetCounters _ => .entersTappedOther
   | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType ..
+  | .asEntersChoosePlaneswalkerType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
@@ -843,6 +844,7 @@ def selectReplacementFromPool (pool : Array ReplacementCandidate)
     (chooser : PlayerId) (order : Array ReplacementId) : ReplacementSelection :=
   let isOpenPrompt (c : ReplacementCandidate) : Bool :=
     c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
       c.id.kind == .asEntersChooseAnyCardNamePrompt
   let matchesPref (prefId : ReplacementId) (cid : ReplacementId) : Bool :=

@@ -155,12 +155,13 @@ private theorem pushInBatch_preserves_coreInv {g : Game} (batchId : BatchId) (ev
     exact hstep _ _ h0
 
 theorem recordTriggeredWithOrigin_preserves_coreInv {g : Game} (src : EventObject)
-    (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId) (hinv : g.CoreInv) :
-    (g.recordTriggeredWithOrigin src ctrl ab origin).CoreInv := by
+    (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId)
+    (grantorId? : Option ObjectId := none) (hinv : g.CoreInv) :
+    (g.recordTriggeredWithOrigin src ctrl ab origin grantorId?).CoreInv := by
   unfold recordTriggeredWithOrigin
   dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
   apply applyChange_coreInv_of_step
-  let ev := (GameEvent.triggered g.turnNumber src ctrl ab origin).withBatch origin
+  let ev := (GameEvent.triggered g.turnNumber src ctrl ab origin (grantorId? := grantorId?)).withBatch origin
   have h0 : ({ g.pushEvent ev with nextBatchId := max g.nextBatchId (origin.raw + 1) } : Game).CoreInv :=
     coreInv_of_same_fields (pushEvent_preserves_coreInv ev hinv)
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -225,14 +226,12 @@ private theorem closeBatchRingBearer_preserves_coreInv (batchId : BatchId) (g : 
 
 private theorem closeBatchNonCreatureCombat_preserves_coreInv (pre : GameSnapshot)
     (batchId : BatchId) (acc : Game) (o : GameObject) (hinv : acc.CoreInv) :
-    (closeBatchNonCreatureCombat pre batchId acc o).CoreInv := by
-  unfold closeBatchNonCreatureCombat
-  split
-  · exact pushInBatch_preserves_coreInv batchId _ hinv (fun g0 _ hg0 => by
+    (closeBatchNonCreatureCombat pre batchId acc o).CoreInv :=
+  closeBatchNonCreatureCombat_preserves pre batchId acc o (fun st snap hst =>
+    pushInBatch_preserves_coreInv batchId _ hst (fun g0 _ hg0 => by
       dsimp only [GameEvent.removedFromCombat, GameEvent.change]
       unfold applyRulesEvent
-      exact applyRemovedFromCombat_preserves_coreInv _ hg0)
-  · exact hinv
+      exact applyRemovedFromCombat_preserves_coreInv _ hg0)) hinv
 
 private theorem pushInBatch_object_preserves_coreInv (batchId : BatchId) (acc : Game)
     (oid : ObjectId) (oc : ObjectChange) (hinv : acc.CoreInv) :
@@ -298,7 +297,7 @@ private theorem closeBatchEnqueueStep_preserves_coreInv (batchId : BatchId)
         (GameEvent.engine state.1.turnNumber (.waitingTriggers _)) hinv (fun g0 _ hg0 => by
           dsimp only [GameEvent.engine, GameEvent.change]
           exact coreInv_of_same_fields hg0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
-  · exact recordTriggeredWithOrigin_preserves_coreInv _ _ _ _ hinv
+  · exact recordTriggeredWithOrigin_preserves_coreInv _ _ _ _ _ hinv
 
 private theorem enqueueWaitingTriggers_preserves_coreInv {g : Game} (wts : Array WaitingTrigger)
     (hinv : g.CoreInv) :

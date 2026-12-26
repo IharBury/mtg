@@ -399,6 +399,8 @@ private theorem selectNextReplacementStep_singleton_umbra (g : Game) (o aura : G
   have hself : (cand.id == cand.id) = true := umbraReplId_beq_self aura.id
   have hnotPrompt1 : (cand.id.kind == .asEntersChooseCreatureTypePrompt) = false :=
     show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChooseCreatureTypePrompt) = false by decide
+  have hnotPrompt1p : (cand.id.kind == .asEntersChoosePlaneswalkerTypePrompt) = false :=
+    show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChoosePlaneswalkerTypePrompt) = false by decide
   have hnotPrompt2 : (cand.id.kind == .asEntersChooseCardNamePrompt) = false :=
     show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChooseCardNamePrompt) = false by decide
   have hnotPrompt3 : (cand.id.kind == .asEntersChooseAnyCardNamePrompt) = false :=
@@ -406,7 +408,7 @@ private theorem selectNextReplacementStep_singleton_umbra (g : Game) (o aura : G
   have hselPool : ∀ ch : PlayerId, selectReplacementFromPool #[cand] ch #[] = .chosen cand #[] := by
     intro ch
     unfold selectReplacementFromPool
-    simp [hself, hnotPrompt1, hnotPrompt2, hnotPrompt3]
+    simp [hself, hnotPrompt1, hnotPrompt1p, hnotPrompt2, hnotPrompt3]
   have hrank : ∀ c ∈ (#[cand] : Array ReplacementCandidate), c.tier.rank = 5 := by
     intro c hc
     simp only [Array.mem_singleton] at hc
@@ -928,12 +930,16 @@ theorem destroyPermanent_two_umbra_auras_prompts (g : Game) (o a1 a2 : GameObjec
     replacementPairCommutes_umbraArmor_pair s2 s1 o.id a2.id a1.id rfl rfl
   have hnotP1a : (rid1.kind == .asEntersChooseCreatureTypePrompt) = false :=
     show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChooseCreatureTypePrompt) = false by decide
+  have hnotP1ap : (rid1.kind == .asEntersChoosePlaneswalkerTypePrompt) = false :=
+    show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChoosePlaneswalkerTypePrompt) = false by decide
   have hnotP1b : (rid1.kind == .asEntersChooseCardNamePrompt) = false :=
     show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChooseCardNamePrompt) = false by decide
   have hnotP1c : (rid1.kind == .asEntersChooseAnyCardNamePrompt) = false :=
     show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChooseAnyCardNamePrompt) = false by decide
   have hnotP2a : (rid2.kind == .asEntersChooseCreatureTypePrompt) = false :=
     show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChooseCreatureTypePrompt) = false by decide
+  have hnotP2ap : (rid2.kind == .asEntersChoosePlaneswalkerTypePrompt) = false :=
+    show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChoosePlaneswalkerTypePrompt) = false by decide
   have hnotP2b : (rid2.kind == .asEntersChooseCardNamePrompt) = false :=
     show (ReplacementEffectKind.umbraArmorDestroy == .asEntersChooseCardNamePrompt) = false by decide
   have hnotP2c : (rid2.kind == .asEntersChooseAnyCardNamePrompt) = false :=
@@ -952,7 +958,7 @@ theorem destroyPermanent_two_umbra_auras_prompts (g : Game) (o a1 a2 : GameObjec
       simp
       dsimp only [List.range']
       simp [hcomm12]
-    simp [c1, c2, s1, s2, ReplacementOrPrevention.toCandidate, hnotP1a, hnotP1b, hnotP1c, hnotP2a, hnotP2b, hnotP2c,
+    simp [c1, c2, s1, s2, ReplacementOrPrevention.toCandidate, hnotP1a, hnotP1ap, hnotP1b, hnotP1c, hnotP2a, hnotP2ap, hnotP2b, hnotP2c,
       List.find?_cons, List.find?_nil, hridSelf1, hridSelf2, hridNe12, hridNe21,
       show replacementPairCommutes (.replacement s1) (.replacement s2) = false from hcomm12,
       show replacementPairCommutes (.replacement s2) (.replacement s1) = false from hcomm21]

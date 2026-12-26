@@ -187,6 +187,8 @@ structure PlayPermission where
   fromGraveyard : Bool := false
   /-- Optional card predicate restricting which spells may be cast via this permission (e.g. Arvinox permanent spells). -/
   filter? : Option ObjectPred := none
+  /-- Optional predicate for spells cast via this permission that may optionally be cast without paying their mana cost (Nahiri, Forged in Fury). -/
+  optionalFreeCastFilter? : Option ObjectPred := none
   /-- Shared resolution group ID when at most one spell per nonland card type may be cast across the group (Aminatou's Augury). -/
   onePerNonlandCardTypeGroup? : Option Nat := none
   /-- Beneficiary may look at this face-down exiled card (CR 406.3, e.g. Arvinox, the Mind Flail). -/
@@ -506,6 +508,8 @@ inductive ReplacementEffectKind where
   | asEntersBuddyList (subtype : CardSubtype) -- 616.1e / 614.1c (MB2 playtest Buddy list)
   | asEntersChooseCreatureTypePrompt     -- 616.1e / 614.1c / 614.12
   | asEntersChooseCreatureType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12
+  | asEntersChoosePlaneswalkerTypePrompt -- 616.1e / 614.1c / 614.12 (Deification)
+  | asEntersChoosePlaneswalkerType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12 (Deification)
   | asEntersChooseOdd (odd : Bool)       -- 616.1e / 614.1c / 614.12
   | asEntersChooseCardNamePrompt         -- 616.1e / 614.1c / 614.12
   | asEntersChooseAnyCardNamePrompt      -- 616.1e / 614.1c / 614.12 (Sorcerous Spyglass)
@@ -897,6 +901,7 @@ structure EventObject where
   changeling         : Bool                        := false
   chosenOdd          : Option Bool                 := none
   chosenCreatureType : Option CardSubtype          := none
+  chosenPlaneswalkerType : Option CardSubtype      := none
   notedCreatureTypes : Array CardSubtype           := #[]
   chosenColor        : Option Color                := none
   chosenColors       : ColorSet                    := ColorSet.empty

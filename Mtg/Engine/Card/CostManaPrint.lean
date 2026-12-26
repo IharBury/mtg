@@ -496,6 +496,7 @@ def toOracleSentence (r : ManaSpendRestriction) : String :=
   | .onlyForSpells pred rs =>
     let objPhrase :=
       match pred with
+      | .any => "spells"
       | .hasDevoid => "a spell with devoid"
       | .isOutlaw => "outlaw spells"
       | .and (.hasType .creature) .hasChosenSubtype => "a creature spell of the chosen type"
@@ -597,7 +598,9 @@ instance : ToOracle ManaPoolPalette where
     | .commanderColorIdentity who =>
       s!"any color in {toOracleStr who { ctx with capitalize := false }}'s commander's color identity"
     | .colorsAmong objs =>
-      if objs == .legendaryCreaturesAndPlaneswalkersYouControl then
+      if objs == .this then
+        "any of this creature's colors"
+      else if objs == .legendaryCreaturesAndPlaneswalkersYouControl then
         "any color among legendary creatures and planeswalkers you control"
       else
         s!"any color among {toOracleStr objs { ctx with plural := true, capitalize := false }}"

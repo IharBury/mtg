@@ -754,9 +754,9 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
         let (freshStackObj, liveMap') := replayMintObjId revMap gCur1 liveMap stackObj
         (gCur1.record (.rules t (.triggerQueue (.putOnStack freshStackObj source' ctrl spec')) cause' batch),
           liveMap', effRev2, matIds)
-    | .triggered src ctrl ab orig causedByAttack =>
+    | .triggered src ctrl ab orig causedByAttack grantorId? =>
       let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause
-      (gCur.record (.rules t (.triggerQueue (.triggered (remapProposalEventObj ro src) ctrl ab orig causedByAttack)) cause' batch),
+      (gCur.record (.rules t (.triggerQueue (.triggered (remapProposalEventObj ro src) ctrl ab orig causedByAttack (grantorId?.map ro))) cause' batch),
         liveMap, effRev1, matIds)
     | .modeChosen src mode lt =>
       let (cause', effRev1) := ensureRulesCause minPostCkptEffId ro gCur effRev cause

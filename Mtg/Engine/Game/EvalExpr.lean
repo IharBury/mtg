@@ -23,7 +23,8 @@ def fullOps : CharacteristicOps :=
     hasNoAbilities? := some Game.objectHasNoAbilities
     hasManaAbility? := some Game.objectHasManaAbility
     hasTapActivatedAbility? := some Game.objectHasTapActivatedAbility
-    hasActivatedAbility? := some Game.objectHasActivatedAbility }
+    hasActivatedAbility? := some Game.objectHasActivatedAbility
+    hasAnotherActivatedAbility? := some Game.objectHasAnotherActivatedAbility }
 
 /-- Resolve the `ObjectId`s associated with an `ObjectRef`. -/
 @[inline] def resolveRefIds (g : Game) (env : EvalEnv) (ref : ObjectRef) : Array ObjectId :=

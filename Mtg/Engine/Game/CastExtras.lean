@@ -1123,7 +1123,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
 @[noinline] private def applyFreeColorlessToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (rawFace : CardDef) : Except String Game := do
   let allOpts := g.spellStaticAltCostOptions prop.caster spell rawFace
-      (origZoneKind := prop.original.zone.kind)
+      (origZoneKind := prop.original.zone.kind) (origPerm? := prop.origPerm)
   let some opt := (allOpts.find? (fun o => !o.isSelfAlt && o.cost == CostSpec.ofMana ManaCost.zero))
       <|> allOpts[0]?
     | throw "That spell has no free colorless alternative cost"

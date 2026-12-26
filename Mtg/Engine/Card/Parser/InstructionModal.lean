@@ -209,7 +209,8 @@ def tryParseModalEffect? (qp : QuotedAbilityParsers) (cleaned : String) (opts : 
         let some mEff := recParse mBody mOpts | return none
         modes := modes.push mEff
       return some { targets := .none, body := .chooseModes { baseSpec with modes } }
-    if let some (prefRaw, modalHdr) := splitFirstUnquotedCI? hdr ". when you do, " then
+    if let some (prefRaw, modalHdr) := (splitFirstUnquotedCI? hdr ". when you do, ").orElse
+        (fun _ => splitFirstUnquotedCI? hdr ". when you pay this cost one or more times, ") then
       let some modalEff := parseModalCore modalHdr { opts with isTrigger := true } | return none
       let pref := cleanClause prefRaw
       let prefSl := LowerSlice.of pref

@@ -1188,6 +1188,8 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
     match id.kind with
     | .asEntersChooseCreatureTypePrompt =>
       throw "Name a creature type"
+    | .asEntersChoosePlaneswalkerTypePrompt =>
+      throw "Name a planeswalker type"
     | .asEntersChooseCardNamePrompt =>
       throw "Name a nonland card"
     | .asEntersChooseAnyCardNamePrompt =>
@@ -1196,6 +1198,10 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
       if !sub.isCreatureType then
         throw s!"{sub.englishName} is not a creature type"
       pure (choices.contains { id with kind := .asEntersChooseCreatureTypePrompt })
+    | .asEntersChoosePlaneswalkerType sub =>
+      if !sub.isPlaneswalkerType then
+        throw s!"{sub.englishName} is not a planeswalker type"
+      pure (choices.contains { id with kind := .asEntersChoosePlaneswalkerTypePrompt })
     | .asEntersChooseCardName nm =>
       if choices.contains { id with kind := .asEntersChooseAnyCardNamePrompt } then
         if !g.isCardName nm then
@@ -1417,6 +1423,8 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
   | .asEntersBuddyList sub =>
     g.logMsg s!"{g.playerName chooser} chooses {sub.englishName} for their buddy list"
   | .asEntersChooseCreatureType sub =>
+    g.logMsg s!"{g.playerName chooser} chooses {sub.englishName}"
+  | .asEntersChoosePlaneswalkerType sub =>
     g.logMsg s!"{g.playerName chooser} chooses {sub.englishName}"
   | .asEntersChooseOdd odd =>
     let word := if odd then "odd" else "even"

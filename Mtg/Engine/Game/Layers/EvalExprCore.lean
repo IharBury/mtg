@@ -1071,6 +1071,17 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
       match eo.copiable.orElse (fun _ => eo.printed) with
       | some bc => bc.allActivatedAbilities.any (!·.isManaAbility)
       | none => false
+  | .hasAnotherActivatedAbility =>
+    match v with
+    | .live o =>
+      match ops.hasAnotherActivatedAbility? with
+      | some f => f st o
+      | none =>
+        !Game.isFaceDownMasked o && (st.baseCard o).allActivatedAbilities.size ≥ 2
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc => bc.allActivatedAbilities.size ≥ 2
+      | none => false
   | .hasTapActivatedAbility =>
     match v with
     | .live o =>

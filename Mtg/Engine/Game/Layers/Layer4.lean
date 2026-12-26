@@ -33,6 +33,7 @@ structure Layer4Entry where
   ts : Nat × Nat
   scope : L4Scope
   mod : TypeSetMod
+  staticSrc? : Option (ObjectId × StaticAbility) := none
 deriving Inhabited
 
 /-- Extended Layer 4 evaluation result: `(types, subtypes, supertypes)` plus
@@ -564,7 +565,7 @@ def evalObjPredL4With (g : Game) (partyOf : PlayerId → Nat) (src : GameObject)
   | .hasSubtype sref =>
     match sref with
     | .literal s => effSubs.contains s
-    | .chosenOnSource => src.status.chosenCreatureType.any effSubs.contains
+    | .chosenOnSource => (src.status.chosenCreatureType.orElse (fun _ => src.status.chosenPlaneswalkerType)).any effSubs.contains
     | .fromStep _ | .anyFromStep _ => false
   | .hasColor cref =>
     let cols := (g.baseCard cand).colors
@@ -777,7 +778,7 @@ def evalCondL4AtomWith (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
         | .hasType t => eo.types.contains t
         | .hasSupertype s => eo.supertypes.contains s
         | .hasSubtype (.literal s) => eo.subtypes.contains s
-        | .hasSubtype .chosenOnSource => src.status.chosenCreatureType.any eo.subtypes.contains
+        | .hasSubtype .chosenOnSource => (src.status.chosenCreatureType.orElse (fun _ => src.status.chosenPlaneswalkerType)).any eo.subtypes.contains
         | .hasColor (.literal c) => eo.colors.contains c
         | .hasColor .chosenOnSource => src.status.chosenColor.any eo.colors.contains
         | .colorCount op n => cmpOpEvalL4 op (Int.ofNat eo.colors.count) (Int.ofNat n)
@@ -1185,6 +1186,7 @@ battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer
                       idx := acc.size, ts := (0, 0)
                       scope := .staticScope src srcCtrl cond? sc
                       mod := tm
+                      staticSrc? := if src.id != o.id then some (src.id, ab) else none
                     })
                   | .addAllCreatureTypes =>
                     acc := acc.push (tsSrc, {
@@ -2151,6 +2153,97 @@ def isBasicLand (g : Game) (o : GameObject) : Bool :=
 /-- True when `p` controls a basic land after Layer 4 (CR 205.4c / 305.8 / 613.1d). -/
 def controlsBasicLand (g : Game) (p : PlayerId) : Bool :=
   (g.permanentsOf p).any (g.isBasicLand ·)
+
+def evalLayer4LoopTracked
+    (scopeMatchesL4 : (Array CardType × Array CardSubtype × Array Supertype) → L4Scope → Bool) :
+    Nat → Array Layer4Entry → (Array CardType × Array CardSubtype × Array Supertype) →
+    Array (ObjectId × StaticAbility) → Array (ObjectId × StaticAbility)
+  | 0, _, _, applied => applied
+  | fuel + 1, rem, cur, applied =>
+    let applicable := rem.filter (fun e => scopeMatchesL4 cur e.scope)
+    if hne : 0 < applicable.size then
+      let applyStep (c : Array CardType × Array CardSubtype × Array Supertype)
+          (e : Layer4Entry) : Array CardType × Array CardSubtype × Array Supertype :=
+        e.mod.apply c.1 c.2.1 c.2.2
+      let dependsOn (a b : Layer4Entry) : Bool :=
+        a.idx != b.idx &&
+          scopeMatchesL4 cur a.scope != scopeMatchesL4 (applyStep cur b) a.scope
+      let chosen :=
+        (applicable.find? (fun a => !applicable.any (fun b => dependsOn a b))).getD (applicable[0]'hne)
+      let next := applyStep cur chosen
+      let applied' :=
+        match chosen.staticSrc? with
+        | some pair => if applied.contains pair then applied else applied.push pair
+        | none => applied
+      evalLayer4LoopTracked scopeMatchesL4 fuel (rem.filter (fun e => e.idx != chosen.idx)) next applied'
+    else applied
+
+/-- CR 613.6: Peer battlefield / emblem Layer-4 static abilities whose Layer-4 type-changing
+entry applied to battlefield permanent `o` (so their Layer-6 and Layer-7 components continue
+to apply to `o` even after `o`'s types changed in Layer 4, e.g. *Spark Rupture*). -/
+def evalLayer4AppliedPeerStatics (g : Game) (o : GameObject)
+    (ls? : Option LayerSummary := none) : Array (ObjectId × StaticAbility) :=
+  if o.isLkiSnapshot || !o.isOnBattlefield then #[]
+  else
+    let partyOf : PartySizeOracle := fun p cur? => g.partySizeL4 p cur?
+    let prep := g.evalLayer4PrepareWith partyOf o ls?
+    if prep.pending.isEmpty || !prep.pending.any (fun (_, e) => e.staticSrc?.isSome) then #[]
+    else
+      let effectiveSubs (ts : Array CardType) (subs : Array CardSubtype) : Array CardSubtype :=
+        if ts.contains .creature || ts.contains .kindred then subs
+        else subs.filter CardSubtype.isNoncreature
+      let scopeMatchesL4 (cur : Array CardType × Array CardSubtype × Array Supertype)
+          (sc : L4Scope) : Bool :=
+        match sc with
+        | .effScope (.objects ids) => ids.contains o.id
+        | .effScope (.creaturesControlledBy p) => g.controlledBy o p && cur.1.contains .creature
+        | .effScope (.creaturesWithout kw) =>
+          cur.1.contains .creature && kw.any (fun k => !prep.bc.keywords.contains k)
+        | .effScope (.permanentsOfSubtype p s) =>
+          g.controlledBy o p && (effectiveSubs cur.1 cur.2.1).contains s
+        | .effScope (.chooseColorCommander _) => false
+        | .staticScope src srcCtrl cond? flt =>
+          let partyAt (p : PlayerId) : Nat := partyOf p (some (o.id, cur))
+          let zoneOk := flt.zones.zones.isEmpty || flt.zones.zones.contains .battlefield
+          let ownerOk :=
+            match flt.zones.owner with
+            | .any => true
+            | .matching pf => matchPlayerFilterL4With g partyAt srcCtrl pf o.owner
+            | .ofPlayer .you => o.owner == srcCtrl
+            | _ => true
+          let predOk :=
+            if StaticAbility.isScopeEquippedCreature flt || StaticAbility.isScopeEnchantedCreature flt then
+              src.isOnBattlefield && src.attachedTo == some o.id && cur.1.contains .creature
+            else if StaticAbility.isScopeFortifiedLand flt then
+              src.isOnBattlefield && src.attachedTo == some o.id && cur.1.contains .land
+            else if StaticAbility.isScopeEnchantedPermanent flt then
+              src.isOnBattlefield && src.attachedTo == some o.id
+            else
+              evalObjPredL4With g partyAt src srcCtrl o cur flt.pred
+          zoneOk && ownerOk && predOk &&
+            cond?.all (evalCondL4With g partyOf src srcCtrl o cur)
+      let needTs := prep.pending.size >= 2
+      let sorted : Array Layer4Entry :=
+        if !needTs then
+          prep.pending.map Prod.snd
+        else
+          let raw := prep.pending.map fun (src, e) =>
+            let ts :=
+              match src with
+              | .base => (g.baseCardWithTs o).2
+              | .attach att =>
+                let targetId := if att.id == o.id then att.attachedTo.getD o.id else o.id
+                maxTs (g.attachmentTimestamp att targetId) (g.baseCardWithTs att).2
+              | .peer p => (g.baseCardWithTs p).2
+              | .emblem emb => g.objectEntryTimestamp emb
+              | .eff eid pos => g.effectTimestamp eid pos
+            { e with ts := ts }
+          raw.qsort fun a b =>
+            if a.ts.1 != b.ts.1 then a.ts.1 < b.ts.1
+            else if a.ts.2 != b.ts.2 then a.ts.2 < b.ts.2
+            else a.idx < b.idx
+      evalLayer4LoopTracked scopeMatchesL4 sorted.size sorted
+        (prep.initTypes, prep.initSubs, prep.initSups) #[]
 
 /-- Evaluated type line of `o` after Layer 4 type-changing effects (CR 205.1a / 613.1d). -/
 def typeLine (g : Game) (o : GameObject) : String :=

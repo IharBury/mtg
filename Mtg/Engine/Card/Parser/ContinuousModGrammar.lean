@@ -657,6 +657,16 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
   if sl.low == "becomes that type" || sl.low == "become that type" ||
       sl.low == "becomes the chosen creature type" || sl.low == "become the chosen creature type" then
     return some (.setCreatureTypeFromStep (ctx.lastActionVar?.getD ⟨0⟩), ctx)
+  -- `"is a creature with power and toughness each equal to the number of <ctr> counters on it"` (`Spark Rupture`)
+  if let some ctrRest := (sl.dropPrefixLow? "is a creature with power and toughness each equal to the number of ").orElse
+      (fun _ => sl.dropPrefixLow? "are creatures with power and toughness each equal to the number of ") then
+    if let some kStr := (dropSuffixCI? ctrRest " counters on it").orElse
+        (fun _ => dropSuffixCI? ctrRest " counters on them") then
+      if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kStr).toList.map lower) then
+        return some (.all #[
+          .modifyTypes { mode := .set, types := #[.creature] },
+          .setBasePT (some (.counterCount (some k) .candidate)) (some (.counterCount (some k) .candidate))
+        ], ctx)
   -- `"becomes an artifact creature with power and toughness each equal to its mana value"` (`Karn, the Great Creator`)
   if sl.low == "becomes an artifact creature with power and toughness each equal to its mana value" ||
       sl.low == "becomes an artifact creature with base power and toughness equal to its mana value" ||

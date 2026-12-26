@@ -17,8 +17,9 @@ namespace Game
 both its payload `origin` and envelope `batch` without re-entering `closeBatch`,
 advancing `nextBatchId` past `origin` so `BatchId`s are never reused (CR 603.2). -/
 def recordTriggeredWithOrigin (g : Game) (source : EventObject) (controller : PlayerId)
-    (ability : TriggeredAbility) (origin : BatchId) : Game :=
-  let ev := (GameEvent.triggered g.turnNumber source controller ability origin).withBatch origin
+    (ability : TriggeredAbility) (origin : BatchId)
+    (grantorId? : Option ObjectId := none) : Game :=
+  let ev := (GameEvent.triggered g.turnNumber source controller ability origin (grantorId? := grantorId?)).withBatch origin
   let evIdx := g.events.size
   let g := g.pushEvent ev
   let g := { g with nextBatchId := max g.nextBatchId (origin.raw + 1) }
@@ -68,11 +69,36 @@ def closeBatchRingBearer (batchId : BatchId) (g : Game) (pl : Player) : Game :=
 
 def closeBatchNonCreatureCombat (pre : GameSnapshot) (batchId : BatchId)
     (acc : Game) (o : GameObject) : Game :=
-  if (o.status.attacking || !o.status.blocking.isEmpty) && !acc.isCreature o &&
-      (pre.findObject? o.id).any (fun prev => prev.isOnBattlefield && pre.isCreature prev) then
-    pushInBatch batchId acc (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot o)
-      (cause := .gameRule .staticAbility))
-  else acc
+  let acc :=
+    if (o.status.attacking || !o.status.blocking.isEmpty) && !acc.isCreature o &&
+        (pre.findObject? o.id).any (fun prev => prev.isOnBattlefield && pre.isCreature prev) then
+      pushInBatch batchId acc (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot o)
+        (cause := .gameRule .staticAbility))
+    else acc
+  -- CR 506.4: An attacked planeswalker that stops being a planeswalker (e.g. *Spark Rupture*,
+  -- MAT ruling 45) or an attacked battle that stops being a battle is removed from combat.
+  match o.status.attackingTarget with
+  | some (.planeswalker pwId) =>
+    match acc.findObject? pwId with
+    | some pw =>
+      if pw.isOnBattlefield && !acc.isPlaneswalker pw &&
+          !acc.removedFromCombatThisCombat pwId &&
+          (pre.findObject? pwId).any (fun prev => prev.isOnBattlefield && pre.isPlaneswalker prev) then
+        pushInBatch batchId acc (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot pw)
+          (cause := .gameRule .staticAbility))
+      else acc
+    | none => acc
+  | some (.battle bId) =>
+    match acc.findObject? bId with
+    | some b =>
+      if b.isOnBattlefield && !acc.isBattle b &&
+          !acc.removedFromCombatThisCombat bId &&
+          (pre.findObject? bId).any (fun prev => prev.isOnBattlefield && pre.isBattle prev) then
+        pushInBatch batchId acc (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot b)
+          (cause := .gameRule .staticAbility))
+      else acc
+    | none => acc
+  | _ => acc
 
 /-- Update `Status.worldSupertypeSince` for a phased-in battlefield permanent `o`
 at the end of simultaneous batch `batchId` (CR 205.4f / 704.5k / 702.26d). -/
@@ -162,7 +188,7 @@ def closeBatchEnqueueStep (batchId : BatchId) (preWaiting : Array WaitingTrigger
         | some cur => acc.snapshot cur
         | none => (acc.lastKnownBefore? wt.source.id).getD (acc.snapshot wt.source)
     let acc :=
-      acc.recordTriggeredWithOrigin srcSnap wt.controller wt.ability batchId
+      acc.recordTriggeredWithOrigin srcSnap wt.controller wt.ability batchId (grantorId? := wt.grantorId?)
     (acc, q.push wt, coalesced)
 
 /-- Close an outermost rules-event batch: evaluate `matchTriggers pre g batchEvents`,
@@ -829,11 +855,12 @@ private theorem enqueueWaitingTriggers_hasObject_iff (g : Game) (wts : Array Wai
   · rw [applyEngineChange_enqueueWaitingTriggers_hasObject_iff, pushEvent_hasObject_iff]
 
 private theorem recordTriggeredWithOrigin_hasObject_iff (g : Game) (src : EventObject)
-    (ctrl : PlayerId) (ab : TriggeredAbility) (orig : BatchId) (id : ObjectId) :
-    (g.recordTriggeredWithOrigin src ctrl ab orig).HasObject id ↔ g.HasObject id := by
+    (ctrl : PlayerId) (ab : TriggeredAbility) (orig : BatchId)
+    (grantorId? : Option ObjectId) (id : ObjectId) :
+    (g.recordTriggeredWithOrigin src ctrl ab orig grantorId?).HasObject id ↔ g.HasObject id := by
   unfold recordTriggeredWithOrigin
   dsimp only [GameEvent.triggered, GameEvent.withBatch, GameEvent.change]
-  rw [applyChange_triggered_hasObject_iff]
+  rw [applyChange_triggered_hasObject_iff (resolved := false) (grantorId? := grantorId?)]
   refine (hasObject_iff_of_sameObjIds rfl (fun _ _ => rfl) rfl rfl rfl id).trans ?_
   exact g.pushEvent_hasObject_iff _ id
 
@@ -931,13 +958,81 @@ private theorem closeBatchRingBearer_hasObject_iff (batchId : BatchId) (g : Game
       · exact Iff.rfl
       · exact pushInBatch_ringBearer_hasObject_iff ..
 
+theorem closeBatchNonCreatureCombat_rel {R : Game → Game → Prop}
+    (hrefl : ∀ g, R g g) (htrans : ∀ a b c, R a b → R b c → R a c)
+    (pre : GameSnapshot) (batchId : BatchId) (acc : Game) (o : GameObject)
+    (hstep : ∀ st snap, R st (pushInBatch batchId st
+      (GameEvent.removedFromCombat st.turnNumber snap (cause := .gameRule .staticAbility)))) :
+    R acc (closeBatchNonCreatureCombat pre batchId acc o) := by
+  unfold closeBatchNonCreatureCombat
+  dsimp only
+  have htail : ∀ (st : Game),
+      R st (match o.status.attackingTarget with
+        | some (.planeswalker pwId) =>
+          match st.findObject? pwId with
+          | some pw =>
+            if pw.isOnBattlefield && !st.isPlaneswalker pw &&
+                !st.removedFromCombatThisCombat pwId &&
+                (pre.findObject? pwId).any (fun (prev : GameObject) => prev.isOnBattlefield && pre.isPlaneswalker prev) then
+              pushInBatch batchId st (GameEvent.removedFromCombat st.turnNumber (st.snapshot pw)
+                (cause := .gameRule .staticAbility))
+            else st
+          | none => st
+        | some (.battle bId) =>
+          match st.findObject? bId with
+          | some b =>
+            if b.isOnBattlefield && !st.isBattle b &&
+                !st.removedFromCombatThisCombat bId &&
+                (pre.findObject? bId).any (fun (prev : GameObject) => prev.isOnBattlefield && pre.isBattle prev) then
+              pushInBatch batchId st (GameEvent.removedFromCombat st.turnNumber (st.snapshot b)
+                (cause := .gameRule .staticAbility))
+            else st
+          | none => st
+        | _ => st) := fun st => by
+    cases o.status.attackingTarget with
+    | none => exact hrefl st
+    | some atk =>
+      cases atk with
+      | player _ => exact hrefl st
+      | planeswalker pwId =>
+        dsimp only; split
+        · split
+          · exact hstep st _
+          · exact hrefl st
+        · exact hrefl st
+      | battle bId =>
+        dsimp only; split
+        · split
+          · exact hstep st _
+          · exact hrefl st
+        · exact hrefl st
+  refine htrans acc _ _ ?_ (htail _)
+  split
+  · exact hstep acc _
+  · exact hrefl acc
+
+theorem closeBatchNonCreatureCombat_preserves {P : Game → Prop}
+    (pre : GameSnapshot) (batchId : BatchId) (acc : Game) (o : GameObject)
+    (hstep : ∀ st snap, P st → P (pushInBatch batchId st
+      (GameEvent.removedFromCombat st.turnNumber snap (cause := .gameRule .staticAbility))))
+    (hinit : P acc) :
+    P (closeBatchNonCreatureCombat pre batchId acc o) :=
+  closeBatchNonCreatureCombat_rel (R := fun a b => P a → P b)
+    (fun _ h => h) (fun _ _ _ h1 h2 h => h2 (h1 h)) pre batchId acc o hstep hinit
+
+theorem closeBatchNonCreatureCombat_proj {α : Type} (f : Game → α)
+    (pre : GameSnapshot) (batchId : BatchId) (acc : Game) (o : GameObject)
+    (hstep : ∀ st snap, f (pushInBatch batchId st
+      (GameEvent.removedFromCombat st.turnNumber snap (cause := .gameRule .staticAbility))) = f st) :
+    f (closeBatchNonCreatureCombat pre batchId acc o) = f acc :=
+  closeBatchNonCreatureCombat_preserves (P := fun st => f st = f acc) pre batchId acc o
+    (fun st snap h => (hstep st snap).trans h) rfl
+
 private theorem closeBatchNonCreatureCombat_hasObject_iff (pre : GameSnapshot) (batchId : BatchId)
     (acc : Game) (o : GameObject) (id : ObjectId) :
-    (closeBatchNonCreatureCombat pre batchId acc o).HasObject id ↔ acc.HasObject id := by
-  unfold closeBatchNonCreatureCombat
-  split
-  · exact pushInBatch_removedFromCombat_hasObject_iff ..
-  · exact Iff.rfl
+    (closeBatchNonCreatureCombat pre batchId acc o).HasObject id ↔ acc.HasObject id :=
+  closeBatchNonCreatureCombat_preserves (P := fun st => st.HasObject id ↔ acc.HasObject id) pre batchId acc o
+    (fun st snap h => (pushInBatch_removedFromCombat_hasObject_iff batchId st snap _ id).trans h) Iff.rfl
 
 private theorem pushInBatch_object_hasObject_iff (batchId : BatchId) (st : Game)
     (oid : ObjectId) (oc : ObjectChange) (id : ObjectId) :
@@ -1002,7 +1097,7 @@ private theorem closeBatchEnqueueStep_hasObject_iff (batchId : BatchId) (preWait
   · split
     · exact Iff.rfl
     · exact pushInBatch_waitingTriggers_hasObject_iff batchId acc _ id
-  · exact recordTriggeredWithOrigin_hasObject_iff ..
+  · exact recordTriggeredWithOrigin_hasObject_iff _ _ _ _ _ _ id
 
 theorem closeBatch_hasObject_iff (g : Game) (pre : GameSnapshot) (batchId : BatchId)
     (batchEvents : Array GameEvent) (id : ObjectId) :

@@ -741,7 +741,8 @@ theorem foldGrantPlayPermSpec_rel {α : Type} {f : AstFold α} {R : α → α �
   have h4 := h.expr.trans _ _ _ h3 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ g.filter?)
   have h5 := h.expr.trans _ _ _ h4 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ g.beneficiary?)
   have h6 := h.expr.trans _ _ _ h5 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ g.altCost?)
-  exact h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ g.lesserMvThanObj?)
+  have h7 := h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ g.lesserMvThanObj?)
+  exact h.expr.trans _ _ _ h7 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ g.optionalFreeCastFilter?)
 
 theorem foldDelayedReturnSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (d : DelayedReturnSpec) :
@@ -768,6 +769,8 @@ theorem foldDelayedReturnSpec_rel {α : Type} {f : AstFold α} {R : α → α �
     exact step_if h.expr.trans (foldCostSpec_rel h acc cs) (foldDestOwnerSpec_rel h _ u)
   | returnIfThenExileAtEndStep p _ u =>
     exact step_if h.expr.trans (ExprFold.foldObjectPred_rel h.expr acc p) (foldDestOwnerSpec_rel h _ u)
+  | atNextUpkeep whose _ u =>
+    exact step_if h.expr.trans (foldTurnOwnerSpec_rel h acc whose) (foldDestOwnerSpec_rel h _ u)
   | atOwnersNextDeclareAttackers _ _ _ => exact h.expr.refl acc
   | toZoneAtStep _ dest => exact foldDestZoneSpec_rel h acc dest
 
@@ -1336,7 +1339,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | asAttachedChooseCraftCard pred => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | untapStepRemoveCounterInstead subj _ => exact foldStaticSubject_rel h acc subj
   | extraVillainousChoice w _ | planeswalkLookTopTwo w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
-  | shuffleInsteadOfEnteringFromExile sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | shuffleInsteadOfEnteringFromExile sc | keepOneLoyaltyOnFatalDamage sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | asAttachedChoose _ | planeswalkBecomesChaos => exact h.expr.refl acc
   | _ => exact h.expr.refl acc
 

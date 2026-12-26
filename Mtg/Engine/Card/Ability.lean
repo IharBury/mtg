@@ -365,6 +365,10 @@ inductive StaticReplacementSpec where
   /-- CR 901 / Fixed Point in Time: If a player would planeswalk as a result of rolling the planar
   die, chaos ensues instead. -/
   | planeswalkBecomesChaos
+  /-- CR 614.1a / 120.3c (Deification): If damage dealt to a planeswalker matching `scope` would
+  result in all loyalty counters on it being removed, instead all but one of those counters are
+  removed (the full damage is still dealt). -/
+  | keepOneLoyaltyOnFatalDamage (scope : ObjectFilter)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/

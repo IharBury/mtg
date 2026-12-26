@@ -1922,10 +1922,11 @@ theorem logMsg_preserves_hadAttackersThisCombat (g : Game) (msg : String) :
     (congrArg CombatCoreFields.idxSig hcore) (congrArg CombatCoreFields.combatSig hcore)
 
 private theorem recordTriggeredWithOrigin_combatSlicePreserved (g : Game)
-    (source : EventObject) (controller : PlayerId) (ability : TriggeredAbility) (origin : BatchId) :
-    CombatSlicePreserved g (g.recordTriggeredWithOrigin source controller ability origin) := by
-  let ev := (GameEvent.triggered g.turnNumber source controller ability origin).withBatch origin
-  have hcore : combatCoreFields (g.recordTriggeredWithOrigin source controller ability origin) =
+    (source : EventObject) (controller : PlayerId) (ability : TriggeredAbility) (origin : BatchId)
+    (grantorId? : Option ObjectId := none) :
+    CombatSlicePreserved g (g.recordTriggeredWithOrigin source controller ability origin grantorId?) := by
+  let ev := (GameEvent.triggered g.turnNumber source controller ability origin (grantorId? := grantorId?)).withBatch origin
+  have hcore : combatCoreFields (g.recordTriggeredWithOrigin source controller ability origin grantorId?) =
       { combatCoreFields g with events := g.events.push ev } := by
     unfold recordTriggeredWithOrigin
     dsimp only [GameEvent.change, GameEvent.withBatch, GameEvent.triggered]
@@ -2135,56 +2136,55 @@ private theorem applyCombatEvent_removedFromCombat_noNewAttackers (g : Game) (eo
 
 private theorem closeBatchNonCreatureCombat_combatSlicePreserved (pre : GameSnapshot)
     (batchId : BatchId) (acc : Game) (o : GameObject) :
-    CombatSlicePreserved acc (closeBatchNonCreatureCombat pre batchId acc o) := by
-  unfold closeBatchNonCreatureCombat
-  split
-  · unfold pushInBatch
-    dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
-    let ev := (GameEvent.removedFromCombat acc.turnNumber (acc.snapshot o) (cause := .gameRule .staticAbility)).withBatch batchId
-    let acc1 : Game := { acc.pushEvent ev with nextBatchId := max acc.nextBatchId (batchId.raw + 1) }
-    have hcore := applyChange_rules_combatCoreFields acc1
-      (.combat (.removedFromCombat (acc.snapshot o))) (some acc.events.size)
-    dsimp only [applyRulesEvent] at hcore
-    have hbfEq := battlefield_sig_eq_of_same_idx_and_sig
-      (congrArg CombatCoreFields.idxSig hcore) (congrArg CombatCoreFields.combatSig hcore)
-    have hstep : (acc1.applyCombatEvent (.removedFromCombat (acc.snapshot o))).step = acc.step := by
-      unfold applyCombatEvent; dsimp only; split <;> rfl
-    have hturn : (acc1.applyCombatEvent (.removedFromCombat (acc.snapshot o))).turnNumber = acc.turnNumber := by
-      unfold applyCombatEvent; dsimp only; split <;> rfl
-    have hres : (acc1.applyCombatEvent (.removedFromCombat (acc.snapshot o))).result = acc.result := by
-      unfold applyCombatEvent; dsimp only; split <;> rfl
-    have hextra : (acc1.applyCombatEvent (.removedFromCombat (acc.snapshot o))).pendingExtraSteps = acc.pendingExtraSteps := by
-      unfold applyCombatEvent; dsimp only; split <;> rfl
-    have hevs : (acc1.applyCombatEvent (.removedFromCombat (acc.snapshot o))).events = acc.events.push ev := by
-      unfold applyCombatEvent; dsimp only; split <;> rfl
-    have hbfPush : acc1.battlefield.map objCombatSig = acc.battlefield.map objCombatSig :=
-      battlefield_sig_eq_of_same_idx_and_sig (pushEvent_objIndexSig acc ev) rfl
-    exact combatSlicePreserved_of_pushEvent_and_sameCore ev
-      ((congrArg CombatCoreFields.step hcore).trans hstep)
-      ((congrArg CombatCoreFields.turnNumber hcore).trans hturn)
-      ((congrArg CombatCoreFields.result hcore).trans hres)
-      ((congrArg CombatCoreFields.pendingExtraSteps hcore).trans hextra)
-      ((congrArg CombatCoreFields.events hcore).trans hevs)
-      ⟨isCombatPhaseBoundaryEvent_of_combat .., isDeclareAttackersStepBeganEvent_of_combat ..,
-       isAttackerEnteredCombatEvent_removedFromCombat ..⟩
-      (fun hall obj hmem => by
-        cases hatk : obj.status.attacking with
-        | false => rfl
-        | true =>
-          rcases (hasLiveAttacker_iff_of_bfSig_eq hbfEq).mp ⟨obj, hmem, hatk⟩ with ⟨o1, ho1Mem, ho1Atk⟩
-          have hall1 : ∀ x ∈ acc1.battlefield, x.status.attacking = false := by
-            intro x hx
-            cases hxa : x.status.attacking with
-            | false => rfl
-            | true =>
-              rcases (hasLiveAttacker_iff_of_bfSig_eq hbfPush).mp ⟨x, hx, hxa⟩ with ⟨x0, hx0, hx0a⟩
-              have hf := hall x0 hx0
-              rw [hf] at hx0a
-              cases hx0a
-          have hf := applyCombatEvent_removedFromCombat_noNewAttackers acc1 (acc.snapshot o) hall1 o1 ho1Mem
-          rw [hf] at ho1Atk
-          cases ho1Atk)
-  · exact CombatSlicePreserved.refl acc
+    CombatSlicePreserved acc (closeBatchNonCreatureCombat pre batchId acc o) :=
+  closeBatchNonCreatureCombat_rel CombatSlicePreserved.refl (fun _ _ _ => CombatSlicePreserved.trans)
+    pre batchId acc o (fun st snap => by
+      unfold pushInBatch
+      dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
+      let ev := (GameEvent.removedFromCombat st.turnNumber snap (cause := .gameRule .staticAbility)).withBatch batchId
+      let st1 : Game := { st.pushEvent ev with nextBatchId := max st.nextBatchId (batchId.raw + 1) }
+      have hcore := applyChange_rules_combatCoreFields st1
+        (.combat (.removedFromCombat snap)) (some st.events.size)
+      dsimp only [applyRulesEvent] at hcore
+      have hbfEq := battlefield_sig_eq_of_same_idx_and_sig
+        (congrArg CombatCoreFields.idxSig hcore) (congrArg CombatCoreFields.combatSig hcore)
+      have hstep : (st1.applyCombatEvent (.removedFromCombat snap)).step = st.step := by
+        unfold applyCombatEvent; dsimp only; split <;> rfl
+      have hturn : (st1.applyCombatEvent (.removedFromCombat snap)).turnNumber = st.turnNumber := by
+        unfold applyCombatEvent; dsimp only; split <;> rfl
+      have hres : (st1.applyCombatEvent (.removedFromCombat snap)).result = st.result := by
+        unfold applyCombatEvent; dsimp only; split <;> rfl
+      have hextra : (st1.applyCombatEvent (.removedFromCombat snap)).pendingExtraSteps = st.pendingExtraSteps := by
+        unfold applyCombatEvent; dsimp only; split <;> rfl
+      have hevs : (st1.applyCombatEvent (.removedFromCombat snap)).events = st.events.push ev := by
+        unfold applyCombatEvent; dsimp only; split <;> rfl
+      have hbfPush : st1.battlefield.map objCombatSig = st.battlefield.map objCombatSig :=
+        battlefield_sig_eq_of_same_idx_and_sig (pushEvent_objIndexSig st ev) rfl
+      exact combatSlicePreserved_of_pushEvent_and_sameCore ev
+        ((congrArg CombatCoreFields.step hcore).trans hstep)
+        ((congrArg CombatCoreFields.turnNumber hcore).trans hturn)
+        ((congrArg CombatCoreFields.result hcore).trans hres)
+        ((congrArg CombatCoreFields.pendingExtraSteps hcore).trans hextra)
+        ((congrArg CombatCoreFields.events hcore).trans hevs)
+        ⟨isCombatPhaseBoundaryEvent_of_combat .., isDeclareAttackersStepBeganEvent_of_combat ..,
+         isAttackerEnteredCombatEvent_removedFromCombat ..⟩
+        (fun hall obj hmem => by
+          cases hatk : obj.status.attacking with
+          | false => rfl
+          | true =>
+            rcases (hasLiveAttacker_iff_of_bfSig_eq hbfEq).mp ⟨obj, hmem, hatk⟩ with ⟨o1, ho1Mem, ho1Atk⟩
+            have hall1 : ∀ x ∈ st1.battlefield, x.status.attacking = false := by
+              intro x hx
+              cases hxa : x.status.attacking with
+              | false => rfl
+              | true =>
+                rcases (hasLiveAttacker_iff_of_bfSig_eq hbfPush).mp ⟨x, hx, hxa⟩ with ⟨x0, hx0, hx0a⟩
+                have hf := hall x0 hx0
+                rw [hf] at hx0a
+                cases hx0a
+            have hf := applyCombatEvent_removedFromCombat_noNewAttackers st1 snap hall1 o1 ho1Mem
+            rw [hf] at ho1Atk
+            cases ho1Atk))
 
 private theorem closeBatchConsumeDelayed_combatSlicePreserved (batchId : BatchId)
     (acc : Game) (item : PlayerId × DelayedTriggerKind × EventCause) :
@@ -2232,7 +2232,7 @@ private theorem closeBatchEnqueueStep_combatSlicePreserved (batchId : BatchId)
         exact pushEvent_combatCoreFields state.1 ev
       exact combatSlicePreserved_of_same_fields_and_sig ev hcore
         ⟨isCombatPhaseBoundaryEvent_of_engine .., isDeclareAttackersStepBeganEvent_of_engine .., rfl⟩
-  · exact recordTriggeredWithOrigin_combatSlicePreserved ..
+  · exact recordTriggeredWithOrigin_combatSlicePreserved state.1 _ wt.controller wt.ability batchId wt.grantorId?
 
 private theorem array_foldl_combatSlicePreserved {α : Type} (xs : Array α) (init : Game)
     (step : Game → α → Game) (hstep : ∀ acc x, CombatSlicePreserved acc (step acc x)) :
@@ -3203,15 +3203,12 @@ private theorem closeBatch_batchMeta (g : Game) (pre : GameSnapshot)
         dsimp only; split
         · rfl
         · exact hstep _ _
-  have h3 : ∀ acc o, batchMeta (closeBatchNonCreatureCombat pre batchId acc o) = batchMeta acc := by
-    intro acc o
-    unfold closeBatchNonCreatureCombat
-    split
-    · unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
+  have h3 : ∀ acc o, batchMeta (closeBatchNonCreatureCombat pre batchId acc o) = batchMeta acc := fun acc o =>
+    closeBatchNonCreatureCombat_proj batchMeta pre batchId acc o (fun st snap => by
+      unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
       rw [applyChange_rules_batchMeta]
       dsimp only [applyRulesEvent, applyCombatEvent]
-      split <;> rfl
-    · rfl
+      split <;> rfl)
   have h4 : ∀ acc d, batchMeta (closeBatchConsumeDelayed batchId acc d) = batchMeta acc := by
     intro acc ⟨ctrl, k, c⟩
     unfold closeBatchConsumeDelayed
@@ -3462,13 +3459,10 @@ private theorem closeBatch_fullMeta (g : Game) (pre : GameSnapshot)
         dsimp only; split
         · rfl
         · exact hstep _ _
-  have h3 : ∀ acc o, fullGameMeta (closeBatchNonCreatureCombat pre batchId acc o) = fullGameMeta acc := by
-    intro acc o
-    unfold closeBatchNonCreatureCombat
-    split
-    · unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
-      rw [applyChange_rules_fullGameMeta]; dsimp only [applyRulesEvent, applyCombatEvent]; split <;> rfl
-    · rfl
+  have h3 : ∀ acc o, fullGameMeta (closeBatchNonCreatureCombat pre batchId acc o) = fullGameMeta acc := fun acc o =>
+    closeBatchNonCreatureCombat_proj fullGameMeta pre batchId acc o (fun st snap => by
+      unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
+      rw [applyChange_rules_fullGameMeta]; dsimp only [applyRulesEvent, applyCombatEvent]; split <;> rfl)
   have h4 : ∀ acc d, fullGameMeta (closeBatchConsumeDelayed batchId acc d) = fullGameMeta acc := by
     intro acc ⟨ctrl, k, c⟩
     unfold closeBatchConsumeDelayed; dsimp only
@@ -10256,16 +10250,13 @@ private theorem closeBatch_objIdZoneMeta (g : Game) (pre : GameSnapshot)
       cases acc.findObject? rid with
       | none => exact hstep _ _
       | some o => dsimp only; split; rfl; exact hstep _ _
-  have h3 : ∀ acc o, objIdZoneMeta (closeBatchNonCreatureCombat pre batchId acc o) = objIdZoneMeta acc := by
-    intro acc o
-    unfold closeBatchNonCreatureCombat
-    split
-    · unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
+  have h3 : ∀ acc o, objIdZoneMeta (closeBatchNonCreatureCombat pre batchId acc o) = objIdZoneMeta acc := fun acc o =>
+    closeBatchNonCreatureCombat_proj objIdZoneMeta pre batchId acc o (fun st snap => by
+      unfold pushInBatch; dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
       rw [applyChange_rules_objIdZoneMeta]; dsimp only [applyRulesEvent, applyCombatEvent]
       split
       · exact setObjectAt_objIdZoneMeta ..
-      · rfl
-    · rfl
+      · rfl)
   have h4 : ∀ acc d, objIdZoneMeta (closeBatchConsumeDelayed batchId acc d) = objIdZoneMeta acc := by
     intro acc ⟨ctrl, k, c⟩
     unfold closeBatchConsumeDelayed; dsimp only
@@ -14933,11 +14924,11 @@ private theorem closeBatch_noMatch_wt_and_trigAbMeta (g : Game) (pre : GameSnaps
         · exact hpushRing acc acc.turnNumber _ (.gameRule .staticAbility)
   have hnc : ∀ (acc : Game) (o : GameObject),
       (closeBatchNonCreatureCombat pre bid acc o).waitingTriggers = acc.waitingTriggers ∧
-      objTrigAbMeta (closeBatchNonCreatureCombat pre bid acc o) = objTrigAbMeta acc := by
-    intro acc o
-    unfold closeBatchNonCreatureCombat; split
-    · exact hpushRem acc acc.turnNumber (acc.snapshot o) (.gameRule .staticAbility)
-    · exact ⟨rfl, rfl⟩
+      objTrigAbMeta (closeBatchNonCreatureCombat pre bid acc o) = objTrigAbMeta acc := fun acc o =>
+    closeBatchNonCreatureCombat_preserves (P := fun st => st.waitingTriggers = acc.waitingTriggers ∧
+      objTrigAbMeta st = objTrigAbMeta acc) pre bid acc o (fun st snap h =>
+      let h1 := hpushRem st st.turnNumber snap (.gameRule .staticAbility)
+      ⟨h1.1.trans h.1, h1.2.trans h.2⟩) ⟨rfl, rfl⟩
   have hfold : ∀ {α : Type} (xs : Array α) (init : Game) (f : Game → α → Game),
       (∀ acc x, (f acc x).waitingTriggers = acc.waitingTriggers ∧ objTrigAbMeta (f acc x) = objTrigAbMeta acc) →
       (xs.foldl f init).waitingTriggers = init.waitingTriggers ∧ objTrigAbMeta (xs.foldl f init) = objTrigAbMeta init := by
@@ -16161,13 +16152,11 @@ private theorem closeBatch_teammates (g : Game) (pre : GameSnapshot)
         · rfl
         · exact hring _
   have hnc : ∀ (acc : Game) (o : GameObject),
-      (closeBatchNonCreatureCombat pre bid acc o).players.map (·.teammate) = acc.players.map (·.teammate) := by
-    intro acc o
-    unfold closeBatchNonCreatureCombat; split
-    · unfold pushInBatch GameEvent.removedFromCombat GameEvent.withBatch; dsimp only [GameEvent.change]
+      (closeBatchNonCreatureCombat pre bid acc o).players.map (·.teammate) = acc.players.map (·.teammate) := fun acc o =>
+    closeBatchNonCreatureCombat_proj (fun x => x.players.map (·.teammate)) pre bid acc o (fun st snap => by
+      unfold pushInBatch GameEvent.removedFromCombat GameEvent.withBatch; dsimp only [GameEvent.change]
       rw [applyChange_proj_nas (fun x => x.players.map (·.teammate)) (fun _ _ _ _ _ _ _ _ _ => rfl)]
-      unfold applyRulesEvent applyCombatEvent; dsimp only; split <;> rfl
-    · rfl
+      unfold applyRulesEvent applyCombatEvent; dsimp only; split <;> rfl)
   have hcd : ∀ (acc : Game) (item : PlayerId × DelayedTriggerKind × EventCause),
       (closeBatchConsumeDelayed bid acc item).players.map (·.teammate) = acc.players.map (·.teammate) := by
     intro acc item

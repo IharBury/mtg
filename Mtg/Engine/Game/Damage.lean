@@ -1558,6 +1558,21 @@ def computeDamageExcess (g : Game) (o : GameObject) (srcEvent : EventObject)
     let battleExcess := if isBat then amt - o.status.counterCount .defense else 0
     Nat.max creatureExcess (Nat.max pwExcess battleExcess)
 
+/-- Whether an active `StaticReplacementSpec.keepOneLoyaltyOnFatalDamage` replacement
+(e.g., *Deification*) protects planeswalker `cur` from losing its last loyalty counter
+to fatal damage. -/
+def keepOneLoyaltyOnFatalDamage (g : Game) (cur : GameObject) : Bool :=
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let srcEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    (g.staticAbilities src).any fun ab =>
+      ab.anyReplacement fun cond? sp =>
+        match sp with
+        | .keepOneLoyaltyOnFatalDamage scope =>
+          cond?.all (EvalExpr.evalCondition g srcEnv) &&
+            EvalExpr.evalObjectPred g srcEnv (.live cur) scope.pred
+        | _ => false
+
 /-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 702.80a / 702.90c): clear prior
 marked damage if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if
 wither/infect, attributed to the source's controller or owner when controllerless per CR 108.4a) or
@@ -1596,7 +1611,9 @@ def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
       | some cur =>
         let g :=
           if cur.isOnBattlefield && g.isPlaneswalker cur then
-            let lose := min amt (cur.status.counterCount .loyalty)
+            let curLoyalty := cur.status.counterCount .loyalty
+            let keepOne : Bool := curLoyalty > 0 && amt ≥ curLoyalty && g.keepOneLoyaltyOnFatalDamage cur
+            let lose := if keepOne then curLoyalty - 1 else min amt curLoyalty
             if lose > 0 then
               g.recordRemoveCounters cur.id .loyalty lose (noActor := true) (cause := some dmgCause)
             else g

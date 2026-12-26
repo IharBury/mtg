@@ -68,6 +68,7 @@ import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Catalog.WildsOfEldraineCommander
 import Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales
 import Mtg.Engine.Catalog.CommanderMasters
+import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2304,6 +2305,29 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := theWanderer; c.isPlaneswalker && c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := tromokratis; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := zhulodokVoidGorger; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
-  (let c := zilorthaStrengthIncarnate; c.hasSimpleKeyword .trample && c.staticAbilities.size == 1 && c.modellingError?.isNone)
+  (let c := zilorthaStrengthIncarnate; c.hasSimpleKeyword .trample && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := animistsMight; c.isSorcery && c.staticAbilities.size == 1 && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := arniMetalbrow; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ayarasOathsworn; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := calixGuidedByFate; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := coppercoatVanguard; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := deification; c.staticAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := feastOfTheVictoriousDead; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := kioraSovereignOfTheDeep; c.hasSimpleKeyword .vigilance && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nahiriForgedInFury; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nahirisResolve; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := narsetEnlightenedExile; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nashiMoonsLegacy; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nissaResurgentAnimist; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nivMizzetSupreme; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := obNixilisCaptiveKingpin; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .trample && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := roccoStreetChef; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := sparkRupture; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tazriStalwartSurvivor; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tolarianContempt; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := tranquilFrillback; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tyvarTheBellicose; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := undercityUpheaval; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := vesuvanDrifter; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

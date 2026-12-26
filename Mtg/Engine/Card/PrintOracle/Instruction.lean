@@ -918,6 +918,9 @@ namespace PrintOracle
   | .replaceDamageWithCounters subj kind =>
     let (sName, _) := renderSubjectPhrase ctx subj
     fin s!"if damage would be dealt to {lowerFirstAscii sName}, put that many {kind.oracleName} counters on it instead"
+  | .keepOneLoyaltyOnFatalDamage sc =>
+    let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
+    fin s!"if damage dealt to {indefinite scS} {scS} would result in all loyalty counters on it being removed, instead all but one of those counters are removed"
   | _ => ""
 
 @[noinline] private def printReplCountersLifeMill (ctx : PrintCtx)
@@ -1072,7 +1075,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
   | .healOtherDamageWhenDealt .. | .preventCombatDamageToPlayerDrawHalf ..
   | .preventCombatDamageToCreatureShuffle ..
-  | .preventHalfDamage .. | .replaceDamageWithCounters .. =>
+  | .preventHalfDamage .. | .replaceDamageWithCounters .. | .keepOneLoyaltyOnFatalDamage .. =>
     printReplDamage h ctx targets spec anaphor0 isStatic
   | .modifyCountersPut .. | .modifyPlayerCounters .. | .skipExtraTurn .. | .modifyProliferate ..
   | .replaceLearnReturnSelf ..
@@ -4155,13 +4158,16 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       else none
     | .eachPlayer { relation := .anyPlayer, pred := .any } false,
       .moveZone (.topOfLibrary (.stepPlayers v1) amt) .exile .exile
-        { grantPlayPerm? := some { duration := .untilNextTurnOf .you, landsAllowed := true, freeCast := false, beneficiary? := some (.stepPlayers v2), .. }, .. } =>
-      if v == v1 && v == v2 then
+        { grantPlayPerm? := some { duration := dur, landsAllowed := true, freeCast := false, beneficiary? := some (.stepPlayers v2), .. }, .. } =>
+      if v == v1 && v == v2 && (dur == .untilNextTurnOf .you || dur == .untilYourNextStep .end) then
         let cardsS := match printCountInt amt with
           | some 1 => "the top card"
           | some n => s!"the top {englishNumber n} cards"
           | none => s!"the top {printVal ctx amt} cards"
-        some (applyCap ctx s!"each player exiles {cardsS} of their library. Until your next turn, players may play cards they exiled this way")
+        if dur == .untilYourNextStep .end then
+          some (applyCap ctx s!"each player exiles {cardsS} of their library. Until your next end step, each player may play the card they exiled this way")
+        else
+          some (applyCap ctx s!"each player exiles {cardsS} of their library. Until your next turn, players may play cards they exiled this way")
       else none
     | .eachPlayer { relation := .anyPlayer, pred := .any } false,
       .optional (.stepPlayers v1) (some { items := #[.discard (.count (.const 1)) .hand], .. }) .noop
@@ -4945,6 +4951,12 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
                .moveZone (.filter (.stepObjects v2) (.inZone .exile)) (.library .owner .bottomRandom false) .put mPut] =>
         if v == v1 && v == v2 && mPut == {} then
           some s!"exile cards from the top of your library until you exile a nonland card. You may cast the exiled card without paying its mana cost if it's a spell with mana value less than or equal to {ctx.selfRef}'s power. Put the exiled cards not cast this way on the bottom of your library in a random order"
+        else none
+      | .player (.inspectLibrary { source := .topCards .you (.objectStat .manaValue .triggerSubject) false, action := .none, rest := .leaveInPlace, .. }),
+        .seq #[.stack (.mayCastOrPlay (.stepObjects v1) { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, maxCasts? := some 1, filter? := some (.all #[.isKind .spell, .stat .manaValue .lt (.objectStat .manaValue .triggerSubject) false]), .. }),
+               .moveZone (.filter (.stepObjects v2) (.inZone .library)) (.library .owner .bottomRandom false) .put mPut] =>
+        if v == v1 && v == v2 && mPut == {} then
+          some "look at the top X cards of your library, where X is that spell's mana value. You may cast a spell with mana value less than X from among them without paying its mana cost. Put the rest on the bottom of your library in a random order"
         else none
       | .create (.tokens .eachPlayer (.const 3) (.custom { subtypes := #[sub], .. }) { tapped := true, .. }),
         .installEffect (.applyContinuous (.whileInZone .this .battlefield) (.stepObjects v1) (.applyRule (.combat (.goaded .self)))) =>

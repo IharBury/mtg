@@ -33,6 +33,7 @@ inductive ObjectChange where
   | castTimeControlledSubtypes (v : Array CardSubtype)
   | chosenName (v : Option String)
   | chosenCreatureType (v : Option CardSubtype)
+  | chosenPlaneswalkerType (v : Option CardSubtype)
   | secretChooser (v : Option PlayerId)
   | spellCopyEnterMods (v : Option EnterMods)
   | bestowed (v : Bool)
@@ -279,6 +280,8 @@ inductive ReplacementKind where
   | asEntersBuddyList (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose creature `subtype` as `object` enters. -/
   | asEntersChooseCreatureType (object : ObjectId) (subtype : CardSubtype)
+  /-- CR 616.1e / 614.1c / 614.12: Choose planeswalker `subtype` as `object` enters (Deification). -/
+  | asEntersChoosePlaneswalkerType (object : ObjectId) (subtype : CardSubtype)
   /-- CR 616.1e / 614.1c / 614.12: Choose odd (`true`) or even (`false`) as `object` enters. -/
   | asEntersChooseOdd (object : ObjectId) (odd : Bool)
   /-- CR 616.1e / 614.1c / 614.12: Name nonland card `name` as `object` enters. -/

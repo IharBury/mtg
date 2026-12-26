@@ -422,6 +422,9 @@ open Mtg.Engine.OracleNorm
           let dr : DelayedReturnSpec := .atOwnersNextDeclareAttackers tap atk nextUnblockable
           let consumed : Nat := match nextUnblockable with | true => 2 | false => 1
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + consumed }
+        else if sLowNoThen.contains "at the beginning of your next upkeep" then
+          let dr : DelayedReturnSpec := .atNextUpkeep (.player .you) tap retOwner
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
         else if !sLowNoThen.contains "with " then
           let dr : DelayedReturnSpec := .immediately tap retOwner atk
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
@@ -485,13 +488,29 @@ open Mtg.Engine.OracleNorm
     | .inZones { zones := #[.hand], owner := .ofPlayer handOwner } _, some (.ownerOf _) =>
       { gpp with beneficiary? := if handOwner == .you then none else some handOwner }
     | _, _ => gpp
+  let peelOptionalFreeNext (gpp : GrantPlayPermSpec) : GrantPlayPermSpec × Nat :=
+    match sents[idx + 1]? with
+    | some sNext =>
+      let sn := cleanClause sNext
+      if let some rest := dropPrefixCI? sn "you may cast " then
+        if let some predStr := dropSuffixCI? rest " spells this way without paying their mana costs" then
+          match parseNounPhrase (predStr ++ " card") with
+          | some np =>
+            let p := match np.filter.pred with
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+            ({ gpp with optionalFreeCastFilter? := some p }, 2)
+          | none => (gpp, 1)
+        else (gpp, 1)
+      else (gpp, 1)
+    | none => (gpp, 1)
   match prev, v? with
   | .moveZone obj .exile .exile mods, some prevV =>
     if mods.grantPlayPerm?.isNone then
       if let some (playObj, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
         if playObj == .stepObjects prevV || playObj == obj then
-          let gpp := normHandOwner obj gpp0
-          return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega), idx := idx + 1 }
+          let (gpp, cons) := peelOptionalFreeNext (normHandOwner obj gpp0)
+          return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega), idx := idx + cons }
   | .seq arr, some prevV =>
     if hLast : 0 < arr.size then
       match arr[arr.size - 1] with
@@ -521,7 +540,16 @@ open Mtg.Engine.OracleNorm
   | .forEach it fv (.moveZone obj .exile .exile mods), _ =>
     if mods.grantPlayPerm?.isNone then
       if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
-        let gpp := normHandOwner obj gpp0
+        let gpp1 := normHandOwner obj gpp0
+        let sentLow := lower sent
+        let gpp :=
+          match it, gpp1.beneficiary? with
+          | .eachPlayer pf false, some (.matching rel _) =>
+            if rel == pf.relation &&
+                (sentLow.contains "they exiled" || sentLow.contains "card they exiled" || sentLow.contains "cards they exiled") then
+              { gpp1 with beneficiary? := some (.stepPlayers fv) }
+            else gpp1
+          | _, _ => gpp1
         return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .forEach it fv (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp })) (by omega), idx := idx + 1 }
   | .ifCond c (.moveZone obj .exile .exile mods) .noop, _ =>
     if mods.grantPlayPerm?.isNone then

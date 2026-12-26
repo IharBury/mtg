@@ -961,7 +961,8 @@ Collects every applicable option (deduplicated) rather than stopping at the firs
 unpayable alternative never hides a legal free/other alternative and casters can choose when
 multiple alternatives are legal. -/
 def spellStaticAltCostOptions (g : Game) (p : PlayerId) (spell : GameObject) (face : CardDef)
-    (origZoneKind : ZoneKind := spell.zone.kind) : Array StaticAltCostOption := Id.run do
+    (origZoneKind : ZoneKind := spell.zone.kind)
+    (origPerm? : Option PlayPermission := none) : Array StaticAltCostOption := Id.run do
   let mut out : Array StaticAltCostOption := #[]
   let pushUnique (acc : Array StaticAltCostOption) (opt : StaticAltCostOption) :
       Array StaticAltCostOption :=
@@ -1046,6 +1047,17 @@ def spellStaticAltCostOptions (g : Game) (p : PlayerId) (spell : GameObject) (fa
           onceSourceId? := none
           isSelfAlt := false }
     | _ => pure ()
+  let activePerms : Array PlayPermission :=
+    match origPerm? with
+    | some pm => #[pm]
+    | none => g.playPermissionsFor p spell
+  for pm in activePerms do
+    if let some fp := pm.optionalFreeCastFilter? then
+      if EvalExpr.evalObjectPred g ruleEnv spellView fp then
+        out := pushUnique out {
+          cost := CostSpec.ofMana ManaCost.zero
+          onceSourceId? := none
+          isSelfAlt := false }
   return out
 
 /-- First active static `CostModification.alternativeCost` / `.alternativeFree` on `spell` (`face`),
@@ -1769,7 +1781,7 @@ non-mana costs cannot legally be paid, so an unpayable alternative never hides a
 def proposalStaticAltCostOptions (g : Game) (prop : ProposedSpell) (spell : GameObject)
     (rawFace : CardDef) : Array StaticAltCostOption :=
   (g.spellStaticAltCostOptions prop.caster spell rawFace
-      (origZoneKind := prop.original.zone.kind)).filter fun opt =>
+      (origZoneKind := prop.original.zone.kind) (origPerm? := prop.origPerm)).filter fun opt =>
     ((!spell.isAdventureSpell && !spell.isOmenSpell) || !opt.isSelfAlt) &&
       (g.proposalAltCleanPerm? prop { rawFace with manaCost := opt.cost.mana }).isSome &&
         g.canPayStaticAltCostNonMana prop.caster prop.spellId opt.cost

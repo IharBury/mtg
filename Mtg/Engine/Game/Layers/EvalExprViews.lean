@@ -108,6 +108,7 @@ structure CharacteristicOps where
   hasManaAbility? : Option (Game → GameObject → Bool) := none
   hasTapActivatedAbility? : Option (Game → GameObject → Bool) := none
   hasActivatedAbility? : Option (Game → GameObject → Bool) := none
+  hasAnotherActivatedAbility? : Option (Game → GameObject → Bool) := none
   ok : GameObject → Bool := fun _ => true
   sourceObj? : Option GameObject := none
   triggerSubjectObj? : Option GameObject := none
@@ -414,8 +415,8 @@ def viewNotedManaType? : ObjectView → Option ManaType
   | .lki eo => eo.notedManaType
 
 def viewChosenSubtype? : ObjectView → Option CardSubtype
-  | .live o => o.status.chosenCreatureType
-  | .lki eo => eo.chosenCreatureType
+  | .live o => o.status.chosenCreatureType.orElse (fun _ => o.status.chosenPlaneswalkerType)
+  | .lki eo => eo.chosenCreatureType.orElse (fun _ => eo.chosenPlaneswalkerType)
 
 def viewChosenColor? : ObjectView → Option Color
   | .live o => o.status.chosenColor

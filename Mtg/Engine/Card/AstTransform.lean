@@ -811,7 +811,8 @@ def mapGrantPlayPermSpec (tr : AstTransform) (g : GrantPlayPermSpec) : GrantPlay
     filter? := g.filter?.map tr.expr.mapObjectPred
     beneficiary? := g.beneficiary?.map tr.expr.mapPlayerExpr
     altCost? := g.altCost?.map tr.mapCostSpec
-    lesserMvThanObj? := g.lesserMvThanObj?.map tr.expr.mapObjectExpr }
+    lesserMvThanObj? := g.lesserMvThanObj?.map tr.expr.mapObjectExpr
+    optionalFreeCastFilter? := g.optionalFreeCastFilter?.map tr.expr.mapObjectPred }
 
 def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedReturnSpec
   | .immediately tap u atk => .immediately tap (tr.mapDestOwnerSpec u) atk
@@ -826,6 +827,8 @@ def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedRetu
   | .returnIfThenExileAtEndStep p tap u =>
     .returnIfThenExileAtEndStep (tr.expr.mapObjectPred p) tap (tr.mapDestOwnerSpec u)
   | .atOwnersNextDeclareAttackers tap atk cbb => .atOwnersNextDeclareAttackers tap atk cbb
+  | .atNextUpkeep whose tap u =>
+    .atNextUpkeep (tr.mapTurnOwnerSpec whose) tap (tr.mapDestOwnerSpec u)
   | .toZoneAtStep st dest => .toZoneAtStep st (tr.mapDestZoneSpec dest)
 
 def mapExprCountRange (tr : AstTransform) : ExprCountRange → ExprCountRange
@@ -1368,6 +1371,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .preventCombatDamageToCreatureShuffle subj => .preventCombatDamageToCreatureShuffle (tr.mapStaticSubject subj)
   | .planeswalkLookTopTwo w => .planeswalkLookTopTwo (tr.expr.mapPlayerFilter w)
   | .planeswalkBecomesChaos => .planeswalkBecomesChaos
+  | .keepOneLoyaltyOnFatalDamage sc => .keepOneLoyaltyOnFatalDamage (tr.expr.mapObjectFilter sc)
   | other => other
 
 def mapInstructionLeaf (tr : AstTransform) : Instruction → Instruction

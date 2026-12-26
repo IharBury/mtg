@@ -689,7 +689,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .hasManaAbility)
   else if low == "activated abilities" || low == "an activated ability" then
     some .hasActivatedAbility
-  else if low == "an activated ability that isn't a mana ability" then
+  else if low == "an activated ability that isn't a mana ability" ||
+      low == "activated abilities that aren't mana abilities" then
     some (.isKind .hasNonManaActivatedAbility)
   else if low == "an ability that isn't a keyword ability" || low == "any abilities other than keywords" then
     some (.isKind .hasNonKeywordAbility)
@@ -1191,9 +1192,11 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
           isTarget := isTarget0
           filter := { zones := rhsNp.filter.zones, pred }
         }
+  let joinLhs (pre tail : String) : String :=
+    if pre.isEmpty then tail else pre ++ " " ++ tail
   if let some (lhs, rhs) :=
-      (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (pre ++ "basic land", r))
-      |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r)))
+      (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (joinLhs pre "basic land", r))
+      |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (joinLhs pre "Plains", "nonland " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or nonbasic " false).map (fun (pre, r) => (pre, "nonbasic " ++ r)))
       |>.orElse (fun _ =>
@@ -1202,7 +1205,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
         | none => none)
       |>.orElse (fun _ =>
         match (sl0.splitFirstLow? "legendary and/or " false).orElse (fun _ => sl0.splitFirstLow? "legendary or " false) with
-        | some (pre, r) => some (pre ++ "legendary card", r)
+        | some (pre, r) => some (joinLhs pre "legendary card", r)
         | none => none)
       |>.orElse (fun _ =>
         match sl0.splitFirstLow? " or legendary " false with
