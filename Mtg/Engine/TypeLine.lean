@@ -453,7 +453,6 @@ def pluralizeWord (w : String) : String :=
   | "Merfolk" | "Nephilim" => w
   | "Fish" | "Jellyfish" | "Starfish" => w
   | "Elk" | "Sheep" | "Bison" | "Caribou" => w
-  | "Equipment" | "Spacecraft" => w
   | _ =>
     if w.endsWith "s" then w
     else if endsWithConsonantY w then (w.dropEnd 1).toString ++ "ies"

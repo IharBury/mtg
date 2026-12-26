@@ -79,6 +79,9 @@ private def renderCountRange (cr : CountRange) : String :=
   | .between lo hi => s!"{englishNumber lo} to {englishNumber hi}"
   | .anyNumber => "any number of"
 
+private def pluralSubtypeName (s : CardSubtype) : String :=
+  if s == .equipment || s == .spacecraft then s.englishName else s.pluralName
+
 private structure PredPartAcc where
   preMods : List String := []
   colorMods : List String := []
@@ -603,7 +606,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .hasSubtype (.literal s) => some s.englishName
       | _ => none)
     let ssPlur := ps.toList.filterMap (fun
-      | .hasSubtype (.literal s) => some s.pluralName
+      | .hasSubtype (.literal s) => some (pluralSubtypeName s)
       | _ => none)
     { acc with subtypeMods := acc.subtypeMods ++ [(orJoin ssSing, orJoin ssPlur)] }
   else if ps.all (fun | .hasKeyword _ => true | _ => false) then
@@ -627,7 +630,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   else
     let mixedWord? : ObjectPred → Option String
       | .hasType t => some (if ctx.plural && typeIsHead then t.pluralName else t.oracleWord)
-      | .hasSubtype (.literal s) => some (if ctx.plural && typeIsHead then s.pluralName else s.englishName)
+      | .hasSubtype (.literal s) => some (if ctx.plural && typeIsHead then pluralSubtypeName s else s.englishName)
       | .hasSupertype s => some s.oracleWord
       | .all #[.hasType t1, .hasType t2] =>
         some s!"{t1.oracleWord} {if ctx.plural && typeIsHead then t2.pluralName else t2.oracleWord}"
@@ -642,7 +645,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         some s!"{s.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
       | .all #[.hasSupertype s, .hasSubtype (.literal sub)]
       | .all #[.hasSubtype (.literal sub), .hasSupertype s] =>
-        some s!"{s.oracleWord} {if ctx.plural && typeIsHead then sub.pluralName else sub.englishName}"
+        some s!"{s.oracleWord} {if ctx.plural && typeIsHead then pluralSubtypeName sub else sub.englishName}"
       | .all #[.not (.hasSupertype s), .hasType t]
       | .all #[.hasType t, .not (.hasSupertype s)] =>
         some s!"non{s.oracleWord} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
@@ -667,7 +670,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       if isPredNounDisj then
         let rel := if ctx.plural then "that are " else "that is "
         let parts := ps.toList.map fun
-          | .hasSubtype (.literal s) => if ctx.plural then s.pluralName else s!"{indefinite s.englishName} {s.englishName}"
+          | .hasSubtype (.literal s) => if ctx.plural then pluralSubtypeName s else s!"{indefinite s.englishName} {s.englishName}"
           | .isToken true => if ctx.plural then "tokens" else "a token"
           | .hasType t => if ctx.plural then t.pluralName else s!"{indefinite t.oracleWord} {t.oracleWord}"
           | p => printObjectPredParts ctx p zones
@@ -776,7 +779,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [s!"non{c.englishName}"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
   | .hasSubtype (.literal s) =>
-    { acc with subtypeMods := acc.subtypeMods ++ [(s!"non-{s.englishName}", s!"non-{s.pluralName}")] }
+    { acc with subtypeMods := acc.subtypeMods ++ [(s!"non-{s.englishName}", s!"non-{pluralSubtypeName s}")] }
   | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
     { acc with thatClauses := acc.thatClauses ++
         [if ctx.plural then "that aren't of the chosen type" else "that isn't of the chosen type"] }
@@ -1088,7 +1091,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .cardTypeCount op n =>
     { acc with thatClauses := acc.thatClauses ++ [s!"with {renderCmpBound op (englishNumber n)} card types"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s.oracleWord] }
-  | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [(s.englishName, s.pluralName)] }
+  | .hasSubtype (.literal s) => { acc with subtypeMods := acc.subtypeMods ++ [(s.englishName, pluralSubtypeName s)] }
   | .hasSubtype .chosenOnSource | .hasSubtype (.fromStep _) =>
     { acc with thatClauses := acc.thatClauses ++ ["of the chosen type"] }
   | .hasSubtype (.anyFromStep _) =>
@@ -1147,7 +1150,7 @@ private partial def printObjectPredParts (ctx : PrintCtx) (pred : ObjectPred)
        | .all #[.isKind .card, .ownedBy { relation := .you, pred := .any }, .any #[.hasSubtype (.literal s), .named (.literal n)]] =>
          if zones.zones == #[ZoneKind.exile, .graveyard] then some (s, n) else none
        | _ => none) then
-    s!"cards you own in exile and in your graveyard that are {sub.pluralName} or are named {nm}"
+    s!"cards you own in exile and in your graveyard that are {pluralSubtypeName sub} or are named {nm}"
   else if let some (p1, p2) :=
       (match pred with
        | .all #[.any #[a, b], .isKind .card]
