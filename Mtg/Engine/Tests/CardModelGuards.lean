@@ -967,8 +967,8 @@ namespace Mtg.Engine
     putHandTxt.contains "Put a card from your hand" && !putHandTxt.contains "put a from" &&
     asEntersArt == "As this artifact enters, choose a creature type." &&
     castChosen.contains "a spell of the chosen type" && !castChosen.contains "spell spell" &&
-    cantAtkJaceOnly.contains "can't attack Jace you control" && !cantAtkJaceOnly.contains "you or" &&
-    cantAtkYouOrJace.contains "can't attack you or Jace you control" &&
+    cantAtkJaceOnly.contains "can't attack Jaces you control" && !cantAtkJaceOnly.contains "you or" &&
+    cantAtkYouOrJace.contains "can't attack you or Jaces you control" &&
     emblemTxt.contains "During your turn," && emblemTxt.contains "only if this card is exiled" &&
     nonEotCantBlock.contains "until your next turn" && !nonEotCantBlock.contains "this turn" &&
     costModAb.contains "During your turn," && costModAb.contains "first boast ability" &&
@@ -980,6 +980,147 @@ namespace Mtg.Engine
     noReprDesig.contains "the city's blessing" && !noReprDesig.contains "PlayerDesignation" &&
     noReprPermTag.contains "Ring-bearer" && !noReprPermTag.contains "PermanentDesignationTag" &&
     noReprStep.contains "draw step" && !noReprStep.contains "Step."
+
+-- 5. Mass-destroy `PrintOracle` rendering uses plural `"all <objects>"` for unchosen
+--    zone-filtered sets (and unions/diffs of them), while keeping single-target and
+--    `"your commander"` phrasing singular.
+#guard
+  let allCreatures : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasType .creature))
+  }
+  let allOtherCreatures : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[.otherThan .this, .hasType .creature]))
+  }
+  let allNonland : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.not (.hasType .land)))
+  }
+  let blockingAndBlocked : Effect := {
+    body := Instruction.destroy (.union #[
+      .inZones .battlefield (.all #[.hasType .creature, .combatRole .blocking]),
+      .inZones .battlefield (.all #[.hasType .creature, .combatRole .blocked])
+    ])
+  }
+  let diffStep : Effect := {
+    body := Instruction.destroy (.diff (.inZones .battlefield (.hasType .creature)) (.stepObjects ⟨0⟩))
+  }
+  let yourCommander : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[.isCommander, .ownedBy .you]))
+  }
+  let targetCreature : Effect := {
+    targets := .creature
+    body := Instruction.destroy (.target 0)
+  }
+  let notChosenType : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[.hasType .creature, .not (.hasSubtype .chosenOnSource)]))
+  }
+  let notChosenTypeSing := toOracleStr
+    (ObjectPred.all #[.hasType .creature, .not (.hasSubtype .chosenOnSource)])
+    { plural := false, capitalize := false }
+  let scourglassEff : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.not (.any #[.hasType .artifact, .hasType .land])))
+  }
+  let windsOfRathEff : Effect := {
+    body := .moveZone (.inZones .battlefield (.all #[
+      .hasType .creature,
+      .not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) })
+    ])) .graveyard .destroy { cantBeRegenerated := true }
+  }
+  let wrathEff : Effect := {
+    body := .moveZone (.inZones .battlefield (.hasType .creature)) .graveyard .destroy
+      { cantBeRegenerated := true }
+  }
+  let singleNoRegen : Effect := {
+    targets := .creature
+    body := .moveZone (.target 0) .graveyard .destroy { cantBeRegenerated := true }
+  }
+  let commanderNoRegen : Effect := {
+    body := .moveZone (.inZones .battlefield (.all #[.isCommander, .ownedBy .you])) .graveyard .destroy
+      { cantBeRegenerated := true }
+  }
+  let twoTargetsNoRegen : Effect := {
+    targets := { slots := #[{ domain := .object .battlefield (.hasType .creature), count := .exact 2 }] }
+    body := .moveZone .allTargets .graveyard .destroy { cantBeRegenerated := true }
+  }
+  let dealtDamageEff : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[
+      .hasType .creature, .not (.controlledBy .you), .history .wasDealtDamageThisTurn
+    ]))
+  }
+  let noFateCountersEff : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.all #[
+      .not (.hasType .land), .counterCount (some .fate) .eq (.const 0)
+    ]))
+  }
+  let notEnchantedSing := toOracleStr
+    (ObjectPred.all #[
+      .hasType .creature,
+      .not (.hasAttachment { zones := .battlefield, pred := .hasSubtype (.literal .aura) })
+    ])
+    { plural := false, capitalize := false }
+  let allWalls : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasSubtype (.literal .wall)))
+  }
+  let allEquipment : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasSubtype (.literal .equipment)))
+  }
+  let allSpacecraft : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.hasSubtype (.literal .spacecraft)))
+  }
+  let allOutlaws : Effect := {
+    body := Instruction.destroy (.inZones .battlefield (.isKind .outlaw))
+  }
+  let allGoblinsOrElves : Effect := {
+    body := Instruction.destroy (.inZones .battlefield
+      (.any #[.hasSubtype (.literal .goblin), .hasSubtype (.literal .elf)]))
+  }
+  let allHumanSoldiers : Effect := {
+    body := Instruction.destroy (.inZones .battlefield
+      (.all #[.hasSubtype (.literal .human), .hasSubtype (.literal .soldier)]))
+  }
+  let allDragonCreatures : Effect := {
+    body := Instruction.destroy (.inZones .battlefield
+      (.all #[.hasSubtype (.literal .dragon), .hasType .creature]))
+  }
+  let wallSing := toOracleStr
+    (ObjectPred.hasSubtype (.literal .wall))
+    { plural := false, capitalize := false }
+  allCreatures.toOracle { capitalize := true } == "Destroy all creatures" &&
+    allCreatures.toNotation == "destroy all creatures" &&
+    allOtherCreatures.toOracle { capitalize := true } == "Destroy all other creatures" &&
+    allNonland.toOracle { capitalize := true } == "Destroy all nonland permanents" &&
+    blockingAndBlocked.toOracle { capitalize := true } ==
+      "Destroy all blocking creatures and all blocked creatures" &&
+    diffStep.toOracle { capitalize := true } == "Destroy all creatures other than those cards" &&
+    yourCommander.toOracle { capitalize := true } == "Destroy your commander" &&
+    targetCreature.toOracle { capitalize := true } == "Destroy target creature" &&
+    notChosenType.toOracle { capitalize := true } ==
+      "Destroy all creatures that aren't of the chosen type" &&
+    notChosenTypeSing == "creature that isn't of the chosen type" &&
+    scourglassEff.toOracle { capitalize := true } ==
+      "Destroy all permanents that aren't artifacts or lands" &&
+    windsOfRathEff.toOracle { capitalize := true } ==
+      "Destroy all creatures that aren't enchanted. They can't be regenerated" &&
+    wrathEff.toOracle { capitalize := true } ==
+      "Destroy all creatures. They can't be regenerated" &&
+    singleNoRegen.toOracle { capitalize := true } ==
+      "Destroy target creature. It can't be regenerated" &&
+    commanderNoRegen.toOracle { capitalize := true } ==
+      "Destroy your commander. It can't be regenerated" &&
+    twoTargetsNoRegen.toOracle { capitalize := true } ==
+      "Destroy two target creatures. They can't be regenerated" &&
+    dealtDamageEff.toOracle { capitalize := true } ==
+      "Destroy all creatures you don't control that were dealt damage this turn" &&
+    noFateCountersEff.toOracle { capitalize := true } ==
+      "Destroy all nonland permanents with no fate counters on them" &&
+    notEnchantedSing == "creature that isn't enchanted" &&
+    allWalls.toOracle { capitalize := true } == "Destroy all Walls" &&
+    allEquipment.toOracle { capitalize := true } == "Destroy all Equipment" &&
+    allSpacecraft.toOracle { capitalize := true } == "Destroy all Spacecraft" &&
+    allOutlaws.toOracle { capitalize := true } == "Destroy all outlaws" &&
+    allGoblinsOrElves.toOracle { capitalize := true } == "Destroy all Goblins or Elves" &&
+    allHumanSoldiers.toOracle { capitalize := true } == "Destroy all Human Soldiers" &&
+    allDragonCreatures.toOracle { capitalize := true } == "Destroy all Dragon creatures" &&
+    wallSing == "Wall"
 
 end Mtg.Engine
 

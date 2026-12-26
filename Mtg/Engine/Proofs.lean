@@ -80,6 +80,7 @@ import Mtg.Engine.Proofs.RulesConvert
 import Mtg.Engine.Proofs.RulesCounterLimit
 import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch
+import Mtg.Engine.Proofs.RulesDeckSize
 import Mtg.Engine.Proofs.RulesDefender
 import Mtg.Engine.Proofs.RulesDescended
 import Mtg.Engine.Proofs.RulesDetain
@@ -144,6 +145,7 @@ import Mtg.Engine.Proofs.RulesLivingMetal
 import Mtg.Engine.Proofs.RulesLivingWeaponLayer6
 import Mtg.Engine.Proofs.RulesLivingWeapon
 import Mtg.Engine.Proofs.RulesLostManaTransfer
+import Mtg.Engine.Proofs.RulesManaTypes
 import Mtg.Engine.Proofs.RulesMeleeLayer6
 import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace

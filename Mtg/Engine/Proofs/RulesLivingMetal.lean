@@ -2445,7 +2445,7 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
             beq_self_eq_true, Bool.true_and, hctrlExp]
           simp only [← Array.any_toList, ← Array.forIn_toList, List.any_cons, List.any_nil,
             List.forIn_cons, List.forIn_nil, modAnyLeaf, Bool.true_or, hscSelf, ↓reduceIte,
-            ContinuousModification.flatten]
+            ContinuousModification.flatten, bne_self_eq_false, Bool.false_eq_true]
           rfl
         · intro src hsrc
           have hne : src.id ≠ oExp.id := hnotInBf src hsrc

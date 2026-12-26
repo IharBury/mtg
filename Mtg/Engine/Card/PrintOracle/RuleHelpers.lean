@@ -572,6 +572,9 @@ def renderScopeSubject (ctx : PrintCtx) (sc : ObjectFilter) : String × Bool :=
 def renderDynamicModifyPT (ctx : PrintCtx) (verb : String) (p t : ValueExpr) : String :=
   match p, t with
   | .const pv, .const tv => s!"{verb} {signedStat pv}/{signedStat tv}"
+  | .playerMetric (.unspentManaOfColor c1) .you, .playerMetric (.unspentManaOfColor c2) .you =>
+    if c1 == c2 then s!"{verb} +1/+1 for each unspent {c1.englishName} mana you have"
+    else s!"{verb} {printSignedValExpr ctx p}/{printSignedValExpr ctx t}"
   | _, _ =>
     if isUnspentManaYou p && isUnspentManaYou t then
       s!"{verb} +1/+1 for each unspent mana you have"
@@ -800,8 +803,16 @@ def activationTagWord : ActivationMechanicTag → String
       fin s!"you may activate abilities of {subj} as though those creatures had haste"
     else
       fin s!"activate abilities of {toOracleStr sc { ctx with capitalize := false }} as though they had haste"
-  | .extraAbilityActivation tag sc n =>
-    if isStatic then
+  | .extraAbilityActivation tag sc n setMax =>
+    if tag == .loyalty && setMax && isStatic then
+      let (subj, _) := renderScopeSubject ctx sc
+      let timesS := if n == 2 then "twice" else s!"{englishNumber n} times"
+      fin s!"you may activate the loyalty abilities of {subj} {timesS} each turn rather than only once"
+    else if tag == .loyalty && !setMax && !isStatic && n == 1 then
+      let (subj, _) := renderScopeSubject ctx sc
+      let subjSg := if subj == "planeswalkers you control" then "planeswalker you control" else subj
+      fin s!"for each {subjSg}, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn"
+    else if isStatic then
       let (subj, _) := renderScopeSubject ctx sc
       match tag, n with
       | .powerUp, 1 => fin s!"each power-up ability of {subj} can be activated an additional time"
@@ -1324,7 +1335,7 @@ def activationTagWord : ActivationMechanicTag → String
   | .lookAtTopOfLibrary _ false => fin "you may look at the top card of your library any time"
   | .mayPlayFrom who z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow enterAddSub? notOwned exileIfLeaveBf reflFood =>
     printMayPlayFromRule ctx targets anaphor0 isStatic who z p lands linked anyC free once z2? enterCtr? asBeam cantRetSrc zo? extraCost? altCost? thisCardOnly grantDieExileGainLife? asSneak enterCtrCreaturesOnly exiledThisTurnOnly perPermType asFlash duringYourTurnOnly castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz entersTapped grantHaste onlyLifeLossMana onceLandAndOnceSpellEachTurn asBestow enterAddSub? notOwned exileIfLeaveBf reflFood
-  | .castAsThoughFlash _ p ts nth nextOnly extraCost? sacAtCleanup =>
+  | .castAsThoughFlash who p ts nth nextOnly extraCost? sacAtCleanup =>
     if ts && sacAtCleanup then
       fin "you may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step"
     else if ts then
@@ -1335,12 +1346,13 @@ def activationTagWord : ActivationMechanicTag → String
       let pS := if p == .all #[] then "" else s!"{toOracleStr p { ctx with plural := false, capitalize := false }} "
       fin s!"you may cast the next {pS}spell you cast as though it had flash"
     else if isStatic then
+      let actorS := if who == .any then "any player" else "you"
       if p == .hasType .creature && nth == some 1 then
         fin "the first creature spell you cast each turn can be cast as though it had flash"
       else if p == .all #[] && nth.isNone then
-        fin "you may cast spells as though they had flash"
+        fin s!"{actorS} may cast spells as though they had flash"
       else
-        fin s!"you may cast {toOracleStr p { ctx with plural := false, capitalize := false }} spells as though they had flash"
+        fin s!"{actorS} may cast {toOracleStr p { ctx with plural := false, capitalize := false }} spells as though they had flash"
     else
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       if p == .all #[] || p == .anyObject then
@@ -1373,8 +1385,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .nextSpellCantBeCountered _ p =>
     if isStatic then fin "the next spell you cast can't be countered"
     else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
-  | .grantKeywordToSpells who p kw nextOnly nth? duringYourTurn manaSpentPred? gainAsYouCast fromZone? notFromZone? costEqMana =>
-    let kwS :=
+  | .grantKeywordToSpells who p kw nextOnly nth? duringYourTurn manaSpentPred? gainAsYouCast fromZone? notFromZone? costEqMana count =>
+    let kwS0 :=
       if costEqMana then
         match kw with
         | .replicate _ => "replicate"
@@ -1382,6 +1394,10 @@ def activationTagWord : ActivationMechanicTag → String
         | .escape _ => "escape"
         | _ => KeywordAbility.toOracleStr { capitalize := false } kw
       else KeywordAbility.toOracleStr { capitalize := false } kw
+    let kwS :=
+      if count > 1 then
+        s!"\"{String.intercalate ", " (capitalizeAscii kwS0 :: List.replicate (count - 1) kwS0)}.\""
+      else kwS0
     let whoCastS :=
       if who == .you then "you cast"
       else if who == .any then ""
@@ -1440,9 +1456,17 @@ def activationTagWord : ActivationMechanicTag → String
             (ObjectPred.andAll (ps.filter (· != .isKind .permanentCard)), "permanent ")
           else (pCore0, "")
         | other => (other, "")
+      let (pCore, trailingWithS) : ObjectPred × String :=
+        match pCore with
+        | .all #[.colorCount .eq 0, .stat .manaValue .ge (.const n) false] =>
+          (.colorCount .eq 0, s!" with mana value {n} or greater")
+        | .stat .manaValue .ge (.const n) false =>
+          (.anyObject, s!" with mana value {n} or greater")
+        | other => (other, "")
       let pCoreS :=
         match pCore with
         | .anyObject => ""
+        | .colorCount .eq 0 => "colorless "
         | .not (.hasType t) => s!"non{t.oracleWord} "
         | _ => s!"{toOracleStr pCore { ctx with plural := false, capitalize := false }} "
       let pS := pCoreS ++ permS
@@ -1460,10 +1484,10 @@ def activationTagWord : ActivationMechanicTag → String
       if let some n := nth? then
         let ord := if n == 1 then "first" else if n == 2 then "second" else s!"{n}th"
         let turnS := if duringYourTurn then "during each of your turns" else "each turn"
-        fin s!"the {ord} {pS}spell{whoCastSp}{fromHandS} {turnS}{mspS} has {kwS}{eqCostS}"
-      else if nextOnly then fin s!"the next {pS}spell{whoCastSp}{fromHandS}{mspS} has {kwS}{eqCostS}"
-      else if gainAsYouCast then fin s!"{pS}spells{whoCastSp}{fromHandS}{mspS} gain {kwS} as you cast them{eqCostS}"
-      else fin s!"{pS}spells{whoCastSp}{fromHandS}{mspS} have {kwS}{eqCostS}"
+        fin s!"the {ord} {pS}spell{whoCastSp}{fromHandS} {turnS}{trailingWithS}{mspS} has {kwS}{eqCostS}"
+      else if nextOnly then fin s!"the next {pS}spell{whoCastSp}{fromHandS}{trailingWithS}{mspS} has {kwS}{eqCostS}"
+      else if gainAsYouCast then fin s!"{pS}spells{whoCastSp}{fromHandS}{trailingWithS}{mspS} gain {kwS} as you cast them{eqCostS}"
+      else fin s!"{pS}spells{whoCastSp}{fromHandS}{trailingWithS}{mspS} have {kwS}{eqCostS}"
   | .grantForetell _ p red =>
     let what :=
       if p == .anyObject then "each card in your hand"
@@ -1689,8 +1713,22 @@ def activationTagWord : ActivationMechanicTag → String
       | false, some pp => toOracleStr pp { ctx with plural := true, capitalize := false }
       | false, none => dfS
     fin s!"{apS} can't attack {tgtS}"
-  | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
-    if !isStatic && dur? == some .untilEndOfTurn && tgt? == some (.ownerOf .candidate) && unless?.isNone && otherThan?.isNone then
+  | .attacksEachCombatIfAble s tgt? unless? otherThan? tgtObj? =>
+    if let some toObj := tgtObj? then
+      let (subj, pl) :=
+        match s with
+        | .matching { zones := { zones := #[.battlefield], .. }, pred } =>
+          (toOracleStr pred { ctx with plural := true, capitalize := false }, true)
+        | _ => subjPhrase s
+      let toS := printObjRef ctx targets toObj anaphor0
+      let durS :=
+        match dur? with
+        | some (.duringNextTurnOf _) => ""
+        | some .untilEndOfTurn => " this turn"
+        | some .untilEndOfCombat => " this combat"
+        | _ => " each combat"
+      fin s!"{subj} {if pl then "attack" else "attacks"} {toS}{durS} if able"
+    else if !isStatic && dur? == some .untilEndOfTurn && tgt? == some (.ownerOf .candidate) && unless?.isNone && otherThan?.isNone then
       fin "each of them attacks its owner this turn if able"
     else if !isStatic && dur? == some .untilEndOfCombat && s == .self && unless?.isNone && otherThan?.isNone then
       match tgt? with
@@ -1869,6 +1907,15 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"{(subjPhrase s).1} must be blocked by {indefinite bpS} {bpS} if able"
   | .cantBeBlockedUnlessAttackingOwner s =>
     fin s!"{(subjPhrase s).1} can't be blocked unless it's attacking its owner or a permanent its owner controls"
+  | .canBlockAdditional s n =>
+    let cntS := if n == 1 then "an additional creature" else s!"{englishNumber n} additional creatures"
+    fin s!"{(subjPhrase s).1} can block {cntS} each combat"
+  | .cantBeBlockedUnlessAllBlock s =>
+    fin s!"{(subjPhrase s).1} can't be blocked unless all creatures defending player controls block it"
+  | .youChooseBlockers =>
+    fin "you choose which creatures block this combat and how those creatures block"
+  | .attackNearestOpponent _ =>
+    fin "each player may attack only the nearest opponent in the last chosen direction and planeswalkers controlled by that opponent"
 
 @[noinline] private def printTriggerRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (tr : StaticTriggerRule) : String :=
@@ -2165,6 +2212,9 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"counters remain on {subj} as it moves to any zone other than a player's hand or library"
   | .cantBecomeTappedExceptAttacking s =>
     fin s!"{toOracleStr s { ctx with plural := true, capitalize := false }} can't become tapped unless they're being declared as attackers"
+  | .lethalDamageByPower sc =>
+    let (subj, _) := renderScopeSubject ctx sc
+    fin s!"lethal damage dealt to {subj} is determined by their power rather than their toughness"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :

@@ -740,32 +740,35 @@ def resolutions (events : Array GameEvent) (turn : Nat) (p : PlayerId)
 /-- `ab` on `sourceId` has already triggered on `turn` in `events` (CR 603.2h). -/
 def abilityTriggeredThisTurn (events : Array GameEvent) (turn : Nat)
     (sourceId : ObjectId) (ab : TriggeredAbility)
-    (lo : Nat := 0) (hi : Nat := events.size) : Bool :=
+    (lo : Nat := 0) (hi : Nat := events.size)
+    (grantorId? : Option ObjectId := none) : Bool :=
   anyTurnRange events turn (fun e =>
     match e.change with
-    | .rules (.triggerQueue (.triggered source _ ability _)) =>
-      source.id == some sourceId && ability == ab
+    | .rules (.triggerQueue (.triggered source _ ability _ _ evGrantor?)) =>
+      source.id == some sourceId && ability == ab && evGrantor? == grantorId?
     | _ => false) lo hi
 
 /-- Number of times `ab` on `sourceId` has triggered on `turn` in `events`
 (CR 603.2i, e.g. Nadu, Winged Wisdom: `"This ability triggers only twice each turn."`). -/
 def abilityTriggeredCountThisTurn (events : Array GameEvent) (turn : Nat)
     (sourceId : ObjectId) (ab : TriggeredAbility)
-    (lo : Nat := 0) (hi : Nat := events.size) : Nat :=
+    (lo : Nat := 0) (hi : Nat := events.size)
+    (grantorId? : Option ObjectId := none) : Nat :=
   foldTurnRange events turn 0 (fun n e =>
     match e.change with
-    | .rules (.triggerQueue (.triggered source _ ability _)) =>
-      if source.id == some sourceId && ability == ab then n + 1 else n
+    | .rules (.triggerQueue (.triggered source _ ability _ _ evGrantor?)) =>
+      if source.id == some sourceId && ability == ab && evGrantor? == grantorId? then n + 1 else n
     | _ => n) lo hi
 
 /-- `ab` on `sourceId` has already triggered at any time during this game in `events`
 (for `"This ability triggers only once."`, CR 603.2h / 400.7). -/
 def abilityTriggeredEver (events : Array GameEvent)
-    (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
+    (sourceId : ObjectId) (ab : TriggeredAbility)
+    (grantorId? : Option ObjectId := none) : Bool :=
   events.any fun e =>
     match e.change with
-    | .rules (.triggerQueue (.triggered source _ ability _)) =>
-      source.id == some sourceId && ability == ab
+    | .rules (.triggerQueue (.triggered source _ ability _ _ evGrantor?)) =>
+      source.id == some sourceId && ability == ab && evGrantor? == grantorId?
     | _ => false
 
 /-- An ability on `sourceId` has triggered on `turn` in `events` (CR 603.2h). -/

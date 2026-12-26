@@ -276,6 +276,25 @@ def parseLeadingDurationRule? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHo
             return some (patchInstrDur dur inner, b, ctx1)
     return none
 
+  | "during" =>
+    if let some (durStr, bodyStr) := sl.splitFirstLow? ", " then
+      if let some afterDur := dropPrefixCI? durStr "during " then
+        if let some whoRaw := dropSuffixCI? afterDur " next turn" then
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            let dur := DurationExpr.duringNextTurnOf who
+            let ctx1' := { ctx1 with lastPlayer? := some who }
+            let bSl := LowerSlice.of bodyStr
+            if let some (subjStr, restAtk) := (bSl.splitFirstLow? " attack ").orElse (fun _ => bSl.splitFirstLow? " attacks ") then
+              if let some tgtStr := dropSuffixCI? restAtk " if able" then
+                match parseObjWithCtx ctx1' subjStr, parseObjWithCtx ctx1' tgtStr with
+                | some (.inZones zs p, _), some (tgtObj, ctx3) =>
+                  return some (.installEffect (.applyRule dur
+                    (.combat (.attacksEachCombatIfAble (.matching { zones := zs, pred := p }) none none none (some tgtObj)))), false, ctx3)
+                | _, _ => pure ()
+            if let some (inner, b, ctx2) := hooks.parseAtomic ctx1' bodyStr then
+              return some (patchInstrDur dur inner, b, ctx2)
+    return none
+
   | "until" =>
     if sl.low == "until end of turn, you may cast spells from your graveyard" then
       return some (.installEffect (.applyRule .untilEndOfTurn (.play (.mayPlayFrom .you .graveyard .anyObject (landsAllowed := false)))), false, ctx)
@@ -376,6 +395,14 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
   if low == "you may look at face-down creatures your opponents control any time until end of turn" ||
       low == "you may look at face-down creatures you don't control any time until end of turn" then
     return some (.installEffect (.applyRule .untilEndOfTurn (.play (.lookAtOpponentsFaceDown .you))), false, ctx)
+  if low == "you choose which creatures block this combat and how those creatures block" then
+    return some (.installEffect (.applyRule .untilEndOfCombat (.combat .youChooseBlockers)), false, ctx)
+  if low == "each player may attack only the nearest opponent in the last chosen direction and planeswalkers controlled by that opponent" then
+    return some (.installEffect (.applyRule .untilEndOfTurn (.combat (.attackNearestOpponent (ctx.lastActionVar?.getD ⟨0⟩)))), false, ctx)
+  if low == "for each planeswalker you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn" ||
+      low == "you may activate an additional loyalty ability of each planeswalker you control this turn" then
+    return some (.installEffect (.applyRule .untilEndOfTurn
+      (.player (.extraAbilityActivation .loyalty { zones := .battlefield, pred := .all #[.hasType .planeswalker, .controlledBy .you] } 1 false))), false, ctx)
   if let some blkRest := sl.dropPrefixLow? "all creatures able to block " then
     if let some subjDur := dropSuffixCI? blkRest " do so" then
       let (subjStr, dur?) := peelTrailingDuration subjDur (some ctx)

@@ -187,6 +187,23 @@ private def rebindSharedTriggerTr : ExprTransform := {
   -- `"+P/+T [until end of turn] for each <X>"` / `"+P/+T for the number of <X>"`
   let ptClean := ptRest.replace " until end of turn " " "
   let ptSl := LowerSlice.of ptClean
+  if let some (ptStr, xyRest) := ptSl.splitFirstLow? ", where x is " then
+    if let some (xStr, yStr) := splitFirstUnquotedCI? xyRest " and y is " then
+      let ptLow := lower (cleanClause ptStr)
+      if ptLow == "+x/+y" || ptLow == "-x/-y" || ptLow == "+x/-y" || ptLow == "-x/+y" then
+        if let some xv := parseValueExpr xStr then
+          let yv? : Option ValueExpr :=
+            let yl := lower (cleanClause yStr)
+            match xv with
+            | .objectStat _ xObj =>
+              if yl == "its toughness" then some (.objectStat .toughness xObj)
+              else if yl == "its power" then some (.objectStat .power xObj)
+              else parseValueExpr yStr
+            | _ => parseValueExpr yStr
+          if let some yv := yv? then
+            let pv := if ptLow.startsWith "-" then .binary .sub (.const 0) xv else xv
+            let tv := if ptLow.contains "/-" then .binary .sub (.const 0) yv else yv
+            return some (.modifyPT pv tv, ctx)
   if let some (ptStr, xStr) := ptSl.splitFirstLow? ", where x is " then
     if let some (pv0, tv0) := parsePTDeltaExpr? ptStr then
       if let some xv := parseValueExpr xStr then
@@ -528,12 +545,17 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
     let tys := parts.filterMap CardType.ofOracle?
     if !tys.isEmpty && tys.length == parts.length then
       return some (.modifyTypes { mode := .add, removeTypes := tys.toArray }, ctx)
-  -- `"has/have base power and toughness P/T"` / `"base power and toughness become(s) P/T"`
+  -- `"has/have base power and [base] toughness P/T"` / `"base power and toughness become(s) P/T"`
   if let some ptRest := (sl.dropPrefixLow? "has base power and toughness ").orElse fun _ =>
       (sl.dropPrefixLow? "have base power and toughness ").orElse fun _ =>
+      (sl.dropPrefixLow? "has base power and base toughness ").orElse fun _ =>
+      (sl.dropPrefixLow? "have base power and base toughness ").orElse fun _ =>
       (sl.dropPrefixLow? "base power and toughness become ").orElse fun _ =>
       sl.dropPrefixLow? "base power and toughness becomes " then
     if let some eqRest := (dropPrefixCI? ptRest "each equal to ").orElse (fun _ => dropPrefixCI? ptRest "equal to ") then
+      let eqLow := lower (cleanClause eqRest)
+      if eqLow == "its mana value" || eqLow == "it's mana value" then
+        return some (.setBasePT (some (.objectStat .manaValue .candidate)) (some (.objectStat .manaValue .candidate)), ctx)
       if let some v := (parseCountVal? eqRest).orElse (fun _ => parseValueExpr eqRest) then
         return some (.setBasePT (some v) (some v), ctx)
     let (ptCore, kwTail?) : String × Option String :=
@@ -635,6 +657,16 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
   if sl.low == "becomes that type" || sl.low == "become that type" ||
       sl.low == "becomes the chosen creature type" || sl.low == "become the chosen creature type" then
     return some (.setCreatureTypeFromStep (ctx.lastActionVar?.getD ⟨0⟩), ctx)
+  -- `"is a creature with power and toughness each equal to the number of <ctr> counters on it"` (`Spark Rupture`)
+  if let some ctrRest := (sl.dropPrefixLow? "is a creature with power and toughness each equal to the number of ").orElse
+      (fun _ => sl.dropPrefixLow? "are creatures with power and toughness each equal to the number of ") then
+    if let some kStr := (dropSuffixCI? ctrRest " counters on it").orElse
+        (fun _ => dropSuffixCI? ctrRest " counters on them") then
+      if let some (k, _) := CounterKind.ofPrefix ((splitWordsRaw kStr).toList.map lower) then
+        return some (.all #[
+          .modifyTypes { mode := .set, types := #[.creature] },
+          .setBasePT (some (.counterCount (some k) .candidate)) (some (.counterCount (some k) .candidate))
+        ], ctx)
   -- `"becomes an artifact creature with power and toughness each equal to its mana value"` (`Karn, the Great Creator`)
   if sl.low == "becomes an artifact creature with power and toughness each equal to its mana value" ||
       sl.low == "becomes an artifact creature with base power and toughness equal to its mana value" ||

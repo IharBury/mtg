@@ -828,6 +828,22 @@ partial def parseCostSpec (raw : String) : Option CostSpec := Id.run do
   let orSplits := splitAllCI s " or "
   for idx in [0 : orSplits.size] do
     let some (lhs, rhs) := orSplits[orSplits.size - 1 - idx]? | continue
+    -- Oxford-comma list of 3+ disjunctive choices (e.g.
+    -- `"sacrifice a creature, discard a card, or pay 4 life"`): split the
+    -- comma-delimited prefix into separate `.or` branches rather than merging
+    -- the earlier alternatives into one conjunctive branch.
+    if let some prefixStr := dropSuffixCI? lhs.trimAscii.copy "," then
+      if let some cLast := parseCostSpec rhs then
+        let parts := (prefixStr.splitOn ",").map (fun p => p.trimAscii.copy) |>.filter (!·.isEmpty)
+        if parts.length ≥ 2 then
+          let mut choices : Array CostSpec := #[]
+          let mut ok := true
+          for part in parts do
+            match parseCostSpec part with
+            | some c => choices := choices.push c
+            | none => ok := false; break
+          if ok then
+            return some (CostSpec.ofItem (.or (choices.push cLast)))
     if let some c1 := parseCostSpec lhs then
       if let some c2 := parseCostSpec rhs then
         let choices :=

@@ -721,6 +721,34 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               affectedPlayer := ctrl
               kind := .asEntersChooseCreatureType cur.id sub
             }
+      | .asEntersChoose .planeswalkerType =>
+        if cur.status.chosenPlaneswalkerType.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChoosePlaneswalkerType _ => true | _ => false) then
+          pushedInteractive616e := true
+          match curOrder.findSome? (fun rid =>
+            if rid.object == some cur.id then
+              match rid.kind with
+              | .asEntersChoosePlaneswalkerType sub => some (rid, sub)
+              | _ => none
+            else none) with
+          | some (rid, sub) =>
+            specs := specs.push {
+              id := rid
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChoosePlaneswalkerType cur.id sub
+            }
+          | none =>
+            specs := specs.push {
+              id := { kind := .asEntersChoosePlaneswalkerTypePrompt, object := some cur.id, player := some ctrl }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersChoosePlaneswalkerType cur.id (CardSubtype.ofName "Chandra")
+            }
       | .asEntersChoose .player =>
         if cur.status.chosenPlayer.isNone &&
             !curApplied.any (fun rid =>
@@ -737,6 +765,25 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
                 affectedPlayer := ctrl
                 kind := .asEntersChoosePlayer cur.id pl.id
               }
+      | .asEntersChoose .twoPlayers =>
+        if cur.status.chosenPlayer.isNone && cur.status.secondChosenPlayer.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersChooseTwoPlayers _ _ => true | _ => false) then
+          let pls := board.livingPlayers
+          if pls.size ≥ 2 then
+            pushedInteractive616e := true
+            for h1 : i in [0:pls.size] do
+              let p1 := pls[i]'h1.upper
+              for h2 : j in [i + 1:pls.size] do
+                let p2 := pls[j]'h2.upper
+                specs := specs.push {
+                  id := { kind := .asEntersChooseTwoPlayers p1.id p2.id, object := some cur.id, player := some ctrl }
+                  source := some cur.id
+                  controller := some ctrl
+                  affectedPlayer := ctrl
+                  kind := .asEntersChooseTwoPlayers cur.id p1.id p2.id
+                }
       | .asEntersChoose .oddOrEven =>
         if cur.status.chosenOdd.isNone &&
             !curApplied.any (fun rid =>
@@ -1820,6 +1867,8 @@ selection (CR 303.4f–g). -/
     ({ st with buddyListSub? := some sub }, #[], false)
   | .asEntersChooseCreatureType _ sub =>
     ({ st with cur := { cur with status := { cur.status with chosenCreatureType := some sub } } }, #[], false)
+  | .asEntersChoosePlaneswalkerType _ sub =>
+    ({ st with cur := { cur with status := { cur.status with chosenPlaneswalkerType := some sub } } }, #[], false)
   | .asEntersChooseOdd _ odd =>
     ({ st with cur := { cur with status := { cur.status with chosenOdd := some odd } } }, #[], false)
   | .asEntersChooseCardName _ nm =>
@@ -1836,6 +1885,8 @@ selection (CR 303.4f–g). -/
     ({ st with cur := { cur with status := { cur.status with protector := some prot } } }, #[], false)
   | .asEntersChoosePlayer _ pl =>
     ({ st with cur := { cur with status := { cur.status with chosenPlayer := some pl } } }, #[], false)
+  | .asEntersChooseTwoPlayers _ p1 p2 =>
+    ({ st with cur := { cur with status := { cur.status with chosenPlayer := some p1, secondChosenPlayer := some p2 } } }, #[], false)
   | _ => (st, #[], false)
 
 @[noinline] private def applyEtbEntersAsCopy (st : EtbLoopState)
@@ -2126,10 +2177,11 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
     | _ => g.wrapReplacedCause chosen.id st.curCause (some ctrl)
   let st := { st with curCause := nextCause }
   match spec.kind with
-  | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChooseOdd ..
+  | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChoosePlaneswalkerType .. | .asEntersChooseOdd ..
   | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
   | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer .. =>
+  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
+  | .asEntersChooseTwoPlayers .. =>
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..
   | .mimeoplasmExileCopy .. | .entersBackFaceUp .. | .asEntersAttachAura .. =>

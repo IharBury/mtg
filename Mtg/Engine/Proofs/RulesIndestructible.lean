@@ -555,10 +555,10 @@ structure SbaCreatureVictimsSpec (g : Game) (victims : Array SbaGraveyardMove) :
       o.id = m.objectId ∧
       g.isCreature o = true ∧
       ((g.toughness o ≤ 0 ∧ m.sba = .zeroOrLessToughness ∧ m.verb = some .put) ∨
-       (0 < g.toughness o ∧ o.status.damage ≥ g.toughness o ∧
+       (0 < g.toughness o ∧ o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o ∧
          g.hasIndestructible o = false ∧
          m.sba = .lethalDamage ∧ m.verb = some .destroy) ∨
-       (0 < g.toughness o ∧ ¬(o.status.damage ≥ g.toughness o) ∧
+       (0 < g.toughness o ∧ ¬(o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o) ∧
          g.deathtouchDealtSinceLastSba o.id = true ∧
          g.hasIndestructible o = false ∧
          m.sba = .deathtouchDamage ∧ m.verb = some .destroy))
@@ -567,12 +567,14 @@ structure SbaCreatureVictimsSpec (g : Game) (victims : Array SbaGraveyardMove) :
     ∃ m ∈ victims,
       m.objectId = o.id ∧ m.sba = .zeroOrLessToughness ∧ m.verb = some .put
   lethalDamage_included : ∀ o ∈ g.battlefield,
-    g.isCreature o = true → 0 < g.toughness o → o.status.damage ≥ g.toughness o →
+    g.isCreature o = true → 0 < g.toughness o →
+    o.status.damage > 0 → o.status.damage ≥ g.lethalDamageStat o →
     g.hasIndestructible o = false →
     ∃ m ∈ victims,
       m.objectId = o.id ∧ m.sba = .lethalDamage ∧ m.verb = some .destroy
   deathtouchDamage_included : ∀ o ∈ g.battlefield,
-    g.isCreature o = true → 0 < g.toughness o → ¬(o.status.damage ≥ g.toughness o) →
+    g.isCreature o = true → 0 < g.toughness o →
+    ¬(o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o) →
     g.deathtouchDealtSinceLastSba o.id = true → g.hasIndestructible o = false →
     ∃ m ∈ victims,
       m.objectId = o.id ∧ m.sba = .deathtouchDamage ∧ m.verb = some .destroy
@@ -588,7 +590,7 @@ theorem SbaCreatureVictimsSpec.destroy_sba_requires_not_indestructible {g : Game
       o.id = m.objectId ∧ g.isCreature o = true ∧ 0 < g.toughness o ∧
       g.hasIndestructible o = false ∧ m.verb = some .destroy := by
   rcases hspec.sound m hm with ⟨o, hbf, hid, hcr, hcase⟩
-  rcases hcase with ⟨_, hz, _⟩ | ⟨ht, _, hind, _, hverb⟩ | ⟨ht, _, _, hind, _, hverb⟩
+  rcases hcase with ⟨_, hz, _⟩ | ⟨ht, _, _, hind, _, hverb⟩ | ⟨ht, _, _, hind, _, hverb⟩
   · rcases hkind with hl | hd
     · rw [hz] at hl; exact StateBasedAction.noConfusion hl
     · rw [hz] at hd; exact StateBasedAction.noConfusion hd
@@ -609,7 +611,7 @@ theorem SbaCreatureVictimsSpec.indestructible_pos_toughness_not_mem {g : Game}
   rcases hspec.sound m hm with ⟨o, hbf, hid, hcr, hcase⟩
   have hoid : o.id = oid := hid.trans heq
   rcases hall o hbf hoid hcr with ⟨htpos, hind⟩
-  rcases hcase with ⟨htle, _, _⟩ | ⟨_, _, hnoInd, _, _⟩ | ⟨_, _, _, hnoInd, _, _⟩
+  rcases hcase with ⟨htle, _, _⟩ | ⟨_, _, _, hnoInd, _, _⟩ | ⟨_, _, _, hnoInd, _, _⟩
   · omega
   · exact Bool.noConfusion (hnoInd.symm.trans hind)
   · exact Bool.noConfusion (hnoInd.symm.trans hind)
@@ -654,6 +656,7 @@ private theorem sbaCreatureVictimsSpec_filterMap (g : Game) :
         if !g.isCreature o then none
         else
           let t := g.toughness o
+          let lethalStat := g.lethalDamageStat o
           if t ≤ 0 then
             some {
               objectId := o.id
@@ -661,7 +664,7 @@ private theorem sbaCreatureVictimsSpec_filterMap (g : Game) :
               verb := some .put
               sba := .zeroOrLessToughness
             }
-          else if o.status.damage ≥ t && !g.hasIndestructible o then
+          else if o.status.damage > 0 && o.status.damage ≥ lethalStat && !g.hasIndestructible o then
             some {
               objectId := o.id
               reason := s!"{g.name o} dies from lethal damage"
@@ -692,16 +695,21 @@ private theorem sbaCreatureVictimsSpec_filterMap (g : Game) :
         exact ⟨o, hoBf, rfl, hcr, Or.inl ⟨htle, rfl, rfl⟩⟩
       · have htpos : 0 < g.toughness o := by omega
         simp only [htle, ↓reduceIte] at hfo
-        by_cases hdmg : o.status.damage ≥ g.toughness o
+        by_cases hdmg : o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o
         · cases hind : g.hasIndestructible o with
           | true =>
-            simp [hdmg, hind] at hfo
+            simp [hdmg.1, hdmg.2, hind] at hfo
           | false =>
-            simp only [hdmg, hind, Bool.not_false, Bool.and_true, decide_true, ↓reduceIte,
+            simp only [hdmg.1, hdmg.2, hind, Bool.not_false, Bool.and_true, decide_true, ↓reduceIte,
               Option.some.injEq] at hfo
             subst hfo
-            exact ⟨o, hoBf, rfl, hcr, Or.inr (Or.inl ⟨htpos, hdmg, hind, rfl, rfl⟩)⟩
-        · simp only [hdmg, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hfo
+            exact ⟨o, hoBf, rfl, hcr, Or.inr (Or.inl ⟨htpos, hdmg.1, hdmg.2, hind, rfl, rfl⟩)⟩
+        · have hdmgF : (decide (o.status.damage > 0) && decide (o.status.damage ≥ g.lethalDamageStat o)) = false := by
+            by_cases h1 : o.status.damage > 0
+            · have h2 : ¬(o.status.damage ≥ g.lethalDamageStat o) := fun h2 => hdmg ⟨h1, h2⟩
+              simp [h1, h2]
+            · simp [h1]
+          simp only [hdmgF, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hfo
           cases hdt : g.deathtouchDealtSinceLastSba o.id with
           | false =>
             simp [hdt] at hfo
@@ -724,7 +732,7 @@ private theorem sbaCreatureVictimsSpec_filterMap (g : Game) :
     rw [← Array.mem_toList_iff, Array.toList_filterMap, List.mem_filterMap]
     refine ⟨o, Array.mem_toList_iff.mpr hbf, ?_⟩
     simp [hcr, htle]
-  · intro o hbf hcr htpos hdmg hind
+  · intro o hbf hcr htpos hdmgPos hdmg hind
     have hnotle : ¬(g.toughness o ≤ 0) := by omega
     refine ⟨{
       objectId := o.id
@@ -734,9 +742,14 @@ private theorem sbaCreatureVictimsSpec_filterMap (g : Game) :
     }, ?_, rfl, rfl, rfl⟩
     rw [← Array.mem_toList_iff, Array.toList_filterMap, List.mem_filterMap]
     refine ⟨o, Array.mem_toList_iff.mpr hbf, ?_⟩
-    simp [hcr, hnotle, hdmg, hind]
+    simp [hcr, hnotle, hdmgPos, hdmg, hind]
   · intro o hbf hcr htpos hnodmg hdt hind
     have hnotle : ¬(g.toughness o ≤ 0) := by omega
+    have hdmgF : (decide (o.status.damage > 0) && decide (o.status.damage ≥ g.lethalDamageStat o)) = false := by
+      by_cases h1 : o.status.damage > 0
+      · have h2 : ¬(o.status.damage ≥ g.lethalDamageStat o) := fun h2 => hnodmg ⟨h1, h2⟩
+        simp [h1, h2]
+      · simp [h1]
     refine ⟨{
       objectId := o.id
       reason := s!"{g.name o} dies from deathtouch"
@@ -745,7 +758,7 @@ private theorem sbaCreatureVictimsSpec_filterMap (g : Game) :
     }, ?_, rfl, rfl, rfl⟩
     rw [← Array.mem_toList_iff, Array.toList_filterMap, List.mem_filterMap]
     refine ⟨o, Array.mem_toList_iff.mpr hbf, ?_⟩
-    simp [hcr, hnotle, hnodmg, hdt, hind]
+    simp [hcr, hnotle, hdmgF, hdt, hind]
 
 private theorem ite_else_congr {α : Type} {c : Prop} [Decidable c] {a b1 b2 : α}
     (h : b1 = b2) : (if c then a else b1) = (if c then a else b2) := by
@@ -826,19 +839,19 @@ theorem lethalDamageThreshold_creature_nonPW (g : Game) (o : GameObject) (deatht
     (hcr : g.isCreature o = true) (hnpw : g.isPlaneswalker o = false)
     (hndt : g.deathtouchDealtSinceLastSba o.id = false) :
     g.lethalDamageThreshold o deathtouch =
-      let rem := (g.toughness o - o.status.damage).toNat
+      let rem := (g.lethalDamageStat o - o.status.damage).toNat
       if deathtouch then Nat.min rem 1 else rem := by
   unfold lethalDamageThreshold
   simp [hcr, hnpw, hndt]
 
-/-- CR 702.19b / 702.2c / 702.12b: For a blocking creature with remaining toughness
-`max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0 > 0` and no prior
+/-- CR 702.19b / 702.2c / 702.12b: For a blocking creature with remaining lethal stat
+`max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0 > 0` and no prior
 deathtouch combat damage assigned to it in `already`, `Game.lethalRemaining` returns `1` for a
-deathtouch attacker and the remaining toughness otherwise—independently of whether the blocker
+deathtouch attacker and the remaining lethal stat otherwise—independently of whether the blocker
 has indestructible (`g.hasIndestructible o` is unconstrained). -/
 theorem lethalRemaining_indestructible_independent (g : Game) (o : GameObject)
     (already : Array CreatureCombatAssignment) (fromDeathtouch : Bool)
-    (hpos : 0 < g.toughness o - o.status.damage - damageAssignedTo already o.id)
+    (hpos : 0 < g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id)
     (hnoDt :
       already.any (fun a =>
         a.toCreatures.any (fun p => p.1 == o.id && p.2 > 0) &&
@@ -847,13 +860,13 @@ theorem lethalRemaining_indestructible_independent (g : Game) (o : GameObject)
           | none => false) = false) :
     g.lethalRemaining o already fromDeathtouch =
       if fromDeathtouch then 1
-      else g.toughness o - o.status.damage - damageAssignedTo already o.id := by
+      else g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id := by
   unfold lethalRemaining
   dsimp only
-  have hmax : max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0 =
-      g.toughness o - o.status.damage - damageAssignedTo already o.id := by
+  have hmax : max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0 =
+      g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id := by
     omega
-  have hne : (g.toughness o - o.status.damage - damageAssignedTo already o.id == 0) = false :=
+  have hne : (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id == 0) = false :=
     beq_false_of_ne (by omega)
   rw [hmax, hne]
   simp only [Bool.false_or]

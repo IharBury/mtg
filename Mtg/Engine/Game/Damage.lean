@@ -461,8 +461,8 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                           affectedPlayer := curAffected
                           kind := .preventAllDamageToPermanent o.id
                         })
-              | .preventDamageToPlayer pf none combatOnly srcPred? allBut? dealBack putSrcCtr? _ _ millOpp =>
-                if checkPeerPrev && !playerPrevPushed && (!combatOnly || combat) then
+              | .preventDamageToPlayer pf none combatOnly srcPred? allBut? dealBack putSrcCtr? _ _ millOpp noncombatOnly =>
+                if checkPeerPrev && !playerPrevPushed && (!combatOnly || combat) && (!noncombatOnly || !combat) then
                   if let some pid := curPlayer? then
                     if EvalExpr.matchesPlayerFilter g bEnv pf pid &&
                         srcPred?.all (fun pred =>
@@ -496,7 +496,7 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                           source := some bObj.id
                           controller := g.controllerOf bObj
                           affectedPlayer := pid
-                          kind := .preventDamageToPlayerWith pid srcPred? dealBack (some ctrKind)
+                          kind := .preventDamageToPlayerWith pid srcPred? dealBack (some ctrKind) none false false noncombatOnly
                         })
                       | none, none =>
                         playerPrevPushed := true
@@ -505,7 +505,7 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                           source := some bObj.id
                           controller := g.controllerOf bObj
                           affectedPlayer := pid
-                          kind := .preventAllDamageToPlayer pid
+                          kind := .preventAllDamageToPlayer pid noncombatOnly
                         })
               | .preventCombatDamageToPlayerDrawHalf =>
                 -- CR 615.12 / 616.1 (Sokrates, Athenian Teacher ruling 9720): collect inside
@@ -692,9 +692,10 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
           | .protectionPreventDamage tid sid =>
             curPerm?.any (·.id == tid) &&
               effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
-          | .protectionFromEverythingPlayer pid
-          | .preventAllDamageToPlayer pid =>
+          | .protectionFromEverythingPlayer pid =>
             curPlayer? == some pid
+          | .preventAllDamageToPlayer pid noncombatOnly =>
+            curPlayer? == some pid && (!noncombatOnly || !combat)
           | .shieldCounterPreventDamage tid =>
             curPerm?.any (fun o => o.id == tid && (o.status.shield > 0 || alreadyRemovedShield)) &&
               !st.shieldRemoved && !curApplied.contains spec.id
@@ -721,8 +722,8 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
               !st.removeCounters.contains ctrKind &&
               !st.removeCounterCounts.any (·.1 == ctrKind) &&
               !curApplied.contains spec.id
-          | .preventDamageToPlayerWith pid srcPred? _ _ chosenSrcId? _ _ =>
-            curPlayer? == some pid &&
+          | .preventDamageToPlayerWith pid srcPred? _ _ chosenSrcId? _ _ noncombatOnly =>
+            curPlayer? == some pid && (!noncombatOnly || !combat) &&
               (match chosenSrcId? with
                | some cid =>
                  effSrc?.any fun s =>
@@ -781,7 +782,7 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             match spec.kind with
             | .preventNextDamageToPermanent _ _ | .preventNextDamageToPlayer _ _ =>
               { spec.id with effectId := some eid }
-            | .preventDamageToPlayerWith _ _ _ _ _ true _ =>
+            | .preventDamageToPlayerWith _ _ _ _ _ true _ _ =>
               { spec.id with effectId := some eid }
             | .preventDamageToPlayerReflexive _ _ _ true _ _ _ =>
               { spec.id with effectId := some eid }
@@ -951,7 +952,7 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
           preventedByPermanentAll := true
           removeCounters := rem'
           cause := curCause }
-    | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? _ nextTimeOnly controllerOnly =>
+    | .preventDamageToPlayerWith _ _ dealBack putSrcCtr? _ nextTimeOnly controllerOnly _ =>
       let prevAmt := if st.amount > 0 then st.amount.toNat else 0
       let srcCtrs' :=
         match putSrcCtr?, pspec.source with
@@ -1194,8 +1195,8 @@ def initUnpreventableDamageState (g : Game) (n : Int)
           if cond?.all (EvalExpr.evalCondition g bEnv) then
             for sp in spec.flatten do
               match sp with
-              | .preventDamageToPlayer pf none combatOnly srcPred? none _ ctrKind? _ _ millOpp =>
-                if (!combatOnly || combat) && EvalExpr.matchesPlayerFilter g bEnv pf pid &&
+              | .preventDamageToPlayer pf none combatOnly srcPred? none _ ctrKind? _ _ millOpp noncombatOnly =>
+                if (!combatOnly || combat) && (!noncombatOnly || !combat) && EvalExpr.matchesPlayerFilter g bEnv pf pid &&
                     srcPred?.all (fun pred =>
                       match srcView? with
                       | some sv => EvalExpr.evalObjectPred g bEnv sv pred
@@ -1503,7 +1504,7 @@ def computeDamageExcess (g : Game) (o : GameObject) (srcEvent : EventObject)
           let creatureLethal :=
             if g.deathtouchDealtSinceLastSbaBeforeBatch o.id bid then 0
             else
-              let rem := (g.toughness o - o.status.damage).toNat
+              let rem := (g.lethalDamageStat o - o.status.damage).toNat
               if hasDt then Nat.min rem 1 else rem
           amt - creatureLethal
         else 0
@@ -1516,7 +1517,11 @@ def computeDamageExcess (g : Game) (o : GameObject) (srcEvent : EventObject)
       let isC := firstEo?.map (fun eo => eo.types.contains .creature) |>.getD (g.isCreature o)
       let isPw := firstEo?.map (fun eo => eo.types.contains .planeswalker) |>.getD (g.isPlaneswalker o)
       let isBat := firstEo?.map (fun eo => eo.types.contains .battle) |>.getD (g.isBattle o)
-      let tough0 : Int := (firstEo?.bind (·.toughness)).getD (g.toughness o)
+      let tough0 : Int :=
+        if g.usesPowerForLethalDamage o then
+          (firstEo?.bind (·.power)).getD (g.power o)
+        else
+          (firstEo?.bind (·.toughness)).getD (g.toughness o)
       let dmg0 : Int :=
         if clearedInBatch then 0
         else
@@ -1545,13 +1550,28 @@ def computeDamageExcess (g : Game) (o : GameObject) (srcEvent : EventObject)
         let creatureLethal :=
           if g.deathtouchDealtSinceLastSba o.id then 0
           else
-            let rem := (g.toughness o - o.status.damage).toNat
+            let rem := (g.lethalDamageStat o - o.status.damage).toNat
             if hasDt then Nat.min rem 1 else rem
         amt - creatureLethal
       else 0
     let pwExcess := if isPw then amt - o.status.loyaltyCounters else 0
     let battleExcess := if isBat then amt - o.status.counterCount .defense else 0
     Nat.max creatureExcess (Nat.max pwExcess battleExcess)
+
+/-- Whether an active `StaticReplacementSpec.keepOneLoyaltyOnFatalDamage` replacement
+(e.g., *Deification*) protects planeswalker `cur` from losing its last loyalty counter
+to fatal damage. -/
+def keepOneLoyaltyOnFatalDamage (g : Game) (cur : GameObject) : Bool :=
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let srcEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    (g.staticAbilities src).any fun ab =>
+      ab.anyReplacement fun cond? sp =>
+        match sp with
+        | .keepOneLoyaltyOnFatalDamage scope =>
+          cond?.all (EvalExpr.evalCondition g srcEnv) &&
+            EvalExpr.evalObjectPred g srcEnv (.live cur) scope.pred
+        | _ => false
 
 /-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 702.80a / 702.90c): clear prior
 marked damage if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if
@@ -1591,7 +1611,9 @@ def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
       | some cur =>
         let g :=
           if cur.isOnBattlefield && g.isPlaneswalker cur then
-            let lose := min amt (cur.status.counterCount .loyalty)
+            let curLoyalty := cur.status.counterCount .loyalty
+            let keepOne : Bool := curLoyalty > 0 && amt ≥ curLoyalty && g.keepOneLoyaltyOnFatalDamage cur
+            let lose := if keepOne then curLoyalty - 1 else min amt curLoyalty
             if lose > 0 then
               g.recordRemoveCounters cur.id .loyalty lose (noActor := true) (cause := some dmgCause)
             else g
@@ -2972,7 +2994,7 @@ def lethalDamageThreshold (g : Game) (o : GameObject) (deathtouch : Bool := fals
     if g.isCreature o then
       if g.deathtouchDealtSinceLastSba o.id then 0
       else
-        let rem := (g.toughness o - o.status.damage).toNat
+        let rem := (g.lethalDamageStat o - o.status.damage).toNat
         if deathtouch then Nat.min rem 1 else rem
     else 0
   let loyalty := if g.isPlaneswalker o then o.status.loyaltyCounters else 0

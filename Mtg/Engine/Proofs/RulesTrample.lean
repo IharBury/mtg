@@ -295,22 +295,22 @@ theorem damageAssignedTo_append_trample (b₁ b₂ : Array CreatureCombatAssignm
 
 /-- CR 702.19b / 510.1e: Once marked damage on `o` plus combat damage assigned to `o` across
 `already` (from this creature and/or other creatures assigning in the same step) is at least
-`g.toughness o`, `Game.lethalRemaining o already fromDeathtouch = 0`. -/
+`g.lethalDamageStat o`, `Game.lethalRemaining o already fromDeathtouch = 0`. -/
 theorem lethalRemaining_zero_of_marked_plus_assigned (g : Game) (o : GameObject)
     (already : Array CreatureCombatAssignment) (fromDeathtouch : Bool := false)
-    (hcov : g.toughness o ≤ o.status.damage + damageAssignedTo already o.id) :
+    (hcov : g.lethalDamageStat o ≤ o.status.damage + damageAssignedTo already o.id) :
     g.lethalRemaining o already fromDeathtouch = 0 := by
   unfold lethalRemaining
-  have hmax : max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0 = 0 := by
+  have hmax : max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0 = 0 := by
     omega
   simp [hmax]
 
 /-- CR 702.19b / 510.1e: Shared lethal across two disjoint assignment slices `b₁` and `b₂` in
 the same combat damage step (`b₁ ++ b₂`) — once marked damage plus combined assigned damage
-across `b₁` and `b₂` is at least `g.toughness o`, `Game.lethalRemaining o (b₁ ++ b₂)` is `0`. -/
+across `b₁` and `b₂` is at least `g.lethalDamageStat o`, `Game.lethalRemaining o (b₁ ++ b₂)` is `0`. -/
 theorem lethalRemaining_zero_of_shared_batch (g : Game) (o : GameObject)
     (b₁ b₂ : Array CreatureCombatAssignment) (fromDeathtouch : Bool := false)
-    (hcov : g.toughness o ≤ o.status.damage + damageAssignedTo b₁ o.id + damageAssignedTo b₂ o.id) :
+    (hcov : g.lethalDamageStat o ≤ o.status.damage + damageAssignedTo b₁ o.id + damageAssignedTo b₂ o.id) :
     g.lethalRemaining o (b₁ ++ b₂) fromDeathtouch = 0 := by
   apply lethalRemaining_zero_of_marked_plus_assigned
   rw [damageAssignedTo_append_trample]
@@ -318,25 +318,25 @@ theorem lethalRemaining_zero_of_shared_batch (g : Game) (o : GameObject)
 
 /-- CR 702.19b / 510.1e / 702.2c: Exact characterization of `g.lethalRemaining o batch false ≤ 0`:
 a blocker `o` has lethal damage assigned in `batch` iff its marked damage plus total assigned
-damage in `batch` is at least `g.toughness o`, OR some assignment in `batch` from a live
+damage in `batch` is at least `g.lethalDamageStat o`, OR some assignment in `batch` from a live
 deathtouch source assigns positive combat damage to `o`. -/
 theorem lethalRemaining_le_zero_iff (g : Game) (o : GameObject)
     (batch : Array CreatureCombatAssignment) :
     g.lethalRemaining o batch false ≤ 0 ↔
-      g.toughness o ≤ o.status.damage + damageAssignedTo batch o.id ∨
+      g.lethalDamageStat o ≤ o.status.damage + damageAssignedTo batch o.id ∨
         ∃ a ∈ batch,
           (∃ p ∈ a.toCreatures, p.1 = o.id ∧ 0 < p.2) ∧
           ∃ src, g.findObject? a.source = some src ∧ g.hasDeathtouch src = true := by
   unfold lethalRemaining
   dsimp only
-  let rem : Int := max (g.toughness o - o.status.damage - damageAssignedTo batch o.id) 0
+  let rem : Int := max (g.lethalDamageStat o - o.status.damage - damageAssignedTo batch o.id) 0
   let adt : Bool := batch.any (fun a =>
     a.toCreatures.any (fun (tid, amt) => tid == o.id && decide (amt > 0)) &&
       match g.findObject? a.source with
       | some src => g.hasDeathtouch src
       | none => false)
   have hrem_zero : (rem == 0) = true ↔
-      g.toughness o ≤ o.status.damage + damageAssignedTo batch o.id := by
+      g.lethalDamageStat o ≤ o.status.damage + damageAssignedTo batch o.id := by
     rw [beq_iff_eq]
     dsimp only [rem]
     omega
@@ -394,7 +394,7 @@ and no live deathtouch source in `batch` assigns positive damage to `o`, then
 `0 < g.lethalRemaining o batch false`. -/
 theorem lethalRemaining_pos_of_insufficient_non_deathtouch (g : Game) (o : GameObject)
     (batch : Array CreatureCombatAssignment)
-    (hshort : o.status.damage + damageAssignedTo batch o.id < g.toughness o)
+    (hshort : o.status.damage + damageAssignedTo batch o.id < g.lethalDamageStat o)
     (hnoDt : ∀ a ∈ batch, ∀ p ∈ a.toCreatures, p.1 = o.id → 0 < p.2 →
       ∀ src, g.findObject? a.source = some src → g.hasDeathtouch src = false) :
     0 < g.lethalRemaining o batch false := by

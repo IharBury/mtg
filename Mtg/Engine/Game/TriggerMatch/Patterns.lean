@@ -1784,12 +1784,27 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
   | .loseLife who exactAmount? fromSpellOrAbilityOf? duringTheirTurnOnly firstTimeEachTurn =>
     let mut hits : Array TriggerMatchPayload := #[]
     let mut seenLostInBatch : Array PlayerId := #[]
+    let mut handledCombatLossFor : Array PlayerId := #[]
     let (preLo, preHi) := pre.turnEventRange post.turnNumber
     for eIdx in [0:batch.size] do
       let some e := batch[eIdx]? | continue
       match e.change with
-      | .rules (.life (.lost p amount fromDamage _)) =>
+      | .rules (.life (.lost p amount fromDamage fromCombat)) =>
         if amount > 0 then
+          -- CR 510.2 / CR 120.3a (*Ob Nixilis, Captive Kingpin* MAT ruling 51):
+          -- Combat damage dealt to a player by multiple attackers simultaneously in
+          -- one combat damage step causes one combined life-loss event for that player.
+          if fromDamage && fromCombat && handledCombatLossFor.contains p then
+            continue
+          if fromDamage && fromCombat then
+            handledCombatLossFor := handledCombatLossFor.push p
+          let effAmount : Nat :=
+            if fromDamage && fromCombat then
+              batch.foldl (fun acc ev =>
+                match ev.change with
+                | .rules (.life (.lost q amt true true)) => if q == p then acc + amt else acc
+                | _ => acc) 0
+            else amount
           let okTurn := !duringTheirTurnOnly || post.activePlayer == p
           let okFirst :=
             if !firstTimeEachTurn then true
@@ -1801,13 +1816,13 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                 | .rules (.life (.lost p' amt' _ _)) => p' == p && amt' > 0
                 | _ => false) preLo preHi
           seenLostInBatch := seenLostInBatch.push p
-          if exactAmount?.all (· == amount) && okTurn && okFirst &&
+          if exactAmount?.all (· == effAmount) && okTurn && okFirst &&
               post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) &&
               fromSpellOrAbilityOf?.all (fun pf =>
                 !fromDamage && eventCausedBySpellOrAbilityOf post src srcCtrl e pf matchCtx?) then
             hits := hits.push {
               eventIdx := eIdx, causeController := some p,
-              lastKnownPower := some (Int.ofNat amount), groupPlayer? := some p }
+              lastKnownPower := some (Int.ofNat effAmount), groupPlayer? := some p }
       | _ => pure ()
     return hits
   | _ => return #[]
@@ -1997,7 +2012,15 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
           let (kindOk, lkp) : Bool × Option Int :=
             match kind, actKind with
             | .any, _ => (true, none)
-            | .manaAbility, .mana .. => (true, none)
+            | .manaAbility, .mana .. =>
+              let produced : Nat := batch.foldl (fun acc ev =>
+                match ev.change with
+                | .rules (.player (.manaAdded mp units)) =>
+                  if mp == ctrl then
+                    acc + (units.filter (fun u => u.source == sourceSnap.id)).size
+                  else acc
+                | _ => acc) 0
+              (true, some (Int.ofNat produced))
             | .tappedForMana mType?, .mana _ _ _ tappedForCost =>
               let wasTapped := tappedForCost || batch.any fun ev =>
                 match ev.change with
@@ -2042,7 +2065,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 abTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
           if kindOk && hasXOk && tgtOk && post.evalTriggerPred src srcCtrl actSrc sourcePred (matchCtx? := matchCtx?) then
             let causeObj :=
-              if hasXInManaCost || kind == .exhaustNonMana || (kind == .nonMana && preferSpellCause) || targets?.isSome then
+              if hasXInManaCost || kind == .exhaustNonMana || preferSpellCause || targets?.isSome then
                 (post.findObject? abilityId).getD actSrc
               else actSrc
             hits := hits.push {

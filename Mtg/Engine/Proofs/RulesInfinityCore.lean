@@ -654,7 +654,7 @@ theorem extractContinuousL6_infinity_unharnessed_none (g : Game) (src : GameObje
       peerKwOf? peerHasKwExtra? peerLoyaltyActsOf? skipLoyaltyCopy = none := by
   unfold extractContinuousL6
   have his : StaticAbility.isScopeSelf StaticAbility.scopeSelf = true := rfl
-  simp only [his, Bool.true_or, ↓reduceIte]
+  simp only [his, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
   cases hsc : g.matchesStaticScopeL5 src srcCtrl target StaticAbility.scopeSelf
       none peerKwOf? peerHasKwExtra? with
   | false => rfl
@@ -713,7 +713,7 @@ theorem extractContinuousL6_infinity_harnessed_eq_unconditional (g : Game) (o : 
         mode trackKw peerKwOf? peerHasKwExtra? := by
   unfold extractContinuousL6
   have his : StaticAbility.isScopeSelf StaticAbility.scopeSelf = true := rfl
-  simp only [his, Bool.true_or, ↓reduceIte]
+  simp only [his, Bool.true_or, Bool.false_eq_true, ↓reduceIte]
   cases hsc : g.matchesStaticScopeL5 o oCtrl target StaticAbility.scopeSelf
       none peerKwOf? peerHasKwExtra? with
   | false => rfl
@@ -1820,10 +1820,11 @@ private theorem appendLayer6BoardPending_singleton_self (g : Game) (hasCopy : Bo
       Array (L6TsSource × Layer6UnifiedEntry))
     (pending0 : Array (L6TsSource × Layer6UnifiedEntry))
     (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
-    (skipLoyaltyCopy : Bool := false) :
+    (skipLoyaltyCopy : Bool := false)
+    (l4AppliedPeerStatics : Array (ObjectId × StaticAbility) := #[]) :
     appendLayer6BoardPending g hasCopy #[o] mode o trackKw scan srcRelPred
       hasStaticEff hasAnyStaticGrant peerKwOf peerHasKwExtra peerStaticsWithTs peerStaticsOf
-      pushDeltaObj pending0 peerLoyaltyActsOf? skipLoyaltyCopy = pending0 := by
+      pushDeltaObj pending0 peerLoyaltyActsOf? skipLoyaltyCopy l4AppliedPeerStatics = pending0 := by
   have hne : (o.id != o.id) = false := by simp [bne, objectId_beq_self_inf]
   unfold appendLayer6BoardPending
   simp only [hbfOn, hoAtt, hemb, hgy, hne, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
@@ -1918,7 +1919,7 @@ private theorem evalLayer6Prepare_singleton_infinity_unharnessed (g : Game) (mod
     Bool.false_eq_true, Bool.and_false, Bool.false_and, Bool.false_or, Bool.or_false,
     ↓reduceIte, array_foldl_singleton, hunharExt, ite_self, array_foldl_nil, hselfEmpty]
   refine ⟨?_, trivial, trivial, trivial⟩
-  rw [appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ #[] _ _]
+  rw [appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ #[] _ _ _]
   simp
 
 /-- CR 702.186b / CR 701.64b / CR 613.1f: End-to-end unharnessed battlefield characterization.
@@ -2181,7 +2182,7 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
       Option.isNone_none, Bool.true_or, hnoOff]
     rfl
   rw [hpush _ _ _ (by intro hm; subst hm; rfl), hselfPres,
-    appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ _ _ _]
+    appendLayer6BoardPending_singleton_self g false mode o _ _ hoAtt hemb hgyS hbfOn _ _ _ _ _ _ _ _ _ _ _ _]
   simp
 
 /-- CR 702.186a–b / CR 701.64b / CR 613.1f: End-to-end harnessed battlefield keyword grant.

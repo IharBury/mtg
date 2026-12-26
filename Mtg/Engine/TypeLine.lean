@@ -875,6 +875,9 @@ theorem mem_subtypeEntries_valid {e : SubtypeEntry} (he : e ∈ subtypeEntries) 
 @[inline] def isCreatureType (s : CardSubtype) : Bool :=
   s.kind == .creature
 
+@[inline] def isPlaneswalkerType (s : CardSubtype) : Bool :=
+  s.kind == .planeswalker
+
 @[inline] def isNoncreature (s : CardSubtype) : Bool :=
   s.kind != .creature
 

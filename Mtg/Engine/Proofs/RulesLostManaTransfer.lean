@@ -39,7 +39,7 @@ mana-pool isolation), **CR 903.4** (Commander color identity), and
      `ManaPool.addUnits_units_eq`,
      `ManaPool.addUnits_empty_left`,
      `ManaPool.mem_addUnits_units_iff`,
-     `ManaPool.get_addUnits`,
+     `ManaPool.get_addUnits_eq_add_pool`,
      `ManaPool.removeUnit_cons_head`,
      `ManaPool.removeUnits_self`,
      `ManaPool.removeUnits_self_isEmpty`,
@@ -412,7 +412,7 @@ private theorem list_countWhere_append (pred : ManaUnit → Bool) (xs ys : List 
   rw [List.foldl_append, hgen]
 
 /-- Per-type mana conservation across `ManaPool.addUnits` (CR 106.1b / 106.13). -/
-theorem ManaPool.get_addUnits (p : ManaPool) (units : Array ManaUnit) (t : ManaType) :
+theorem ManaPool.get_addUnits_eq_add_pool (p : ManaPool) (units : Array ManaUnit) (t : ManaType) :
     (p.addUnits units).get t = p.get t + ({ units := units } : ManaPool).get t := by
   change (p.addUnits units).units.foldl (fun acc u => if (u.mana == t) then acc + 1 else acc) 0 =
     p.units.foldl (fun acc u => if (u.mana == t) then acc + 1 else acc) 0 +

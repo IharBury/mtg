@@ -81,6 +81,8 @@ structure Status where
   chosenOdd : Option Bool := none
   /-- Creature type chosen as this permanent entered (Unexpected Party) or secretly chosen (A Killer Among Us). -/
   chosenCreatureType : Option CardSubtype := none
+  /-- Planeswalker type chosen as this permanent entered (Deification, CR 205.3j / 614.12). -/
+  chosenPlaneswalkerType : Option CardSubtype := none
   /-- Player who secretly chose `chosenCreatureType` (A Killer Among Us, CR 701 / MKM). -/
   secretChooser : Option PlayerId := none
   /-- Color chosen as this permanent entered (Room of Refuge). -/
@@ -164,6 +166,8 @@ structure Status where
   plottedTurn : Option Nat := none
   /-- Player chosen as this permanent entered or transformed (CR 614.12 / 701.27, e.g. Shinryu). -/
   chosenPlayer : Option PlayerId := none
+  /-- Second player chosen as this permanent entered (CR 614.12, e.g. Sower of Discord). -/
+  secondChosenPlayer : Option PlayerId := none
   /-- True when this token was created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
   isEmbalmed : Bool := false
   /-- CR 702.95 Soulbond: permanent currently paired with this creature (non-copiable; cleared on leaving). -/

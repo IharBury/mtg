@@ -18,7 +18,7 @@ open Mtg.Engine.OracleNorm
     (hsteps : 0 < steps.size)
     (v? : Option VarId) (prev : Instruction) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
-  let rest0 := (sl.dropPrefixLow? "it enters with ").getD ""
+  let rest0 := ((sl.dropPrefixLow? "it enters with ").orElse fun _ => sl.dropPrefixLow? "each of them enters with ") |>.getD ""
   let (bodyStr, xVal?) : String × Option ValueExpr :=
     match splitLastUnquotedCI? rest0 ", where x is " with
     | some (a, b) => (a, parseValueExpr b)
@@ -53,6 +53,11 @@ open Mtg.Engine.OracleNorm
   if allOk && !condCtrs.isEmpty then
     let patched? : Option Instruction :=
       match prev with
+      | .moveZone obj .exile .exile mods =>
+        match mods.delayedReturn? with
+        | some (.atNextEndStep tap u tif ec ic ecIf) =>
+          some (.moveZone obj .exile .exile { mods with delayedReturn? := some (.atNextEndStep tap u tif ec ic (ecIf ++ condCtrs)) })
+        | _ => some (.moveZone obj .exile .exile { mods with enterCountersIf := mods.enterCountersIf ++ condCtrs })
       | .moveZone obj dest rsn mods =>
         some (.moveZone obj dest rsn { mods with enterCountersIf := mods.enterCountersIf ++ condCtrs })
       | .optional w c (.moveZone obj dest rsn mods) noI mt =>
@@ -351,6 +356,7 @@ open Mtg.Engine.OracleNorm
       ((sl.dropPrefixLow? "then ").orElse (fun _ => sl.dropPrefixLow? "if you do, ") |>.map lower |>.getD sLow, false)
   if (sLowNoThen.startsWith "return it to the battlefield" || sLowNoThen.startsWith "return it onto the battlefield" ||
       sLowNoThen.startsWith "return them to the battlefield" || sLowNoThen.startsWith "return them onto the battlefield" ||
+      sLowNoThen.startsWith "return each of them to the battlefield" || sLowNoThen.startsWith "return each of them onto the battlefield" ||
       sLowNoThen.startsWith "return that card to the battlefield" || sLowNoThen.startsWith "return that card onto the battlefield" ||
       sLowNoThen.startsWith "return those cards to the battlefield" || sLowNoThen.startsWith "return those cards onto the battlefield" ||
       sLowNoThen.startsWith "return the exiled cards to the battlefield" || sLowNoThen.startsWith "return the exiled cards onto the battlefield" ||
@@ -416,6 +422,9 @@ open Mtg.Engine.OracleNorm
           let dr : DelayedReturnSpec := .atOwnersNextDeclareAttackers tap atk nextUnblockable
           let consumed : Nat := match nextUnblockable with | true => 2 | false => 1
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + consumed }
+        else if sLowNoThen.contains "at the beginning of your next upkeep" then
+          let dr : DelayedReturnSpec := .atNextUpkeep (.player .you) tap retOwner
+          return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
         else if !sLowNoThen.contains "with " then
           let dr : DelayedReturnSpec := .immediately tap retOwner atk
           return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with delayedReturn? := some dr, enterTransformed := mods.enterTransformed || xform }) (by omega), idx := idx + 1 }
@@ -479,13 +488,29 @@ open Mtg.Engine.OracleNorm
     | .inZones { zones := #[.hand], owner := .ofPlayer handOwner } _, some (.ownerOf _) =>
       { gpp with beneficiary? := if handOwner == .you then none else some handOwner }
     | _, _ => gpp
+  let peelOptionalFreeNext (gpp : GrantPlayPermSpec) : GrantPlayPermSpec × Nat :=
+    match sents[idx + 1]? with
+    | some sNext =>
+      let sn := cleanClause sNext
+      if let some rest := dropPrefixCI? sn "you may cast " then
+        if let some predStr := dropSuffixCI? rest " spells this way without paying their mana costs" then
+          match parseNounPhrase (predStr ++ " card") with
+          | some np =>
+            let p := match np.filter.pred with
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+            ({ gpp with optionalFreeCastFilter? := some p }, 2)
+          | none => (gpp, 1)
+        else (gpp, 1)
+      else (gpp, 1)
+    | none => (gpp, 1)
   match prev, v? with
   | .moveZone obj .exile .exile mods, some prevV =>
     if mods.grantPlayPerm?.isNone then
       if let some (playObj, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
         if playObj == .stepObjects prevV || playObj == obj then
-          let gpp := normHandOwner obj gpp0
-          return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega), idx := idx + 1 }
+          let (gpp, cons) := peelOptionalFreeNext (normHandOwner obj gpp0)
+          return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp }) (by omega), idx := idx + cons }
   | .seq arr, some prevV =>
     if hLast : 0 < arr.size then
       match arr[arr.size - 1] with
@@ -515,7 +540,16 @@ open Mtg.Engine.OracleNorm
   | .forEach it fv (.moveZone obj .exile .exile mods), _ =>
     if mods.grantPlayPerm?.isNone then
       if let some (_, gpp0, ctx1) := parseGrantPlayPermClause? ctx sent then
-        let gpp := normHandOwner obj gpp0
+        let gpp1 := normHandOwner obj gpp0
+        let sentLow := lower sent
+        let gpp :=
+          match it, gpp1.beneficiary? with
+          | .eachPlayer pf false, some (.matching rel _) =>
+            if rel == pf.relation &&
+                (sentLow.contains "they exiled" || sentLow.contains "card they exiled" || sentLow.contains "cards they exiled") then
+              { gpp1 with beneficiary? := some (.stepPlayers fv) }
+            else gpp1
+          | _, _ => gpp1
         return some { ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .forEach it fv (.moveZone obj .exile .exile { mods with grantPlayPerm? := some gpp })) (by omega), idx := idx + 1 }
   | .ifCond c (.moveZone obj .exile .exile mods) .noop, _ =>
     if mods.grantPlayPerm?.isNone then
@@ -558,10 +592,12 @@ open Mtg.Engine.OracleNorm
         if let some (playObj, gpp, ctx1) := parseGrantPlayPermClause? ctx s1 then
           return some { ctx := ctx1, steps := steps.push (none, .stack (.mayCastOrPlay playObj { gpp with copyAndCast := true })), idx := idx + 2 }
 
-  -- 2l0b. `"You may cast/play <obj>. If you don't, <consequence>."`
+  -- 2l0b. `"You may cast/play <obj>. If you don't [cast/play it], <consequence>."`
   if let some nextS := sents[idx + 1]? then
     let negBody? :=
       (dropPrefixCI? nextS "if you don't, ").orElse fun _ =>
+      (dropPrefixCI? nextS "if you don't cast it, ").orElse fun _ =>
+      (dropPrefixCI? nextS "if you don't play it, ").orElse fun _ =>
         dropPrefixCI? nextS "if not (you do), "
     if let some consStr := negBody? then
       if let some (playObj, gpp, ctx1) := parseGrantPlayPermClause? ctx sent then
@@ -589,9 +625,11 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))) lae cnt)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"It's still a land."` / `"They're still lands."` / `"It's still a Cave land."`
+  -- `"It's still a land."` / `"They're still lands."` / `"It's still an enchantment."`
   if sLow == "it's still a land" || sLow == "they're still lands" || sLow == "they are still lands" ||
-      sLow == "it's still a cave land" then
+      sLow == "it's still a cave land" || sLow == "it's still an enchantment" ||
+      sLow == "they're still enchantments" || sLow == "it's still an artifact" ||
+      sLow == "they're still artifacts" then
     let steps' := match prev with
       | .installEffect (.applyContinuous dur o mod) =>
         steps.set (steps.size - 1) (v?, .installEffect (.applyContinuous dur o (keepTypesOnAnim mod))) (by omega)
@@ -618,14 +656,27 @@ open Mtg.Engine.OracleNorm
       sLow == "the harmonize cost is equal to its mana cost" then
     return some { st with idx := idx + 1 }
 
-  -- `"It/They can't be regenerated."` / `"A creature destroyed this way can't be regenerated."` (`Damn`)
+  -- `"It/They can't be regenerated."` / `"A creature destroyed this way can't be regenerated."` (`Damn`, `Kirtar's Wrath`)
   if sLow == "it can't be regenerated" || sLow == "they can't be regenerated" ||
       sLow == "a creature destroyed this way can't be regenerated" ||
       sLow == "creatures destroyed this way can't be regenerated" then
+    let patchDestroy : Instruction → Option Instruction
+      | .moveZone obj .graveyard .destroy mods =>
+        some (.moveZone obj .graveyard .destroy { mods with cantBeRegenerated := true })
+      | .seq xs =>
+        if xs.any (fun | .moveZone _ .graveyard .destroy _ => true | _ => false) then
+          some (.seq (xs.map fun
+            | .moveZone obj .graveyard .destroy mods => .moveZone obj .graveyard .destroy { mods with cantBeRegenerated := true }
+            | other => other))
+        else none
+      | _ => none
     match prev with
-    | .moveZone obj .graveyard .destroy mods =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .moveZone obj .graveyard .destroy { mods with cantBeRegenerated := true }) (by omega), idx := idx + 1 }
-    | _ => pure ()
+    | .ifCond cond th el =>
+      if let some th' := patchDestroy th then
+        return some { st with steps := steps.set (steps.size - 1) (v?, .ifCond cond th' el) (by omega), idx := idx + 1 }
+    | other =>
+      if let some p' := patchDestroy other then
+        return some { st with steps := steps.set (steps.size - 1) (v?, p') (by omega), idx := idx + 1 }
 
   -- `"At the beginning of that combat, untap all creatures that attacked this turn."`
   if sLow == "at the beginning of that combat, untap all creatures that attacked this turn" then
@@ -685,8 +736,8 @@ open Mtg.Engine.OracleNorm
       if let some pI := patched? then
         return some { st with steps := steps.set (steps.size - 1) (v?, pI) (by omega), idx := idx + 1 }
 
-  -- `"It enters with X additional <c1> on it if it's <p1>..."`
-  if sl.startsWithLow "it enters with " && sLow.contains " on it if it's " then
+  -- `"It enters with X additional <c1> on it if it's <p1>..."` / `"Each of them enters with ... on it if it's ..."`
+  if (sl.startsWithLow "it enters with " || sl.startsWithLow "each of them enters with ") && sLow.contains " on it if it's " then
     if let some st' := tryFoldEnterCountersIf? steps hsteps v? prev sl st then
       return some st'
 
@@ -1301,6 +1352,10 @@ open Mtg.Engine.OracleNorm
       for it in items do
         let itTrim := it.trimAscii.copy
         if itTrim.startsWith "\"" then
+          match parseGrantedAbility? qp itTrim tokNm with
+          | some ga => abs := abs.push ga
+          | none => allOk := false; break
+        else if (lower itTrim).startsWith "equip " then
           match parseGrantedAbility? qp itTrim tokNm with
           | some ga => abs := abs.push ga
           | none => allOk := false; break

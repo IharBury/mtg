@@ -59,7 +59,7 @@ def foldManaPoolPalette {α : Type} (f : AstFold α) (acc : α) : ManaPoolPalett
 
 def foldManaSpec {α : Type} (f : AstFold α) (acc : α) : ManaSpec → α
   | .sequence items => f.foldArray (fun a (_, v) => f.expr.foldValueExpr a v) acc items
-  | .oneOf pal amt | .combination pal amt =>
+  | .oneOf pal amt | .combination pal amt | .distinctColors pal amt =>
     let acc := f.foldManaPoolPalette acc pal
     if f.sc acc then acc else f.expr.foldValueExpr acc amt
   | .colorAmong pal _ => f.foldManaPoolPalette acc pal
@@ -439,7 +439,7 @@ def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerR
   | .activateAsThoughHaste w sc =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectFilter acc sc
-  | .extraAbilityActivation tag sc _ =>
+  | .extraAbilityActivation tag sc _ _ =>
     let acc := f.foldActivationMechanicTag acc tag
     if f.sc acc then acc else f.expr.foldObjectFilter acc sc
   | .forbidAbilityActivation w tag =>
@@ -475,7 +475,7 @@ def foldStaticPlayRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayRule 
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectPred acc p
   | .spellCantBeCountered p? _ | .spellCantBeCopied p? => f.foldOption f.expr.foldObjectPred acc p?
-  | .grantKeywordToSpells w p kw _ _ _ manaSpent? _ _ _ _ =>
+  | .grantKeywordToSpells w p kw _ _ _ manaSpent? _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc p
     let acc := if f.sc acc then acc else f.foldKeywordAbility acc kw
@@ -509,12 +509,15 @@ def foldStaticCombatRule {α : Type} (f : AstFold α) (acc : α) : StaticCombatR
   | .cantAttackOwner s
   | .cantBeBlocked s | .minBlockers s _ | .maxBlockers s _ | .mustBeBlockedIfAble s | .mustBlockIfAble s | .mustAttackOrBlockIfAble s | .mustBeBlockedByAll s
   | .assignNegativePowerAsPositive s | .canBlockAnyNumber s | .assignsNoCombatDamage s
-  | .cantBeBlockedUnlessAttackingOwner s => f.foldStaticSubject acc s
-  | .attacksEachCombatIfAble s tgt? unless? otherThan? =>
+  | .cantBeBlockedUnlessAttackingOwner s | .canBlockAdditional s _ | .cantBeBlockedUnlessAllBlock s => f.foldStaticSubject acc s
+  | .youChooseBlockers => acc
+  | .attackNearestOpponent v => f.expr.onVar v acc
+  | .attacksEachCombatIfAble s tgt? unless? otherThan? tgtObj? =>
     let acc := f.foldStaticSubject acc s
     let acc := f.foldOption f.expr.foldPlayerExpr acc tgt?
     let acc := f.foldOption f.expr.foldCondition acc unless?
-    f.foldOption f.expr.foldPlayerExpr acc otherThan?
+    let acc := f.foldOption f.expr.foldPlayerExpr acc otherThan?
+    f.foldOption f.expr.foldObjectExpr acc tgtObj?
   | .maxAttackersAtPlayer df _ | .maxBlockersPerPlayer df _ => f.expr.foldPlayerFilter acc df
   | .maxAttackersEachCombat _ | .maxBlockersEachCombat _ => acc
   | .cantAttackUnless s c =>
@@ -596,7 +599,7 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
   | .maxUntapsDuringUntapStep w _ => f.expr.foldPlayerFilter acc w
   | .cantBeTurnedFaceUp s | .cantBecomeSuspected s | .countersRemainAcrossZones s _ => f.foldStaticSubject acc s
   | .maxCounters s _ _ => f.foldStaticSubject acc s
-  | .ignoreHexproofAndWard sc | .cantBecomeTappedExceptAttacking sc => f.expr.foldObjectFilter acc sc
+  | .ignoreHexproofAndWard sc | .cantBecomeTappedExceptAttacking sc | .lethalDamageByPower sc => f.expr.foldObjectFilter acc sc
 
 def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec → α
   | .thisSpell | .thisDisguise => acc
@@ -658,16 +661,20 @@ def foldGrantPlayPermSpec {α : Type} (f : AstFold α) (acc : α) (g : GrantPlay
   let acc := f.foldOption f.expr.foldObjectPred acc g.filter?
   let acc := f.foldOption f.expr.foldPlayerExpr acc g.beneficiary?
   let acc := f.foldOption f.foldCostSpec acc g.altCost?
-  f.foldOption f.expr.foldObjectExpr acc g.lesserMvThanObj?
+  let acc := f.foldOption f.expr.foldObjectExpr acc g.lesserMvThanObj?
+  f.foldOption f.expr.foldObjectPred acc g.optionalFreeCastFilter?
 
 def foldDelayedReturnSpec {α : Type} (f : AstFold α) (acc : α) : DelayedReturnSpec → α
   | .immediately _ u _ | .returnThenExileAtEndStep _ u =>
     f.foldDestOwnerSpec acc u
-  | .atNextEndStep _ u tappedIf? enterCounters ifCtrl? =>
+  | .atNextEndStep _ u tappedIf? enterCounters ifCtrl? enterCountersIf =>
     let acc := f.foldDestOwnerSpec acc u
     let acc := f.foldOption f.expr.foldObjectPred acc tappedIf?
     let acc := f.foldArray (fun a (_, v) => f.expr.foldValueExpr a v) acc enterCounters
-    f.foldOption (fun a (_, v) => f.expr.foldValueExpr a v) acc ifCtrl?
+    let acc := f.foldOption (fun a (_, v) => f.expr.foldValueExpr a v) acc ifCtrl?
+    f.foldArray (fun a (p, _, v) =>
+      let a := f.expr.foldObjectPred a p
+      if f.sc a then a else f.expr.foldValueExpr a v) acc enterCountersIf
   | .atNextEndStepUnlessPays cs _ u =>
     let acc := f.foldCostSpec acc cs
     if f.sc acc then acc else f.foldDestOwnerSpec acc u
@@ -675,6 +682,9 @@ def foldDelayedReturnSpec {α : Type} (f : AstFold α) (acc : α) : DelayedRetur
     let acc := f.expr.foldObjectPred acc p
     if f.sc acc then acc else f.foldDestOwnerSpec acc u
   | .atOwnersNextDeclareAttackers .. => acc
+  | .atNextUpkeep whose _ u =>
+    let acc := f.foldTurnOwnerSpec acc whose
+    if f.sc acc then acc else f.foldDestOwnerSpec acc u
   | .toZoneAtStep _ dest => f.foldDestZoneSpec acc dest
 
 def foldExprCountRange {α : Type} (f : AstFold α) (acc : α) : ExprCountRange → α
@@ -706,6 +716,7 @@ def foldMoveMods {α : Type} (f : AstFold α) (acc : α) (m : MoveMods) : α :=
   let acc := f.foldOption f.expr.foldObjectPred acc m.enterTappedAndAttackingIf?
   let acc := f.foldOption f.foldTargetSlot acc m.enterAsEnchant?
   let acc := f.foldOption f.expr.foldObjectExpr acc m.blocking?
+  let acc := f.foldOption f.expr.foldObjectExpr acc m.exileUntilLeaves?
   f.foldOption f.expr.foldObjectExpr acc m.hauntTarget?
 
 def foldDelayedTokenAction {α : Type} (f : AstFold α) (acc : α) : DelayedTokenAction → α
@@ -938,10 +949,10 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
     let acc := f.foldArray f.foldKeywordAbility acc ks
     f.foldOption f.expr.foldObjectExpr acc r?
   | .opponentAtRandom p | .playerAtRandom p => f.expr.foldPlayerPred acc p
-  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .creatureCardName _ | .opponent | .player | .numberRange _ _ | .nonbasicLandType | .cardType _ => acc
+  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .creatureCardName _ | .opponent | .player | .numberRange _ _ | .nonbasicLandType | .cardType _ | .twoPlayers | .landOrNonland | .planeswalkerType | .leftOrRight => acc
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
-  | .drawCards w a _ | .scry w a | .surveil w a | .fateseal w a | .timeTravel w a
+  | .drawCards w a _ _ | .scry w a | .surveil w a | .fateseal w a | .timeTravel w a
   | .learn w a | .amass w _ a | .discover w a
   | .giveCounters w _ a | .rollDie w _ a | .flipCoin w a _ | .blight w a | .bolster w a =>
     let acc := f.expr.foldPlayerExpr acc w
@@ -1048,7 +1059,10 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .eachDiscardThenDrawIfNot who pred =>
     let acc := f.expr.foldPlayerExpr acc who
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
-  | .willOfTheCouncilExile pred _ _ _ => f.expr.foldObjectPred acc pred
+  | .willOfTheCouncilExile pred _ _ _ zones dest? =>
+    let acc := f.expr.foldObjectPred acc pred
+    let acc := if f.sc acc then acc else f.expr.foldZoneSetSpec acc zones
+    f.foldOption f.foldDestZoneSpec acc dest?
   | .resolveRadiation => acc
   | .secretNumberMatch opp _ _ => f.expr.foldPlayerExpr acc opp
   | .drawThenDiscardCompareMv other => f.expr.foldPlayerExpr acc other
@@ -1077,7 +1091,9 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .chooseNamedAnchor who _ _ => f.expr.foldPlayerExpr acc who
   | .mayCastWithSuspendCostFromHand | .seventhDoctorGuess | .toymakersTrapGuess
   | .eachPlayerMayDrawNoAttackNextTurn | .secretVoteCount _ _ | .chaosEnsues
-  | .eachPlayerCopiesLeftCreature _ | .humanTimeLordMetaCrisis => acc
+  | .eachPlayerCopiesLeftCreature _ | .humanTimeLordMetaCrisis
+  | .eachPlayerChoosesCreatureType | .joinForcesPayMana => acc
+  | .eachExileUntilNonlandAndCast who => f.expr.foldPlayerExpr acc who
 
 def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? _ c =>
@@ -1169,7 +1185,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .multiplyTokens w _ _ tp? =>
     let acc := f.expr.foldPlayerFilter acc w
     f.foldOption f.expr.foldObjectPred acc tp?
-  | .extraDraw w _ _ _ _ | .unspentManaBecomesColorless w _
+  | .extraDraw w _ _ _ _ | .replaceMultiDraw w _ | .unspentManaBecomesColorless w _
   | .modifyLifeGain w _ _ | .modifyLifeLoss w _ _ | .replaceDrawWithRevealUntil w _
   | .modifyMill w _ _ | .discardToLibraryTop w _ _
   | .winOnEmptyLibraryDraw w | .skipEmptyLibraryDraw w | .exileFoundWhileSearching w _ _ | .skipExtraTurn w
@@ -1205,7 +1221,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .replaceDamageWithCounters subj _ => f.foldStaticSubject acc subj
   | .replaceTokensWithChosenCreatureCopy w _ _ _ | .extraSurveil w _ _ =>
     f.expr.foldPlayerFilter acc w
-  | .preventDamageToPlayer w amt? _ srcPred? _ _ _ _ _ _ =>
+  | .preventDamageToPlayer w amt? _ srcPred? _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc w
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
     f.foldOption f.expr.foldObjectPred acc srcPred?
@@ -1229,7 +1245,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .asAttachedChooseCraftCard pred => f.expr.foldObjectPred acc pred
   | .untapStepRemoveCounterInstead subj _ => f.foldStaticSubject acc subj
   | .extraVillainousChoice w _ | .planeswalkLookTopTwo w => f.expr.foldPlayerFilter acc w
-  | .shuffleInsteadOfEnteringFromExile sc => f.expr.foldObjectFilter acc sc
+  | .shuffleInsteadOfEnteringFromExile sc | .keepOneLoyaltyOnFatalDamage sc => f.expr.foldObjectFilter acc sc
   | .preventCombatDamageToCreatureShuffle subj => f.foldStaticSubject acc subj
   | .asAttachedChoose _ | .planeswalkBecomesChaos => acc
   | _ => acc

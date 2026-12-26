@@ -251,9 +251,12 @@ def objectLine (g : Game) (o : GameObject) (group : Option (Option PlayerId) := 
   let atk :=
     if o.status.attacking then
       let dest :=
-        match o.status.attackingPlaneswalker?.bind g.findObject? with
-        | some pw => objectRef g pw.id
-        | none => g.playerName (g.defendingPlayerOf o)
+        match o.status.attackingTarget with
+        | some (.planeswalker id) | some (.battle id) =>
+          match g.findObject? id with
+          | some tgt => objectRef g tgt.id
+          | none => g.playerName (g.defendingPlayerOf o)
+        | _ => g.playerName (g.defendingPlayerOf o)
       if o.status.blocked then s!" *attacking {dest}, blocked*" else s!" *attacking {dest}*"
     else ""
   let blk :=
@@ -629,8 +632,14 @@ def combatDamageTargetRefs (g : Game) (source : GameObject) (forAttackers : Bool
     (g.legalCombatDamageRecipients source forAttackers).toList.map (fun o =>
       objectRef g o.id)
   if g.canAssignCombatDamageToDefendingPlayer source forAttackers then
-    let dest := g.defendingPlayerOf source
-    creatures ++ [g.playerName dest]
+    let destRef :=
+      match source.status.attackingTarget with
+      | some (.planeswalker id) | some (.battle id) =>
+        match g.findObject? id with
+        | some tgt => objectRef g tgt.id
+        | none => g.playerName (g.defendingPlayerOf source)
+      | _ => g.playerName (g.defendingPlayerOf source)
+    creatures ++ [destRef]
   else creatures
 
 /-- One assigning creature: how much damage it must assign and to whom. -/
@@ -827,6 +836,7 @@ private def describeReplacementChoice (g : Game) (choices : Array ReplacementId)
   | .asEntersChooseTwoColors c1 c2 => s!"{c1.englishName.toLower} and {c2.englishName.toLower}"
   | .asEntersBuddyList sub => sub.englishName
   | .asEntersChooseCreatureType sub => sub.englishName
+  | .asEntersChoosePlaneswalkerType sub => sub.englishName
   | .asEntersChooseCardType ct => ct.oracleWord
   | .asEntersChooseBasicLandType sub => sub.englishName
   | .asEntersChooseAnchor anch => anch
@@ -985,6 +995,12 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
           "  name <type>"
       else if choices.any (fun c => match c.kind with | .asEntersChooseCreatureType _ => true | _ => false) then
         some <| s!"{who} chooses a creature type as {subject} enters:\n{replacementModeLines g choices}"
+      else if choices.any (fun c => c.kind == .asEntersChoosePlaneswalkerTypePrompt) then
+        some <|
+          s!"{who} chooses a planeswalker type as {subject} enters:\n" ++
+          "  name <type>"
+      else if choices.any (fun c => match c.kind with | .asEntersChoosePlaneswalkerType _ => true | _ => false) then
+        some <| s!"{who} chooses a planeswalker type as {subject} enters:\n{replacementModeLines g choices}"
       else if choices.any (fun c => c.kind == .asEntersChooseCardNamePrompt) then
         some <|
           s!"{who} names a nonland card as {subject} enters:\n" ++
@@ -1242,7 +1258,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"choose equip cost: 0 {freeCost} (alternative cost), 1 {printedStr} (printed cost)"
   | .cardType opts prompt =>
     s!"{prompt}: {String.intercalate ", " (renderIndexed opts CardType.oracleWord)}"
-  | .parity prompt => prompt
+  | .parity prompt | .landOrNonland prompt | .leftOrRight prompt => prompt
   | .keyword _ options _ =>
     let names : List String := renderIndexed options (ToOracle.toOracle {})
     "choose a keyword: " ++ String.intercalate ", " names
@@ -1681,6 +1697,14 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .asEntersChooseCreatureType sub => some s!"mode {i.val + 1} {sub.englishName}"
       | _ => none
     s!" [choose a creature type as it enters: {String.intercalate ", " opts} ({who})]"
+  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChoosePlaneswalkerTypePrompt) then
+    s!" [choose a planeswalker type as it enters: name <type> ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChoosePlaneswalkerType _ => true | _ => false) then
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match choices[i.val].kind with
+      | .asEntersChoosePlaneswalkerType sub => some s!"mode {i.val + 1} {sub.englishName}"
+      | _ => none
+    s!" [choose a planeswalker type as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then
     s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .unleashDecline _ => true | _ => false) then
@@ -1876,7 +1900,7 @@ private def kickerCostLabel? (cost : CostSpec) (xCantBeZero : Bool := false) :
       | .prowl => "prowl (CR 702.76)"
       | .emerge => "emerge (CR 702.119)"
       | .disturb => "disturb (CR 702.146)"
-    s!" [announce {label}, {g.playerName p}]"
+    s!" [announce {label} (alt or decline, {g.playerName p})]"
   | .chooseKicker p =>
     let (_, _, idx, total) := proposedKickerInfo g
     if total > 1 && idx < total then
@@ -1888,11 +1912,11 @@ private def kickerCostLabel? (cost : CostSpec) (xCantBeZero : Bool := false) :
     | .multikicker =>
       s!" [announce multikicker (kick <n> or decline, CR 702.33c, {g.playerName p})]"
     | .squad =>
-      s!" [announce squad (CR 702.157) times ({g.playerName p})]"
+      s!" [announce squad (squad <n> or decline, CR 702.157, {g.playerName p})]"
     | .replicate =>
-      s!" [announce replicate (CR 702.56) times ({g.playerName p})]"
+      s!" [announce replicate (replicate <n> or decline, CR 702.56, {g.playerName p})]"
     | _ =>
-      s!" [announce additional cost times ({g.playerName p})]"
+      s!" [announce additional cost (repeat <n> or decline, {g.playerName p})]"
   | .chooseGift p =>
     let opps := g.livingOpponents p
     let cmdHint :=
@@ -1902,7 +1926,7 @@ private def kickerCostLabel? (cost : CostSpec) (xCantBeZero : Bool := false) :
         s!"{giftOpts}, or decline"
     s!" [announce gift ({cmdHint}, CR 702.174, {g.playerName p})]"
   | .chooseTeamwork p =>
-    s!" [announce teamwork (CR 702.194, {g.playerName p})]"
+    s!" [announce teamwork (teamwork or decline, CR 702.194, {g.playerName p})]"
   | .chooseProliferate p n =>
     s!" [proliferate ({n} more, CR 701.34, {g.playerName p})]"
   | .chooseTimeTravel p n =>
@@ -2296,6 +2320,212 @@ gift (`gift <name>`) and `decline` / `gift none`. -/
     some <| String.intercalate "\n" (title :: lines)
   | _ => none
 
+private def formatPromptEntries (title : String) (entries : List (String × String)) : String :=
+  let width := entries.foldl (fun w (cmd, _) => Nat.max w cmd.length) 0
+  let lines := entries.map fun (cmd, desc) =>
+    let pad := String.ofList (List.replicate (width - cmd.length + 2) ' ')
+    s!"  {cmd}{pad}{desc}"
+  String.intercalate "\n" (title :: lines)
+
+/-- Snapshot and prompt section for a pending mandatory additional-cost choice
+(CR 601.2b), listing every branch of the spell's additional-cost choice
+(`sacrifice`, `discard`, `forage`, `behold`, `blight`, `pay-life`, `pay-extra`,
+or `mode <n>`), and omitting `pay-extra` when no branch is a mana payment. -/
+@[noinline] def additionalCostChoiceBlock (g : Game) : Option String :=
+  match g.pending with
+  | .chooseAdditionalCost p =>
+    let who := g.playerName p
+    let spell? := g.proposedSpell.bind fun prop => g.findObject? prop.spellId
+    let spellName? := spell?.map g.name
+    let branches :=
+      match spell? with
+      | some spell => (g.additionalChoiceCostFor? spell (g.baseCard spell)).getD #[]
+      | none => #[]
+    let env : EvalEnv := { controller := p, sourceId := spell?.map (·.id) }
+    let branchEntry (i : Nat) (cs : CostSpec) : String × String :=
+      if Game.isManaAdditionalBranch cs then
+        let desc :=
+          match cs.soleGenericMana? with
+          | some n => s!"pay \{{n}} as an additional cost"
+          | none => s!"pay {cs.mana} as an additional cost"
+        ("pay-extra", desc)
+      else if cs.items.contains .forage then
+        ("forage", "forage (exile three cards from your graveyard or sacrifice a Food)")
+      else if let some (q, cnt) := cs.items.findSome? (fun
+          | .behold quality cnt _ => some (quality, cnt) | _ => none) then
+        let what := if cnt == 1 then s!"a {q}" else s!"{cnt} {q}s"
+        ("behold", s!"behold {what}")
+      else if let some amtExpr := cs.items.findSome? (fun
+          | .blight amtExpr => some amtExpr | _ => none) then
+        let n := (EvalExpr.evalValue g env amtExpr).toNat
+        ("blight", s!"blight {n}")
+      else if let some amtExpr := cs.items.findSome? (fun
+          | .payLife amtExpr => some amtExpr | _ => none) then
+        let n := (EvalExpr.evalValue g env amtExpr).toNat
+        ("pay-life", s!"pay {n} life")
+      else if cs.items.any (fun | .sacrifice .. => true | _ => false) then
+        let phrase := cs.toInlinePhrase
+        ("sacrifice", if phrase.isEmpty then "sacrifice an artifact or creature" else phrase)
+      else if cs.items.any (fun | .discard .. => true | _ => false) then
+        let phrase := cs.toInlinePhrase
+        ("discard", if phrase.isEmpty then "discard a card" else phrase)
+      else
+        let phrase := cs.toInlinePhrase
+        (s!"mode {i + 1}", if phrase.isEmpty then "choose this additional cost" else phrase)
+    let rawEntries : List (Nat × String × String) :=
+      (List.finRange branches.size).filterMap fun i =>
+        let cs := branches[i.val]
+        if Game.isSupportedAdditionalBranch cs then
+          let (cmd, desc) := branchEntry i.val cs
+          some (i.val, cmd, desc)
+        else none
+    let entries : List (String × String) :=
+      if rawEntries.isEmpty then
+        if branches.isEmpty then [("pay-extra", "pay extra mana as an additional cost")]
+        else []
+      else
+        let (_, accRev) :=
+          rawEntries.foldl (fun (seen, acc) (i, cmd, desc) =>
+            let finalCmd := if seen.contains cmd then s!"mode {i + 1}" else cmd
+            (finalCmd :: seen, (finalCmd, desc) :: acc)) ([], [])
+        accRev.reverse
+    let title :=
+      match spellName? with
+      | some nm => s!"{who} must choose an additional cost for {nm} (CR 601.2b):"
+      | none => s!"{who} must choose an additional cost (CR 601.2b):"
+    some (formatPromptEntries title entries)
+  | _ => none
+
+/-- Human-readable name and rule tag for an `AlternativeCastChoice`. -/
+private def alternativeCastChoiceLabel : AlternativeCastChoice → String
+  | .morph => "morph (CR 702.37)"
+  | .impending => "impending (CR 702.176)"
+  | .costSpec => "alternative cost (CR 118.9a)"
+  | .evoke => "evoke (CR 702.74)"
+  | .escape => "escape (CR 702.138)"
+  | .overload => "overload (CR 702.96)"
+  | .cleave => "cleave (CR 702.148)"
+  | .freeColorless => "alternative {0} cost (CR 118.9a)"
+  | .webSlinging => "web-slinging (CR 702.188)"
+  | .mayhem => "mayhem (CR 702.187)"
+  | .bestow => "bestow (CR 702.103)"
+  | .warp => "warp (CR 702.185)"
+  | .blitz => "blitz (CR 702.152)"
+  | .dash => "dash (CR 702.109)"
+  | .spectacle => "spectacle (CR 702.137)"
+  | .freerunning => "freerunning (CR 702.173)"
+  | .mutate => "mutate (CR 702.140)"
+  | .surge => "surge (CR 702.117)"
+  | .prowl => "prowl (CR 702.76)"
+  | .emerge => "emerge (CR 702.119)"
+  | .disturb => "disturb (CR 702.146)"
+
+/-- Snapshot and prompt section for a pending alternative casting cost choice
+(CR 118.9a / 601.2b), showing `alt` / `accept` and `decline` / `alt none`. -/
+@[noinline] def alternativeCastChoiceBlock (g : Game) : Option String :=
+  match g.pending with
+  | .chooseAlternativeCast p choice =>
+    let who := g.playerName p
+    let label := alternativeCastChoiceLabel choice
+    let spellName? : Option String :=
+      g.proposedSpell.map fun prop =>
+        match g.findObject? prop.spellId with
+        | some o => (g.baseCard o).name
+        | none => (g.baseCard prop.original).name
+    let title :=
+      match spellName? with
+      | some nm => s!"{who} may cast {nm} using {label}:"
+      | none => s!"{who} may cast the spell using {label}:"
+    let altDesc :=
+      match choice with
+      | .morph => "cast face down for {3} (or accept)"
+      | .freeColorless => "cast for {0} (or accept)"
+      | _ => "cast using the alternative cost (or accept)"
+    some (formatPromptEntries title
+      [("alt", altDesc), ("decline", "pay the normal cost (or alt none)")])
+  | _ => none
+
+/-- Proposed spell name and repeatable cost (`squad`, `replicate`, etc.) while
+announcing how many times to pay a non-multikicker repeatable cost (CR 601.2b). -/
+private def proposedRepeatableCostInfo (g : Game) (tag : ParamKeywordTag) :
+    Option String × Option CostSpec :=
+  match g.proposedSpell with
+  | none => (none, none)
+  | some prop =>
+    let face :=
+      match g.findObject? prop.spellId with
+      | some o => { g.baseCard o with keywords := g.proposedSpellKeywords prop o }
+      | none => g.baseCard prop.original
+    let cost? :=
+      match tag with
+      | .squad => face.keywords.findSome? fun | .squad cs => some cs | _ => none
+      | .replicate => face.keywords.findSome? fun | .replicate cs => some cs | _ => none
+      | _ => none
+    (some face.name, cost?)
+
+/-- Snapshot and prompt section for a pending non-multikicker repeatable
+additional cost (`squad`, `replicate`, etc., CR 702.157a / 702.56a / 601.2b). -/
+@[noinline] def repeatableCostChoiceBlock (g : Game) : Option String :=
+  match g.pending with
+  | .chooseRepeatableCost p tag =>
+    if tag == .multikicker then none
+    else
+      let who := g.playerName p
+      let (spellName?, cost?) := proposedRepeatableCostInfo g tag
+      let costLabel? := cost?.bind fun cs => kickerCostLabel? cs false
+      let (cmd, noun, ruleTag) :=
+        match tag with
+        | .squad => ("squad", "squad", "CR 702.157a")
+        | .replicate => ("replicate", "replicate", "CR 702.56a")
+        | _ => ("repeat", "this additional cost", "CR 601.2b")
+      let title :=
+        match spellName?, costLabel? with
+        | some nm, some lbl =>
+          s!"{who} may pay the {noun} cost ({lbl}) any number of times for {nm} ({ruleTag}):"
+        | some nm, none =>
+          s!"{who} may pay {noun} any number of times for {nm} ({ruleTag}):"
+        | none, some lbl =>
+          s!"{who} may pay the {noun} cost ({lbl}) any number of times ({ruleTag}):"
+        | none, none =>
+          s!"{who} may pay {noun} any number of times ({ruleTag}):"
+      let payDesc :=
+        match cost?.bind (fun cs => kickerCostActionPhrase? cs false) with
+        | some d => s!"{d} <n> times (bare {cmd} pays once)"
+        | none => s!"pay {noun} <n> times (bare {cmd} pays once)"
+      some (formatPromptEntries title
+        [(s!"{cmd} <n>", payDesc),
+         ("decline", s!"do not pay {noun} (or {cmd} 0 / {cmd} none)")])
+  | _ => none
+
+/-- Snapshot and prompt section for a pending teamwork announcement
+(CR 702.194 / 601.2b), showing `teamwork` / `accept` and `decline` / `teamwork none`. -/
+@[noinline] def teamworkChoiceBlock (g : Game) : Option String :=
+  match g.pending with
+  | .chooseTeamwork p =>
+    let who := g.playerName p
+    let (spellName?, need?) : Option String × Option Nat :=
+      match g.proposedSpell with
+      | none => (none, none)
+      | some prop =>
+        let face :=
+          match g.findObject? prop.spellId with
+          | some o => { g.baseCard o with keywords := g.proposedSpellKeywords prop o }
+          | none => g.baseCard prop.original
+        (some face.name, face.teamwork)
+    let title :=
+      match spellName?, need? with
+      | some nm, some n => s!"{who} may pay teamwork {n} for {nm} (CR 702.194):"
+      | some nm, none => s!"{who} may pay the teamwork cost for {nm} (CR 702.194):"
+      | none, some n => s!"{who} may pay teamwork {n} (CR 702.194):"
+      | none, none => s!"{who} may pay the teamwork cost (CR 702.194):"
+    let payDesc :=
+      match need? with
+      | some n => s!"tap creatures with total power {n} or more (or accept)"
+      | none => "pay the teamwork cost (or accept)"
+    some (formatPromptEntries title
+      [("teamwork", payDesc), ("decline", "do not pay teamwork (or teamwork none)")])
+  | _ => none
+
 def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
   let players := g.players.toList.map (fun pl => playerBlock g pl viewer)
   let exiled := g.zoneObjects .exile
@@ -2340,8 +2570,24 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     match playerChoiceBlock g with
     | some block => [block]
     | none => []
+  let additionalCostChoice :=
+    match additionalCostChoiceBlock g with
+    | some block => [block]
+    | none => []
+  let alternativeCastChoice :=
+    match alternativeCastChoiceBlock g with
+    | some block => [block]
+    | none => []
   let kickerChoice :=
     match kickerChoiceBlock g with
+    | some block => [block]
+    | none => []
+  let repeatableCostChoice :=
+    match repeatableCostChoiceBlock g with
+    | some block => [block]
+    | none => []
+  let teamworkChoice :=
+    match teamworkChoiceBlock g with
     | some block => [block]
     | none => []
   let giftChoice :=
@@ -2354,7 +2600,9 @@ def snapshot (g : Game) (viewer : Option PlayerId := none) : String :=
     | none => []
   String.intercalate "\n\n"
     (header g viewer :: cost ++ assign ++ legend ++ triggerOrder ++ librarySearch ++
-      libraryPlacement ++ objectChoice ++ playerChoice ++ kickerChoice ++ giftChoice ++ replacement ++
+      libraryPlacement ++ objectChoice ++ playerChoice ++ additionalCostChoice ++
+      alternativeCastChoice ++ kickerChoice ++ repeatableCostChoice ++ teamworkChoice ++
+      giftChoice ++ replacement ++
       [stackBlock g, battlefieldBlock g] ++ players ++ exileBlock)
 
 /-- Hide draws, library rearrangements, and face-down exile card names that `viewer`

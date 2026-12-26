@@ -796,6 +796,27 @@ private def parseInstrStepAndRoleCond? (opts : CondParseOpts)
                         return some (.all #[.exists .this, .cmp .eq (.counterCount (some k) .this) (.const 0)])
                       return some (.cmp op (.counterCount (some k) obj) v)
   if let some (lhsStr, rhsStr) := slI.splitFirstLow? " is " then
+    let rLow := lower (cleanClause rhsStr)
+    if rLow == "odd" || rLow == "even" then
+      let par : ParityRef := if rLow == "odd" then .odd else .even
+      let lLow := lower (cleanClause lhsStr)
+      for (statSfx, sk) in #[("'s mana value", StatKind.manaValue), ("'s power", .power), ("'s toughness", .toughness)] do
+        if let some oStr := dropSuffixCI? lhsStr statSfx then
+          if let some obj := opts.parseObj? oStr then
+            return some (.exists (.filter obj (.statParity sk par)))
+      if lLow == "its mana value" || lLow == "its power" || lLow == "its toughness" then
+        let sk : StatKind :=
+          if lLow == "its mana value" then .manaValue
+          else if lLow == "its power" then .power
+          else .toughness
+        let o :=
+          match opts.lastSubject? with
+          | some (subj@(.target _)) => subj
+          | _ =>
+            match opts.lastActionVar? with
+            | some v => .stepObjects v
+            | none => opts.lastSubject?.getD .triggerSubject
+        return some (.exists (.filter o (.statParity sk par)))
     if let some nStr := (dropSuffixCI? rhsStr " or greater").orElse (fun _ => dropSuffixCI? rhsStr " or more") then
       match parseCondVal lhsStr, parseCondVal nStr with
       | some v1, some v2 => return some (.cmp .ge v1 v2)

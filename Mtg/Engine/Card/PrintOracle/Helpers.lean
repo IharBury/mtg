@@ -96,6 +96,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .twoColors => "two colors"
   | .creatureType => "a creature type"
   | .creatureTypeOf allowed => orJoin (allowed.toList.map CardSubtype.englishName)
+  | .planeswalkerType => "a planeswalker type"
   | .cardType allowed =>
     if allowed.isEmpty then "a card type"
     else orJoin (allowed.toList.map CardType.oracleWord)
@@ -108,6 +109,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .numberRange lo hi => s!"a number between {lo} and {hi}"
   | .opponent => "an opponent"
   | .player => "a player"
+  | .twoPlayers => "two players"
   | .namedAnchors opts => String.intercalate " or " opts.toList
   | .anyNumber => "a number"
   | .creatureNameAndType => "a creature card name and a creature type"
@@ -415,10 +417,12 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     | .untilEndOfNextTurnOf who => s!"until the end of {printPossessivePlayer ctx targets who anaphor0} next turn"
     | other => toOracleStr other { ctx with capitalize := false }
   let verb := if perm.landsAllowed then "play" else "cast"
-  let noun :=
+  let (noun, parityS) : String × String :=
     match perm.filter? with
-    | some p => s!"{toOracleStr p { ctx with capitalize := false }} {if perm.landsAllowed then "cards" else "spells"} from among {objStr}"
-    | none => objStr
+    | some (.statParity .manaValue .odd) => (objStr, " if its mana value is odd")
+    | some (.statParity .manaValue .even) => (objStr, " if its mana value is even")
+    | some p => (s!"{toOracleStr p { ctx with capitalize := false }} {if perm.landsAllowed then "cards" else "spells"} from among {objStr}", "")
+    | none => (objStr, "")
   let countS :=
     match perm.maxCasts? with
     | some n => s!"up to {englishNumber n} of "
@@ -468,6 +472,11 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let ownerDrawS := if perm.ownerDrawsOnPlay then ". Until end of turn, whenever you play a land or cast a spell this way, its owner draws a card" else ""
   let playDmgS := if perm.dealDamageToEachPlayerOnPlay > 0 then s!". When you play a card this way, {ctx.selfRef} deals {perm.dealDamageToEachPlayerOnPlay} damage to each player" else ""
+  let optFreeS :=
+    match perm.optionalFreeCastFilter? with
+    | some fp =>
+      s!". You may cast {toOracleStr fp { ctx with plural := false, capitalize := false }} spells this way without paying their mana costs"
+    | none => ""
   let condS :=
     match perm.condition? with
     | some c => s!" if {toOracleStr c { ctx with capitalize := false }}"
@@ -511,7 +520,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     s!"during any turn you attacked with {englishNumber n} or more creatures, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
     let lookVerb := if perm.mayLookAt && perm.landsAllowed then "look at and play" else verb
-    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}{playDmgS}"
+    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{parityS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}{playDmgS}{optFreeS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -531,7 +540,7 @@ def printTypeSetMod (m : TypeSetMod) : String :=
     s!"{words} losing other card types and creature types"
 
 def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
-    (anaphor0 : Array Nat := #[]) : String := Id.run do
+    (anaphor0 : Array Nat := #[]) (pluralSubject : Bool := false) : String := Id.run do
   let mut parts : List String := []
   if mods.tapped then parts := parts ++ ["tapped"]
   match mods.attacking, mods.attackingPlayer? with
@@ -552,7 +561,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   if mods.enterAsManifest then parts := parts ++ ["manifested"]
   if mods.enterAsCloak then parts := parts ++ ["cloaked"]
   if mods.assimilateOnEnter then parts := parts ++ ["assimilated"]
-  if mods.cantBeRegenerated then parts := parts ++ [". It can't be regenerated"]
+  if mods.cantBeRegenerated then
+    parts := parts ++ [if pluralSubject then ". They can't be regenerated" else ". It can't be regenerated"]
   if mods.enterTransformed && mods.delayedReturn?.isNone then parts := parts ++ ["transformed"]
   if let some pred := mods.enterTappedAndAttackingIf? then
     let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
@@ -598,6 +608,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
     parts := parts ++ ["with no abilities"]
   if mods.exileUntilSourceLeaves then
     parts := parts ++ [s!"until {ctx.selfRef} leaves the battlefield"]
+  if let some untilObj := mods.exileUntilLeaves? then
+    parts := parts ++ [s!"until {printObjRef ctx targets untilObj anaphor0} leaves the battlefield"]
   if mods.exileUntilOpponentBecomesMonarch then
     parts := parts ++ ["until an opponent becomes the monarch"]
   if mods.grantSuspend then
@@ -616,7 +628,7 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
         let tapAtk := if tap && atk then " tapped and attacking" else if tap then " tapped" else if atk then " attacking" else ""
         let xformS := if mods.enterTransformed then " transformed" else ""
         s!", then return it {printDestZone ctx targets (.battlefield u)}{tapAtk}{xformS}"
-      | .atNextEndStep tap u tappedIf? enterCounters ifCtrl? =>
+      | .atNextEndStep tap u tappedIf? enterCounters ifCtrl? enterCountersIf =>
         let ctrS :=
           if enterCounters.isEmpty then ""
           else
@@ -637,8 +649,19 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
               | none => s!"{printVal ctx v} {k.oracleName} counters"
             s!". If it entered under your control, put {kS} on {ctx.selfRef}"
           | none => ""
+        let ecIfS :=
+          if enterCountersIf.isEmpty then ""
+          else
+            let condPhrases := enterCountersIf.toList.map fun (p, k, v) =>
+              let cnt := match printCountInt v with
+                | some 1 => s!"an additional {k.oracleName} counter"
+                | some n => s!"{englishNumber n} additional {k.oracleName} counters"
+                | none => s!"{printVal ctx v} additional {k.oracleName} counters"
+              let pS := toOracleStr p { ctx with plural := false, capitalize := false }
+              s!"{cnt} on it if it's {indefinite pS} {pS}"
+            s!". Each of them enters with {String.intercalate " and " condPhrases}"
         let xformS := if mods.enterTransformed then " transformed" else ""
-        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{xformS}{ctrS} at the beginning of the next end step{tifS}{ctrlS}"
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{xformS}{ctrS} at the beginning of the next end step{tifS}{ctrlS}{ecIfS}"
       | .atNextEndStepUnlessPays cs tap u =>
         s!". At the beginning of the next end step, you may pay {cs.toNotation}. If you don't, return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}"
       | .returnThenExileAtEndStep tap u =>
@@ -652,6 +675,15 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
         let xformS := if mods.enterTransformed then " transformed" else ""
         let unbS := if unb then ". It can't be blocked this combat" else ""
         s!". Return it to the battlefield under its owner's control{tapAtk}{xformS} at the beginning of that player's next declare attackers step{unbS}"
+      | .atNextUpkeep whose tap u =>
+        let whoS :=
+          match whose with
+          | .player { relation := .you, pred := .any } => "your"
+          | .player pf => s!"{toOracleStr pf { ctx with capitalize := false }}'s"
+          | .controllerOf _ => "its controller's"
+          | .enchantedPlayer => "enchanted player's"
+        let xformS := if mods.enterTransformed then " transformed" else ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{xformS} at the beginning of {whoS} next upkeep"
       | .toZoneAtStep st dest =>
         let stS := match st with
           | .endOfCombat => "at end of combat"
@@ -884,14 +916,18 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         s!"exile another artifact you control until {ctx.selfRef} leaves the battlefield"
       else
       match ch.chooser, objs with
-      | .player w, .inZones { zones := #[.battlefield], .. } (.all ps) =>
+      | .player w, .inZones { zones := #[.battlefield], .. } pred =>
         let ctrlPred := ObjectPred.controlledBy { relation := .anyPlayer, pred := .matchesExpr w }
-        if ps.contains ctrlPred && ch.filter?.isNone && !ch.atRandom && !ch.invertSelection && ch.onePerType.isEmpty then
-          let basePred := ObjectPred.andAll (ps.filter (· != ctrlPred))
-          let baseS := toOracleStr basePred { ctx with plural := false, capitalize := false }
+        let (hasCtrl, basePred) : Bool × ObjectPred :=
+          match pred with
+          | .all ps => (ps.contains ctrlPred, ObjectPred.andAll (ps.filter (· != ctrlPred)))
+          | single => if single == ctrlPred then (true, .anyObject) else (false, single)
+        if hasCtrl && ch.filter?.isNone && !ch.atRandom && !ch.invertSelection && ch.onePerType.isEmpty then
+          let isPl := ch.count != .exact (.const 1)
+          let baseS := toOracleStr basePred { ctx with plural := isPl, capitalize := false }
           let whoS := printPlayerRef ctx targets w anaphor0
           let verb := if w == .you then "exile" else "exiles"
-          let cntS := if ch.count == .exact (.const 1) then indefinite baseS else printExprCount ctx ch.count
+          let cntS := if !isPl then indefinite baseS else printExprCount ctx ch.count
           let extS := match ch.extremeMetric? with
             | some (true, m) => s!" with the greatest {printObjectMetric m}"
             | some (false, m) => s!" with the least {printObjectMetric m}"
@@ -1132,12 +1168,60 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     s!"return {subj} to the command zone{sfx}"
   | _ => s!"move {subj} {printDestZone ctx targets dest}{sfx}"
 
+private def formatAllInZones (ctx : PrintCtx) (targets : TargetSpec)
+    (o : ObjectExpr) (anaphor0 : Array Nat) : String :=
+  let pl := printObjRef { ctx with plural := true, capitalize := false } targets o anaphor0
+  if pl.startsWith "all " || pl.startsWith "each " || pl.startsWith "every " ||
+      pl.startsWith "your commander" then
+    pl
+  else
+    s!"all {pl}"
+
+private def printDestroySubject (ctx : PrintCtx) (targets : TargetSpec)
+    (objs : ObjectExpr) (subj : String) (anaphor0 : Array Nat) : String :=
+  match objs with
+  | .inZones .. => formatAllInZones ctx targets objs anaphor0
+  | .union xs =>
+    if xs.size >= 2 && xs.all (fun | .inZones { zones := #[.battlefield], .. } _ => true | _ => false) then
+      String.intercalate " and " (xs.toList.map (formatAllInZones ctx targets · anaphor0))
+    else subj
+  | .diff a@(.inZones ..) b =>
+    s!"{formatAllInZones ctx targets a anaphor0} other than {printObjRef ctx targets b anaphor0}"
+  | _ => subj
+
+private def isPluralDestroySubject (targets : TargetSpec) (objs : ObjectExpr)
+    (choice? : Option MoveChoiceSpec) : Bool :=
+  match choice? with
+  | some ch =>
+    if ch.onePerPlayer && ch.invertSelection then true
+    else
+      match ch.count with
+      | .exact (.const 1) | .upTo (.const 1) => false
+      | _ => true
+  | none =>
+    match objs with
+    | .inZones zones pred =>
+      !(zones == .battlefield &&
+        (pred == .all #[.isCommander, .ownedBy .you] ||
+         pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you]))
+    | .union xs => xs.size >= 2
+    | .diff (.inZones ..) _ => true
+    | .stepObjects _ => true
+    | .allTargets =>
+      targets.slots.size >= 2 ||
+      targets.slots.any fun sl =>
+        match sl.count with
+        | .exact 1 | .upTo 1 => false
+        | _ => true
+    | _ => false
+
 def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
     (anaphor0 : Array Nat := #[]) : String :=
   let subj := printObjRef ctx targets objs anaphor0
   let seenObj := mergeSlots anaphor0 (objMentionedSlots objs)
-  let sfx := printMoveSuffix ctx targets mods seenObj
+  let pluralSubj := verb == .destroy && dest == .graveyard && isPluralDestroySubject targets objs mods.choice?
+  let sfx := printMoveSuffix ctx targets mods seenObj (pluralSubject := pluralSubj)
   let base :=
     match verb, dest with
     | .destroy, .graveyard =>
@@ -1151,11 +1235,10 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
             if pS.startsWith "with " then s!"creature {pS}"
             else if pS.startsWith "permanent " then s!"creature {(pS.drop 10).copy}"
             else pS
-          let subjPl := printObjRef { ctx with plural := true } targets objs anaphor0
-          let allSubj := if subjPl.startsWith "all " then subjPl else s!"all {subjPl}"
+          let allSubj := formatAllInZones ctx targets objs anaphor0
           s!"for each player, choose {indefinite noun} {noun} that player controls. Then destroy {allSubj} except creatures chosen this way{sfx}"
         else s!"destroy {printMoveChoice ctx targets ch} among {subj}{sfx}"
-      | none => s!"destroy {subj}{sfx}"
+      | none => s!"destroy {printDestroySubject ctx targets objs subj anaphor0}{sfx}"
     | .exile, .exile => printMoveZoneExile ctx targets objs mods subj sfx anaphor0
     | .returnToHand, .hand destOwner => printMoveZoneReturn ctx targets objs destOwner mods subj sfx anaphor0
     | .sacrifice, .graveyard => printMoveZoneSacrifice ctx targets objs mods subj sfx anaphor0
@@ -1213,6 +1296,8 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
     parts := parts ++ [s!"that attack {printPlayerRef ctx targets pe anaphor0} this turn if able"]
   if let some lo := mods.linkObjects? then
     parts := parts ++ [s!"(linked to {printObjRef ctx targets lo anaphor0})"]
+  if mods.linkCreatedToSource then
+    parts := parts ++ [s!"(linked to {ctx.selfRef})"]
   if mods.goaded then parts := parts ++ ["goaded"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host anaphor0}"]
@@ -1280,6 +1365,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       let verb := if ex then "exile" else "reveal"
       let cntS :=
         match pred, printCountInt cnt with
+        | .matchesChosenLandOrNonland _, some 1 =>
+          "a card of the chosen kind"
         | .all #[.hasType .creature, .shares .creatureType (.stepObjects _)], some 1 =>
           "a creature card that shares a creature type with the sacrificed creature"
         | .any ps, some 1 =>
@@ -1430,8 +1517,24 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | none =>
           match split? with
           | none =>
+            let sourceWho? : Option PlayerExpr :=
+              match spec.source with
+              | .topCards w .. | .revealUntil w .. | .exileUntilTotalMv w .. | .millCards w .. | .allButBottom w .. => some w
+              | _ => none
             if mods.enterAsCloak && dest == .battlefield .controller && !rev && !rand && pred == .anyObject && gc?.isNone && attachEq?.isNone then
               s!"cloak {printExprCount ctx cnt} of them"
+            else if spec.chooser != .you && sourceWho? != some spec.chooser && !rev && !rand && gc?.isNone && attachEq?.isNone &&
+                (match spec.source with | .outsideTheGame .. => false | _ => true) then
+              let chS :=
+                if spec.chooser == .opponents then "An opponent"
+                else capitalizeAscii (printPlayerRef ctx targets spec.chooser)
+              let pickWhat :=
+                if cnt == .exact (.const 1) then
+                  let rawP := toOracleStr pred { ctx with plural := false, capitalize := false }
+                  let pS := if rawP.endsWith " card" then rawP else s!"{rawP} card"
+                  s!"{indefinite pS} {pS}"
+                else whatS
+              s!"{chS} chooses {pickWhat} from among them. Put that card {printDestZone ctx targets dest}{sfx}"
             else
               s!"{revS}put {whatS}{gcS} from among them{randS} {printDestZone ctx targets dest}{sfx}{attachEqS}"
           | some (sp, sd, sm) =>
@@ -1540,6 +1643,8 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       | _, _ =>
         if filter == .anyObject then
           s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
+        else if (match filter with | .matchesChosenLandOrNonland _ => true | _ => false) then
+          s!"put that card {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
         else
           let rawP := toOracleStr filter { ctx with capitalize := false }
           let pS := if rawP.endsWith " card" then s!"{rawP}s" else s!"{rawP} cards"
@@ -1632,9 +1737,15 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     else
       toOracleStr (ObjectPred.andAll #[spec.filter, .isKind .card])
         { ctx with plural := !isSingle, capitalize := false }
-  let cntS :=
-    if isSingle then indefinite filterAndCard
-    else printExprCount ctx spec.count
+  let (cntS, searchWhereX) : String × String :=
+    if isSingle then (indefinite filterAndCard, "")
+    else
+      match spec.count with
+      | .upTo v@(.playerMetric .one (.matching _ (.controlsMoreThan _ _))) =>
+        ("up to X", s!", where X is {printVal ctx v}")
+      | .exact v@(.playerMetric .one (.matching _ (.controlsMoreThan _ _))) =>
+        ("X", s!", where X is {printVal ctx v}")
+      | _ => (printExprCount ctx spec.count, "")
   let secondFilterS :=
     match spec.secondFilter? with
     | some sf =>
@@ -1770,7 +1881,11 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       if spec.secondDest?.isSome && spec.firstDestCount > 1 then
         s!"{englishNumber spec.firstDestCount} of them"
       else pronWord
-    applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {putObj} {destS}{sfx}{attachMatchS}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
+    if !searchWhereX.isEmpty then
+      let revWord := if spec.reveal then s!". Reveal {pronWord}, put " else ". Put "
+      applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{searchWhereX}{revWord}{putObj} {destS}{sfx}{attachMatchS}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
+    else
+      applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} put {putObj} {destS}{sfx}{attachMatchS}{altS}{secondS}{shufS}{altIfS}{untapS}{condDestS}"
 
 def printDividedAmong (maxTargets : Nat) : String :=
   if maxTargets == 3 then "one, two, or three targets"

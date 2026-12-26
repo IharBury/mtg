@@ -649,6 +649,24 @@ private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) :
           | .rules (.turn (.phaseEnded .combat)) => inCombat := false
           | _ => pure ()
       return inCombat
+  | .duringNextTurnOf p createdTurn =>
+    let bound := min evIdx g.events.size
+    let curTurnAndActive : Option (Nat × PlayerId) := Id.run do
+      for h : rev in [0:bound] do
+        have hrev : rev < bound := h.upper
+        let i := bound - 1 - rev
+        have hi : i < bound := by omega
+        let e := g.events[i]'(Nat.lt_of_lt_of_le hi (Nat.min_le_right _ _))
+        match e.change with
+        | .rules (.turn (.turnBegan activeP _)) =>
+          return some (e.turn, activeP)
+        | _ => pure ()
+      return none
+    match curTurnAndActive with
+    | some (turnNum, activeP) =>
+      turnNum > createdTurn && (activeP == p || g.areTeammates activeP p)
+    | none =>
+      g.turnNumber > createdTurn && (g.activePlayer == p || g.areTeammates g.activePlayer p)
   | .whileSourceOnBattlefield src =>
     (g.objectZoneAndPhasedOutAt? src evIdx).any (fun (z, ph) => z == .battlefield && !ph)
   | .whileTapped src =>
@@ -1289,18 +1307,21 @@ def loggedResolutions (g : Game) (p : PlayerId)
   GameEvent.resolutions g.events g.turnNumber p sourceId ability lo hi
 
 /-- `ab` on `sourceId` has triggered this turn (CR 603.2h). -/
-def loggedTriggeredThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
+def loggedTriggeredThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
+    (grantorId? : Option ObjectId := none) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber
-  GameEvent.abilityTriggeredThisTurn g.events g.turnNumber sourceId ab lo hi
+  GameEvent.abilityTriggeredThisTurn g.events g.turnNumber sourceId ab lo hi grantorId?
 
 /-- Number of times `ab` on `sourceId` has triggered this turn (CR 603.2i, e.g. Nadu). -/
-def loggedTriggeredCountThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Nat :=
+def loggedTriggeredCountThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
+    (grantorId? : Option ObjectId := none) : Nat :=
   let (lo, hi) := g.turnEventRange g.turnNumber
-  GameEvent.abilityTriggeredCountThisTurn g.events g.turnNumber sourceId ab lo hi
+  GameEvent.abilityTriggeredCountThisTurn g.events g.turnNumber sourceId ab lo hi grantorId?
 
 /-- `ab` on `sourceId` has triggered at any time during this game (CR 603.2h / 400.7). -/
-def loggedTriggeredEver (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
-  GameEvent.abilityTriggeredEver g.events sourceId ab
+def loggedTriggeredEver (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
+    (grantorId? : Option ObjectId := none) : Bool :=
+  GameEvent.abilityTriggeredEver g.events sourceId ab grantorId?
 
 /-- An ability on `sourceId` has triggered this turn (CR 603.2h). -/
 def loggedSourceTriggeredThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
@@ -1468,14 +1489,24 @@ def abilityActivationsSinceEntered (g : Game) (id : ObjectId) (idx : Nat)
             if (isPowerUp && pu) || (isExhaust && ex) then n + 1 else n
     | _ => n) 0
 
+/-- Number of loyalty abilities of `id` activated this turn (CR 606.3). -/
+def loyaltyActivationCountThisTurn (g : Game) (id : ObjectId) : Nat :=
+  let (lo, hi) := g.turnEventRange g.turnNumber
+  let hi' := min hi g.events.size
+  Id.run do
+    let mut cnt : Nat := 0
+    for h : i in [lo:hi'] do
+      let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
+      if e.turn == g.turnNumber then
+        match e.change with
+        | .rules (.cast (.abilityActivated _ src _ (.nonMana (some _) ..))) =>
+          if src.id == some id then cnt := cnt + 1
+        | _ => pure ()
+    return cnt
+
 /-- True when a loyalty ability of `id` was activated this turn (CR 606.3). -/
 def loyaltyActivatedThisTurn (g : Game) (id : ObjectId) : Bool :=
-  let (lo, hi) := g.turnEventRange g.turnNumber
-  GameEvent.anyTurnRange g.events g.turnNumber (fun e =>
-    match e.change with
-    | .rules (.cast (.abilityActivated _ src _ (.nonMana (some _) ..))) =>
-      src.id == some id
-    | _ => false) lo hi
+  g.loyaltyActivationCountThisTurn id > 0
 
 /-- True when permanent `id` was the source of an ability that was activated
 this turn (CR 700.10 / 602.2 / 605.3b). -/

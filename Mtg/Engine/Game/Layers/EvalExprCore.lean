@@ -653,7 +653,11 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
   | .isDefendingPlayer => (evalDefendingPlayer ops g env).contains p
   | .beingAttacked =>
     st.battlefield.any fun a => a.status.attacking && a.status.attackingTarget == some (.player p)
-  | .isChosenPlayer | .isSecretChosenPlayer =>
+  | .isChosenPlayer =>
+    match sourceViewWith? ops g env with
+    | some sv => viewChosenPlayer? sv == some p || viewSecondChosenPlayer? sv == some p
+    | none => false
+  | .isSecretChosenPlayer =>
     ((sourceViewWith? ops g env).bind viewChosenPlayer?) == some p
   | .isSeat idx => p.idx == idx
   | .thatPlayer =>
@@ -874,6 +878,22 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
         match t with
         | .player p => if st.stillInGame p then pushUnique a p else a
         | .permanent _ | .card _ => a) acc) #[]
+  | .otherChosenPlayer =>
+    match sourceViewWith? ops g env with
+    | some sv =>
+      match viewChosenPlayer? sv, viewSecondChosenPlayer? sv with
+      | some p1, some p2 =>
+        let damaged? :=
+          (env.triggerPlayers.find? (·.1 == .damagedPlayer)).map Prod.snd
+            <|> (env.triggerPlayers.find? (·.1 == .actor)).map Prod.snd
+        match damaged? with
+        | some dp =>
+          if dp == p1 then if st.stillInGame p2 then #[p2] else #[]
+          else if dp == p2 then if st.stillInGame p1 then #[p1] else #[]
+          else #[]
+        | none => #[]
+      | _, _ => #[]
+    | none => #[]
   | _ => #[]
 
 private def collectControllersOfViews (st : Game) (views : Array ObjectView) : Array PlayerId :=
@@ -1051,6 +1071,17 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
       match eo.copiable.orElse (fun _ => eo.printed) with
       | some bc => bc.allActivatedAbilities.any (!·.isManaAbility)
       | none => false
+  | .hasAnotherActivatedAbility =>
+    match v with
+    | .live o =>
+      match ops.hasAnotherActivatedAbility? with
+      | some f => f st o
+      | none =>
+        !Game.isFaceDownMasked o && (st.baseCard o).allActivatedAbilities.size ≥ 2
+    | .lki eo =>
+      match eo.copiable.orElse (fun _ => eo.printed) with
+      | some bc => bc.allActivatedAbilities.size ≥ 2
+      | none => false
   | .hasTapActivatedAbility =>
     match v with
     | .live o =>
@@ -1148,7 +1179,7 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
               (p.source.any refersTo || p.id.object.any refersTo || p.id.grantor.any refersTo ||
                 match p.kind with
                 | .preventAllDamageFromSource s _ => refersTo s
-                | .preventDamageToPlayerWith _ _ _ _ chosenSrc? _ _ => chosenSrc?.any refersTo
+                | .preventDamageToPlayerWith _ _ _ _ chosenSrc? _ _ _ => chosenSrc?.any refersTo
                 | _ => false)
           | .replacement r d =>
             st.durationActive d &&
@@ -1190,6 +1221,14 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
   | .hasSubtype (.fromStep sv) =>
     match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
     | some sub => viewHasSubtype st v sub
+    | none => false
+  | .hasSubtype (.anyFromStep sv) =>
+    match env.stepOutcome? sv with
+    | some so => so.chosenSubtypes.any (viewHasSubtype st v)
+    | none => false
+  | .matchesChosenLandOrNonland sv =>
+    match (env.stepOutcome? sv).bind (·.chosenLandOrNonland?) with
+    | some wantLand => (viewTypes st v).contains .land == wantLand
     | none => false
   | .hasColor (.literal c) => (viewColorsWith ops st v).contains c
   | .hasColor .chosenOnSource =>
@@ -2189,6 +2228,9 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
       | some sub =>
         units1.filter fun u => u.sourceSubtypes.contains sub || (sub == CardSubtype.treasure && u.fromTreasure)
       | none => #[]
+    | some (.anyFromStep sv) =>
+      let subs := ((env.stepOutcome? sv).map (·.chosenSubtypes)).getD #[]
+      units1.filter fun u => subs.any fun sub => u.sourceSubtypes.contains sub || (sub == CardSubtype.treasure && u.fromTreasure)
   if distinctColors then
     let cols := units.foldl (fun acc u =>
       match u.mana with

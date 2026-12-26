@@ -67,7 +67,7 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
         some "This token can't block or be blocked by non-Spirit creatures."
       else
         some (h.printStaticAbility { selfRef := "this token" } sa)
-    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none none)) =>
+    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none none none)) =>
       some "This token attacks each combat if able."
     | .ruleModifying none (.combat (.maxBlockers .self n)) =>
       let w := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
@@ -141,6 +141,8 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
     some s!"its power is half that creature's power and its toughness is half that creature's toughness, {roundS}"
   | .removeManaCost =>
     some "it has no mana cost"
+  | .setStartingLoyalty n =>
+    some s!"its starting loyalty is {n}"
 
 def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : String :=
   let supParts := s.supertypes.toList.map Supertype.oracleWord
@@ -719,16 +721,19 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         "This land enters tapped. As it enters, choose a color."
       else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
         s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
-      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _ _] := flat then
+      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _ _] := flat then
         if k1 == k2 then
           let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
           let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
           s!"If a source would deal damage to {wS} or {indefinite scS} {scS}, prevent all but {k1} of that damage."
         else
           String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
+      else if let #[.preventDamageToPlayer .you none false none none false none false false false true, .preventDamage (.matching sc) none none false none none false _ none true none] := flat then
+        let scS := toOracleStr sc { ctx with plural := true, capitalize := false }
+        s!"Prevent all noncombat damage that would be dealt to you and {scS}."
       else if flat == #[.preventDamage .self none none true none none false false none false none,
           .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true none none false false none false none,
-          .preventDamageToPlayer .any none true (some (.sameAs .this)) none false none false false false] then
+          .preventDamageToPlayer .any none true (some (.sameAs .this)) none false none false false false false] then
         "Prevent all combat damage that would be dealt to and dealt by this creature."
       else
         String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
@@ -783,8 +788,9 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     (["can't become tapped unless they're being declared as attackers"], [])
   | .combat (.mustBlockIfAble .self) => (["blocks each combat if able"], [])
   | .combat (.mustAttackOrBlockIfAble .self) => (["attacks or blocks each combat if able"], [])
-  | .combat (.attacksEachCombatIfAble .self none none none) => (["attacks each combat if able"], [])
+  | .combat (.attacksEachCombatIfAble .self none none none none) => (["attacks each combat if able"], [])
   | .combat (.canBlockAnyNumber .self) => (["can block any number of creatures"], [])
+  | .player (.cantSacrifice .any (.sameAs .this) false) => (["can't be sacrificed"], [])
   | .player (.hexproof { relation := .you, pred := .any } none) =>
     if !foldedPlayerHexproof then ([], [renderRuleMod ctx none (.player (.hexproof .you none))])
     else ([], [])
@@ -893,10 +899,12 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | .literal s => s.englishName
       | .chosenOnSource => "the chosen creature type"
       | .fromStep _ => "one creature type"
+      | .anyFromStep _ => "a creature type chosen this way"
     let toS := match tt with
       | .literal s => s.englishName
       | .chosenOnSource => "the chosen creature type"
       | .fromStep _ => "the chosen creature type"
+      | .anyFromStep _ => "a creature type chosen this way"
     ([s!"replaces all instances of {fromS} with {toS}"], [])
   | .addAllCreatureTypes => ([s!"{isVerb} all creature types"], [])
   | .addChosenCreatureType =>
@@ -1011,7 +1019,12 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   else if cond?.isNone && flat == #[.addChosenCreatureType] &&
       sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
       sc.zones.zones.contains .graveyard then
-    "Creatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+    match sc.pred with
+    | .any #[.all #[.hasSubtype (.literal s), .controlledBy _], .all #[.isToken false, .hasType .creature, .controlledBy _]]
+    | .any #[.all #[.hasSubtype (.literal s), .controlledBy _], .all #[.hasType .creature, .isToken false, .controlledBy _]] =>
+      s!"{s.pluralName} you control and nontoken creatures you control are the chosen type in addition to their other creature types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+    | _ =>
+      "Creatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
   else if cond?.isNone && flat == #[.setChosenCreatureType] &&
       sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
       sc.zones.zones.contains .graveyard then
@@ -1093,6 +1106,17 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
            tm.subtypes == #[.construct] && p == 5 && t == 5
          | _ => false) then
       "Enchanted permanent is a Construct creature with base power and toughness 5/5 in addition to its other types."
+    -- Spark Rupture: lose all abilities + set types + dynamic base P/T from counter count on candidate
+    else if let [.loseAllAbilities, .modifyTypes tm, .setBasePT (some (.counterCount (some k) .candidate)) (some (.counterCount (some k') .candidate))] := flat.toList then
+      if tm.mode == .set && k == k' && !tm.types.isEmpty then
+        let typStr := String.intercalate " " (tm.types.toList.map CardType.oracleWord)
+        let singSubj :=
+          if isPl then s!"each {toOracleStr sc.pred { ctx with plural := false, capitalize := false }}"
+          else subj
+        s!"{capitalizeAscii singSubj} loses all abilities and is {indefinite typStr} {typStr} with power and toughness each equal to the number of {k.oracleName} counters on it."
+      else
+        let joined := s!"{String.intercalate ", " clauses.dropLast}, and {clauses.getLastD ""}"
+        if joined.endsWith "\"" || joined.endsWith "." then s!"{capitalizeAscii subj} {joined}" else s!"{capitalizeAscii subj} {joined}."
     -- Darksteel Mutation: set types keeping correlated noncreature + base P/T + lose all abilities + grant keywords
     else if let [.modifyTypes tm, .setBasePT (some (.const p)) (some (.const t)), .loseAllAbilities, .grantKeywords ks false] := flat.toList then
       if tm.mode == .setKeepCorrelatedNoncreature && !ks.isEmpty then

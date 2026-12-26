@@ -647,9 +647,11 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .entersTappedDeclineRevealHand _ | .entersUntappedRevealHand ..
   | .mayEnterTappedGetCounters .. | .declineMayEnterTappedGetCounters _ => .entersTappedOther
   | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType ..
+  | .asEntersChoosePlaneswalkerType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
+  | .asEntersChooseTwoPlayers ..
   | .asEntersChoosePtAndKeyword .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
@@ -746,7 +748,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventStaticDamageToPermanent _ _
     | .preventDamagePutCounters _ _
     | .preventDamageRemoveCounter _ _ => true
-    | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly =>
+    | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly _ =>
       dealBack || putCounterOnSource?.isSome || nextTimeOnly || controllerOnly
     | .preventDamageToMatchingDealBack _ _ _ dealBack _ =>
       dealBack
@@ -842,6 +844,7 @@ def selectReplacementFromPool (pool : Array ReplacementCandidate)
     (chooser : PlayerId) (order : Array ReplacementId) : ReplacementSelection :=
   let isOpenPrompt (c : ReplacementCandidate) : Bool :=
     c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
       c.id.kind == .asEntersChooseAnyCardNamePrompt
   let matchesPref (prefId : ReplacementId) (cid : ReplacementId) : Bool :=

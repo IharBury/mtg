@@ -437,7 +437,9 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
   if l == "the amount of mana spent to cast that spell" ||
       l == "the amount of mana spent to cast that object" then
     return some (.manaSpent .triggerSubject)
-  if l == "the total power of those exiled cards" then
+  if l == "the total power of those exiled cards" ||
+      l == "the total power of the cards exiled this way" ||
+      l == "the total power of cards exiled this way" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
     return some (.aggregate .sum (.stat .power) obj)
   if l == "the total mana value of those objects" || l == "the total mana value of those cards" ||

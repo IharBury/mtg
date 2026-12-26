@@ -718,7 +718,11 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
               | some pre => (pre, none, false, true)
               | none => (srcStr0, none, false, false)
     let pred? : Option ObjectPred :=
-      match parseTriggerSubjectPred? srcStr cardName with
+      if let some preOfThat := dropSuffixCI? srcStr " of that type" then
+        (parseTriggerSubjectPred? preOfThat cardName).map fun (p, _) =>
+          let flat := match p with | .all ps => ps | q => #[q]
+          ObjectPred.andAll (rankObjectPreds (flat.push (.hasSubtype (.fromStep ⟨0⟩))))
+      else match parseTriggerSubjectPred? srcStr cardName with
       | some (pred, _) => some pred
       | none =>
         let items := splitTopLevelList srcStr
@@ -898,6 +902,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     let rSl := LowerSlice.of rest
     if rSl.low == "lose life" then
       return some (.loseLife .opponent, .oncePerBatch, .unlimited, #[.battlefield])
+    if let some nRest := (rSl.dropPrefixLow? "each lose exactly ").orElse (fun _ => rSl.dropPrefixLow? "lose exactly ") then
+      if let some nStr := dropSuffixCI? nRest " life" then
+        if let some n := parseNatWord? nStr then
+          return some (.loseLife .opponent (exactAmount? := some n), .oncePerBatch, .unlimited, #[.battlefield])
   let playerPrefixes : List (String × PlayerFilter) := [
     ("you ", .you),
     ("an opponent ", .opponent),
@@ -914,6 +922,14 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       let rSl := LowerSlice.of rest
       if let some res := parsePlayerLedExactTrigger? who rSl.low then
         return some res
+      if let some (lhsV, rhsV) := (rSl.splitFirstLow? " or casts " false).orElse
+          (fun _ => rSl.splitFirstLow? " or cast " false) then
+        match recParse (pfx ++ lhsV) cardName,
+              recParse (pfx ++ "casts " ++ rhsV) cardName with
+        | some (p1, g1, l1, z1), some (p2, g2, l2, z2) =>
+          if g1 == g2 && l1 == l2 && z1 == z2 then
+            return some (.or p1 p2, g1, l1, z1)
+        | _, _ => pure ()
       if let some (lhsV, rhsV) := (rSl.splitFirstLow? " or activates " false).orElse
           (fun _ => rSl.splitFirstLow? " or activate " false) then
         match recParse (pfx ++ lhsV) cardName,
@@ -1031,6 +1047,13 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         let zs : Array ZoneKind := if whileExiled then #[.exile] else #[.battlefield]
         return some (.counterRemoved none kind? pred, grp, .unlimited, zs)
 
+  -- Passive tap-for-mana (`Extraplanar Lens`: `"a land with the same name as the exiled card is tapped for mana"`)
+  for tapSfx in #[" is tapped for mana", " are tapped for mana"] do
+    if let some permStr := sl.dropSuffixLow? tapSfx then
+      if let some (pred, isBatch) := parseTriggerSubjectPred? permStr cardName then
+        return some (.activateAbility .any pred (.tappedForMana none),
+          if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+
   -- Player/permanent dealt damage
   let (sNoFirst, dmgLim) : String × TriggerLimit :=
     match sl.dropSuffixLow? " for the first time each turn" with
@@ -1048,6 +1071,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       ("damage is dealt to ", false, false)
     ] do
     if let some whoStr := sNoTurnSl.dropPrefixLow? dmgPfx then
+      if lower (cleanClause whoStr) == "one of the chosen players" then
+        return some (.damageDealt .anyObject (.player { relation := .anyPlayer, pred := .isChosenPlayer }) combatOnly noncombatOnly duringYourTurn,
+          .perOccurrence, dmgLim, #[.battlefield])
       if let some pf := parsePlayerFilter? whoStr then
         return some (.damageDealt .anyObject (.player pf) combatOnly noncombatOnly duringYourTurn,
           .perOccurrence, dmgLim, #[.battlefield])

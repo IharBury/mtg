@@ -413,8 +413,8 @@ def abilityActivated (turn : Nat) (ability : ObjectId) (source : EventObject)
 /-- `ability` on `source` triggered for `controller` from batch `origin` (CR 603.2). -/
 def triggered (turn : Nat) (source : EventObject) (controller : PlayerId)
     (ability : TriggeredAbility) (origin : BatchId)
-    (cause : Option EventCause := none) : GameEvent :=
-  rules turn (.triggerQueue (.triggered source controller ability origin))
+    (cause : Option EventCause := none) (grantorId? : Option ObjectId := none) : GameEvent :=
+  rules turn (.triggerQueue (.triggered source controller ability origin false grantorId?))
     (cause.getD (.gameRule .triggeredAbility))
 
 /-- A triggered ability of `source` was put on the stack as `stackObj` (CR 603.3). -/

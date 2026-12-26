@@ -946,6 +946,17 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
 @[noinline] private def parseIfZoneDrawReplStatic? (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
+  if let some rest := sl.dropPrefixLow? "if " then
+    if let some (whoStr, drawTail) := splitFirstCI? rest " would draw " then
+      if let some (nStr, afterOrMore) := splitFirstCI? drawTail " or more cards, instead you and that player each draw a card" then
+        if afterOrMore.trimAscii.isEmpty then
+          let who? : Option PlayerFilter :=
+            if lower (cleanClause whoStr) == "an opponent" then some .opponent
+            else parsePlayerFilter? whoStr
+          match who?, parseNatWord? nStr with
+          | some who, some n =>
+            return some #[.replacement none (.replaceMultiDraw who n)]
+          | _, _ => pure ()
   if let some rest := sl.dropPrefixLow? "if you would lose unspent mana, that mana becomes " then
     if let some colStr := dropSuffixCI? rest " instead" then
       if lower colStr == "colorless" then
@@ -1053,6 +1064,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     return some #[.replacement none (.planeswalkLookTopTwo .you)]
   if sl.low == "if a player would planeswalk as a result of rolling the planar die, chaos ensues instead" then
     return some #[.replacement none .planeswalkBecomesChaos]
+  -- CR 614.1a / 120.3c (`Deification`): `"if damage dealt to <scope> would result in all loyalty counters on it being removed, instead all but one of those counters are removed"`
+  if let some dmgRest := sl.dropPrefixLow? "if damage dealt to " then
+    if let some (scStr, tailStr) := splitFirstCI? dmgRest " would result in all loyalty counters on it being removed, " then
+      let tLow := lower (cleanClause tailStr)
+      if tLow == "instead all but one of those counters are removed" || tLow == "all but one of those counters are removed instead" then
+        if let some np := parseNounPhrase scStr then
+          return some #[.replacement none (.keepOneLoyaltyOnFatalDamage np.filter)]
   if sl.startsWithLow "if " && selfLow.contains " would deal combat damage to a creature, prevent that damage and that creature's owner shuffles it into their library" then
     if let some rest := sl.dropPrefixLow? "if " then
       if let some (subjStr, _) := splitFirstCI? rest " would deal combat damage to a creature" then
@@ -1626,6 +1644,12 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       if let (some subj, some np) := (subj?, parseNounPhrase byStr) then
         return some #[.replacement none (.preventDamage subj none (some np.filter.pred) false none none false false none true)]
     else
+      if let some objStr := dropPrefixCI? rest "you and " then
+        if let some np := parseNounPhrase objStr then
+          return some #[.replacement none (.all #[
+            .preventDamageToPlayer .you none false none none false none false false false true,
+            .preventDamage (.matching np.filter) none none false none none false false none true
+          ])]
       let subj? : Option StaticSubject :=
         if isSelfObjectPhrase rest then some .self
         else (parseNounPhrase rest).map fun np => .matching np.filter
@@ -1838,36 +1862,46 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
             if consumed == kWords.length then
               return some (mkMasterResult np.filter kind v isAdd)
           | _, _, _ => pure ()
-      let (ctrBase0, perEach?) :=
-        match splitFirstCI? afterWithMain " for each " with
-        | some (a, b) => (a, some b)
+      let (afterWithNoWhere, whereX?) : String × Option ValueExpr :=
+        match splitFirstCI? afterWithMain ", where x is " with
+        | some (a, b) => (a, parseValueExpr b)
         | none => (afterWithMain, none)
-      let trimmed0 := (dropSuffixCI? ctrBase0 " on them").orElse
-        (fun _ => dropSuffixCI? ctrBase0 " on it") |>.getD ctrBase0
-      let isAdd := (lower trimmed0).contains "additional "
-      let trimmed := (dropPrefixCI? trimmed0 "an additional ").map ("a " ++ ·)
-        |>.orElse (fun _ =>
-          match splitFirstCI? trimmed0 " additional " with
-          | some (nStr, rest) => some (nStr ++ " " ++ rest)
+      let hasUnparsedWhere := (lower afterWithMain).contains ", where x is " && whereX?.isNone
+      if !hasUnparsedWhere then
+        let (ctrBase0, perEach?) :=
+          match splitFirstCI? afterWithNoWhere " for each " with
+          | some (a, b) => (a, some b)
+          | none => (afterWithNoWhere, none)
+        let trimmed0 := (dropSuffixCI? ctrBase0 " on them").orElse
+          (fun _ => dropSuffixCI? ctrBase0 " on it") |>.getD ctrBase0
+        let isAdd := (lower trimmed0).contains "additional "
+        let trimmed :=
+          (match dropPrefixCI? trimmed0 "an additional " with
+          | some r => some (if (lower r).startsWith "x " then r else "a " ++ r)
           | none => none)
-        |>.getD trimmed0
-      match parseNounPhrase scopeStr, parseFlexCounterCount? trimmed, perEach? with
-      | some np, some (.const n, some kind), some eachStr =>
-        let eachLow := lower eachStr
-        let val? : Option ValueExpr :=
-          if eachLow == "mana from an artifact source spent to cast it" ||
-              eachLow == "mana from an artifact source spent to cast them" then
-            some (.manaSpent .candidate false true)
-          else
-            (parseValueExpr ("the number of " ++ eachStr)).orElse
-              (fun _ => (parseValueExpr ("for each " ++ eachStr)).orElse
-                (fun _ => parseValueExpr eachStr))
-        if let some v := val? then
-          let total := if n == 1 then v else .binary .mul (.const n) v
-          return some (mkMasterResult np.filter kind total isAdd)
-      | some np, some (v, some kind), none =>
-        return some (mkMasterResult np.filter kind v isAdd)
-      | _, _, _ => pure ()
+          |>.orElse (fun _ =>
+            match splitFirstCI? trimmed0 " additional " with
+            | some (nStr, rest) => some (nStr ++ " " ++ rest)
+            | none => none)
+          |>.getD trimmed0
+        match parseNounPhrase scopeStr, parseFlexCounterCount? trimmed, perEach? with
+        | some np, some (.const n, some kind), some eachStr =>
+          let eachLow := lower eachStr
+          let val? : Option ValueExpr :=
+            if eachLow == "mana from an artifact source spent to cast it" ||
+                eachLow == "mana from an artifact source spent to cast them" then
+              some (.manaSpent .candidate false true)
+            else
+              (parseValueExpr ("the number of " ++ eachStr)).orElse
+                (fun _ => (parseValueExpr ("for each " ++ eachStr)).orElse
+                  (fun _ => parseValueExpr eachStr))
+          if let some v := val? then
+            let total := if n == 1 then v else .binary .mul (.const n) v
+            return some (mkMasterResult np.filter kind total isAdd)
+        | some np, some (v0, some kind), none =>
+          let v := match whereX?, v0 with | some wv, .chosenX => wv | _, x => x
+          return some (mkMasterResult np.filter kind v isAdd)
+        | _, _, _ => pure ()
   if let some ifRest := (sl.dropPrefixLow? "if ").orElse (fun _ => sl.dropPrefixLow? "as long as ") then
     if let some (condStr, entRest) := splitFirstCI? ifRest ", " then
       if let some (subjHead, afterWith0) := splitFirstCI? entRest " enters with " then
@@ -1899,13 +1933,27 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
               match splitFirstCI? afterWith0 ", where x is " with
               | some (a, b) => (a, parseValueExpr b)
               | none => (afterWith0, none)
-            let trimmed := (dropSuffixCI? afterWith " on it").orElse
-              (fun _ => (dropSuffixCI? afterWith " on him").orElse
-                (fun _ => (dropSuffixCI? afterWith " on her").orElse
-                  (fun _ => dropSuffixCI? afterWith " on them"))) |>.getD afterWith
+            let (afterWithBase, perEach?) :=
+              match splitFirstCI? afterWith " for each " with
+              | some (a, b) => (a, some b)
+              | none => (afterWith, none)
+            let trimmed := (dropSuffixCI? afterWithBase " on it").orElse
+              (fun _ => (dropSuffixCI? afterWithBase " on him").orElse
+                (fun _ => (dropSuffixCI? afterWithBase " on her").orElse
+                  (fun _ => dropSuffixCI? afterWithBase " on them"))) |>.getD afterWithBase
             if let some (cntVal0, some kind) := parseFlexCounterCount? trimmed then
               let cntVal := match whereX?, cntVal0 with | some wv, .chosenX => wv | _, v => v
-              return some #[.replacement (some cond) (.entersWithCounters .self kind cntVal false)]
+              match cntVal, perEach? with
+              | .const n, some eachStr =>
+                let val? := (parseValueExpr ("for each " ++ eachStr)).orElse
+                  (fun _ => (parseValueExpr ("the number of " ++ eachStr)).orElse
+                    (fun _ => parseValueExpr eachStr))
+                if let some v := val? then
+                  let total := if n == 1 then v else .binary .mul (.const n) v
+                  return some #[.replacement (some cond) (.entersWithCounters .self kind total false)]
+              | v, none =>
+                return some #[.replacement (some cond) (.entersWithCounters .self kind v false)]
+              | _, _ => pure ()
             -- Dust Animus: `"If <cond>, this creature enters with two +1/+1 counters and a lifelink counter on it."`
             if trimmed.contains " and " then
               let segs := (trimmed.splitOn " and ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
@@ -2123,6 +2171,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         return some #[.replacement none (.asEntersChoose (.cardTypeExcept ct false))]
     if sl.endsWithLow "choose a basic land type" then
       return some #[.replacement none (.asEntersChoose .basicLandType)]
+    if sl.endsWithLow "choose a planeswalker type" then
+      return some #[.replacement none (.asEntersChoose .planeswalkerType)]
     if sl.endsWithLow "choose a creature type" then
       return some #[StaticAbility.asEntersChooseCreatureType]
     if sl.endsWithLow "choose odd or even" then
@@ -2137,6 +2187,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
       return some #[.replacement none (.asEntersChoose .opponent)]
     if sl.endsWithLow "choose a player" then
       return some #[.replacement none (.asEntersChoose .player)]
+    if sl.endsWithLow "choose two players" then
+      return some #[.replacement none (.asEntersChoose .twoPlayers)]
     if sl.endsWithLow "choose two colors" then
       return some #[.replacement none (.asEntersChoose .twoColors)]
     if sl.endsWithLow "choose a color" then
@@ -2258,6 +2310,11 @@ private def parseCardContinuousStatic? (sl : LowerSlice) : Option (Array StaticA
       let digits := (afterPlus.takeWhile Char.isDigit).copy
       if let some n := digits.toNat? then
         return some #[StaticAbility.powerPerMountain n]
+  if let some colTail := (sl.splitFirstLow? "gets +1/+1 for each unspent " false).map Prod.snd then
+    if let some colStr := dropSuffixCI? colTail " mana you have" then
+      if let some col := parseColorWord? colStr then
+        let v := ValueExpr.playerMetric (.unspentManaOfColor col) .you
+        return some #[.continuous none StaticAbility.scopeSelf (.modifyPT v v)]
   if selfLow.contains "gets +1/+1 for each unspent mana you have" then
     return some #[StaticAbility.powerPerUnspentMana]
   if selfLow.contains "creatures you control with toxic have lifelink" then

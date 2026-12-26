@@ -61,6 +61,12 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("shuffle", (.player (.shuffle .you), false)),
     ("shuffle your library", (.player (.shuffle .you), false)),
     ("choose a creature type", (.player (.choose .you .creatureType), true)),
+    ("choose a player", (.player (.choose .you .player), true)),
+    ("choose land or nonland", (.player (.choose .you .landOrNonland), true)),
+    ("choose two players", (.player (.choose .you .twoPlayers), true)),
+    ("choose a planeswalker type", (.player (.choose .you .planeswalkerType), true)),
+    ("choose left or right", (.player (.choose .you .leftOrRight), true)),
+    ("each player chooses a creature type", (.player .eachPlayerChoosesCreatureType, true)),
     ("choose a card type", (.player (.choose .you (.cardType #[])), true)),
     ("choose a color", (.player (.choose .you .color), true)),
     ("choose a card name", (.player (.choose .you .cardName), true)),
@@ -647,6 +653,10 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some anyRest := dropPrefixCI? preMv "any number of " then
       if let some (poolObj, ctx1) := parseObjWithCtx ctx anyRest then
         return some (.player (.chooseObjects .you poolObj .anyNumber false false (some .distinctManaValues)), true, ctx1)
+  if let some preNm := dropSuffixCI? rest " with different names" then
+    if let some anyRest := dropPrefixCI? preNm "any number of " then
+      if let some (poolObj, ctx1) := parseObjWithCtx ctx anyRest then
+        return some (.player (.chooseObjects .you poolObj .anyNumber false false (some .distinctNames)), true, ctx1)
   if let some upRest := dropPrefixCI? rest "up to " then
     if !(lower upRest).contains "target " then
       if let some (cntR, predRaw) := parseExprCountRange? ("up to " ++ upRest) then
@@ -937,8 +947,12 @@ private def rebindManaTriggerTr : AstTransform := {
     return none
   | "counter" =>
     if let some rest := sl.dropPrefixLow? "counter " then
-      if lower rest == "all spells your opponents control and all abilities your opponents control" then
+      let rLow := lower rest
+      if rLow == "all spells your opponents control and all abilities your opponents control" then
         return some (.stack (.counterStack (.inZones .stack (.controlledBy .opponent)) false false none true), true, ctx)
+      if rLow == "that spell or ability" || rLow == "that spell or activated ability" ||
+          rLow == "that ability" || rLow == "that triggered ability" then
+        return some (.stack (.counterStack .triggerSubject false false none true), false, ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.stack (.counterStack obj false false), false, ctx1)
     return none
@@ -1025,6 +1039,14 @@ private def rebindManaTriggerTr : AstTransform := {
           duration := .untilEndOfTurn
           oneShot := true
           effect := { targets := .none, body := .stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none false) }
+        }), false, ctx)
+      if objLow == "the next loyalty ability you activate this turn when you activate it" ||
+          objLow == "the next loyalty ability you activate this turn" then
+        return some (.installEffect (.createDelayedTrigger {
+          pattern := .activateAbility .you .anyObject (.loyalty 0)
+          duration := .untilEndOfTurn
+          oneShot := true
+          effect := { targets := .none, body := .stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true) }
         }), false, ctx)
       if objLow == "that spell or ability" || objLow == "that spell or activated ability" ||
           objLow == "that ability" || objLow == "that triggered ability" then
@@ -1393,7 +1415,9 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some (whoStr, tail) := (sl.splitFirstLow? " each lose ").orElse
       (fun _ => (sl.splitFirstLow? " each loses ").orElse
-        (fun _ => (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose "))) | return none
+        (fun _ => (sl.splitFirstLow? " also loses ").orElse
+          (fun _ => (sl.splitFirstLow? " also lose ").orElse
+            (fun _ => (sl.splitFirstLow? " loses ").orElse (fun _ => sl.splitFirstLow? " lose "))))) | return none
   let tClean := cleanClause tail
   let tCleanLow := lower tClean
   if tCleanLow == "the game" then
@@ -1467,7 +1491,7 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       match who with
       | .matching rel pred =>
-        let eqLow := lower eqPart
+        let eqLow := (lower eqPart).replace " on them" ""
         if eqLow.contains "that player" || eqLow.contains "they " || eqLow.contains "their " ||
             eqLow.endsWith " them" || eqLow.contains " them " then
           let (v, ctx2) := ctx1.allocVar
@@ -1730,7 +1754,8 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if sl.low == "each opponent exiles a card from their hand or a permanent they control" then
     return some (.player (.eachExilesCardOrPermanent .opponent .anyObject .anyObject), true, ctx)
-  if let some (whoStr, tail) := (sl.splitFirstLow? " adds ").orElse (fun _ => sl.splitFirstLow? " add ") then
+  if let some (whoStr, tail0) := (sl.splitFirstLow? " adds ").orElse (fun _ => sl.splitFirstLow? " add ") then
+    let tail := ((dropSuffixCI? tail0 " they choose").orElse fun _ => dropSuffixCI? tail0 " of their choice") |>.getD tail0
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some mp := parseManaProductionSpec #[("Add " ++ tail)] ctx1.cardName then
         return some (.player (.addMana who mp), false, ctx1)

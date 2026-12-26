@@ -180,7 +180,7 @@ Indestructible still causes its controller to amass. -/
 
 /- Printed notations stay intact. -/
 #guard TriggeredAbility.toNotation .onEnterDestroyOppArtifactsEnchantmentsGainLife ==
-  "When this permanent enters, destroy artifact or enchantment an opponent controls. You gain life equal to the number of cards moved this way."
+  "When this permanent enters, destroy all artifacts or enchantments an opponent controls. You gain life equal to the number of cards moved this way."
 
 #guard TriggeredAbility.toNotation (.onEnterDealDamageDestroyIfSubtype 1 "Dragon") ==
   "When this permanent enters, this permanent deals 1 damage to any target. If the amount of damage dealt this way is greater than 0, destroy those cards matching Dragon."

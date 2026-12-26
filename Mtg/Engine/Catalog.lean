@@ -101,7 +101,10 @@ Magic: The Gathering—Doctor Who (WHO) live in `Mtg.Engine.Catalog.DoctorWho`.
 Cards from Wilds of Eldraine (WOE) live in `Mtg.Engine.Catalog.WildsOfEldraine`.
 Cards from Wilds of Eldraine Commander (WOC) live in `Mtg.Engine.Catalog.WildsOfEldraineCommander`.
 Cards from Wilds of Eldraine: Enchanting Tales (WOT) live in
-`Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales`.
+`Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales`. Cards from Commander
+Masters (CMM) live in `Mtg.Engine.Catalog.CommanderMasters`. Cards from March of
+the Machine: The Aftermath (MAT) live in
+`Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

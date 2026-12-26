@@ -67,6 +67,8 @@ import Mtg.Engine.Catalog.DoctorWho
 import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Catalog.WildsOfEldraineCommander
 import Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales
+import Mtg.Engine.Catalog.CommanderMasters
+import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2274,6 +2276,58 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := raidBombardment; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := smotheringTithe; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := sneakAttack; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
-  (let c := spreadingSeas; c.isAura && c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+  (let c := spreadingSeas; c.isAura && c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := abundantHarvest; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := almsCollector; c.hasSimpleKeyword .flash && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ashlingThePilgrim; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := calixDestinysHand; c.isPlaneswalker && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := commodoreGuff; c.isPlaneswalker && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := custodiSquire; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := demonlordBelzenlok; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .trample && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := entourageOfTrest; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := faerieArtisans; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := firemindVessel; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := gideonJura; c.isPlaneswalker && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := guffRewritesHistory; c.isInstant && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := harshMercy; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := interplanarBeacon; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := jaceMirrorMage; c.isPlaneswalker && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := leoriSparktouchedHunter; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .vigilance && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := mindsAglow; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := oathOfTeferi; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := odricMasterTactician; c.hasSimpleKeyword .firstStrike && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := omnathLocusOfMana; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := semestersEnd; c.isInstant && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := sowerOfDiscord; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := teferiTemporalArchmage; c.isPlaneswalker && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := teyoGeometricTactician; c.isPlaneswalker && c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := theChainVeil; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := theWanderer; c.isPlaneswalker && c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tromokratis; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := zhulodokVoidGorger; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := zilorthaStrengthIncarnate; c.hasSimpleKeyword .trample && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := animistsMight; c.isSorcery && c.staticAbilities.size == 1 && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := arniMetalbrow; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ayarasOathsworn; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := calixGuidedByFate; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := coppercoatVanguard; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := deification; c.staticAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := feastOfTheVictoriousDead; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := kioraSovereignOfTheDeep; c.hasSimpleKeyword .vigilance && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nahiriForgedInFury; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nahirisResolve; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := narsetEnlightenedExile; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nashiMoonsLegacy; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nissaResurgentAnimist; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nivMizzetSupreme; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := obNixilisCaptiveKingpin; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .trample && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := roccoStreetChef; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := sparkRupture; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tazriStalwartSurvivor; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tolarianContempt; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := tranquilFrillback; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := tyvarTheBellicose; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := undercityUpheaval; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := vesuvanDrifter; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

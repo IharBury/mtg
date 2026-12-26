@@ -3041,5 +3041,243 @@ def freeCloudAfterDeath : Game :=
     (kickerChoiceBlock gSynthSq).isNone
   singleManaOk && specialKickersOk && dualKickerOk && multikickerOk && fallbacksOk
 
+/-! ### Additional-cost, alternative-cast, repeatable-cost, teamwork, and battle-combat prompts -/
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let addColorless (g : Game) (p : PlayerId) (n : Nat) : Game :=
+    g.record (GameEvent.manaAdded g.turnNumber p (Array.replicate n { mana := .colorless }))
+  let mkAddSpell (nm : String) (altItem : CostItem) : CardDef := {
+    name := nm
+    manaCost := ManaCost.ofColor .black
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := Effect.gainLife 1
+      additionalCosts := #[{
+        cost := { items := #[.or #[CostSpec.ofGeneric 2, { items := #[altItem] }]] }
+      }]
+    }
+  }
+  let makeChooseAdd (card : CardDef) : Game :=
+    let g0 := insertObject (emptyHand afterDraw p0) card p0 (.hand p0)
+    let hid := (g0.player p0).hand.back!
+    let (g1, sid) := g0.move hid .stack (some p0)
+    let obj := g1.object! sid
+    let prop : ProposedSpell := {
+      caster := p0
+      cost := card.manaCost
+      spellId := sid
+      original := obj
+      originalSnapshot := g1.snapshot obj
+    }
+    g1.changes #[
+      .pushStack { objectId := sid, controller := p0, targets := #[] },
+      .proposedSpell (some prop),
+      .pending (.chooseAdditionalCost p0) ]
+  -- 1. Additional-cost choice block across non-mana branches.
+  let gForage := makeChooseAdd (mkAddSpell "Forage Test" .forage)
+  let forageBlk := (additionalCostChoiceBlock gForage).getD ""
+  let gBehold := makeChooseAdd (mkAddSpell "Behold Test" (.behold .dragon 1 false))
+  let beholdBlk := (additionalCostChoiceBlock gBehold).getD ""
+  let gBlight := makeChooseAdd (mkAddSpell "Blight Test" (.blight (.const 1)))
+  let blightBlk := (additionalCostChoiceBlock gBlight).getD ""
+  let gPayLife := makeChooseAdd (mkAddSpell "PayLife Test" (.payLife (.const 3)))
+  let payLifeBlk := (additionalCostChoiceBlock gPayLife).getD ""
+  -- Non-mana multi-branch additional cost (Dusk Mangler): lists all three branches and omits `pay-extra`.
+  let duskManglerDef : CardDef :=
+    fromOracle [
+      "Dusk Mangler",
+      "{5}{B}{B}",
+      "Creature — Horror",
+      "5/4",
+      "As an additional cost to cast this spell, sacrifice a creature, discard a card, or pay 4 life.",
+      "When this creature enters, each opponent sacrifices a creature of their choice, discards a card, and loses 4 life."
+    ]
+  let gDusk := makeChooseAdd duskManglerDef
+  let duskBlk := (additionalCostChoiceBlock gDusk).getD ""
+  -- Titania-style discard-or-{2} choice still shows both `discard` and `pay-extra`.
+  let gDiscOrMana := makeChooseAdd (mkAddSpell "Discard Or Mana" (.discard (.exact 1) .hand))
+  let discOrManaBlk := (additionalCostChoiceBlock gDiscOrMana).getD ""
+  -- Exile / reveal / choose-object / dual-sacrifice additional-cost prompts list every supported branch.
+  let soaringDef : CardDef :=
+    fromOracle [
+      "Soaring Stoneglider",
+      "{2}{W}",
+      "Creature — Elephant Cleric",
+      "4/3",
+      "As an additional cost to cast this spell, exile two cards from your graveyard or pay {1}{W}.",
+      "Flying, vigilance"
+    ]
+  let soaringBlk := (additionalCostChoiceBlock (makeChooseAdd soaringDef)).getD ""
+  let thunderherdDef : CardDef :=
+    fromOracle [
+      "Thunderherd Migration",
+      "{1}{G}",
+      "Sorcery",
+      "As an additional cost to cast this spell, reveal a Dinosaur card from your hand or pay {1}.",
+      "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+    ]
+  let thunderherdBlk := (additionalCostChoiceBlock (makeChooseAdd thunderherdDef)).getD ""
+  let monstrousDef : CardDef :=
+    fromOracle [
+      "Monstrous Emergence",
+      "{1}{G}",
+      "Sorcery",
+      "As an additional cost to cast this spell, choose a creature you control or reveal a creature card from your hand.",
+      "Monstrous Emergence deals damage equal to the power of the creature you chose or the card you revealed to target creature."
+    ]
+  let monstrousBlk := (additionalCostChoiceBlock (makeChooseAdd monstrousDef)).getD ""
+  let lethalDef : CardDef :=
+    fromOracle [
+      "Lethal Throwdown",
+      "{B}",
+      "Sorcery",
+      "As an additional cost to cast this spell, sacrifice a creature or sacrifice a modified creature.",
+      "Destroy target creature or planeswalker. If the modified creature was sacrificed, draw a card."
+    ]
+  let lethalBlk := (additionalCostChoiceBlock (makeChooseAdd lethalDef)).getD ""
+  let addBlocksOk :=
+    mentions forageBlk "pay-extra" && mentions forageBlk "forage" &&
+    mentions (snapshot gForage) forageBlk &&
+    mentions beholdBlk "behold" && mentions beholdBlk "pay-extra" &&
+    mentions blightBlk "blight" && mentions blightBlk "pay-extra" &&
+    mentions payLifeBlk "pay-life" && mentions payLifeBlk "pay 3 life" &&
+    mentions duskBlk "  sacrifice  sacrifice a creature" &&
+    mentions duskBlk "  discard    discard a card" &&
+    mentions duskBlk "  pay-life   pay 4 life" &&
+    !mentions duskBlk "pay-extra" &&
+    mentions (snapshot gDusk) duskBlk &&
+    mentions discOrManaBlk "discard" && mentions discOrManaBlk "pay-extra" &&
+    mentions soaringBlk "mode 1" && mentions soaringBlk "exile two cards from your graveyard" &&
+    mentions soaringBlk "pay-extra" && mentions soaringBlk "{1}{W}" &&
+    mentions thunderherdBlk "mode 1" && mentions thunderherdBlk "reveal a Dinosaur card from your hand" &&
+    mentions thunderherdBlk "pay-extra" && mentions thunderherdBlk "{1}" &&
+    mentions monstrousBlk "mode 1" && mentions monstrousBlk "choose a creature you control" &&
+    mentions monstrousBlk "mode 2" && mentions monstrousBlk "reveal a creature card from your hand" &&
+    !mentions monstrousBlk "pay-extra" &&
+    mentions lethalBlk "sacrifice" && mentions lethalBlk "sacrifice a creature" &&
+    mentions lethalBlk "mode 2" && mentions lethalBlk "sacrifice a modified creature" &&
+    !mentions lethalBlk "pay-extra"
+  -- 2. Alternative-cast choice block (Morph, Evoke, freeColorless, fallback).
+  let morphDef : CardDef := {
+    grizzlyBears with
+    name := "Morphling Test"
+    manaCost := ManaCost.ofGenericAndColor 3 .green
+    keywords := #[.morph (CostSpec.ofGeneric 2)]
+  }
+  let gMorph0 := withGreenMana (addColorless (addToHand afterDraw morphDef p0) p0 4) p0 2
+  let gMorph := mustApply gMorph0 p0 (.cast (handCardNamed gMorph0 p0 "Morphling Test").id)
+  let morphBlk := (alternativeCastChoiceBlock gMorph).getD ""
+  let gEvokeSynth := afterDraw.change (.pending (.chooseAlternativeCast p0 .evoke))
+  let evokeBlk := (alternativeCastChoiceBlock gEvokeSynth).getD ""
+  let gFreeSynth := afterDraw.change (.pending (.chooseAlternativeCast p0 .freeColorless))
+  let freeBlk := (alternativeCastChoiceBlock gFreeSynth).getD ""
+  let altBlocksOk :=
+    mentions (header gMorph) "(alt or decline, Chandra)" &&
+    mentions morphBlk "Chandra may cast Morphling Test using morph (CR 702.37):" &&
+    mentions morphBlk "cast face down for {3} (or accept)" &&
+    mentions morphBlk "alt" && mentions morphBlk "decline" &&
+    mentions (snapshot gMorph) morphBlk &&
+    mentions evokeBlk "evoke (CR 702.74)" &&
+    mentions freeBlk "cast for {0} (or accept)"
+  -- 3. Repeatable-cost choice block (squad, replicate, fallback; none for multikicker).
+  let squadDef : CardDef := {
+    grizzlyBears with
+    name := "Squad Test"
+    manaCost := ManaCost.ofColor .white
+    keywords := #[.squad (CostSpec.ofGeneric 2)]
+  }
+  let gSq0 := withWhiteMana (addColorless (addToHand afterDraw squadDef p0) p0 4) p0 2
+  let gSq := mustApply gSq0 p0 (.cast (handCardNamed gSq0 p0 "Squad Test").id)
+  let sqBlk := (repeatableCostChoiceBlock gSq).getD ""
+  let repDef : CardDef := {
+    name := "Replicate Test"
+    manaCost := ManaCost.ofColor .red
+    types := #[.sorcery]
+    keywords := #[.replicate (CostSpec.ofGeneric 1)]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gRep0 := withRedMana (addColorless (addToHand afterDraw repDef p0) p0 3) p0 2
+  let gRep := mustApply gRep0 p0 (.cast (handCardNamed gRep0 p0 "Replicate Test").id)
+  let repBlk := (repeatableCostChoiceBlock gRep).getD ""
+  let gMkSynth := afterDraw.change (.pending (.chooseRepeatableCost p0 .multikicker))
+  let repBlocksOk :=
+    mentions (header gSq) "[announce squad (squad <n> or decline, CR 702.157, Chandra)]" &&
+    mentions sqBlk "squad <n>" && mentions sqBlk "({2}) any number of times for Squad Test (CR 702.157a)" &&
+    mentions (snapshot gSq) sqBlk &&
+    mentions (header gRep) "[announce replicate (replicate <n> or decline, CR 702.56, Chandra)]" &&
+    mentions repBlk "replicate <n>" && mentions repBlk "({1}) any number of times for Replicate Test (CR 702.56a)" &&
+    mentions (snapshot gRep) repBlk &&
+    (repeatableCostChoiceBlock gMkSynth).isNone
+  -- 4. Teamwork choice block (real spell + synthetic fallback).
+  let twDef : CardDef := {
+    name := "Teamwork Test"
+    manaCost := ManaCost.ofColor .white
+    types := #[.sorcery]
+    keywords := #[.teamwork 2]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gTw0 := addPermanent (withWhiteMana (addToHand afterDraw twDef p0) p0 2) grizzlyBears p0 p0
+  let gTw := mustApply gTw0 p0 (.cast (handCardNamed gTw0 p0 "Teamwork Test").id)
+  let twBlk := (teamworkChoiceBlock gTw).getD ""
+  let gTwSynth := afterDraw.change (.pending (.chooseTeamwork p0))
+  let twSynthBlk := (teamworkChoiceBlock gTwSynth).getD ""
+  let twBlocksOk :=
+    mentions (header gTw) "[announce teamwork (teamwork or decline, CR 702.194, Chandra)]" &&
+    mentions twBlk "Chandra may pay teamwork 2 for Teamwork Test (CR 702.194):" &&
+    mentions twBlk "teamwork" && mentions twBlk "decline" &&
+    mentions (snapshot gTw) twBlk &&
+    mentions twSynthBlk "Chandra may pay the teamwork cost (CR 702.194):"
+  -- 5. Attacking a Battle renders Battle ref in `objectLine` and `combatDamageTargetRefs`.
+  let trampleDef : CardDef := {
+    grizzlyBears with
+    name := "Trampli Bear"
+    power := some (.fixed 4)
+    toughness := some (.fixed 4)
+    keywords := #[.simple .trample]
+  }
+  let battleDef : CardDef := {
+    name := "Render Siege"
+    types := #[.battle]
+    subtypes := #[.siege]
+    defense := some 5
+  }
+  let gBatPre := addPermanent (addPermanent readyToDeclareAttackers trampleDef p0 p0) battleDef p1 p1
+  let trId := (gBatPre.permanentsOf p0).find? (·.name == "Trampli Bear") |>.get!.id
+  let batId := (gBatPre.permanentsOf p1).find? (·.name == "Render Siege") |>.get!.id
+  let gBat0 := gBatPre.record (GameEvent.counters gBatPre.turnNumber (some p1)
+    (gBatPre.snapshot (gBatPre.object! batId)) .defense 5 false (.gameRule .staticAbility))
+  let gBatAtk := mustApply gBat0 p0 (.declareAttackers #[trId] none #[some p1] #[some batId])
+  let trObj := gBatAtk.object! trId
+  let batRef := objectRef gBatAtk batId
+  let battleRenderOk :=
+    mentions (objectLine gBatAtk trObj) s!"*attacking {batRef}*" &&
+    (combatDamageTargetRefs gBatAtk trObj true).contains batRef
+  addBlocksOk && altBlocksOk && repBlocksOk && twBlocksOk && battleRenderOk
+
+-- The Echoverse Fulcrum displays its activated ability with "Destroy all creatures."
+-- (never singular "Destroy creature") across card summary, hand, battlefield, and stack.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let gHand := addToHand afterDraw theEchoverseFulcrum p0
+  let handCard := handCardNamed gHand p0 "The Echoverse Fulcrum"
+  let handStr := handLine gHand handCard.id
+  let gBf := (addPermanent afterDraw theEchoverseFulcrum p0 p0).addMana p0 .colorless 5
+  let fulcrum := namedPermanent gBf "The Echoverse Fulcrum"
+  let bfStr := objectLine gBf fulcrum
+  let gStack := mustApply (mustApply gBf p0 (.activate fulcrum.id 0)) p0 .pay
+  let stackStr := stackBlock gStack
+  let expected := "{5}, {T}, Exile this permanent: Destroy all creatures. Activate only as a sorcery."
+  mentions theEchoverseFulcrum.summary expected &&
+    mentions theEchoverseFulcrum.renderFullOracle expected &&
+    !mentions (theEchoverseFulcrum.summary.toLower) "destroy creature" &&
+    mentions handStr expected &&
+    !mentions handStr.toLower "destroy creature" &&
+    mentions bfStr expected &&
+    !mentions bfStr.toLower "destroy creature" &&
+    mentions stackStr "The Echoverse Fulcrum's ability Destroy all creatures" &&
+    !mentions stackStr.toLower "destroy creature"
+
 end Mtg.Demo.RenderTestsB
 end

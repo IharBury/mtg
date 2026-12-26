@@ -244,7 +244,10 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
         optBCount := max out.optBCount ov.optBCount
         succeeded := out.succeeded || ov.succeeded
         clashWon := out.clashWon || ov.clashWon
-        controllerLifeLost := if ov.controllerLifeLost != 0 then ov.controllerLifeLost else out.controllerLifeLost }
+        controllerLifeLost := if ov.controllerLifeLost != 0 then ov.controllerLifeLost else out.controllerLifeLost
+        chosenSubtypes := if ov.chosenSubtypes.isEmpty then out.chosenSubtypes else ov.chosenSubtypes
+        chosenLandOrNonland? := ov.chosenLandOrNonland?.orElse (fun _ => out.chosenLandOrNonland?)
+        chosenDirectionRight? := ov.chosenDirectionRight?.orElse (fun _ => out.chosenDirectionRight?) }
 
 /-- Summarize post-replacement `RulesEvent`s recorded in `g.events[startIdx..]`
 whose `EventCause.oneShotEffectId?` matches `eid` (CR 608.2c / 614.6). Events
@@ -465,6 +468,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     landEntersTapped := spec.landEntersTapped
     afterTurn := if spec.afterCurrentTurn then some g.turnNumber else none
     filter? := spec.filter?
+    optionalFreeCastFilter? := spec.optionalFreeCastFilter?
     mayLookAt := spec.mayLookAt
     faceDown := spec.mayLookAt
     ownerDrawsOnPlay := spec.ownerDrawsOnPlay
@@ -642,6 +646,14 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                   (cause := some cause)
               else g) g
           | none => g
+        let g :=
+          if mods.linkCreatedToSource then
+            match ctx.sourceId with
+            | some srcId =>
+              if (g.findObject? srcId).isSome then g.changeObject srcId (.pushLinkedObject tok.id)
+              else g
+            | none => g
+          else g
         let g :=
           match mods.linkObjects? with
           | some linkExpr =>

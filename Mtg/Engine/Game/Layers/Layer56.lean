@@ -648,6 +648,21 @@ def objectHasActivatedAbility (g : Game) (o : GameObject) : Bool :=
       (!(g.baseCard o).allActivatedAbilities.isEmpty ||
         (g.baseCard o).subtypes.any (fun s => s.basicLandManaColor?.isSome))
 
+/-- Whether `o` has at least two distinct activated abilities (i.e. at least one activated ability
+other than the one currently checking this condition, such as *Tazri, Stalwart Survivor*'s granted
+mana ability; CR 602.1, MAT ruling 72 — includes non-battlefield activated abilities like cycling). -/
+def objectHasAnotherActivatedAbility (g : Game) (o : GameObject) : Bool :=
+  if o.isOnBattlefield then
+    let l6 := g.evalLayer6Fast o
+    let total :=
+      l6.activated.size +
+        (if l6.colorlessGrant then 1 else 0) +
+        (if l6.lanternGrant then 1 else 0)
+    total ≥ 2
+  else
+    !Game.isFaceDownMasked o &&
+      (g.baseCard o).allActivatedAbilities.size ≥ 2
+
 /-- Effective CR 303.4a Aura enchant restriction on `auraObj` after Layer 6, preferring
 any active `enchantRestrictionOverride?` (e.g. Animate Dead's Layer-6 override) over
 printed `StaticAbility.enchantRestriction`. -/

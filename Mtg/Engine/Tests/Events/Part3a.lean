@@ -1685,7 +1685,7 @@ namespace Part3G27
 private def g3Base : Game := mkThreePlayer18 28
 
 -- 8a. `dealAssignedCombatDamage` survives a blocker's controller conceding during `Pending.assignCombatDamage _ false`!
-private def multiBlkDef18 : CardDef := { bear with name := "Phase18 Multi Blocker", power := some (.fixed 3), toughness := some (.fixed 5) }
+private def multiBlkDef18 : CardDef := { bear with name := "Phase18 Multi Blocker", power := some (.fixed 3), toughness := some (.fixed 5), staticAbilities := #[.ruleModifying none (.combat (.canBlockAdditional .self 1))] }
 
 private def gCd0 : Game :=
   addPermanent (addPermanent (addPermanent (addPermanent g3Base bear ⟨0⟩ ⟨0⟩) hero ⟨0⟩ ⟨0⟩)

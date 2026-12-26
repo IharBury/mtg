@@ -79,6 +79,12 @@ structure StepOutcome where
   /-- Count of votes for option A / option B in a `PlayerOp.secretVoteCount` step (Truth or Consequences). -/
   optACount : Nat := 0
   optBCount : Nat := 0
+  /-- Creature types chosen across all players in a step (`PlayerOp.eachPlayerChoosesCreatureType`, Harsh Mercy). -/
+  chosenSubtypes : Array CardSubtype := #[]
+  /-- Land (`some true`) vs nonland (`some false`) choice made in this step (Abundant Harvest). -/
+  chosenLandOrNonland? : Option Bool := none
+  /-- Direction chosen in this step (`some false` = left, `some true` = right; Teyo, Geometric Tactician). -/
+  chosenDirectionRight? : Option Bool := none
 deriving Inhabited, BEq
 
 /-- One card merged underneath the top component of a mutated permanent (CR 702.140 / 731). -/
@@ -181,6 +187,8 @@ structure PlayPermission where
   fromGraveyard : Bool := false
   /-- Optional card predicate restricting which spells may be cast via this permission (e.g. Arvinox permanent spells). -/
   filter? : Option ObjectPred := none
+  /-- Optional predicate for spells cast via this permission that may optionally be cast without paying their mana cost (Nahiri, Forged in Fury). -/
+  optionalFreeCastFilter? : Option ObjectPred := none
   /-- Shared resolution group ID when at most one spell per nonland card type may be cast across the group (Aminatou's Augury). -/
   onePerNonlandCardTypeGroup? : Option Nat := none
   /-- Beneficiary may look at this face-down exiled card (CR 406.3, e.g. Arvinox, the Mind Flail). -/
@@ -500,6 +508,8 @@ inductive ReplacementEffectKind where
   | asEntersBuddyList (subtype : CardSubtype) -- 616.1e / 614.1c (MB2 playtest Buddy list)
   | asEntersChooseCreatureTypePrompt     -- 616.1e / 614.1c / 614.12
   | asEntersChooseCreatureType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12
+  | asEntersChoosePlaneswalkerTypePrompt -- 616.1e / 614.1c / 614.12 (Deification)
+  | asEntersChoosePlaneswalkerType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12 (Deification)
   | asEntersChooseOdd (odd : Bool)       -- 616.1e / 614.1c / 614.12
   | asEntersChooseCardNamePrompt         -- 616.1e / 614.1c / 614.12
   | asEntersChooseAnyCardNamePrompt      -- 616.1e / 614.1c / 614.12 (Sorcerous Spyglass)
@@ -635,6 +645,8 @@ inductive ReplacementEffectKind where
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
   | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)
   | asEntersChoosePlayer (player : PlayerId) -- 614.12 (Sawhorn Nemesis: "As ~ enters, choose a player.")
+  | asEntersChooseTwoPlayers (p1 p2 : PlayerId) -- 614.12 (Sower of Discord: "As ~ enters, choose two players.")
+  | replaceMultiDraw -- 121.2 / 614.1a (Alms Collector: opponent drawing two or more cards)
   | setSchemeMultiple                            -- 701.32 / 614.1a (Plots That Span Centuries)
   | mayEnterTappedGetCounters                    -- 614.1c (Mariposa Military Base accept)
   | declineMayEnterTappedGetCounters             -- 614.1c (Mariposa Military Base decline)
@@ -727,6 +739,7 @@ inductive DelayedTriggerKind where
       (enterCounters : Array (CounterKind × Nat) := #[])
       (ifEnteredUnderYourControl? : Option (ObjectId × CounterKind × Nat) := none)
       (enterTransformed : Bool := false)
+      (enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[])
   /-- Return `objectId` from exile to the battlefield at the beginning of the next end step
   unless its owner pays `cost` (Koya, Death from Above). -/
   | endStepReturnUnlessPays (objectId : ObjectId) (cost : CostSpec) (tapped : Bool := false)
@@ -888,6 +901,7 @@ structure EventObject where
   changeling         : Bool                        := false
   chosenOdd          : Option Bool                 := none
   chosenCreatureType : Option CardSubtype          := none
+  chosenPlaneswalkerType : Option CardSubtype      := none
   notedCreatureTypes : Array CardSubtype           := #[]
   chosenColor        : Option Color                := none
   chosenColors       : ColorSet                    := ColorSet.empty
@@ -899,6 +913,7 @@ structure EventObject where
   chosenAnchor       : Option String               := none
   chosenNumber       : Option Int                  := none
   chosenPlayer       : Option PlayerId             := none
+  secondChosenPlayer : Option PlayerId             := none
   pairedWith         : Option ObjectId             := none
   protector          : Option PlayerId             := none
   leftDoorUnlocked   : Bool                        := false

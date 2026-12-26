@@ -94,7 +94,7 @@ theorem foldOption_rel {α β : Type} (f : ExprFold α) (R : α → α → Prop)
 
 def foldSubtypeRef {α : Type} (f : ExprFold α) (acc : α) : SubtypeRef → α
   | .literal _ | .chosenOnSource => acc
-  | .fromStep v => f.onVar v acc
+  | .fromStep v | .anyFromStep v => f.onVar v acc
 
 def foldColorRef {α : Type} (f : ExprFold α) (acc : α) : ColorRef → α
   | .literal _ | .chosenOnSource | .commanderIdentity => acc
@@ -137,7 +137,7 @@ def foldObjectHistoryPredLeaf {α : Type} (_f : ExprFold α) (acc : α) (_h : Ob
 
 def foldObjectPredLeaf {α : Type} (f : ExprFold α) (acc : α) : ObjectPred → α
   | .hasSubtype sr => f.foldSubtypeRef acc sr
-  | .hasCardTypeFromStep v => f.onVar v acc
+  | .hasCardTypeFromStep v | .matchesChosenLandOrNonland v => f.onVar v acc
   | .hasColor cr => f.foldColorRef acc cr
   | .statParity _ pr => f.foldParityRef acc pr
   | .counterParity _ pr => f.foldParityRef acc pr
@@ -420,7 +420,7 @@ def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr →
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
   | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap
   | .untilControllerPaysToEnd _ | .duringNextCombat | .indefinite | .perpetual => acc
-  | .untilNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _
+  | .untilNextTurnOf w | .duringNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _
   | .whilePlayerHasCounter w _ | .whilePlayerIsMonarch w =>
     f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
@@ -460,6 +460,7 @@ def mapSubtypeRef (tr : ExprTransform) (sr : SubtypeRef) : SubtypeRef :=
     | .literal s => .literal s
     | .chosenOnSource => .chosenOnSource
     | .fromStep v => .fromStep (tr.onVar v)
+    | .anyFromStep v => .anyFromStep (tr.onVar v)
   tr.onSubtypeRef sr'
 
 def mapColorRef (tr : ExprTransform) (cr : ColorRef) : ColorRef :=
@@ -503,6 +504,7 @@ def mapPlayerExprLeaf (tr : ExprTransform) : PlayerExpr → PlayerExpr
 def mapObjectPredLeaf (tr : ExprTransform) : ObjectPred → ObjectPred
   | .hasSubtype sr => .hasSubtype (tr.mapSubtypeRef sr)
   | .hasCardTypeFromStep v => .hasCardTypeFromStep (tr.onVar v)
+  | .matchesChosenLandOrNonland v => .matchesChosenLandOrNonland (tr.onVar v)
   | .hasColor cr => .hasColor (tr.mapColorRef cr)
   | .statParity k pr => .statParity k (tr.mapParityRef pr)
   | .counterParity k pr => .counterParity k (tr.mapParityRef pr)
@@ -816,6 +818,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .untilYourNextStep st => .untilYourNextStep st
   | .untilControllersNextUntap => .untilControllersNextUntap
   | .untilNextTurnOf w => .untilNextTurnOf (tr.mapPlayerExpr w)
+  | .duringNextTurnOf w => .duringNextTurnOf (tr.mapPlayerExpr w)
   | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (tr.mapPlayerExpr w)
   | .untilNextStepOf w s => .untilNextStepOf (tr.mapPlayerExpr w) s
   | .whileControlledBy o w => .whileControlledBy (tr.mapObjectExpr o) (tr.mapPlayerExpr w)

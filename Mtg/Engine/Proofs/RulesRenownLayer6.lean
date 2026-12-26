@@ -1822,6 +1822,7 @@ theorem applyZoneCreatedEvent_fresh_renowned_false (g : Game) (object : EventObj
         faceDown := faceDown
         chosenOdd := if !faceDown then object.chosenOdd else none
         chosenCreatureType := if !faceDown then object.chosenCreatureType else none
+        chosenPlaneswalkerType := if !faceDown then object.chosenPlaneswalkerType else none
         chosenColor := if !faceDown then object.chosenColor else none
         chosenColors := if !faceDown then object.chosenColors else ColorSet.empty
         chosenName := if !faceDown then object.chosenName else none
@@ -1830,6 +1831,7 @@ theorem applyZoneCreatedEvent_fresh_renowned_false (g : Game) (object : EventObj
         chosenAnchor := if !faceDown then object.chosenAnchor else none
         chosenNumber := if !faceDown then object.chosenNumber else none
         chosenPlayer := if !faceDown then object.chosenPlayer else none
+        secondChosenPlayer := if !faceDown then object.secondChosenPlayer else none
         protector := if !faceDown then object.protector else none
         prepared := prepared
         transformed := object.transformed

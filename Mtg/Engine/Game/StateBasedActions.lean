@@ -784,6 +784,7 @@ def runSingleSbaPassWith (g : Game)
           if !g.isCreature o then none
           else
             let t := g.toughness o
+            let lethalStat := g.lethalDamageStat o
             if t ≤ 0 then
               some {
                 objectId := o.id
@@ -791,7 +792,7 @@ def runSingleSbaPassWith (g : Game)
                 verb := some .put
                 sba := .zeroOrLessToughness
               }
-            else if o.status.damage ≥ t && !g.hasIndestructible o then
+            else if o.status.damage > 0 && o.status.damage ≥ lethalStat && !g.hasIndestructible o then
               some {
                 objectId := o.id
                 reason := s!"{g.name o} dies from lethal damage"

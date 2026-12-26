@@ -5581,4 +5581,1052 @@ open Mtg.Demo.Render
   | _ => false
 
 end MtgDemoCheck8
+
+/-! ## Player-action parity checks -/
+
+namespace MtgDemoActionParity
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.Game
+open Mtg.Demo
+open Mtg.Demo.Render
+
+private def addColorless (g : Game) (p : PlayerId) (n : Nat) : Game :=
+  g.record (GameEvent.manaAdded g.turnNumber p (Array.replicate n { mana := .colorless }))
+
+-- 1. `play <id> back`, `cast <id> back`, `cast <id> prototype`, `cast <id> omen`,
+--    `cast <id> right`, `cast <id> fuse`, and `suspend <id>`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  -- 1a. `play <id> back` (MDFC land back face: Sink into Stupor // Soporific Springs).
+  let gLand0 := Tests.addToHand Tests.afterDraw sinkIntoStupor p0
+  let mdfcLandId := (Tests.handCardNamed gLand0 p0 "Sink into Stupor").id
+  let playBackOk :=
+    (match applyInteractiveAsActor gLand0 "play" [toString mdfcLandId, "extra"] with
+     | .error msg => msg == playUsage
+     | .ok _ => false) &&
+    (match applyLoggedAction gLand0 "play" [toString mdfcLandId, "back"] s!"play {mdfcLandId} back" with
+     | .ok (g1, cmds) =>
+       let gFinal :=
+         match g1.pending with
+         | .chooseReplacement .. => (applyInteractiveAsActor g1 "decline" []).toOption.getD g1
+         | _ => g1
+       cmds == #[s!"play {mdfcLandId} back"] &&
+         gFinal.battlefield.any fun o => gFinal.isLand o && gFinal.controlledBy o p0
+     | .error _ => false)
+  -- 1b. `cast <id> back` (MDFC spell back face).
+  let backSpell : CardDef := {
+    name := "Back Bolt"
+    manaCost := ManaCost.ofColor .red
+    types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 2 }
+  }
+  let frontSpell : CardDef := {
+    name := "Front Card"
+    manaCost := ManaCost.ofColor .blue
+    types := #[.sorcery]
+    spellAbility := some { effect := Effect.gainLife 1 }
+    otherFace := some backSpell
+    isModalDfc := true
+  }
+  let gBack0 := Tests.withRedMana (Tests.addToHand Tests.afterDraw frontSpell p0) p0 1
+  let backCardId := (Tests.handCardNamed gBack0 p0 "Front Card").id
+  let castBackOk :=
+    match applyInteractiveAsActor gBack0 "cast" [toString backCardId, "back"] with
+    | .ok g1 =>
+      match applyInteractiveAsActor g1 "pay" [] with
+      | .ok g2 =>
+        let gRes := Tests.Idle.settle g2 40
+        (gRes.player p0).life == (gBack0.player p0).life + 2
+      | .error _ => false
+    | .error _ => false
+  -- 1c. `cast <id> prototype`.
+  let protoCard : CardDef := {
+    name := "Proto Golem"
+    manaCost := ManaCost.ofGeneric 6
+    types := #[.artifact, .creature]
+    subtypes := #[.golem]
+    power := some (.fixed 6)
+    toughness := some (.fixed 6)
+    keywords := #[.prototype (ManaCost.ofColor .white) 2 2]
+  }
+  let gProto0 := Tests.withWhiteMana (Tests.addToHand Tests.afterDraw protoCard p0) p0 1
+  let protoId := (Tests.handCardNamed gProto0 p0 "Proto Golem").id
+  let castProtoOk :=
+    match applyInteractiveAsActor gProto0 "cast" [toString protoId, "prototype"] with
+    | .ok g1 =>
+      match applyInteractiveAsActor g1 "pay" [] with
+      | .ok g2 =>
+        let gRes := Tests.Idle.settle g2 40
+        gRes.battlefield.any fun o =>
+          o.name == "Proto Golem" && gRes.power o == 2 && gRes.toughness o == 2
+      | .error _ => false
+    | .error _ => false
+  -- 1d. `cast <id> omen`.
+  let omenCard : CardDef := {
+    grizzlyBears with
+    name := "Omen Bear"
+    manaCost := ManaCost.ofGenericAndColor 3 .green
+    subFaces := #[{
+      kind := .omen
+      name := "Bear's Omen"
+      manaCost := ManaCost.ofColor .white
+      types := #[.sorcery]
+      subtypes := #[.omen]
+      spellAbility := some { effect := Effect.gainLife 3 }
+    }]
+  }
+  let gOmen0 := Tests.withWhiteMana (Tests.addToHand Tests.afterDraw omenCard p0) p0 1
+  let omenId := (Tests.handCardNamed gOmen0 p0 "Omen Bear").id
+  let castOmenOk :=
+    match applyInteractiveAsActor gOmen0 "cast" [toString omenId, "omen"] with
+    | .ok g1 =>
+      match applyInteractiveAsActor g1 "pay" [] with
+      | .ok g2 =>
+        let gRes := Tests.Idle.settle g2 40
+        (gRes.player p0).life == (gOmen0.player p0).life + 3
+      | .error _ => false
+    | .error _ => false
+  -- 1e. `cast <id> right` and `cast <id> fuse`.
+  let fuseCard : CardDef := {
+    name := "LifeLeft"
+    manaCost := ManaCost.ofColor .white
+    types := #[.sorcery]
+    keywords := #[.simple (.mechanic .fuse)]
+    spellAbility := some { effect := Effect.gainLife 2 }
+    subFaces := #[{
+      kind := .split
+      name := "LifeRight"
+      manaCost := ManaCost.ofColor .green
+      types := #[.sorcery]
+      keywords := #[.simple (.mechanic .fuse)]
+      spellAbility := some { effect := Effect.gainLife 3 }
+    }]
+  }
+  let gFuse0 := Tests.withGreenMana (Tests.withWhiteMana (Tests.addToHand Tests.afterDraw fuseCard p0) p0 1) p0 1
+  let fuseId := (Tests.handCardNamed gFuse0 p0 "LifeLeft").id
+  let castRightOk :=
+    match applyInteractiveAsActor gFuse0 "cast" [toString fuseId, "right"] with
+    | .ok g1 =>
+      match applyInteractiveAsActor g1 "pay" [] with
+      | .ok g2 =>
+        let gRes := Tests.Idle.settle g2 40
+        (gRes.player p0).life == (gFuse0.player p0).life + 3
+      | .error _ => false
+    | .error _ => false
+  let castFuseOk :=
+    match applyInteractiveAsActor gFuse0 "cast" [toString fuseId, "fuse"] with
+    | .ok g1 =>
+      match applyInteractiveAsActor g1 "pay" [] with
+      | .ok g2 =>
+        let gRes := Tests.Idle.settle g2 40
+        (gRes.player p0).life == (gFuse0.player p0).life + 5
+      | .error _ => false
+    | .error _ => false
+  -- 1f. `suspend <id>`.
+  let susCard : CardDef := {
+    name := "Suspended Spell"
+    manaCost := ManaCost.ofGenericAndColor 4 .blue
+    types := #[.sorcery]
+    keywords := #[.suspend 2 (CostSpec.ofMana (ManaCost.ofColor .blue))]
+    spellAbility := some { effect := Effect.gainLife 4 }
+  }
+  let gSus0 := Tests.withBlueMana (Tests.addToHand Tests.afterDraw susCard p0) p0 1
+  let susId := (Tests.handCardNamed gSus0 p0 "Suspended Spell").id
+  let suspendOk :=
+    (match applyInteractiveAsActor gSus0 "suspend" [] with
+     | .error msg => msg == "usage: suspend <id>"
+     | .ok _ => false) &&
+    (match applyInteractiveAsActor gSus0 "suspend" [toString susId] with
+     | .ok g1 =>
+       g1.objects.any fun o =>
+         o.zone == .exile && o.name == "Suspended Spell" && o.status.counterCount .time == 2
+     | .error _ => false)
+  playBackOk && castBackOk && castProtoOk && castOmenOk && castRightOk && castFuseOk && suspendOk
+
+-- 2. `unlock <id> [left|right]` for Room permanents (CR 116.2m / 709.5).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let roomCard : CardDef := {
+    name := "Left Room"
+    manaCost := ManaCost.ofColor .white
+    types := #[.enchantment]
+    subtypes := #[.room]
+    subFaces := #[{
+      kind := .split
+      name := "Right Room"
+      manaCost := ManaCost.ofColor .blue
+      types := #[.enchantment]
+      subtypes := #[.room]
+    }]
+  }
+  let g0 := Tests.withBlueMana (Tests.withWhiteMana (Tests.addPermanent Tests.afterDraw roomCard p0 p0) p0 1) p0 1
+  let rid := (g0.permanentsOf p0).find? (·.name == "Left Room") |>.get!.id
+  -- Both doors locked: bare `unlock <id>` asks for left/right; `unlock <id> left` unlocks left.
+  let bothLockedErr :=
+    match applyInteractiveAsActor g0 "unlock" [toString rid] with
+    | .error msg => Tests.mentions msg "left" && Tests.mentions msg "right"
+    | .ok _ => false
+  let badArgErr :=
+    match applyInteractiveAsActor g0 "unlock" [toString rid, "middle"] with
+    | .error msg => msg == unlockUsage
+    | .ok _ => false
+  let unlockSequenceOk :=
+    match applyInteractiveAsActor g0 "unlock" [toString rid, "left"] with
+    | .ok g1 =>
+      match applyInteractiveAsActor g1 "pay" [] with
+      | .ok g2 =>
+        let leftDone := (g2.object! rid).status.leftDoorUnlocked && !(g2.object! rid).status.rightDoorUnlocked
+        -- Now only right door is locked, so bare `unlock <id>` picks right automatically!
+        match applyInteractiveAsActor g2 "unlock" [toString rid] with
+        | .ok g3 =>
+          match applyInteractiveAsActor g3 "pay" [] with
+          | .ok g4 =>
+            leftDone && (g4.object! rid).status.leftDoorUnlocked && (g4.object! rid).status.rightDoorUnlocked
+          | .error _ => false
+        | .error _ => false
+      | .error _ => false
+    | .error _ => false
+  bothLockedErr && badArgErr && unlockSequenceOk
+
+-- 3. `pay-life [<n>]`, `forage`, `behold`, and `blight`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  -- 3a. Channel `pay-life` and `pay-life <n>`.
+  let gChan := Tests.afterDraw.createEffect (.playerRule p0 .payLifeForColorlessAsManaAbility .untilEndOfTurn)
+  let baseLife := (gChan.player p0).life
+  let payLifeManaOk :=
+    (match applyInteractiveAsActor gChan "pay-life" [] with
+     | .ok g1 => (g1.player p0).life == baseLife - 1 && (g1.player p0).manaPool.colorless == 1
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gChan "pay-life" ["3"] with
+     | .ok g3 => (g3.player p0).life == baseLife - 3 && (g3.player p0).manaPool.colorless == 3
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gChan "pay-life" ["0"] with
+     | .error _ => true
+     | .ok _ => false) &&
+    (match applyInteractiveAsActor gChan "pay-life" ["abc"] with
+     | .error msg => msg == payLifeUsage
+     | .ok _ => false)
+  -- 3b. Additional-cost choices: `pay-life`, `forage`, `behold`, `blight`.
+  let mkAddSpell (nm : String) (altItem : CostItem) : CardDef := {
+    name := nm
+    manaCost := ManaCost.empty
+    types := #[.sorcery]
+    spellAbility := some {
+      effect := Effect.gainLife 1
+      additionalCosts := #[{
+        cost := { items := #[.or #[CostSpec.ofGeneric 2, { items := #[altItem] }]] }
+      }]
+    }
+  }
+  let gPl0 := addColorless (Tests.addToHand Tests.afterDraw (mkAddSpell "Life Add" (.payLife (.const 3))) p0) p0 2
+  let plId := (Tests.handCardNamed gPl0 p0 "Life Add").id
+  let addPayLifeOk :=
+    match applyInteractiveAsActor gPl0 "cast" [toString plId] with
+    | .ok gPrompt =>
+      gPrompt.pending == .chooseAdditionalCost p0 &&
+        (match applyInteractiveAsActor gPrompt "pay-life" [] with
+         | .ok gChosen =>
+           match applyInteractiveAsActor gChosen "pay" [] with
+           | .ok gPaid =>
+             let gRes := Tests.Idle.settle gPaid 40
+             (gRes.player p0).life == (gPl0.player p0).life - 3 + 1
+           | .error _ => false
+         | .error _ => false) &&
+        (match applyInteractiveAsActor gPrompt "forage" [] with
+         | .error _ => true
+         | .ok _ => false)
+    | .error _ => false
+  -- Forage additional cost (with 3 cards in graveyard).
+  let gFor0 :=
+    Tests.insertObject
+      (Tests.insertObject
+        (Tests.insertObject
+          (addColorless (Tests.addToHand Tests.afterDraw (mkAddSpell "Forage Add" .forage) p0) p0 2)
+          forest p0 (.graveyard p0))
+        mountain p0 (.graveyard p0))
+      island p0 (.graveyard p0)
+  let forId := (Tests.handCardNamed gFor0 p0 "Forage Add").id
+  let addForageOk :=
+    match applyInteractiveAsActor gFor0 "cast" [toString forId] with
+    | .ok gPrompt =>
+      gPrompt.pending == .chooseAdditionalCost p0 &&
+        (match applyInteractiveAsActor gPrompt "forage" [] with
+         | .ok gChosen => gChosen.pending != .chooseAdditionalCost p0
+         | .error _ => false) &&
+        (match applyInteractiveAsActor gPrompt "behold" [] with
+         | .error _ => true
+         | .ok _ => false)
+    | .error _ => false
+  -- Behold additional cost (with a Dragon creature on battlefield) and optionalBehold.
+  let dragonDef : CardDef := { grizzlyBears with name := "Mini Dragon", subtypes := #[.dragon] }
+  let gBeh0 := Tests.addPermanent (addColorless (Tests.addToHand Tests.afterDraw (mkAddSpell "Behold Add" (.behold .dragon 1 false)) p0) p0 2) dragonDef p0 p0
+  let behId := (Tests.handCardNamed gBeh0 p0 "Behold Add").id
+  let addBeholdOk :=
+    match applyInteractiveAsActor gBeh0 "cast" [toString behId] with
+    | .ok gPrompt =>
+      gPrompt.pending == .chooseAdditionalCost p0 &&
+        (match applyInteractiveAsActor gPrompt "behold" [] with
+         | .ok gChosen => gChosen.pending != .chooseAdditionalCost p0
+         | .error _ => false)
+    | .error _ => false
+  -- Blight additional cost (with a creature on battlefield).
+  let gBli0 := Tests.addPermanent (addColorless (Tests.addToHand Tests.afterDraw (mkAddSpell "Blight Add" (.blight (.const 1))) p0) p0 2) grizzlyBears p0 p0
+  let bliId := (Tests.handCardNamed gBli0 p0 "Blight Add").id
+  let addBlightOk :=
+    match applyInteractiveAsActor gBli0 "cast" [toString bliId] with
+    | .ok gPrompt =>
+      gPrompt.pending == .chooseAdditionalCost p0 &&
+        (match applyInteractiveAsActor gPrompt "blight" [] with
+         | .ok gChosen => gChosen.pending != .chooseAdditionalCost p0
+         | .error _ => false)
+    | .error _ => false
+  payLifeManaOk && addPayLifeOk && addForageOk && addBeholdOk && addBlightOk
+
+-- 4. `alt [none]`, `squad [<n>|none]`, `replicate [<n>|none]`, `repeat [<n>|none]`,
+--    `teamwork [none]`, `accept`/`decline`, `autopay` blockers, and CR 724.5 player control.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  -- 4a. `alt` / `accept` / `decline` on Morph (`chooseAlternativeCast`).
+  let morphDef : CardDef := {
+    grizzlyBears with
+    name := "Morph Parity"
+    manaCost := ManaCost.ofGenericAndColor 3 .green
+    keywords := #[.morph (CostSpec.ofGeneric 2)]
+  }
+  let gM0 := Tests.withGreenMana (addColorless (Tests.addToHand Tests.afterDraw morphDef p0) p0 4) p0 2
+  let mId := (Tests.handCardNamed gM0 p0 "Morph Parity").id
+  let altOk :=
+    match applyInteractiveAsActor gM0 "cast" [toString mId] with
+    | .ok gP =>
+      let autopayErr :=
+        match applyAutopayAsActor gP [] with
+        | .error msg => Tests.mentions msg "alternative cost"
+        | .ok _ => false
+      let badArg :=
+        match applyInteractiveAsActor gP "alt" ["foo"] with
+        | .error msg => msg == altUsage
+        | .ok _ => false
+      let payAlt :=
+        match applyInteractiveAsActor gP "alt" [] with
+        | .ok g1 => g1.pending == .activateManaAbilities p0 && g1.proposedSpell.any (·.chosenAltCast == some .morph)
+        | .error _ => false
+      let acceptAlt :=
+        match applyInteractiveAsActor gP "accept" [] with
+        | .ok g1 => g1.proposedSpell.any (·.chosenAltCast == some .morph)
+        | .error _ => false
+      let altNone :=
+        match applyInteractiveAsActor gP "alt" ["none"] with
+        | .ok g1 => g1.proposedSpell.any (·.chosenAltCast.isNone)
+        | .error _ => false
+      let declineAlt :=
+        match applyInteractiveAsActor gP "decline" [] with
+        | .ok g1 => g1.proposedSpell.any (·.chosenAltCast.isNone)
+        | .error _ => false
+      let ctrl :=
+        let gC := gP.setPlayerControl p1 p0
+        gC.actor == some p1 &&
+          (applyInteractiveAsActor gC "alt" []).isOk &&
+          (match applyInteractiveAction gC p0 "alt" [] with
+           | .error msg => Tests.mentions msg "CR 724.5"
+           | .ok _ => false)
+      autopayErr && badArg && payAlt && acceptAlt && altNone && declineAlt && ctrl
+    | .error _ => false
+  -- 4b. `squad` / `repeat` / `decline` on `.chooseRepeatableCost p0 .squad`.
+  let squadDef : CardDef := {
+    grizzlyBears with
+    name := "Squad Parity"
+    manaCost := ManaCost.ofColor .white
+    keywords := #[.squad (CostSpec.ofGeneric 2)]
+  }
+  let gS0 := Tests.withWhiteMana (addColorless (Tests.addToHand Tests.afterDraw squadDef p0) p0 4) p0 1
+  let sId := (Tests.handCardNamed gS0 p0 "Squad Parity").id
+  let squadOk :=
+    match applyInteractiveAsActor gS0 "cast" [toString sId] with
+    | .ok gP =>
+      let autopayErr :=
+        match applyAutopayAsActor gP [] with
+        | .error msg => Tests.mentions msg "squad"
+        | .ok _ => false
+      let wrongCmd :=
+        match applyInteractiveAsActor gP "replicate" ["1"] with
+        | .error msg => msg == "Not time to announce replicate"
+        | .ok _ => false
+      let sq2 :=
+        match applyInteractiveAsActor gP "squad" ["2"] with
+        | .ok g1 =>
+          match applyInteractiveAsActor g1 "pay" [] with
+          | .ok g2 =>
+            let gRes := Tests.Idle.settle g2 40
+            (gRes.battlefield.filter (fun o => o.name == "Squad Parity")).size == 3
+          | .error _ => false
+        | .error _ => false
+      let sqBare := (applyInteractiveAsActor gP "squad" []).isOk
+      let sqNone := (applyInteractiveAsActor gP "squad" ["none"]).isOk
+      let repAlias := (applyInteractiveAsActor gP "repeat" ["1"]).isOk
+      let decl := (applyInteractiveAsActor gP "decline" []).isOk
+      autopayErr && wrongCmd && sq2 && sqBare && sqNone && repAlias && decl
+    | .error _ => false
+  -- 4c. `replicate` / `repeat` / `decline` on `.chooseRepeatableCost p0 .replicate`.
+  let repDef : CardDef := {
+    name := "Replicate Parity"
+    manaCost := ManaCost.ofColor .red
+    types := #[.sorcery]
+    keywords := #[.replicate (CostSpec.ofGeneric 1)]
+    spellAbility := some { effect := Effect.gainLife 2 }
+  }
+  let gR0 := Tests.withRedMana (addColorless (Tests.addToHand Tests.afterDraw repDef p0) p0 2) p0 1
+  let rId := (Tests.handCardNamed gR0 p0 "Replicate Parity").id
+  let replicateOk :=
+    match applyInteractiveAsActor gR0 "cast" [toString rId] with
+    | .ok gP =>
+      let autopayErr :=
+        match applyAutopayAsActor gP [] with
+        | .error msg => Tests.mentions msg "replicate"
+        | .ok _ => false
+      let wrongCmd :=
+        match applyInteractiveAsActor gP "squad" ["1"] with
+        | .error msg => msg == "Not time to announce squad"
+        | .ok _ => false
+      let rep2 :=
+        match applyInteractiveAsActor gR0 "cast" [toString rId] with
+        | .ok gP2 =>
+          match applyInteractiveAsActor gP2 "replicate" ["2"] with
+          | .ok g1 =>
+            match applyInteractiveAsActor g1 "pay" [] with
+            | .ok g2 =>
+              let gRes := Tests.Idle.settle g2 40
+              (gRes.player p0).life == (gR0.player p0).life + 6
+            | .error _ => false
+          | .error _ => false
+        | .error _ => false
+      let repBare := (applyInteractiveAsActor gP "replicate" []).isOk
+      let repNone := (applyInteractiveAsActor gP "replicate" ["none"]).isOk
+      autopayErr && wrongCmd && rep2 && repBare && repNone
+    | .error _ => false
+  -- 4d. `teamwork` / `accept` / `decline` on `.chooseTeamwork p0`.
+  let twDef : CardDef := {
+    name := "Teamwork Parity"
+    manaCost := ManaCost.ofColor .white
+    types := #[.sorcery]
+    keywords := #[.teamwork 2]
+    spellAbility := some { effect := Effect.gainLife 1 }
+  }
+  let gT0 := Tests.addPermanent (Tests.withWhiteMana (Tests.addToHand Tests.afterDraw twDef p0) p0 1) grizzlyBears p0 p0
+  let tId := (Tests.handCardNamed gT0 p0 "Teamwork Parity").id
+  let twBearId := (gT0.permanentsOf p0).find? (·.name == grizzlyBears.name) |>.get!.id
+  let teamworkOk :=
+    match applyInteractiveAsActor gT0 "cast" [toString tId] with
+    | .ok gP =>
+      let autopayErr :=
+        match applyAutopayAsActor gP [] with
+        | .error msg => Tests.mentions msg "teamwork"
+        | .ok _ => false
+      let badArg :=
+        match applyInteractiveAsActor gP "teamwork" ["2"] with
+        | .error msg => msg == teamworkUsage
+        | .ok _ => false
+      let twYes :=
+        match applyInteractiveAsActor gP "teamwork" [] with
+        | .ok g1 =>
+          match g1.pending with
+          | .resolutionChoice _ (.payProposalCost _ (.teamworkCreatures 2)) =>
+            match applyInteractiveAsActor g1 "choose" [toString twBearId] with
+            | .ok g2 => g2.proposedSpell.any (·.teamworkPaid)
+            | .error _ => false
+          | _ => false
+        | .error _ => false
+      let twAcc :=
+        match applyInteractiveAsActor gP "accept" [] with
+        | .ok g1 =>
+          match g1.pending with
+          | .resolutionChoice _ (.payProposalCost _ (.teamworkCreatures 2)) => true
+          | _ => false
+        | .error _ => false
+      let twNone :=
+        match applyInteractiveAsActor gP "teamwork" ["none"] with
+        | .ok g1 => g1.pending == .activateManaAbilities p0 && g1.proposedSpell.any (!·.teamworkPaid)
+        | .error _ => false
+      let twDecl :=
+        match applyInteractiveAsActor gP "decline" [] with
+        | .ok g1 => g1.pending == .activateManaAbilities p0 && g1.proposedSpell.any (!·.teamworkPaid)
+        | .error _ => false
+      autopayErr && badArg && twYes && twAcc && twNone && twDecl
+    | .error _ => false
+  altOk && squadOk && replicateOk && teamworkOk
+
+-- 5a. `attack` onto a Battle & with `exert`, and `assign` onto a Battle.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let exertBear : CardDef := {
+    grizzlyBears with
+    name := "Exert Bear"
+    power := some (.fixed 4)
+    toughness := some (.fixed 4)
+    keywords := #[.simple .trample]
+    staticAbilities := #[.ruleModifying none (.combat (.mayExertAsItAttacks .self false))]
+  }
+  let battleDef : CardDef := {
+    name := "Parity Siege"
+    types := #[.battle]
+    subtypes := #[.siege]
+    defense := some 5
+  }
+  let gAtkPre :=
+    Tests.addPermanent
+      (Tests.addPermanent
+        (Tests.addPermanent Tests.readyToDeclareAttackers exertBear p0 p0)
+        battleDef p1 p1)
+      grizzlyBears p1 p1
+  let exId := (gAtkPre.permanentsOf p0).find? (·.name == "Exert Bear") |>.get!.id
+  let batId := (gAtkPre.permanentsOf p1).find? (·.name == "Parity Siege") |>.get!.id
+  let blkId := (gAtkPre.permanentsOf p1).find? (·.name == grizzlyBears.name) |>.get!.id
+  let gAtk0 := gAtkPre.record (GameEvent.counters gAtkPre.turnNumber (some p1)
+    (gAtkPre.snapshot (gAtkPre.object! batId)) .defense 5 false (.gameRule .staticAbility))
+  match applyInteractiveAsActor gAtk0 "attack" [toString exId, "at", toString batId, "exert", toString exId] with
+  | .ok g1 =>
+    let (lo, hi) := g1.turnEventRange g1.turnNumber
+    let exerted := GameEvent.exertedThisTurn g1.events g1.turnNumber exId lo hi
+    let atkBattle := (g1.object! exId).status.attackingTarget == some (.battle batId)
+    let parsedAssign :=
+      match parseCombatAssignments g1 p0 [toString exId, toString blkId, "2", toString exId, toString batId, "2"] with
+      | .ok asgns => asgns == #[{ source := exId, toCreatures := #[(blkId, 2)], toPlayer := 2 }]
+      | .error _ => false
+    exerted && atkBattle && parsedAssign
+  | .error _ => false
+
+-- 5b. `parseTarget` returns `.card` for non-battlefield objects (e.g. exile) and
+--     `applyTarget` works during `.retargetStackObjects` (both player and permanent).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let gEx := Tests.insertObject Tests.afterDraw grizzlyBears p0 .exile
+  let exCardId := (gEx.objects.filter (·.zone == .exile)).back!.id
+  let exileTargetOk :=
+    match parseTarget gEx p0 (toString exCardId) with
+    | .ok t => t == Target.card exCardId
+    | .error _ => false
+  let gRet0 := Tests.addPermanent (Tests.withRedMana (Tests.addToHand Tests.afterDraw lightningBolt p0) p0 1) grizzlyBears p1 p1
+  let boltId := (Tests.handCardNamed gRet0 p0 "Lightning Bolt").id
+  let p1BearId := (gRet0.permanentsOf p1).find? (·.name == grizzlyBears.name) |>.get!.id
+  let gRetCast := mustApply (mustApply (mustApply gRet0 p0 (.cast boltId)) p0 (.target (.player p1))) p0 .pay
+  let stackBoltId := gRetCast.stack.back!.objectId
+  let gRetPrompt := gRetCast.change (.pending (.resolutionChoice p0 (.retargetStackObjects #[stackBoltId])))
+  let retargetOk :=
+    (match applyInteractiveAsActor gRetPrompt "target" [toString p1BearId] with
+     | .ok g1 => g1.stack.back!.targets == #[Target.permanent p1BearId]
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gRetPrompt "target" ["Chandra"] with
+     | .ok g1 => g1.stack.back!.targets == #[Target.player p0]
+     | .error _ => false)
+  exileTargetOk && retargetOk
+
+-- 5c. Zero-mana activated mana ability (`mana <id> 1` and `mana <id> 1 none`).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let zeroManaDef : CardDef := {
+    name := "Zero Mana Rock"
+    types := #[.artifact]
+    activatedAbilities := #[ActivatedAbility.manaAbility (.sequence #[])]
+  }
+  let gZm0 := Tests.addPermanent Tests.afterDraw zeroManaDef p0 p0
+  let zmId := (gZm0.permanentsOf p0).find? (·.name == "Zero Mana Rock") |>.get!.id
+  (applyInteractiveAsActor gZm0 "mana" [toString zmId, "1"]).isOk &&
+    (applyInteractiveAsActor gZm0 "mana" [toString zmId, "1", "none"]).isOk
+
+-- 5d. `pay` on non-mana `chooseBool`, `choose none` / `waterbend` / `pay` on waterbend.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let gBoolLife :=
+    Tests.afterDraw.change (.pending (.resolutionChoice p0
+      (.chooseBool "pay 2 life?" (some { items := #[.payLife (.const 2)] }) 1 .decline .interp)))
+  let payBoolLifeOk :=
+    match applyInteractiveAsActor gBoolLife "pay" [] with
+    | .ok g1 => (g1.player p0).life == (gBoolLife.player p0).life - 2
+    | .error _ => false
+  let gWbRes0 := Tests.addPermanent (addColorless Tests.afterDraw p0 2) grizzlyBears p0 p0
+  let wbBearId := (gWbRes0.permanentsOf p0).find? (·.name == grizzlyBears.name) |>.get!.id
+  let gWbRes :=
+    gWbRes0.change (.pending (.resolutionChoice p0
+      (.chooseObjects {
+        candidates := #[wbBearId]
+        prompt := "waterbend {2}"
+        policy := .range 0 1 true
+        action := .waterbendResolutionTap p0 (ManaCost.ofGeneric 2) 2 .noop .noop (.gameRule .spellCast)
+      })))
+  let wbResOk :=
+    (applyInteractiveAsActor gWbRes "pay" []).isOk &&
+    (applyInteractiveAsActor gWbRes "choose" ["none"]).isOk &&
+    (applyInteractiveAsActor gWbRes "waterbend" ["none"]).isOk &&
+    (match applyInteractiveAsActor gWbRes "waterbend" [toString wbBearId] with
+     | .ok g1 => (g1.object! wbBearId).status.tapped
+     | .error _ => false)
+  payBoolLifeOk && wbResOk
+
+-- 5e. Numeric `x <n>` and `mode <n>` (including `0`), while indexed `.chooseMode` rejects `mode 0`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let gNumRange :=
+    Tests.afterDraw.change (.pending (.resolutionChoice p0 (.chooseOption (.numberRange 0 5 "choose 0-5"))))
+  let gDrawUpTo :=
+    Tests.afterDraw.change (.pending (.resolutionChoice p0 (.chooseOption (.drawUpTo 3 #[] (.gameRule .spellCast)))))
+  let gIndexedMode := Tests.afterDraw.change (.pending (.chooseMode p0))
+  (applyInteractiveAsActor gNumRange "x" ["0"]).isOk &&
+    (applyInteractiveAsActor gNumRange "mode" ["0"]).isOk &&
+    (applyInteractiveAsActor gNumRange "x" ["3"]).isOk &&
+    (applyInteractiveAsActor gDrawUpTo "x" ["0"]).isOk &&
+    (applyInteractiveAsActor gDrawUpTo "mode" ["2"]).isOk &&
+    (match applyInteractiveAsActor gIndexedMode "mode" ["0"] with
+     | .error msg => msg == modeUsage
+     | .ok _ => false)
+
+-- 5f. `top`, bare `bottom` (library placement & clash placement), `scry bottom ... top ...`, and blank `name`.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let tuckDef : CardDef := { grizzlyBears with name := "Tuck Bear" }
+  let gTuck0 := Tests.addPermanent Tests.afterDraw tuckDef p0 p0
+  let tuckId := (gTuck0.permanentsOf p0).find? (·.name == "Tuck Bear") |>.get!.id
+  let gLibPlace :=
+    gTuck0.change (.pending (.resolutionChoice p0
+      (.chooseOption (.mode (.interp true "top" (some tuckId)) #[0, 1] "top or bottom"))))
+  let topLibId := (Tests.afterDraw.player p0).library.back!
+  let gClashPlace :=
+    Tests.afterDraw.change (.pending (.resolutionChoice p0
+      (.chooseOption (.clashPlacement #[(p0, topLibId)] #[] p0 true (.gameRule .spellCast)))))
+  let topBottomOk :=
+    (match applyInteractiveAsActor gLibPlace "top" [] with
+     | .ok g1 => ((g1.player p0).library.back?.bind g1.findObject?).any (·.name == "Tuck Bear")
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gLibPlace "bottom" [] with
+     | .ok g1 => ((g1.player p0).library[0]?.bind g1.findObject?).any (·.name == "Tuck Bear")
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gClashPlace "top" [] with
+     | .ok g1 => (g1.player p0).library.back? == some topLibId
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gClashPlace "bottom" [] with
+     | .ok g1 =>
+       (g1.player p0).library.back? != some topLibId &&
+         (g1.followMovedToZone? topLibId (· == .library p0)).any fun o =>
+           (g1.player p0).library[0]? == some o.id
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gLibPlace "top" ["extra"] with
+     | .error msg => msg == topUsage
+     | .ok _ => false)
+  let lib := (Tests.afterDraw.player p0).library
+  let scryA := lib[lib.size - 1]!
+  let scryB := lib[lib.size - 2]!
+  let gScry := Tests.afterDraw.change (.pending (.scry p0 2 2))
+  let scryBottomFirstOk :=
+    match applyInteractiveAsActor gScry "scry" ["bottom", toString scryA, "top", toString scryB] with
+    | .ok g1 =>
+      (g1.player p0).library[0]? == some scryA && (g1.player p0).library.back? == some scryB
+    | .error _ => false
+  let nameBlankOk :=
+    match applyInteractiveAsActor Tests.afterDraw "name" ["   "] with
+    | .error msg => msg == "usage: name <card name>"
+    | .ok _ => false
+  topBottomOk && scryBottomFirstOk && nameBlankOk
+
+-- 6. Multi-branch non-mana additional-cost choice (Dusk Mangler: sacrifice a creature,
+--    discard a card, or pay 4 life).
+private def duskManglerDef : CardDef :=
+  fromOracle [
+    "Dusk Mangler",
+    "{5}{B}{B}",
+    "Creature — Horror",
+    "5/4",
+    "As an additional cost to cast this spell, sacrifice a creature, discard a card, or pay 4 life.",
+    "When this creature enters, each opponent sacrifices a creature of their choice, discards a card, and loses 4 life."
+  ]
+
+private def duskManglerSetup : Game × ObjectId × ObjectId × ObjectId × Int :=
+  let p0 : PlayerId := ⟨0⟩
+  let g0 :=
+    Tests.addPermanent
+      (Tests.addToHand
+        (Tests.withBlackMana (addColorless (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) duskManglerDef p0) p0 5) p0 2)
+        forest p0)
+      grizzlyBears p0 p0
+  let dmId := (Tests.handCardNamed g0 p0 "Dusk Mangler").id
+  let handCardId := (Tests.handCardNamed g0 p0 "Forest").id
+  let bearId := (g0.permanentsOf p0).find? (·.name == grizzlyBears.name) |>.get!.id
+  (g0, dmId, handCardId, bearId, (g0.player p0).life)
+
+-- 6a. `cast` opens `.chooseAdditionalCost` and rejects `pay-extra` (no `{0}` bypass).
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, _, _, _) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    gPrompt.pending == .chooseAdditionalCost p0 &&
+      match applyInteractiveAsActor gPrompt "pay-extra" [] with
+      | .error msg => Tests.mentions msg "no extra-mana additional cost option"
+      | .ok _ => false
+  | .error _ => false
+
+-- 6b. `sacrifice` selects branch 0 (sacrifice a creature), NOT pay 4 life.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, _, bearId, baseLife) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    match applyInteractiveAsActor gPrompt "sacrifice" [] with
+    | .ok gChosen =>
+      gChosen.pending == .activateManaAbilities p0 &&
+        gChosen.proposedSpell.any (fun pr => pr.needsSacrificeOther && pr.payLife == 0) &&
+        match applyInteractiveAsActor gChosen "pay" [] with
+        | .ok gSacPrompt =>
+          match applyInteractiveAsActor gSacPrompt "sacrifice" [toString bearId] with
+          | .ok gCast =>
+            (gCast.player p0).life == baseLife &&
+              gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Dusk Mangler")) &&
+              !(gCast.permanentsOf p0).any (·.id == bearId)
+          | .error _ => false
+        | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- 6c. `discard` selects branch 1 (discard a card), NOT pay 4 life.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, handCardId, _, baseLife) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    match applyInteractiveAsActor gPrompt "discard" [] with
+    | .ok gChosen =>
+      gChosen.pending == .activateManaAbilities p0 &&
+        gChosen.proposedSpell.any (fun pr => pr.needsDiscardCard && pr.payLife == 0) &&
+        match applyInteractiveAsActor gChosen "pay" [] with
+        | .ok gDiscPrompt =>
+          match applyInteractiveAsActor gDiscPrompt "discard" [toString handCardId] with
+          | .ok gCast =>
+            (gCast.player p0).life == baseLife &&
+              gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Dusk Mangler")) &&
+              !(gCast.player p0).hand.contains handCardId
+          | .error _ => false
+        | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- 6d. `pay-life` selects branch 2 (pay 4 life) without requiring sacrifice or discard.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, handCardId, bearId, baseLife) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    match applyInteractiveAsActor gPrompt "pay-life" [] with
+    | .ok gChosen =>
+      gChosen.pending == .activateManaAbilities p0 &&
+        gChosen.proposedSpell.any (fun pr => pr.payLife == 4 && !pr.needsSacrificeOther && !pr.needsDiscardCard) &&
+        match applyInteractiveAsActor gChosen "pay" [] with
+        | .ok gCast =>
+          (gCast.player p0).life == baseLife - 4 &&
+            gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Dusk Mangler")) &&
+            (gCast.permanentsOf p0).any (·.id == bearId) &&
+            (gCast.player p0).hand.contains handCardId
+        | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- 6e. 1-based `mode 1` / `mode 2` / `mode 3` select the corresponding branches, and `Agent.choose` succeeds.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let (g0, dmId, _, _, _) := duskManglerSetup
+  match applyInteractiveAsActor g0 "cast" [toString dmId] with
+  | .ok gPrompt =>
+    (match applyInteractiveAsActor gPrompt "mode" ["1"] with
+     | .ok g1 => g1.proposedSpell.any (·.needsSacrificeOther)
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gPrompt "mode" ["2"] with
+     | .ok g2 => g2.proposedSpell.any (·.needsDiscardCard)
+     | .error _ => false) &&
+    (match applyInteractiveAsActor gPrompt "mode" ["3"] with
+     | .ok g3 => g3.proposedSpell.any (fun pr => pr.payLife == 4)
+     | .error _ => false) &&
+    (match Agent.choose gPrompt p0 with
+     | some act => (gPrompt.apply p0 act).isOk
+     | none => false)
+  | .error _ => false
+
+-- 6f. Soaring Stoneglider (`exile two cards from your graveyard or pay {1}{W}`):
+--     `mode 1` announces exile -> `pay` -> `choose <g1> <g2>` exiles both cards from graveyard;
+--     `pay-extra` pays `{1}{W}` without exiling graveyard cards; `Agent.choose` succeeds.
+private def soaringStonegliderDef : CardDef :=
+  fromOracle [
+    "Soaring Stoneglider",
+    "{2}{W}",
+    "Creature — Elephant Cleric",
+    "4/3",
+    "As an additional cost to cast this spell, exile two cards from your graveyard or pay {1}{W}.",
+    "Flying, vigilance"
+  ]
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 :=
+    Tests.addToGraveyard
+      (Tests.addToGraveyard
+        (Tests.withWhiteMana (addColorless (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) soaringStonegliderDef p0) p0 3) p0 2)
+        forest p0)
+      grizzlyBears p0
+  let ssId := (Tests.handCardNamed g0 p0 "Soaring Stoneglider").id
+  let gyIds := (g0.player p0).graveyard
+  match gyIds[0]?, gyIds[1]? with
+  | some gy1, some gy2 =>
+    match applyInteractiveAsActor g0 "cast" [toString ssId] with
+    | .ok gPrompt =>
+      let mode1Ok :=
+        match applyInteractiveAsActor gPrompt "mode" ["1"] with
+        | .ok gChosen =>
+          match applyInteractiveAsActor gChosen "pay" [] with
+          | .ok gExilePrompt =>
+            match applyInteractiveAsActor gExilePrompt "choose" [toString gy1, toString gy2] with
+            | .ok gCast =>
+              gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Soaring Stoneglider")) &&
+                (gCast.player p0).graveyard.isEmpty &&
+                (gCast.zoneObjects .exile).size ≥ 2
+            | .error _ => false
+          | .error _ => false
+        | .error _ => false
+      let payExtraOk :=
+        match applyInteractiveAsActor gPrompt "pay-extra" [] with
+        | .ok gChosen =>
+          match applyInteractiveAsActor gChosen "pay" [] with
+          | .ok gCast =>
+            gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Soaring Stoneglider")) &&
+              (gCast.player p0).graveyard.size == 2
+          | .error _ => false
+        | .error _ => false
+      let agentOk :=
+        match Agent.choose gPrompt p0 with
+        | some act => (gPrompt.apply p0 act).isOk
+        | none => false
+      mode1Ok && payExtraOk && agentOk
+    | .error _ => false
+  | _, _ => false
+
+-- 6g. Thunderherd Migration (`reveal a Dinosaur card from your hand or pay {1}`):
+--     `mode 1` succeeds with a Dinosaur in hand and reveals it on payment, rejects without a Dinosaur,
+--     and `Agent.choose` picks `pay-extra` when no Dinosaur is in hand.
+private def thunderherdMigrationDef : CardDef :=
+  fromOracle [
+    "Thunderherd Migration",
+    "{1}{G}",
+    "Sorcery",
+    "As an additional cost to cast this spell, reveal a Dinosaur card from your hand or pay {1}.",
+    "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+  ]
+
+private def testDinoDef : CardDef :=
+  fromOracle [
+    "Test Dinosaur",
+    "{3}{G}",
+    "Creature — Dinosaur",
+    "4/4"
+  ]
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let gWithDino :=
+    Tests.addToHand
+      (Tests.withGreenMana (addColorless (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) thunderherdMigrationDef p0) p0 2) p0 1)
+      testDinoDef p0
+  let tmId := (Tests.handCardNamed gWithDino p0 "Thunderherd Migration").id
+  let withDinoOk :=
+    match applyInteractiveAsActor gWithDino "cast" [toString tmId] with
+    | .ok gPrompt =>
+      match applyInteractiveAsActor gPrompt "mode" ["1"] with
+      | .ok gChosen =>
+        match applyInteractiveAsActor gChosen "pay" [] with
+        | .ok gCast =>
+          gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Thunderherd Migration")) &&
+            gCast.log.any (fun l => Tests.mentions l "reveals Test Dinosaur from their hand")
+        | .error _ => false
+      | .error _ => false
+    | .error _ => false
+  let gNoDino :=
+    Tests.withGreenMana (addColorless (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) thunderherdMigrationDef p0) p0 2) p0 1
+  let tmId2 := (Tests.handCardNamed gNoDino p0 "Thunderherd Migration").id
+  let noDinoOk :=
+    match applyInteractiveAsActor gNoDino "cast" [toString tmId2] with
+    | .ok gPrompt =>
+      (match applyInteractiveAsActor gPrompt "mode" ["1"] with
+       | .error msg => Tests.mentions msg "reveal a Dinosaur card from your hand"
+       | .ok _ => false) &&
+      (match Agent.choose gPrompt p0 with
+       | some act => (gPrompt.apply p0 act).isOk
+       | none => false)
+    | .error _ => false
+  withDinoOk && noDinoOk
+
+-- 6h. Monstrous Emergence (`choose a creature you control or reveal a creature card from your hand`):
+--     `pay-extra` is rejected, both `mode 1` (choose creature on battlefield) and `mode 2`
+--     (reveal creature card from hand) complete and deal that creature's power as damage on resolution,
+--     and `Agent.choose` selects a playable `chooseMode` branch that succeeds.
+private def monstrousEmergenceDef : CardDef :=
+  fromOracle [
+    "Monstrous Emergence",
+    "{1}{G}",
+    "Sorcery",
+    "As an additional cost to cast this spell, choose a creature you control or reveal a creature card from your hand.",
+    "Monstrous Emergence deals damage equal to the power of the creature you chose or the card you revealed to target creature."
+  ]
+
+private def testWurmDef : CardDef :=
+  fromOracle [
+    "Test Wurm",
+    "{4}{G}{G}",
+    "Creature — Wurm",
+    "6/4"
+  ]
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let gBase :=
+    Tests.addPermanent
+      (Tests.withGreenMana (addColorless (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) monstrousEmergenceDef p0) p0 1) p0 1)
+      grizzlyBears p1 p1
+  let oppBearId := (gBase.permanentsOf p1).find? (·.name == grizzlyBears.name) |>.get!.id
+  -- Branch 1 (`mode 1`: choose a creature you control):
+  let g1 := Tests.addPermanent gBase testWurmDef p0 p0
+  let meId1 := (Tests.handCardNamed g1 p0 "Monstrous Emergence").id
+  let mode1Ok :=
+    match applyInteractiveAsActor g1 "cast" [toString meId1] with
+    | .ok gPrompt =>
+      !(applyInteractiveAsActor gPrompt "pay-extra" []).isOk &&
+      (match applyInteractiveAsActor gPrompt "mode" ["1"] with
+       | .ok gTarg =>
+         match applyInteractiveAsActor gTarg "target" [toString oppBearId] with
+         | .ok gMana =>
+           match applyInteractiveAsActor gMana "pay" [] with
+           | .ok gCast =>
+             let gRes := passBoth gCast
+             gCast.stack.any (fun e => (gCast.findObject? e.objectId).any (·.name == "Monstrous Emergence")) &&
+               !(gRes.permanentsOf p1).any (·.id == oppBearId)
+           | .error _ => false
+         | .error _ => false
+       | .error _ => false)
+    | .error _ => false
+  -- Branch 2 (`mode 2`: reveal a creature card from your hand; no creature controlled by p0):
+  let g2 := Tests.addToHand gBase testWurmDef p0
+  let meId2 := (Tests.handCardNamed g2 p0 "Monstrous Emergence").id
+  let mode2Ok :=
+    match applyInteractiveAsActor g2 "cast" [toString meId2] with
+    | .ok gPrompt =>
+      (match Agent.choose gPrompt p0 with
+       | some act@(.chooseMode 1) => (gPrompt.apply p0 act).isOk
+       | _ => false) &&
+      (match applyInteractiveAsActor gPrompt "mode" ["2"] with
+       | .ok gTarg =>
+         match applyInteractiveAsActor gTarg "target" [toString oppBearId] with
+         | .ok gMana =>
+           match applyInteractiveAsActor gMana "pay" [] with
+           | .ok gCast =>
+             let gRes := passBoth gCast
+             gCast.log.any (fun l => Tests.mentions l "reveals Test Wurm from their hand") &&
+               !(gRes.permanentsOf p1).any (·.id == oppBearId)
+           | .error _ => false
+         | .error _ => false
+       | .error _ => false)
+    | .error _ => false
+  mode1Ok && mode2Ok
+
+-- 6i. Lethal Throwdown (`sacrifice a creature or sacrifice a modified creature`):
+--     `mode 2` is rejected when only unmodified creatures exist, and once announced
+--     only a modified creature may be sacrificed at payment time (rejecting an unmodified bear
+--     and drawing a card when the modified creature is sacrificed).
+private def lethalThrowdownDef : CardDef :=
+  fromOracle [
+    "Lethal Throwdown",
+    "{B}",
+    "Sorcery",
+    "As an additional cost to cast this spell, sacrifice a creature or sacrifice a modified creature. (Equipment, Auras you control, and counters are modifications.)",
+    "Destroy target creature or planeswalker. If the modified creature was sacrificed, draw a card."
+  ]
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let gUnmod :=
+    Tests.addPermanent
+      (Tests.addPermanent
+        (Tests.withBlackMana (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) lethalThrowdownDef p0) p0 1)
+        grizzlyBears p0 p0)
+      grizzlyBears p1 p1
+  let ltId1 := (Tests.handCardNamed gUnmod p0 "Lethal Throwdown").id
+  let rejectNoModOk :=
+    match applyInteractiveAsActor gUnmod "cast" [toString ltId1] with
+    | .ok gPrompt =>
+      match applyInteractiveAsActor gPrompt "mode" ["2"] with
+      | .error msg => Tests.mentions msg "requires sacrificing a modified creature"
+      | .ok _ => false
+    | .error _ => false
+  let gWithBothPre := Tests.addPermanent gUnmod testWurmDef p0 p0
+  let unmodBearId := (gWithBothPre.permanentsOf p0).find? (·.name == grizzlyBears.name) |>.get!.id
+  let modWurmId := (gWithBothPre.permanentsOf p0).find? (·.name == "Test Wurm") |>.get!.id
+  let oppBearId := (gWithBothPre.permanentsOf p1).find? (·.name == grizzlyBears.name) |>.get!.id
+  let gWithBoth :=
+    gWithBothPre.record (GameEvent.counters gWithBothPre.turnNumber (some p0)
+      (gWithBothPre.snapshot (gWithBothPre.object! modWurmId)) .plusOnePlusOne 1 false (.gameRule .staticAbility))
+  let ltId2 := (Tests.handCardNamed gWithBoth p0 "Lethal Throwdown").id
+  let handBefore := (gWithBoth.player p0).hand.size
+  let honorModFilterOk :=
+    match applyInteractiveAsActor gWithBoth "cast" [toString ltId2] with
+    | .ok gPrompt =>
+      match applyInteractiveAsActor gPrompt "mode" ["2"] with
+      | .ok gTarg =>
+        match applyInteractiveAsActor gTarg "target" [toString oppBearId] with
+        | .ok gMana =>
+          match applyInteractiveAsActor gMana "pay" [] with
+          | .ok gSacPrompt =>
+            !(applyInteractiveAsActor gSacPrompt "sacrifice" [toString unmodBearId]).isOk &&
+            match applyInteractiveAsActor gSacPrompt "sacrifice" [toString modWurmId] with
+            | .ok gCast =>
+              let gRes := passBoth gCast
+              !(gRes.permanentsOf p1).any (·.id == oppBearId) &&
+                !(gRes.permanentsOf p0).any (·.id == modWurmId) &&
+                (gRes.permanentsOf p0).any (·.id == unmodBearId) &&
+                (gRes.player p0).hand.size == handBefore
+            | .error _ => false
+          | .error _ => false
+        | .error _ => false
+      | .error _ => false
+    | .error _ => false
+  rejectNoModOk && honorModFilterOk
+
+-- 6j. Demand Answers (`sacrifice an artifact or discard a card`):
+--     choosing `sacrifice` with only a creature on board reports `"requires sacrificing an artifact"`
+--     (using the branch's actual sacrifice phrase rather than `"an artifact or creature"`).
+private def demandAnswersDef : CardDef :=
+  fromOracle [
+    "Demand Answers",
+    "{1}{R}",
+    "Instant",
+    "As an additional cost to cast this spell, sacrifice an artifact or discard a card.",
+    "Draw two cards."
+  ]
+
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let g0 :=
+    Tests.addPermanent
+      (Tests.addToHand
+        (Tests.withRedMana (addColorless (Tests.addToHand (Tests.emptyHand Tests.afterDraw p0) demandAnswersDef p0) p0 1) p0 1)
+        forest p0)
+      grizzlyBears p0 p0
+  let daId := (Tests.handCardNamed g0 p0 "Demand Answers").id
+  match applyInteractiveAsActor g0 "cast" [toString daId] with
+  | .ok gPrompt =>
+    (match applyInteractiveAsActor gPrompt "sacrifice" [] with
+     | .error msg => Tests.mentions msg "requires sacrificing an artifact" && !Tests.mentions msg "artifact or creature"
+     | .ok _ => false) &&
+    (applyInteractiveAsActor gPrompt "discard" []).isOk
+  | .error _ => false
+
+end MtgDemoActionParity
 end

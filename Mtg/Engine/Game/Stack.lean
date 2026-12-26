@@ -555,6 +555,13 @@ structure ProposedSpell where
   additionalChoiceMana : ManaCost := ManaCost.empty
   /-- Deferred forage additional cost announced at CR 601.2b and paid at CR 601.2h (e.g. Feed the Cycle). -/
   needsForage : Bool := false
+  /-- Predicate for the chosen additional-cost sacrifice branch (e.g. Lethal Throwdown's
+  `"sacrifice a modified creature"`, Demand Answers' `"sacrifice an artifact"`, CR 601.2b,h). -/
+  sacrificeOtherPred? : Option ObjectPred := none
+  /-- Deferred non-mana additional-cost branch announced at CR 601.2b and paid at CR 601.2h
+  (e.g. exile, reveal, choose-object branches such as Soaring Stoneglider, Thunderherd Migration,
+  and Monstrous Emergence). -/
+  additionalChoiceCostSpec? : Option CostSpec := none
   /-- All Buyback instances on this spell have been announced (CR 702.27a / 113.2c). -/
   buybackAnnounced : Bool := false
   /-- True when at least one Buyback optional additional cost was announced (CR 702.27a). -/

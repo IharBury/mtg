@@ -76,7 +76,7 @@ Live `Game` checks in `Part2` exercise official Gatherer REX rulings across:
 namespace Mtg.Engine.RexRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 13857
+#guard uniqueOracleRulingCount == 14458
 #guard uniqueRexOracleRulingCount == 85
 #guard uniqueRexOracleRulings.all (fun r => (rexRuling r.id).id == r.id)
 #guard uniqueRexOracleRulings.all (fun r => r.sets.any (· == "rex"))

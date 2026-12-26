@@ -222,6 +222,13 @@ private def evalLayer7bAux (g : Game)
         -- 1. Attached Auras/Equipment, peer battlefield permanents, and command-zone emblems
         -- setting base P/T at CR 613.7a / 613.7e timestamp (CR 114.4 / 613.4b).
         if hasStaticBasePt then
+          let l4AppliedPeers : Array (ObjectId × StaticAbility) :=
+            if g.battlefieldAndEmblems.any (fun src =>
+                src.id != o.id && !src.status.faceDown &&
+                  (g.baseCard src).staticAbilities.any (fun ab =>
+                    staticAbilityStartsBeforeLayer6 ab && isBasePtStatic ab)) then
+              g.evalLayer4AppliedPeerStatics o (some ls)
+            else #[]
           for src in g.battlefieldAndEmblems do
             if src.id != o.id then
               let isEmblem := src.zone == .command
@@ -251,10 +258,12 @@ private def evalLayer7bAux (g : Game)
                 for (ab, abTs) in srcStaticsWithTs do
                   match ab with
                   | .continuous cond? sc mod =>
-                    if modSetsBasePT mod &&
+                    let scopeOk :=
+                      l4AppliedPeers.contains (src.id, ab) ||
                         g.matchesStaticScopeL5 src srcCtrl o sc ptOf kwOf (hasKwExtra? := kwExtra)
                           (hasNoAbilities? := some Game.objectHasNoAbilities)
-                          (hasManaAbility? := some Game.objectHasManaAbility) &&
+                          (hasManaAbility? := some Game.objectHasManaAbility)
+                    if modSetsBasePT mod && scopeOk &&
                         cond?.all (fun c => g.evalStaticCondL5 src srcCtrl c (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
                           (hasNoAbilities? := some Game.objectHasNoAbilities)
                           (hasManaAbility? := some Game.objectHasManaAbility)) then
@@ -272,10 +281,12 @@ private def evalLayer7bAux (g : Game)
                               scope := .objects #[o.id]
                               setP := p?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
                                 (hasNoAbilities? := some Game.objectHasNoAbilities)
-                                (hasManaAbility? := some Game.objectHasManaAbility))
+                                (hasManaAbility? := some Game.objectHasManaAbility)
+                                (candidateView? := some (.live o)))
                               setT := t?.map (fun v => g.evalStaticValL5 src srcCtrl v (fun _ => true) ptOf kwOf (hasKwExtra? := kwExtra)
                                 (hasNoAbilities? := some Game.objectHasNoAbilities)
-                                (hasManaAbility? := some Game.objectHasManaAbility))
+                                (hasManaAbility? := some Game.objectHasManaAbility)
+                                (candidateView? := some (.live o)))
                             }
                         | .copyLinkedCreatureStatsAndTypes _ =>
                           let lastEx? : Option GameObject :=

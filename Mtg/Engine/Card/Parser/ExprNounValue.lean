@@ -26,7 +26,8 @@ open Mtg.Engine.OracleNorm
     some (.sameAs .triggerSubject)
   else if low == "is one of those objects" then
     some (.sameAs (.stepVar ⟨0⟩))
-  else if low == "isn't permanent you control" || low == "isn't a permanent you control" then
+  else if low == "isn't permanent you control" || low == "isn't a permanent you control" ||
+      low == "aren't permanents you control" then
     some (.not (.controlledBy .you))
   else if low == "you've put a counter on this turn" ||
       low == "you've put one or more counters on this turn" ||
@@ -277,8 +278,23 @@ open Mtg.Engine.OracleNorm
       match parsePlayerExpr? tgtStr with
       | some p => some (.targets (.player p))
       | none => (parseObj tgtStr).map fun o => .targets (.object o)
-  else if let some innerStr := (sl.dropPrefixLow? "isn't ").orElse (fun _ => (sl.dropPrefixLow? "is not ").orElse (fun _ => sl.dropPrefixLow? "isnt ")) then
-    (parseNP innerStr).map fun np => .not np.filter.pred
+  else if low == "aren't of a type chosen this way" || low == "isn't of a type chosen this way" ||
+      low == "are not of a type chosen this way" || low == "is not of a type chosen this way" then
+    some (.not (.hasSubtype (.anyFromStep ⟨0⟩)))
+  else if low == "aren't of the chosen type" || low == "isn't of the chosen type" ||
+      low == "are not of the chosen type" || low == "is not of the chosen type" then
+    some (.not (.hasSubtype .chosenOnSource))
+  else if let some innerStr := (sl.dropPrefixLow? "isn't ").orElse
+      (fun _ => (sl.dropPrefixLow? "is not ").orElse
+        (fun _ => (sl.dropPrefixLow? "isnt ").orElse
+          (fun _ => (sl.dropPrefixLow? "aren't ").orElse
+            (fun _ => sl.dropPrefixLow? "are not ")))) then
+    match Supertype.ofOracle? innerStr with
+    | some sup => some (.not (.hasSupertype sup))
+    | none =>
+      match CardSubtype.ofOracle? innerStr with
+      | some sub => some (.not (.hasSubtype (.literal sub)))
+      | none => (parseNP innerStr).map fun np => .not np.filter.pred
   else if low == "'s paired with another creature" || low == "is paired with another creature" ||
       low == "are paired with another creature" then
     some .isPaired
@@ -496,6 +512,10 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   for (sfx, p) in fixedNounPredSuffixes do
     if let some pre := sl.dropSuffixLow? sfx then
       return some (pre, zones, explicitZone, ctrlPreds, #[p] ++ extraPreds)
+  if let some (lhs0, rhs) := sl.splitFirstLow? " with the same name as " false then
+    let lhs := (dropSuffixCI? lhs0 " each").getD lhs0
+    if let some o := parseSimpleObjectExpr? rhs then
+      return some (lhs, zones, explicitZone, ctrlPreds, #[.shares .name o] ++ extraPreds)
   if let some pre0 := (sl.dropSuffixLow? " exiled with this permanent").orElse fun _ =>
       (sl.dropSuffixLow? " exiled with this creature").orElse fun _ =>
       (sl.dropSuffixLow? " exiled with this artifact").orElse fun _ =>
@@ -654,9 +674,9 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   let low := sl.low
   if let some kw := KeywordTag.ofOracle? s then
     some (.hasKeyword kw)
-  else if let some rest := sl.dropPrefixLow? "odd " then
+  else if let some rest := (sl.dropPrefixLow? "an odd ").orElse (fun _ => sl.dropPrefixLow? "odd ") then
     (parseStatKind? rest).map (.statParity · .odd)
-  else if let some rest := sl.dropPrefixLow? "even " then
+  else if let some rest := (sl.dropPrefixLow? "an even ").orElse (fun _ => sl.dropPrefixLow? "even ") then
     (parseStatKind? rest).map (.statParity · .even)
   else if let some pre := (sl.dropSuffixLow? " of the chosen quality").orElse (fun _ => sl.dropSuffixLow? " of that quality") then
     (parseStatKind? pre).map (.statParity · .chosenOnSource)
@@ -670,7 +690,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.isKind .hasManaAbility)
   else if low == "activated abilities" || low == "an activated ability" then
     some .hasActivatedAbility
-  else if low == "an activated ability that isn't a mana ability" then
+  else if low == "an activated ability that isn't a mana ability" ||
+      low == "activated abilities that aren't mana abilities" then
     some (.isKind .hasNonManaActivatedAbility)
   else if low == "an ability that isn't a keyword ability" || low == "any abilities other than keywords" then
     some (.isKind .hasNonKeywordAbility)
@@ -1172,9 +1193,11 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
           isTarget := isTarget0
           filter := { zones := rhsNp.filter.zones, pred }
         }
+  let joinLhs (pre tail : String) : String :=
+    if pre.isEmpty then tail else pre ++ " " ++ tail
   if let some (lhs, rhs) :=
-      (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (pre ++ "basic land", r))
-      |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (pre ++ "Plains", "nonland " ++ r)))
+      (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (joinLhs pre "basic land", r))
+      |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (joinLhs pre "Plains", "nonland " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or nonbasic " false).map (fun (pre, r) => (pre, "nonbasic " ++ r)))
       |>.orElse (fun _ =>
@@ -1183,7 +1206,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
         | none => none)
       |>.orElse (fun _ =>
         match (sl0.splitFirstLow? "legendary and/or " false).orElse (fun _ => sl0.splitFirstLow? "legendary or " false) with
-        | some (pre, r) => some (pre ++ "legendary card", r)
+        | some (pre, r) => some (joinLhs pre "legendary card", r)
         | none => none)
       |>.orElse (fun _ =>
         match sl0.splitFirstLow? " or legendary " false with

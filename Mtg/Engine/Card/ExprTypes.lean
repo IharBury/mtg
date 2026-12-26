@@ -126,6 +126,7 @@ inductive PlayerMetric where
   | lifeGainedThisTurn
   | lifeLostThisTurn
   | unspentMana
+  | unspentManaOfColor (color : Color)
   | poisonCounters
   | opponentsCount
   | dilemmasFacedThisTurn
@@ -280,6 +281,8 @@ inductive SubtypeRef where
   | literal (subtype : CardSubtype)
   | chosenOnSource
   | fromStep (v : VarId)
+  /-- Any creature type chosen in step `v` (e.g. Harsh Mercy: "Each player chooses a creature type"). -/
+  | anyFromStep (v : VarId)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Color reference: printed literal, color chosen on the source, commander color identity,
@@ -1581,6 +1584,8 @@ inductive ObjectCategory where
   | stackAbility
   /-- A permanent with at least one activated ability that isn't a mana ability (CR 605.1, e.g. Tsabo's Web). -/
   | hasNonManaActivatedAbility
+  /-- A creature with at least one activated ability other than the granted ability being checked (CR 602.1, e.g. Tazri, Stalwart Survivor). -/
+  | hasAnotherActivatedAbility
   /-- A permanent with any ability other than CR 702 keyword abilities (MB2 TL;DR). -/
   | hasNonKeywordAbility
   /-- A creature with the activated ability `"Sacrifice this creature: Add {C}."` (MB2 Oddric). -/

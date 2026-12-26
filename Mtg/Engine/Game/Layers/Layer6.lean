@@ -576,10 +576,19 @@ from a distinct unpaid instance — even one with an identical cost — or a bat
     let finalTrigEnvs : Array (Array (VarId × StepOutcome)) :=
       if st.triggerEnvs.isEmpty then #[]
       else Array.replicate prefixTrigs.size #[] ++ st.triggerEnvs
+    let finalTrigGrantors : Array (Option ObjectId) :=
+      if st.triggerGrantors.isEmpty then #[]
+      else Array.replicate prefixTrigs.size none ++ st.triggerGrantors
+    let prefixActs := baseOwnAct ++ kwAct ++ baseLandMana
+    let finalActGrantors : Array (Option ObjectId) :=
+      if st.activatedGrantors.isEmpty then #[]
+      else Array.replicate prefixActs.size none ++ st.activatedGrantors
     { st with
       triggers := prefixTrigs ++ st.triggers
       triggerEnvs := finalTrigEnvs
-      activated := baseOwnAct ++ kwAct ++ baseLandMana ++ st.activated
+      triggerGrantors := finalTrigGrantors
+      activated := prefixActs ++ st.activated
+      activatedGrantors := finalActGrantors
       wards := KeywordAbility.wardCosts st.kw
       prowessCount := KeywordAbility.prowessCount st.kw }
 
@@ -722,7 +731,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
       Array (L6TsSource × Layer6UnifiedEntry))
     (pending0 : Array (L6TsSource × Layer6UnifiedEntry))
     (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
-    (skipLoyaltyCopy : Bool := false) :
+    (skipLoyaltyCopy : Bool := false)
+    (l4AppliedPeerStatics : Array (ObjectId × StaticAbility) := #[]) :
     Array (L6TsSource × Layer6UnifiedEntry) := Id.run do
   let mut pending := pending0
   let attachedHostIds := scan.attachedHostIds
@@ -780,7 +790,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
             for ab0 in srcBc.staticAbilities do
               if !isAttachedHostStatic ab0 && srcRelPred ab0 then
                 let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
-                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
+                let forceL4 := l4AppliedPeerStatics.contains (src.id, ab)
+                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy forceL4 then
                   pending := pushDeltaObj pending (.peerBase src) { d with staticAbIdx := abIdx }
               abIdx := abIdx + 1
           else
@@ -788,7 +799,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
             let mut abIdx : Nat := 0
             for (ab, abTs) in srcStatics do
               if srcRelPred ab then
-                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
+                let forceL4 := l4AppliedPeerStatics.contains (src.id, ab)
+                if let some d := g.extractContinuousL6 src srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy forceL4 then
                   pending := pushDeltaObj pending (.fixed abTs) { d with staticAbIdx := abIdx }
               abIdx := abIdx + 1
     for emb in emblems do
@@ -801,7 +813,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         let mut abIdx : Nat := 0
         for ab in embStatics do
           if srcRelPred ab then
-            if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy then
+            let forceL4 := l4AppliedPeerStatics.contains (emb.id, ab)
+            if let some d := g.extractContinuousL6 emb srcCtrl o ab mode trackKw (some peerKwOf) (some peerHasKwExtra) peerLoyaltyActsOf? skipLoyaltyCopy forceL4 then
               pending := pushDeltaObj pending (.objEntry emb) { d with staticAbIdx := abIdx }
           abIdx := abIdx + 1
     -- 3a. Graveyard-active continuous Layer 6 statics (e.g. Anger, Ruling 2412,
@@ -900,7 +913,7 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
                   cond?.all (fun c =>
                     g.evalStaticCondL5 src srcCtrl c (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra)) &&
                     rule.flatten.any fun
-                      | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly _ _ _ _ costEqualManaCost) =>
+                      | .play (.grantKeywordToSpells who _ kw false _ duringYourTurnOnly _ _ _ _ costEqualManaCost _) =>
                         (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
                           g.matchStaticPlayerFilterL5 src srcCtrl who caster (fun _ => true) none (some peerKwOf) none (some peerHasKwExtra) &&
                           (add.keywords.contains kw ||
@@ -1410,11 +1423,21 @@ def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
     ownSelfDeltas.foldl (fun p (d, reqBase) => pushDelta p .base d (requiresRetainsBase := reqBase)) #[]
   let pending1 :=
     evalLayer6SelfPending g o isFull isKwMode trackKw isStackAb isMaskedOrStripped pending0
+  let l4AppliedPeers : Array (ObjectId × StaticAbility) :=
+    if !isStackAb && o.isOnBattlefield && (hasAnyStaticGrant || hasBoardRelL6) &&
+        (bf.any (fun src => src.id != o.id && !src.status.faceDown &&
+          (g.fastBaseCard hasCopy src).staticAbilities.any (fun ab =>
+            staticAbilityStartsBeforeLayer6 ab && srcRelPred ab)) ||
+         scan.emblems.any (fun emb =>
+          emb.printed.staticAbilities.any (fun ab =>
+            staticAbilityStartsBeforeLayer6 ab && srcRelPred ab))) then
+      g.evalLayer4AppliedPeerStatics o (some ls)
+    else #[]
   let pending2 :=
     if !isStackAb && (hasAnyStaticGrant || hasBoardRelL6) then
       appendLayer6BoardPending g hasCopy bf mode o trackKw scan srcRelPred
         hasStaticEff hasAnyStaticGrant peerKwOf peerHasKwExtra peerStaticsWithTs peerStaticsOf
-        (fun p ts d => pushDelta p ts d) pending1 peerLoyaltyActsOf? skipLoyaltyCopy
+        (fun p ts d => pushDelta p ts d) pending1 peerLoyaltyActsOf? skipLoyaltyCopy l4AppliedPeers
     else pending1
   -- 4. Active Layer 6 continuous effects and Emrakul colorless mana grants (CR 613.7b).
   let pending :=
