@@ -314,6 +314,24 @@ namespace PrintOracle
     fin s!"as {ctx.selfRef} enters, you may return {indefinite fltS} {fltS} to its owner's hand. If you do, {ctx.selfRef} enters with {cntS} on it"
   | _ => ""
 
+private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
+  match p with
+  | .all #[.named (.literal nm), .hasSubtype (.literal sub)] =>
+    if sub == .zombie && nm == "Walker" then "Walker"
+    else if sub == .role then
+      match nm with
+      | "Cursed" => "Cursed Role"
+      | "Monster" => "Monster Role"
+      | "Royal" => "Royal Role"
+      | "Sorcerer" => "Sorcerer Role"
+      | "Virtuous" => "Virtuous Role"
+      | "Wicked" => "Wicked Role"
+      | "Young Hero" => "Young Hero Role"
+      | "Questing" => "Questing Role"
+      | _ => toOracleStr p { ctx with plural := false, capitalize := false }
+    else toOracleStr p { ctx with plural := false, capitalize := false }
+  | _ => toOracleStr p { ctx with plural := false, capitalize := false }
+
 @[noinline] private def printReplDeathTokensDraw (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
@@ -355,9 +373,7 @@ namespace PrintOracle
     let tokKindS :=
       match tokenPred? with
       | none => "tokens"
-      | some p =>
-        let s := toOracleStr p { ctx with plural := false, capitalize := false }
-        s!"{s} tokens"
+      | some p => s!"{printReplTokPred ctx p} tokens"
     if divFactor > 1 then
       let divS := if divFactor == 2 then "half" else s!"1/{divFactor}"
       if who == .opponent then
@@ -383,6 +399,7 @@ namespace PrintOracle
       let whoS := toOracleStr who { ctx with capitalize := false }
       fin s!"if {whoS} would pay life while their library has at least that many cards in it, they exile that many cards from the top of their library instead"
   | .extraTokenWith _ pred tok cnt perEvent =>
+    let predS := printReplTokPred ctx pred
     if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure #[] && cnt == 1 && !perEvent then
       "If you would create a Food token, create a Treasure token in addition."
     else if isStatic && pred == .anyObject && cnt == 1 && !perEvent then
@@ -390,18 +407,17 @@ namespace PrintOracle
     else if isStatic && pred == .anyObject && cnt == 1 then
       fin s!"if you would create one or more tokens, instead create those tokens plus an additional {h.printTokenNoun tok}"
     else if isStatic && perEvent && cnt == 1 then
-      fin s!"if one or more {toOracleStr pred { ctx with plural := false, capitalize := false }} tokens would be created under your control, those tokens plus an additional {h.printTokenNoun tok} are created instead"
+      fin s!"if one or more {predS} tokens would be created under your control, those tokens plus an additional {h.printTokenNoun tok} are created instead"
     else if isStatic then
-      fin s!"if you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {h.printTokenCreatePhrase tok cnt false}"
+      fin s!"if you would create {indefinite predS} {predS} token, {h.printTokenCreatePhrase tok cnt false} in addition"
     else
-      s!"when creating {toOracleStr pred { ctx with capitalize := false }} tokens, also {h.printTokenCreatePhrase tok cnt false}"
+      s!"when creating {predS} tokens, also {h.printTokenCreatePhrase tok cnt false}"
   | .replaceTokens _ fromP repl opt ftet =>
     let ftPfx := if ftet then "the first time " else "if "
     let ftSfx := if ftet then " each turn" else ""
+    let fromS := printReplTokPred ctx fromP
     if isStatic then
-      let pS :=
-        if fromP == .anyObject then ""
-        else s!"{toOracleStr fromP { ctx with plural := false, capitalize := false }} "
+      let pS := if fromP == .anyObject then "" else s!"{fromS} "
       if opt then
         if ftet then
           fin s!"{ftPfx}you would create one or more {pS}tokens{ftSfx}, you may instead create that many {h.printTokenPluralNoun repl}"
@@ -409,7 +425,7 @@ namespace PrintOracle
           fin s!"if you would create one or more {pS}tokens, you may create that many {h.printTokenPluralNoun repl} instead"
       else
         fin s!"{ftPfx}one or more {pS}tokens would be created under your control{ftSfx}, that many {h.printTokenPluralNoun repl} are created instead"
-    else s!"replace {toOracleStr fromP { ctx with capitalize := false }} tokens with {h.printTokenNoun repl}"
+    else s!"replace {fromS} tokens with {h.printTokenNoun repl}"
   | .replaceTokensWithSet _ fromP repls =>
     let tokNames := repls.toList.map fun t =>
       match t with

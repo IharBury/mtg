@@ -2186,50 +2186,6 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           return some #[.replacement none (.asEntersExileTwoCopyAndCounters cardFlt)]
   return none
 
-/-- Map every `PredefinedToken` (CR 111.10a–x plus `questingRole`) to the
-`ObjectPred` matching tokens of that kind in token-creation replacement rules. -/
-private def predefinedTokenObjectPred : PredefinedToken → ObjectPred
-  | .treasure => .hasSubtype (.literal .treasure)
-  | .food => .hasSubtype (.literal .food)
-  | .gold => .hasSubtype (.literal .gold)
-  | .walker => .all #[.named (.literal "Walker"), .hasSubtype (.literal .zombie)]
-  | .shard => .hasSubtype (.literal .shard)
-  | .clue => .hasSubtype (.literal .clue)
-  | .blood => .hasSubtype (.literal .blood)
-  | .powerstone => .hasSubtype (.literal .powerstone)
-  | .incubator => .hasSubtype (.literal .incubator)
-  | .cursedRole => .all #[.named (.literal "Cursed"), .hasSubtype (.literal .role)]
-  | .monsterRole => .all #[.named (.literal "Monster"), .hasSubtype (.literal .role)]
-  | .royalRole => .all #[.named (.literal "Royal"), .hasSubtype (.literal .role)]
-  | .sorcererRole => .all #[.named (.literal "Sorcerer"), .hasSubtype (.literal .role)]
-  | .virtuousRole => .all #[.named (.literal "Virtuous"), .hasSubtype (.literal .role)]
-  | .wickedRole => .all #[.named (.literal "Wicked"), .hasSubtype (.literal .role)]
-  | .youngHeroRole => .all #[.named (.literal "Young Hero"), .hasSubtype (.literal .role)]
-  | .questingRole => .all #[.named (.literal "Questing"), .hasSubtype (.literal .role)]
-  | .map => .hasSubtype (.literal .map)
-  | .junk => .hasSubtype (.literal .junk)
-  | .lander => .hasSubtype (.literal .lander)
-  | .mutagen => .hasSubtype (.literal .mutagen)
-  | .vibranium => .hasSubtype (.literal .vibranium)
-  | .heartwood => .hasSubtype (.literal .heartwood)
-
-/-- Parse a token-kind filter phrase in a token-creation replacement rule
-(e.g. `"Food"`, `"Walker"`, `"Cursed Role"`, `"artifact"`, `"a Treasure token"`)
-into an `ObjectPred`, returning `none` when unrecognized. -/
-private def parseTokenReplFromPred? (raw : String) (tryBareSubtype : Bool := false) :
-    Option ObjectPred :=
-  let s0 := ((dropPrefixCI? raw "an ").orElse fun _ => dropPrefixCI? raw "a ") |>.getD raw
-  let head := ((dropSuffixCI? s0 " tokens").orElse fun _ => dropSuffixCI? s0 " token") |>.getD s0
-  match parsePredefinedTokenWord? head with
-  | some pt => some (predefinedTokenObjectPred pt)
-  | none =>
-    if tryBareSubtype then
-      if let some sub := CardSubtype.ofOracle? head then
-        some (.hasSubtype (.literal sub))
-      else ((parseNounPhrase head).orElse fun _ => parseNounPhrase ("a " ++ head)).map (·.filter.pred)
-    else
-      ((parseNounPhrase head).orElse fun _ => parseNounPhrase ("a " ++ head)).map (·.filter.pred)
-
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)
     (cond? : Option Condition) (normSl b1Sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do

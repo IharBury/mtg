@@ -687,9 +687,10 @@ theorem printTokenNounCore_predefined_modified_treasure (h : PrintOracle.PrintOr
     PrintOracle.printTokenNounCore h
       (.predefined .treasure
         #[.setBasePT 1 1, .setColors (ColorSet.singleton .red), .addTypes #[.creature]]) =
-      "Treasure token, except it's 1/1, it's red, it's creature in addition to its other types" := by
+      "1/1 red Treasure token that's a creature in addition to its other types" := by
   have h1 : toString (1 : Int) = "1" := by decide
   have hcol : (ColorSet.singleton .red).toList = [.red] := by decide
+  have hcl : (ColorSet.singleton .red).isColorless = false := by decide
   have hcrea : CardType.creature.oracleWord = "creature" :=
     str_map_toLower_eq "Creature" "creature" (by decide)
   have hne : (#[CardType.creature]).isEmpty = false := rfl
@@ -697,18 +698,21 @@ theorem printTokenNounCore_predefined_modified_treasure (h : PrintOracle.PrintOr
       (#[CopyModification.setBasePT 1 1, .setColors (ColorSet.singleton .red),
           .addTypes #[.creature]]).isEmpty = false := rfl
   have hcoll :
-      PrintOracle.collectPredefinedInline h [] [] [] [] [] []
+      PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none
         (#[CopyModification.setBasePT 1 1, .setColors (ColorSet.singleton .red),
-          .addTypes #[.creature]]).toList = none := by
-    change PrintOracle.collectPredefinedInline h [] [] [] [] [] []
-      [.setBasePT 1 1, .setColors (ColorSet.singleton .red), .addTypes #[.creature]] = none
-    simp [PrintOracle.collectPredefinedInline]
+          .addTypes #[.creature]]).toList =
+        some ([], ["1/1"], ["red"], [], [], [], [.creature], [], none) := by
+    change PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none
+      [.setBasePT 1 1, .setColors (ColorSet.singleton .red), .addTypes #[.creature]] = _
+    simp only [PrintOracle.collectPredefinedInline, h1, hcol, hcl, hne,
+      Bool.false_eq_true, ↓reduceIte, List.map, Color.englishName,
+      String.intercalate]
+    rfl
   unfold PrintOracle.printTokenNounCore PrintOracle.printPredefinedInlineCore?
   dsimp only
   rw [hneMods, hcoll]
-  simp only [Bool.false_eq_true, ↓reduceIte, List.filterMap, PrintOracle.printCopyModPhraseCore?,
-    h1, hcol, hcrea, hne, List.map, Color.englishName, String.intercalate,
-    PredefinedToken.oracleNoun, PredefinedToken.name, List.isEmpty]
+  simp only [Bool.false_eq_true, ↓reduceIte, List.isEmpty, List.map, hcrea,
+    String.intercalate, PredefinedToken.oracleNoun, PredefinedToken.name]
   clear h hcoll
   decide
 
@@ -719,8 +723,8 @@ theorem toOracleStr_predefined_modified_treasure :
       (TokenSpec.predefined .treasure
         #[.setBasePT 1 1, .setColors (ColorSet.singleton .red), .addTypes #[.creature]])
       { capitalize := false } =
-      "Treasure token, except it's 1/1, it's red, it's creature in addition to its other types" :=
-  printTokenNounCore_predefined_modified_treasure _
+      "1/1 red Treasure token that's a creature in addition to its other types" :=
+  printTokenNounCore_predefined_modified_treasure default
 
 /-- Canonical `printTokenNounCore` & `printTokenPluralNounCore` rendering of a
 CR 111.10 sentence-3 modified Walker token (legendary 3/3 colorless named Rick
@@ -743,13 +747,13 @@ theorem printTokenNounCore_predefined_modified_walker (h : PrintOracle.PrintOrac
   have hneKw : (#[Keyword.menace]).isEmpty = false := rfl
   have hcl : ColorSet.empty.isColorless = true := rfl
   have hcoll :
-      PrintOracle.collectPredefinedInline h [] [] [] [] [] [] mods.toList =
-        some (["legendary"], ["3/3"], ["colorless"], ["named Rick"], ["menace"], []) := by
-    change PrintOracle.collectPredefinedInline h [] [] [] [] [] []
+      PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none mods.toList =
+        some (["legendary"], ["3/3"], ["colorless"], ["named Rick"], ["menace"], [], [], [], none) := by
+    change PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none
       [.addSupertypes #[.legendary], .setBasePT 3 3, .setColors ColorSet.empty,
         .setName "Rick", .addKeywords #[Keyword.menace]] = _
     simp only [PrintOracle.collectPredefinedInline, hneSup, hneKw, hcl,
-      h3, hleg, hkw, Bool.false_or, ↓reduceIte, List.isEmpty, List.map]
+      h3, hleg, hkw, ↓reduceIte, List.map]
     rfl
   constructor
   · unfold PrintOracle.printTokenNounCore PrintOracle.printPredefinedInlineCore?
