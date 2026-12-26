@@ -94,24 +94,28 @@ def hostSkipsUntapStep (g : Game) (o : GameObject) : Bool :=
           EvalExpr.evalCondition g uEnv u)
     | _ => false
 
-/-- Timestamp-ordered maximum hand size (CR 613.7a; MSH 184 / 376). `none` is "no maximum". -/
+/-- Timestamp-ordered maximum hand size (CR 613.7a; MSH 184 / 376; Jin-Gitaxias MUL).
+`none` is "no maximum"; relative deltas (`maxHandSizeDelta`) adjust a numeric limit
+clamped at 0 and leave `none` ("no maximum hand size") unchanged. -/
 def effectiveMaxHandSize (g : Game) (p : PlayerId) : Option Nat :=
-  let entries : Array ((Nat × Nat) × Option Nat) :=
+  let entries : Array ((Nat × Nat) × Sum (Option Nat) Int) :=
     g.battlefield.foldl (fun acc o =>
       let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
       (g.evalLayer6 o).staticsWithTs.foldl (fun acc (ab, ts) =>
-        let pushRules (acc : Array ((Nat × Nat) × Option Nat)) (cond? : Option Condition)
-            (r : RuleModification) : Array ((Nat × Nat) × Option Nat) :=
+        let pushRules (acc : Array ((Nat × Nat) × Sum (Option Nat) Int)) (cond? : Option Condition)
+            (r : RuleModification) : Array ((Nat × Nat) × Sum (Option Nat) Int) :=
           if !cond?.all (EvalExpr.evalCondition g env) then acc
           else
             r.flatten.foldl (fun acc rm =>
               match rm with
               | .player (.maxHandSize who limit?) =>
-                if EvalExpr.matchesPlayerFilter g env who p then acc.push (ts, limit?) else acc
+                if EvalExpr.matchesPlayerFilter g env who p then acc.push (ts, .inl limit?) else acc
+              | .player (.maxHandSizeDelta who delta) =>
+                if EvalExpr.matchesPlayerFilter g env who p then acc.push (ts, .inr delta) else acc
               | .player (.maxHandSizeExpr who valExpr) =>
                 if EvalExpr.matchesPlayerFilter g env who p then
                   let v := EvalExpr.evalValue g env valExpr
-                  acc.push (ts, some (if v < 0 then 0 else v.toNat))
+                  acc.push (ts, .inl (some (if v < 0 then 0 else v.toNat)))
                 else acc
               | _ => acc) acc
         match ab with
@@ -122,20 +126,29 @@ def effectiveMaxHandSize (g : Game) (p : PlayerId) : Option Nat :=
             | .applyRule r => pushRules acc cond? r
             | _ => acc) acc
         | _ => acc) acc) #[]
-  let effEntries : Array ((Nat × Nat) × Option Nat) := Id.run do
+  let effEntries : Array ((Nat × Nat) × Sum (Option Nat) Int) := Id.run do
     let mut acc := entries
     for h : i in [0:g.activeEffects.size] do
       let (eid, eff) := g.activeEffects[i]'h.upper
       match eff with
       | .playerRule q (.maxHandSize limit?) d =>
         if q == p && g.durationActive d then
-          acc := acc.push (g.effectTimestamp eid i, limit?)
+          acc := acc.push (g.effectTimestamp eid i, .inl limit?)
       | _ => pure ()
     return acc
   let sorted :=
     effEntries.qsort (fun a b =>
       decide (a.1.1 < b.1.1 || (a.1.1 == b.1.1 && a.1.2 < b.1.2)))
-  sorted.foldl (fun _ (_, maxHs) => maxHs) (((g.findPlayer? p).map (·.maxHandSize)).getD (some 7))
+  sorted.foldl (fun cur (_, mod) =>
+    match mod with
+    | .inl maxHs => maxHs
+    | .inr delta =>
+      match cur with
+      | none => none
+      | some n =>
+        let next := Int.ofNat n + delta
+        some (if next ≤ 0 then 0 else next.toNat))
+    (((g.findPlayer? p).map (·.maxHandSize)).getD (some 7))
 
 /-- Reduce generic mana in `cost` by `n` (improvise taps artifacts for {1}). -/
 def improviseReduce (cost : ManaCost) (n : Nat) : ManaCost :=

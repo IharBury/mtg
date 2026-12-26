@@ -388,6 +388,7 @@ inductive InterpObjectsAction where
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
       (pileChooserOptions : Array PlayerId := #[])
+      (faceDownAndFaceUp : Bool := false)
   /-- Reveal the chosen cards by `p` (optionally continuing across `remainingPids`),
   logging and delivering combined `StepOutcome` to any enclosing `.bindClose`. -/
   | revealObjects (p : PlayerId) (cause : EventCause)
@@ -496,7 +497,7 @@ inductive MultiPlayerCollectMode where
   /-- Each player chooses `lo` to `hi` matching cards from hand (optionally
   filtered by `objs?`, `filter?`, and/or `extremeMetric?`) to discard simultaneously in one batch. -/
   | discardCards (lo : Nat) (hi : Nat := lo)
-      (afterBatch? : Option (Nat × ObjectPred × Instruction) := none)
+      (afterBatch? : Option (Nat × ObjectPred × Instruction × Option VarId) := none)
       (objs? : Option ObjectExpr := none)
       (filter? : Option ObjectPred := none)
       (extremeMetric? : Option (Bool × ObjectMetric) := none)
@@ -525,6 +526,7 @@ inductive MultiPlayerAfterBatch where
   /-- Run `follow` for each opponent who discarded fewer than `minMatch` cards matching `matchPred`. -/
   | afterCollectDiscard (opps : Array PlayerId) (startEventIdx : Nat)
       (minMatch : Nat) (matchPred : ObjectPred) (follow : Instruction)
+      (loopVar? : Option VarId := none)
   /-- Draw `drawCount` cards for each remaining wheel player. -/
   | wheelDraws (drawCount : Nat) (remainingPlayers : Array PlayerId)
   /-- Shuffle each accepting player's library, then have `allDrawing` players draw `drawCount` cards (Turtles in Time). -/
@@ -700,6 +702,11 @@ inductive InterpContExt where
   /-- CR 121.6c (Jace, Mirror Mage ruling 14051): finalize `"draw a card and reveal it"` after a
   paused draw completes, revealing and binding drawn cards iff no replacement effect modified the draw. -/
   | afterDrawReveal (pids : Array PlayerId) (startIdx : Nat) (effCause : EventCause)
+  /-- Multi-player / general `InspectSource.millCards` loop (e.g. Gyruda, Doom of Depths,
+  MUL ruling 14792): mill remaining players in APNAP order, then apply `spec.action` to cards
+  milled since `startEventIdx` that remain in public zones (graveyard or replacement exile). -/
+  | afterMillInspect (remainingPlayers : Array PlayerId) (count : Nat)
+      (startEventIdx : Nat) (spec : InspectLibrarySpec) (cause : EventCause)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/

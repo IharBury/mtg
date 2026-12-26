@@ -757,6 +757,23 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
         expr := { onValueExpr := fun | .eventAmount => diedV | other => other }
       }
       eff := { eff with body := tr.mapInstruction eff.body }
+    -- On `"if you gained life this turn, ... that many"` (`Lathiel, the Bounteous Dawn`),
+    -- resolve `.eventAmount` in both `eff.body` and `eff.targets` (e.g. `division?`) to `.playerMetric .lifeGainedThisTurn .you`.
+    let findIntervLifeGainedVal? : Condition → Option ValueExpr
+      | .turnHistory (.eventOccurredThisTurn who (.gainedLife _)) =>
+        let whoExpr : PlayerExpr := if who == .you then .you else .matching who.relation who.pred
+        some (.playerMetric .lifeGainedThisTurn whoExpr)
+      | .all cs => cs.findSome? fun
+          | .turnHistory (.eventOccurredThisTurn who (.gainedLife _)) =>
+            let whoExpr : PlayerExpr := if who == .you then .you else .matching who.relation who.pred
+            some (.playerMetric .lifeGainedThisTurn whoExpr)
+          | _ => none
+      | _ => none
+    if let some lgV := interv?.bind findIntervLifeGainedVal? then
+      let tr : AstTransform := {
+        expr := { onValueExpr := fun | .eventAmount => lgV | other => other }
+      }
+      eff := { eff with targets := tr.mapTargetSpec eff.targets, body := tr.mapInstruction eff.body }
     -- On `"if ... and you control a prime number of <lands>, ... put that many +1/+1 counters"` (`Zimone, All-Questioning`),
     -- `"that many"` refers to the prime-checked count expression from the intervening-if condition.
     let findPrimeVal? : Condition → Option ValueExpr

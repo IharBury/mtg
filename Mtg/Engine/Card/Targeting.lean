@@ -62,7 +62,7 @@ end CountRange
 /-- What quantity is divided among a slot's targets at announcement (CR 601.2d). -/
 inductive DivisionKind where
   | damage
-  | counters (kind : CounterKind)
+  | counters (kind : CounterKind) (upTo : Bool := false)
   | preventDamage
 deriving DecidableEq, Inhabited, BEq
 

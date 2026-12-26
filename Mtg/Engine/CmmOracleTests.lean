@@ -69,7 +69,7 @@ Live `Game` checks in `Part2` exercise official CMM rulings across:
 namespace Mtg.Engine.CmmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14747
+#guard uniqueOracleRulingCount == 14853
 #guard uniqueCmmOracleRulingCount == 1492
 #guard uniqueCmmOracleRulings.all (fun r => (cmmRuling r.id).id == r.id)
 #guard uniqueCmmOracleRulings.all (fun r => r.sets.any (· == "cmm"))

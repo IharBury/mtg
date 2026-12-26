@@ -388,8 +388,11 @@ inductive TriggerPattern where
   /-- A matching object is exiled from `fromZone` while its controller is activating an ability
   whose cost carries `costKind` (e.g. Market Gnome exiled while activating a craft ability). -/
   | exiledWhileActivating (subject : ObjectPred) (fromZone : ZoneEndpointSpec) (costKind : CostKind)
-  /-- A player gains life (CR 119). -/
-  | gainLife (who : PlayerFilter)
+  /-- A player gains life (CR 119). When `causedBySpell?` is `some pred` (e.g. Firesong and
+  Sunspeaker), triggers only when a spell matching `pred` (its cost, effect, replacement-modified
+  cost/effect, or lifelink damage it caused, not a triggered ability of that card) caused that
+  life gain. -/
+  | gainLife (who : PlayerFilter) (causedBySpell? : Option ObjectPred := none)
   /-- A player loses life (CR 119). When `duringTheirTurnOnly`, restricts to life lost during that
   player's own turn; when `firstTimeEachTurn`, triggers only on the first life-loss event for that
   player during that turn (e.g. Valgavoth, Harrower of Souls). -/
@@ -429,8 +432,11 @@ inductive TriggerPattern where
   | becomesTarget (subject : TargetSubjectFilter) (byController : PlayerFilter)
       (sourceKind : TargetingSourceKind := .spellOrAbility)
       (firstTimeEachTurn : Bool := false)
-  /-- A spell is countered (CR 603.10e). -/
+  /-- A spell is countered (CR 603.10e). When `bySpellOrAbilityOf?` is `some pf` (e.g. Baral,
+  Chief of Compliance), triggers only when a spell or ability controlled by a player matching `pf`
+  countered the spell. -/
   | spellCountered (spell : ObjectPred := .anyObject)
+      (bySpellOrAbilityOf? : Option PlayerFilter := none)
   /-- A player performs a keyword/resource action (scry, surveil, investigate, win a clash,
   proliferate, Ring, mana added, loses the game per CR 603.10f, faces a dilemma, random action, or
   searches their library). When `firstTimeEachTurn := true`, triggers only the first time that
@@ -531,7 +537,7 @@ def usesLookBack : TriggerPattern → Bool
   | .phasesOut _ => true
   | .becomesUnattached _ _ => true
   | .controlLost _ _ _ => true
-  | .spellCountered _ => true
+  | .spellCountered _ _ => true
   | .playerAction _ .losesGame _ _ => true
   | .hauntedCreatureDies => true
   | .planeswalkAwayFromThis => true
@@ -598,7 +604,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .zoneChange (.all #[.sameAs .this, .any #[.hasType .instant, .hasType .sorcery]]) _ _ _ _ _ _
   | .zoneChange (.sameAs .attachedHost) _ (.inZones { zones := #[.graveyard], .. }) _ _ _ _
   | .castSpell _ (.sameAs .this) ..
-  | .spellCountered (.sameAs .this)
+  | .spellCountered (.sameAs .this) none
   | .discard _ (.sameAs .this) _
   | .putCounters none (some .lore) (.sameAs .this) _
   | .putCounters none (some .plan) (.sameAs .this) _
@@ -706,7 +712,7 @@ def label : TriggerPattern → String
   | .excessDamageDealt _ _ _ => "excess-damage trigger"
   | .exiledWhileActivating _ _ .craft => "craft-exile trigger"
   | .exiledWhileActivating _ _ _ => "cost-exile trigger"
-  | .gainLife _ => "gain-life trigger"
+  | .gainLife _ _ => "gain-life trigger"
   | .loseLife _ _ _ _ _ => "lose-life trigger"
   | .castSpell _ (.sameAs .this) .. => "cast trigger"
   | .castSpell _ _ _ (some .fromTreasure) .. => "treasure-cast trigger"
@@ -717,7 +723,7 @@ def label : TriggerPattern → String
   | .activateAbility _ _ _ _ _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ _ => "you-target trigger"
   | .becomesTarget _ _ _ _ => "becomes-target trigger"
-  | .spellCountered _ => "countered-spell trigger"
+  | .spellCountered _ _ => "countered-spell trigger"
   | .playerAction _ .scry _ _ => "scry trigger"
   | .playerAction _ .surveil _ _ => "surveil trigger"
   | .playerAction _ .investigate _ _ => "investigate trigger"

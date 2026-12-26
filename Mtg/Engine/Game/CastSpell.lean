@@ -993,7 +993,8 @@ def announceTargetChoices (g : Game) (p : PlayerId)
       if !e.targets.isEmpty || assignedDividedDamage e != 0 then
         throw "Those targets must be chosen at the same time (CR 601.2c)"
       let (minTargets, _) := g.announcedTargetBounds obj
-      if choices.isEmpty && total == 0 && minTargets == 0 then
+      let isUpTo := match kind with | .counters _ true => true | _ => false
+      if choices.isEmpty && (total == 0 || isUpTo) && minTargets == 0 then
         let g := g.setStackEntryTargets obj.id #[] #[]
         if g.proposedSpell.any (·.spellId == obj.id) then
           return g.afterTargetsChosen
@@ -1005,7 +1006,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         match kind with
         | .damage => "damage"
         | .preventDamage => "damage prevention"
-        | .counters ck => s!"{ck.oracleName} counters"
+        | .counters ck _ => s!"{ck.oracleName} counters"
       if total == 0 then
         throw (if isDamage then "All damage has already been divided (CR 601.2d)"
           else s!"All {unitNoun} have already been divided (CR 601.2d)")
@@ -1036,14 +1037,14 @@ def announceTargetChoices (g : Game) (p : PlayerId)
           throw (match kind with
             | .damage => "Each target must be dealt at least 1 damage (CR 601.2d)"
             | .preventDamage => "Each target must be assigned at least 1 damage prevention (CR 601.2d)"
-            | .counters ck => s!"Each target must receive at least 1 {ck.oracleName} counter (CR 601.2d)")
+            | .counters ck _ => s!"Each target must receive at least 1 {ck.oracleName} counter (CR 601.2d)")
         assigned := assigned + n
         targets := targets.push t
         amounts := amounts.push n
       if assigned > total then
         throw (if isDamage then s!"Only {total} damage remains to divide (CR 601.2d)"
           else s!"Only {total} {unitNoun} remain to divide (CR 601.2d)")
-      if assigned < total then
+      if !isUpTo && assigned < total then
         throw (if isDamage then "Must assign all remaining damage among the chosen targets (CR 601.2d)"
           else s!"Must assign all remaining {unitNoun} among the chosen targets (CR 601.2d)")
       let isTriggerCrime := !g.proposedSpell.any (·.spellId == obj.id) && !obj.isCopy &&
@@ -1062,7 +1063,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
             s!"{g.playerName p} chooses {g.targetLogName t} to be dealt {n} damage (CR 601.2d)"
           | .preventDamage =>
             s!"{g.playerName p} chooses {g.targetLogName t} to have the next {n} damage prevented (CR 601.2d)"
-          | .counters ck =>
+          | .counters ck _ =>
             s!"{g.playerName p} chooses {g.targetLogName t} to get {ck.countersPhrase n} (CR 601.2d)"
       if g.proposedSpell.any (·.spellId == obj.id) then
         return g.afterTargetsChosen

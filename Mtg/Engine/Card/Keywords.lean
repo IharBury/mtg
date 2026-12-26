@@ -110,6 +110,20 @@ inductive CompanionRequirement where
   | minExtraDeckCards (extra : Nat := 20)
   /-- MB2 Lutri, Pauper Otter: Your starting deck contains no cards with a silver, gold, orange, or purple expansion symbol. -/
   | pauperExpansionSymbols
+  /-- Gyruda, Doom of Depths: Your starting deck contains only cards with even mana values (0 is even). -/
+  | evenManaValues
+  /-- Obosh, the Preypiercer: Your starting deck contains only cards with odd mana values and land cards. -/
+  | oddManaValuesOrLand
+  /-- Kaheera, the Orphanguard: Each creature card in your starting deck is one of `subtypes`. -/
+  | creaturesAreSubtypes (subtypes : Array CardSubtype)
+  /-- Lurrus of the Dream-Den: Each permanent card in your starting deck has mana value `maxMv` or less. -/
+  | permanentMvAtMost (maxMv : Nat := 2)
+  /-- Lutri, the Spellchaser: Each nonland card in your starting deck has a different name. -/
+  | nonlandDistinctNames
+  /-- Umori, the Collector: Each nonland card in your starting deck shares a card type. -/
+  | nonlandShareCardType
+  /-- Zirda, the Dawnwaker: Each permanent card in your starting deck has an activated ability. -/
+  | permanentsHaveActivatedAbility
 deriving DecidableEq, Inhabited, BEq
 
 namespace CompanionRequirement
@@ -124,6 +138,27 @@ def oracleText : CompanionRequirement → String
     s!"Your starting deck contains at least {word} cards more than the minimum deck size."
   | .pauperExpansionSymbols =>
     "Your starting deck contains no cards with a silver, gold, orange, or purple expansion symbol."
+  | .evenManaValues =>
+    "Your starting deck contains only cards with even mana values."
+  | .oddManaValuesOrLand =>
+    "Your starting deck contains only cards with odd mana values and land cards."
+  | .creaturesAreSubtypes subs =>
+    let names := subs.toList.map CardSubtype.englishName
+    let joined :=
+      match names.reverse with
+      | [] => "Creature"
+      | [a] => a
+      | [last, first] => s!"{first} or {last}"
+      | last :: revInit => s!"{String.intercalate ", " revInit.reverse}, or {last}"
+    s!"Each creature card in your starting deck is a {joined} card."
+  | .permanentMvAtMost n =>
+    s!"Each permanent card in your starting deck has mana value {n} or less."
+  | .nonlandDistinctNames =>
+    "Each nonland card in your starting deck has a different name."
+  | .nonlandShareCardType =>
+    "Each nonland card in your starting deck shares a card type."
+  | .permanentsHaveActivatedAbility =>
+    "Each permanent card in your starting deck has an activated ability."
 
 /-- Check whether a single card's printed mana cost satisfies `req` (CR 702.139a). -/
 def cardSatisfies (req : CompanionRequirement) (manaCost : ManaCost) (isLand : Bool := false) : Bool :=
@@ -139,7 +174,12 @@ def cardSatisfies (req : CompanionRequirement) (manaCost : ManaCost) (isLand : B
               return false
       return true
   | .mvAtLeastOrLand minMv => isLand || manaCost.manaValue >= minMv
-  | .minExtraDeckCards _ | .pauperExpansionSymbols => true
+  | .evenManaValues => manaCost.manaValue % 2 == 0
+  | .oddManaValuesOrLand => isLand || manaCost.manaValue % 2 == 1
+  | .permanentMvAtMost maxMv => manaCost.manaValue <= maxMv
+  | .minExtraDeckCards _ | .pauperExpansionSymbols
+  | .creaturesAreSubtypes _ | .nonlandDistinctNames
+  | .nonlandShareCardType | .permanentsHaveActivatedAbility => true
 
 end CompanionRequirement
 

@@ -677,6 +677,25 @@ open Mtg.Engine.OracleNorm
               | .all ps => ps.filter (· != .isKind .spell)
               | other => #[other]
             (.you, ObjectPred.andAll (rankObjectPreds (basePs.push (.castFrom .hand))))
+        else if let some withTail := sSl.dropPrefixLow? "spells you cast with " then
+          (parseNounPhrase ("spells with " ++ withTail)).map fun np =>
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            (.you, if basePs.isEmpty then .anyObject else ObjectPred.andAll (rankObjectPreds basePs))
+        else if let some (pStr0, withTail) := sSl.splitFirstLow? " spells you cast with " false then
+          let (pStr, isPermSpell) :=
+            match dropSuffixCI? pStr0 " permanent" with
+            | some pre => (pre, true)
+            | none => (pStr0, false)
+          (parseNounPhrase (pStr ++ " spells with " ++ withTail)).map fun np =>
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            let withPerm := if isPermSpell then basePs.push (.isKind .permanentCard) else basePs
+            (.you, if withPerm.isEmpty then .anyObject else ObjectPred.andAll (rankObjectPreds withPerm))
         else if let some pStr0 := sSl.dropSuffixLow? " spells you cast from your hand" then
           let (pStr, isPermSpell) :=
             match dropSuffixCI? pStr0 " permanent" with
@@ -1567,9 +1586,16 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     let who? : Option PlayerFilter :=
       if lower whoClean == "your" || lower whoClean == "you" then some .you
       else parsePlayerFilter? whoClean
-    let valStr := (dropPrefixCI? valStr0 "equal to ").getD valStr0
-    if let (some who, some v) := (who?, parseValueExpr valStr) then
-      return some #[.ruleModifying cond? (.player (.maxHandSizeExpr who v))]
+    if let some who := who? then
+      if let some redStr := dropPrefixCI? valStr0 "reduced by " then
+        if let some n := parseNatWord? redStr then
+          return some #[.ruleModifying cond? (.player (.maxHandSizeDelta who (-(Int.ofNat n))))]
+      if let some incStr := dropPrefixCI? valStr0 "increased by " then
+        if let some n := parseNatWord? incStr then
+          return some #[.ruleModifying cond? (.player (.maxHandSizeDelta who (Int.ofNat n)))]
+      let valStr := (dropPrefixCI? valStr0 "equal to ").getD valStr0
+      if let some v := parseValueExpr valStr then
+        return some #[.ruleModifying cond? (.player (.maxHandSizeExpr who v))]
   if let some r := b1Sl.dropPrefixLow? "if a triggered ability of " then
     if let some (scopeStr, _) := (splitFirstUnquotedCI? r " triggers, that ability triggers an additional time").orElse
         (fun _ => splitFirstUnquotedCI? r " triggers, it triggers an additional time") then
@@ -1975,14 +2001,26 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           if let some scope := parseStaticScope? scopeStr cardName then
             return some #[.costModifier cond? (.abilities .any none scope none none) (.increaseGeneric (.const (Int.ofNat mc.genericCount)))]
   let parseSimpleAbilityCostMod? (abSl : LowerSlice) : Option (Array StaticAbility) := Id.run do
-    for (abPfx, actPf) in #[("abilities your opponents activate cost ", PlayerFilter.opponent),
-                            ("abilities you activate cost ", PlayerFilter.you),
-                            ("abilities players activate cost ", PlayerFilter.any)] do
+    for (abPfx, actPf, pfxExMana) in #[
+                            ("abilities your opponents activate that aren't mana abilities cost ", PlayerFilter.opponent, true),
+                            ("abilities you activate that aren't mana abilities cost ", PlayerFilter.you, true),
+                            ("abilities players activate that aren't mana abilities cost ", PlayerFilter.any, true),
+                            ("abilities your opponents activate cost ", PlayerFilter.opponent, false),
+                            ("abilities you activate cost ", PlayerFilter.you, false),
+                            ("abilities players activate cost ", PlayerFilter.any, false)] do
       if let some rest0 := abSl.dropPrefixLow? abPfx then
-        let (rest, exMana) : String × Bool :=
-          match dropSuffixCI? rest0 " unless they're mana abilities" with
+        let (restBeforeMin, minMana?) : String × Option Nat :=
+          match splitFirstUnquotedCI? rest0 ". this effect can't reduce the mana in that cost to less than " with
+          | some (pre, minPart) =>
+            match (dropSuffixCI? (stripTrailingPeriod minPart) " mana").bind parseNatWord? with
+            | some minN => (pre, some minN)
+            | none => (rest0, none)
+          | none => (rest0, none)
+        let (rest, sfxExMana) : String × Bool :=
+          match dropSuffixCI? restBeforeMin " unless they're mana abilities" with
           | some pre => (pre, true)
-          | none => (rest0, false)
+          | none => (restBeforeMin, false)
+        let exMana := pfxExMana || sfxExMana
         if let some amtStr := dropSuffixCI? rest " more to activate" then
           if let some mc := parseManaCost? amtStr then
             return some #[.costModifier cond?
@@ -1990,9 +2028,13 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
               (.increaseGeneric (.const (Int.ofNat mc.genericCount)))]
         if let some amtStr := dropSuffixCI? rest " less to activate" then
           if let some mc := parseManaCost? amtStr then
+            let cmod : CostModification :=
+              match minMana? with
+              | some minN => .reduceGenericMin (.const (Int.ofNat mc.genericCount)) minN
+              | none => .reduceGeneric (.const (Int.ofNat mc.genericCount))
             return some #[.costModifier cond?
               (.abilities actPf none { zones := .allZones, pred := .anyObject } none none false exMana)
-              (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
+              cmod]
     return none
   -- `Tithe Taker`: compound `"spells your opponents cast cost {N} more to cast and abilities your opponents activate cost {M} more to activate[ unless they're mana abilities]"`
   if let some (spPart, abPart) := b1Sl.splitFirstLow? " and abilities " false then

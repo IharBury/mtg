@@ -122,6 +122,28 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
           return some (.companion (.minExtraDeckCards n))
     if cLow == "your starting deck contains no cards with a silver, gold, orange, or purple expansion symbol" then
       return some (.companion .pauperExpansionSymbols)
+    if cLow == "your starting deck contains only cards with even mana values" then
+      return some (.companion .evenManaValues)
+    if cLow == "your starting deck contains only cards with odd mana values and land cards" then
+      return some (.companion .oddManaValuesOrLand)
+    if cLow == "each nonland card in your starting deck has a different name" then
+      return some (.companion .nonlandDistinctNames)
+    if cLow == "each nonland card in your starting deck shares a card type" then
+      return some (.companion .nonlandShareCardType)
+    if cLow == "each permanent card in your starting deck has an activated ability" then
+      return some (.companion .permanentsHaveActivatedAbility)
+    if let some mvRest := dropPrefixCI? cLow "each permanent card in your starting deck has mana value " then
+      if let some nStr := dropSuffixCI? mvRest " or less" then
+        if let some n := parseNatWord? nStr then
+          return some (.companion (.permanentMvAtMost n))
+    if let some subRest := dropPrefixCI? cLow "each creature card in your starting deck is " then
+      let subRest1 := ((dropPrefixCI? subRest "an ").orElse fun _ => dropPrefixCI? subRest "a ") |>.getD subRest
+      if let some subListStr := dropSuffixCI? subRest1 " card" then
+        let normList := (subListStr.replace ", or " ",").replace " or " ","
+        let parts := (normList.splitOn ",").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+        let subs := parts.filterMap CardSubtype.ofOracle?
+        if !subs.isEmpty && subs.length == parts.length then
+          return some (.companion (.creaturesAreSubtypes subs.toArray))
 
   -- Zero-argument MBC/SPM keywords (`living weapon`, `assist`, `demonstrate`, `start your engines!`, bare `mayhem` on lands).
   if sl.low == "living weapon" then return some .livingWeapon

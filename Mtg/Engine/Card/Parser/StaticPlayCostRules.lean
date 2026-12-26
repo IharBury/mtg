@@ -866,6 +866,10 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           let ol := lower (cleanClause objPart)
           if ol == "a permanent spell" || ol == "permanent spells" then
             some (.isKind .permanentCard)
+          else if let some mvRest := (dropPrefixCI? (cleanClause objPart) "a permanent spell with mana value ").orElse
+              (fun _ => dropPrefixCI? (cleanClause objPart) "permanent spells with mana value ") then
+            (parseCmpBound? mvRest).map fun (op, v) =>
+              ObjectPred.andAll #[.isKind .permanentCard, .stat .manaValue op v false]
           else
             ((parseNounPhrase objPart).map fun np => stripSpellCard np.filter.pred).orElse fun _ =>
               match dropSuffixCI? (cleanClause objPart) " spell" with

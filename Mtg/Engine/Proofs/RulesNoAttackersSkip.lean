@@ -12491,8 +12491,12 @@ private theorem promptTriggerTargetsLoop_triggerStackInv (bound : Nat) :
               (Pending.chooseTargets e.controller, s!"{g.playerName e.controller} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)")
             | some (.preventDamage, n, maxTargets) =>
               (Pending.chooseTargets e.controller, s!"{g.playerName e.controller} must divide preventing the next {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)")
-            | some (.counters k, n, maxTargets) =>
-              (.chooseTargets e.controller, s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)")
+            | some (.counters k upTo, n, maxTargets) =>
+              (.chooseTargets e.controller,
+                if upTo then
+                  s!"{g.playerName e.controller} may distribute up to {k.countersPhrase n} among any number of targets (CR 603.3d / 601.2d)"
+                else
+                  s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)")
             | none =>
               match g.findObject? e.objectId with
               | some trigObj =>

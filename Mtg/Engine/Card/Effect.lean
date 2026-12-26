@@ -500,7 +500,7 @@ private def beneficialHint (i : Instruction) : Option TargetPreference :=
     if modIsBeneficial mod then some .own else none
   | .permanent (.setTapped (.target 0) false _) => some .own
   | .permanent (.modifyCounters (.put k _) (.target 0) _)
-  | .permanent (.modifyCounters (.distribute k _) (.target 0) _) =>
+  | .permanent (.modifyCounters (.distribute k _ _) (.target 0) _) =>
     if isBeneficialCounterKind k then some .own else none
   | .player (.drawCards (.target 0) _) => some .selfPlayer
   | .life (.gain (.target 0) _) => some .selfPlayer
