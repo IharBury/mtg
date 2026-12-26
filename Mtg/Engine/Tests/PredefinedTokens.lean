@@ -1004,6 +1004,14 @@ private def customSculptureTreasureSpell : CardDef :=
     "Walker Doubler", "{3}{B}", "Enchantment",
     "If one or more Walker tokens would be created under your control, twice that many of those tokens are created instead."
   ]
+  let walkerEffectDoubleLines : List String := [
+    "Walker Effect Doubler", "{3}{B}", "Enchantment",
+    "If an effect would create one or more Walker tokens, it creates twice that many of those tokens instead."
+  ]
+  let walkerYouDoubleLines : List String := [
+    "Walker You Doubler", "{3}{B}", "Enchantment",
+    "If you would create one or more Walker tokens, twice that many of those tokens are created instead."
+  ]
   let roleAddLines : List String := [
     "Role Treasure Bonus", "{2}{W}", "Enchantment",
     "If you would create a Cursed Role token, create a Treasure token in addition."
@@ -1018,28 +1026,36 @@ private def customSculptureTreasureSpell : CardDef :=
   ]
   let replRoundTrips :=
     [walkerAddLines, walkerInsteadLines, walkerOneOrMoreLines, walkerDoubleLines,
+     walkerEffectDoubleLines, walkerYouDoubleLines,
      roleAddLines, roleDoubleLines, roleSetLines].all ptRoundTripOk
   let walkerAdd : CardDef := fromOracle walkerAddLines
   let walkerInstead : CardDef := fromOracle walkerInsteadLines
   let walkerOneOrMore : CardDef := fromOracle walkerOneOrMoreLines
   let walkerDouble : CardDef := fromOracle walkerDoubleLines
+  let walkerEffectDouble : CardDef := fromOracle walkerEffectDoubleLines
+  let walkerYouDouble : CardDef := fromOracle walkerYouDoubleLines
   let roleAdd : CardDef := fromOracle roleAddLines
   let roleDouble : CardDef := fromOracle roleDoubleLines
   let roleSet : CardDef := fromOracle roleSetLines
   let unknownRejected : Bool :=
-    let badAdd := match parseOracleCard (String.intercalate "\n" [
-      "Bad Repl", "{2}", "Enchantment",
-      "If you would create a Blorgxyz token, create a Treasure token in addition."
-    ]) with | .error _ => true | .ok _ => false
-    let badDouble := match parseOracleCard (String.intercalate "\n" [
-      "Bad Double", "{3}", "Enchantment",
-      "If one or more Blorgxyz tokens would be created under your control, twice that many of those tokens are created instead."
-    ]) with | .error _ => true | .ok _ => false
-    let badTriple := match parseOracleCard (String.intercalate "\n" [
-      "Bad Triple", "{3}", "Enchantment",
-      "If one or more Blorgxyz tokens would be created under your control, three times that many of those tokens are created instead."
-    ]) with | .error _ => true | .ok _ => false
-    badAdd && badDouble && badTriple
+    let badCases : List (List String) := [
+      ["Bad Repl", "{2}", "Enchantment",
+       "If you would create a Blorgxyz token, create a Treasure token in addition."],
+      ["Bad Double", "{3}", "Enchantment",
+       "If one or more Blorgxyz tokens would be created under your control, twice that many of those tokens are created instead."],
+      ["Bad Triple", "{3}", "Enchantment",
+       "If one or more Blorgxyz tokens would be created under your control, three times that many of those tokens are created instead."],
+      ["Bad Effect Double", "{3}", "Enchantment",
+       "If an effect would create one or more Blorgxyz tokens, it creates twice that many of those tokens instead."],
+      ["Bad You Double", "{3}", "Enchantment",
+       "If you would create one or more Blorgxyz tokens, twice that many of those tokens are created instead."],
+      ["Bad Red Tokens Double", "{3}", "Enchantment",
+       "If one or more tokens that are red would be created under your control, twice that many of those tokens are created instead."]
+    ]
+    badCases.all fun ls =>
+      match parseOracleCard (String.intercalate "\n" ls) with
+      | .error _ => true
+      | .ok _ => false
   let bearSpec : TokenSpec := .custom {
     types := #[.creature], subtypes := #[.bear], colors := ColorSet.singleton .green,
     power? := some (.const 2), toughness? := some (.const 2)
@@ -1075,6 +1091,24 @@ private def customSculptureTreasureSpell : CardDef :=
     (gD3.battlefield.filter (fun o => gD3.hasSubtype o .bear)).size == 1 &&
     (gD3.battlefield.filter (fun o => gD3.hasSubtype o .food)).size == 1 &&
     (gD3.battlefield.filter (fun o => gD3.name o == "Walker")).size == 2
+  -- With `walkerEffectDouble` (`.any` scope): Bear -> 1, P0 Walker -> 2, P1 Walker -> 2.
+  let gE0 := addPermanent ptMain walkerEffectDouble ⟨0⟩ ⟨0⟩
+  let gE1 := (gE0.createKindTokens ⟨0⟩ bearSpec 1).receivePriority ⟨0⟩
+  let gE2 := (gE1.createKindTokens ⟨0⟩ .walker 1).receivePriority ⟨0⟩
+  let gE3 := (gE2.createKindTokens ⟨1⟩ .walker 1).receivePriority ⟨0⟩
+  let walkerEffectDoubleOk :=
+    (gE3.battlefield.filter (fun o => gE3.hasSubtype o .bear)).size == 1 &&
+    (gE3.battlefield.filter (fun o => gE3.name o == "Walker" && gE3.controllerOf o == some ⟨0⟩)).size == 2 &&
+    (gE3.battlefield.filter (fun o => gE3.name o == "Walker" && gE3.controllerOf o == some ⟨1⟩)).size == 2
+  -- With `walkerYouDouble` (`.you` scope): Bear -> 1, P0 Walker -> 2, P1 Walker -> 1.
+  let gY0 := addPermanent ptMain walkerYouDouble ⟨0⟩ ⟨0⟩
+  let gY1 := (gY0.createKindTokens ⟨0⟩ bearSpec 1).receivePriority ⟨0⟩
+  let gY2 := (gY1.createKindTokens ⟨0⟩ .walker 1).receivePriority ⟨0⟩
+  let gY3 := (gY2.createKindTokens ⟨1⟩ .walker 1).receivePriority ⟨0⟩
+  let walkerYouDoubleOk :=
+    (gY3.battlefield.filter (fun o => gY3.hasSubtype o .bear)).size == 1 &&
+    (gY3.battlefield.filter (fun o => gY3.name o == "Walker" && gY3.controllerOf o == some ⟨0⟩)).size == 2 &&
+    (gY3.battlefield.filter (fun o => gY3.name o == "Walker" && gY3.controllerOf o == some ⟨1⟩)).size == 1
   -- With `roleAdd` or `roleDouble` on the battlefield: Bear creates 0 Treasures / 1 Bear.
   let gR0 := addPermanent ptMain roleAdd ⟨0⟩ ⟨0⟩
   let gR1 := (gR0.createKindTokens ⟨0⟩ bearSpec 1).receivePriority ⟨0⟩
@@ -1084,23 +1118,41 @@ private def customSculptureTreasureSpell : CardDef :=
   let roleDoubleNoBear := (gRD1.battlefield.filter (fun o => gRD1.hasSubtype o .bear)).size == 1
   let roleSetParsed := !roleSet.staticAbilities.isEmpty
   replRoundTrips && unknownRejected && bearNoTreas && walkerGotTreas && insteadOk &&
-    oneOrMoreOk && walkerDoubleOk && roleNoBear && roleDoubleNoBear && roleSetParsed &&
-    ptReplayOk gA2 && ptReplayOk gI2 && ptReplayOk gM2 && ptReplayOk gD3
+    oneOrMoreOk && walkerDoubleOk && walkerEffectDoubleOk && walkerYouDoubleOk &&
+    roleNoBear && roleDoubleNoBear && roleSetParsed &&
+    ptReplayOk gA2 && ptReplayOk gI2 && ptReplayOk gM2 && ptReplayOk gD3 &&
+    ptReplayOk gE3 && ptReplayOk gY3
 
--- 5f. Modification-order preservation (out-of-order `, except` falls back without reordering)
--- and multi-token round-trips with `that's ...` / `that are ...` added types and subtypes.
+-- 5f. Canonical modification ordering, non-commuting `, except` order preservation,
+-- and multi-token round-trips with additive and replacing `that's` / `that are` clauses.
 #guard
-  let outOfOrderCases : List (List String) := [
+  let cases : List (List String) := [
     ["OO Red Leg Walker", "{2}{B}", "Sorcery",
      "Create a red Walker token, except it's legendary."],
     ["OO Menace Leg Walker", "{2}{B}", "Sorcery",
      "Create a Walker token, except it has menace and it's legendary."],
     ["OO Rick Red Walker", "{2}{B}", "Sorcery",
      "Create Rick, a legendary Walker token, except it's red."],
+    ["NonCommuting AddThenSetColor", "{2}{B}", "Sorcery",
+     "Create a Walker token, except it's blue in addition to its other colors, it's red."],
+    ["NonCommuting DupSetColor", "{2}{B}", "Sorcery",
+     "Create a Treasure token, except it's red, it's blue."],
+    ["NonCommuting SetArtThenPT", "{2}{B}", "Sorcery",
+     "Create a Walker token, except it's an artifact and it loses all other card types, it's 1/1."],
     ["Multi That's Treas Food", "{3}{R}", "Sorcery",
      "Create a Treasure token that's a 1/1 red creature in addition to its other types and a Food token."],
     ["Multi Food That's Treas", "{3}{R}", "Sorcery",
      "Create a Food token and a Treasure token that's a 1/1 red creature in addition to its other types."],
+    ["Multi ColorBeforePT Treas Food", "{3}{R}", "Sorcery",
+     "Create a red Treasure token that's a 1/1 creature in addition to its other types and a Food token."],
+    ["Multi Replacing Goblin Treas Food", "{3}{R}", "Sorcery",
+     "Create a Treasure token that's a 1/1 red Goblin creature and a Food token."],
+    ["Multi Plural Replacing Goblin Treas Food", "{4}{R}", "Sorcery",
+     "Create two Treasure tokens that are 1/1 red Goblin creatures and a Food token."],
+    ["Multi AddColorAndSub Walker Food", "{3}{B}", "Sorcery",
+     "Create a Walker token that's a red Vampire in addition to its other colors and types and a Food token."],
+    ["Multi Plural AddColorAndSub Walker Food", "{4}{B}", "Sorcery",
+     "Create two Walker tokens that are red Vampires in addition to their other colors and types and a Food token."],
     ["Multi Leg Artifact Walker Treas", "{3}{B}", "Sorcery",
      "Create a legendary Walker token that's an artifact in addition to its other types and a Treasure token."],
     ["Multi Plural That Are Treas Food", "{4}{R}", "Sorcery",
@@ -1108,6 +1160,6 @@ private def customSculptureTreasureSpell : CardDef :=
     ["Multi Goblin Treas Food", "{3}{R}", "Sorcery",
      "Create a Treasure token that's a 1/1 red Goblin creature in addition to its other types and a Food token."]
   ]
-  outOfOrderCases.all ptRoundTripOk
+  cases.all ptRoundTripOk
 
 end Mtg.Engine.Tests.PredefinedTokens

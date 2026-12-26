@@ -698,11 +698,11 @@ theorem printTokenNounCore_predefined_modified_treasure (h : PrintOracle.PrintOr
       (#[CopyModification.setBasePT 1 1, .setColors (ColorSet.singleton .red),
           .addTypes #[.creature]]).isEmpty = false := rfl
   have hcoll :
-      PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none
+      PrintOracle.collectPredefinedInline h 0 {}
         (#[CopyModification.setBasePT 1 1, .setColors (ColorSet.singleton .red),
           .addTypes #[.creature]]).toList =
-        some ([], ["1/1"], ["red"], [], [], [], [.creature], [], none) := by
-    change PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none
+        some { pt := ["1/1"], cols := ["red"], addTys := [.creature] } := by
+    change PrintOracle.collectPredefinedInline h 0 {}
       [.setBasePT 1 1, .setColors (ColorSet.singleton .red), .addTypes #[.creature]] = _
     simp only [PrintOracle.collectPredefinedInline, h1, hcol, hcl, hne,
       Bool.false_eq_true, ↓reduceIte, List.map, Color.englishName,
@@ -747,9 +747,10 @@ theorem printTokenNounCore_predefined_modified_walker (h : PrintOracle.PrintOrac
   have hneKw : (#[Keyword.menace]).isEmpty = false := rfl
   have hcl : ColorSet.empty.isColorless = true := rfl
   have hcoll :
-      PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none mods.toList =
-        some (["legendary"], ["3/3"], ["colorless"], ["named Rick"], ["menace"], [], [], [], none) := by
-    change PrintOracle.collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none
+      PrintOracle.collectPredefinedInline h 0 {} mods.toList =
+        some { sups := ["legendary"], pt := ["3/3"], cols := ["colorless"],
+               nm := ["named Rick"], kws := ["menace"] } := by
+    change PrintOracle.collectPredefinedInline h 0 {}
       [.addSupertypes #[.legendary], .setBasePT 3 3, .setColors ColorSet.empty,
         .setName "Rick", .addKeywords #[Keyword.menace]] = _
     simp only [PrintOracle.collectPredefinedInline, hneSup, hneKw, hcl,

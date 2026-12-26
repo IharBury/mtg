@@ -848,6 +848,58 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
     abilities := abs
   })
 
+/-- Canonical inline-printer rank for CR 111.10 predefined-token modifications,
+matching the monotonic stage order in `PrintOracle.collectPredefinedInline`. -/
+private def predefinedModRank : CopyModification → Option Nat
+  | .addSupertypes _ => some 0
+  | .setBasePT _ _ => some 1
+  | .setColors _ => some 2
+  | .setName _ => some 3
+  | .addKeywords _ => some 4
+  | .addAbilities _ => some 5
+  | .addColors _ => some 6
+  | .addTypes _ | .setTypes _ => some 7
+  | .addSubtypes _ | .setSubtypes _ | .replaceCreatureSubtypes _ => some 8
+  | _ => none
+
+/-- Sort independent CR 111.10 predefined-token modifications into canonical
+inline-printer order when every pair commutes semantically (no duplicate ranks,
+no `.setColors`+`.addColors` mix, no `.setBasePT` with non-creature `.setTypes`,
+no `.setBasePT` after `.addAbilities`, and no subtype modification before
+`.setTypes`). -/
+private def canonicalizePredefinedMods (mods : Array CopyModification) : Array CopyModification := Id.run do
+  if mods.size ≤ 1 then return mods
+  let mut seenRanks : Array Nat := #[]
+  let mut hasSetColors := false
+  let mut hasAddColors := false
+  let mut hasSetBasePT := false
+  let mut hasNonCreatureSetTypes := false
+  let mut seenAddAbilities := false
+  let mut ptAfterAddAbilities := false
+  let mut seenSubMod := false
+  let mut setTypesAfterSub := false
+  for m in mods do
+    let some r := predefinedModRank m | return mods
+    if seenRanks.contains r then return mods
+    seenRanks := seenRanks.push r
+    match m with
+    | .setColors _ => hasSetColors := true
+    | .addColors _ => hasAddColors := true
+    | .setBasePT _ _ =>
+      hasSetBasePT := true
+      if seenAddAbilities then ptAfterAddAbilities := true
+    | .addAbilities _ => seenAddAbilities := true
+    | .setTypes tys =>
+      if !tys.contains .creature then hasNonCreatureSetTypes := true
+      if seenSubMod then setTypesAfterSub := true
+    | .addSubtypes _ | .setSubtypes _ | .replaceCreatureSubtypes _ => seenSubMod := true
+    | _ => pure ()
+  if (hasSetColors && hasAddColors) || (hasSetBasePT && hasNonCreatureSetTypes) ||
+      ptAfterAddAbilities || setTypesAfterSub then
+    return mods
+  return mods.qsort fun a b =>
+    (predefinedModRank a).getD 99 < (predefinedModRank b).getD 99
+
 /-- Parse a CR 111.10 predefined token whose creating effect modifies or adds to
 its predefined characteristics (e.g. `"a Walker token with menace"`,
 `"a legendary Treasure token"`, `"a colorless Walker token"`,
@@ -948,7 +1000,7 @@ its predefined characteristics (e.g. `"a Walker token with menace"`,
         if !nonKwAbs.isEmpty then
           cmods := cmods.push (.addAbilities nonKwAbs)
 
-  return some (.predefined pre cmods)
+  return some (.predefined pre (canonicalizePredefinedMods cmods))
 
 /-- Parse a complete token description phrase (after the leading count word, or
 starting with a legendary token name like `"Redwing, a legendary ..."`), returning

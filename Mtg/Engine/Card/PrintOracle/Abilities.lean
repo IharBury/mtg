@@ -180,106 +180,146 @@ def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : Stri
     (supParts ++ ptParts ++ colorParts ++ subtypeParts ++ typeParts ++
       ["token"] ++ ptSuffix ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
 
+/-- Structured accumulator for inline-expressible CR 111.10 predefined-token
+modifications collected by `collectPredefinedInline`. -/
+structure PredefinedInlineParts where
+  sups : List String := []
+  pt : List String := []
+  cols : List String := []
+  nm : List String := []
+  kws : List String := []
+  abs : List String := []
+  addCols : Option ColorSet := none
+  addTys : List CardType := []
+  addSubs : List CardSubtype := []
+  setTys : List CardType := []
+  setSubs : List CardSubtype := []
+
 /-- Collect inline-expressible CR 111.10 sentence-3 modifications on a predefined
 token strictly in canonical parser order:
 - stage `0`: `.addSupertypes` -> `1`
 - stage `≤ 1`: `.setBasePT` -> `2`
 - stage `≤ 2`: `.setColors` -> `3`
-- stage `≤ 3`: `.setName` -> `4`, `.addKeywords` -> `5`, non-keyword `.addAbilities` -> `6`,
-  or a terminal `that's` / `that are` addition (`.addTypes` -> `7`, `.addSubtypes` -> `8`,
-  `.addColors` -> `9`).
+- stage `≤ 3`: classic inline tail (`.setName` -> `4`, `.addKeywords` -> `5`,
+  non-keyword `.addAbilities` -> `6`), OR a comma-free additive `that's`/`that are`
+  clause (`.addColors` -> `7`, `.addTypes` -> `8`, `.addSubtypes` -> `9`), OR a
+  comma-free replacing `that's`/`that are` clause (`.setTypes` -> `10`,
+  `.replaceCreatureSubtypes` / non-creature `.setSubtypes` -> `11`).
 Any out-of-order modification, duplicate slot, or unsupported modification
 returns `none` so callers fall back to `, except …` and preserve exact
 `Array CopyModification` order for structural `ToOracle` round-tripping. -/
 def collectPredefinedInline (h : PrintOracleHooks)
-    (stage : Nat) (sups pt cols nm kws abs : List String)
-    (addTys : List CardType) (addSubs : List CardSubtype) (addCols : Option ColorSet) :
-    List CopyModification →
-    Option (List String × List String × List String × List String × List String × List String ×
-      List CardType × List CardSubtype × Option ColorSet)
-  | [] => some (sups, pt, cols, nm, kws, abs, addTys, addSubs, addCols)
+    (stage : Nat) (acc : PredefinedInlineParts) :
+    List CopyModification → Option PredefinedInlineParts
+  | [] => some acc
   | m :: rest =>
     match m with
     | .addSupertypes ss =>
       if stage > 0 || ss.isEmpty then none
-      else collectPredefinedInline h 1 (ss.toList.map Supertype.oracleWord) pt cols nm kws abs addTys addSubs addCols rest
+      else collectPredefinedInline h 1
+        { acc with sups := ss.toList.map Supertype.oracleWord } rest
     | .setBasePT p t =>
       if stage > 1 then none
-      else collectPredefinedInline h 2 sups [s!"{p}/{t}"] cols nm kws abs addTys addSubs addCols rest
+      else collectPredefinedInline h 2
+        { acc with pt := [s!"{p}/{t}"] } rest
     | .setColors cs =>
       if stage > 2 then none
       else
         let cPart :=
           if cs.isColorless then ["colorless"]
           else [String.intercalate " and " (cs.toList.map Color.englishName)]
-        collectPredefinedInline h 3 sups pt cPart nm kws abs addTys addSubs addCols rest
+        collectPredefinedInline h 3 { acc with cols := cPart } rest
     | .setName n =>
       if stage > 3 then none
-      else collectPredefinedInline h 4 sups pt cols [s!"named {n}"] kws abs addTys addSubs addCols rest
+      else collectPredefinedInline h 4 { acc with nm := [s!"named {n}"] } rest
     | .addKeywords ks =>
       if stage > 4 || ks.isEmpty then none
       else
         let kParts := ks.toList.map (KeywordAbility.toOracleStr { capitalize := false })
-        collectPredefinedInline h 5 sups pt cols nm kParts abs addTys addSubs addCols rest
+        collectPredefinedInline h 5 { acc with kws := kParts } rest
     | .addAbilities gas =>
       if stage > 5 || gas.isEmpty then none
       else if gas.toList.any (fun | .keyword _ => true | _ => false) then none
       else
         let quotes := gas.toList.filterMap (printGrantedAbilityQuoteCore? h)
         if quotes.length != gas.size then none
-        else collectPredefinedInline h 6 sups pt cols nm kws quotes addTys addSubs addCols rest
-    | .addTypes tys =>
-      if stage > 3 || tys.isEmpty then none
-      else collectPredefinedInline h 7 sups pt cols nm kws abs tys.toList addSubs addCols rest
-    | .addSubtypes subs =>
-      if (stage > 3 && stage != 7) || subs.isEmpty then none
-      else collectPredefinedInline h 8 sups pt cols nm kws abs addTys subs.toList addCols rest
+        else collectPredefinedInline h 6 { acc with abs := quotes } rest
     | .addColors cs =>
       if stage > 3 || cs.isColorless then none
-      else collectPredefinedInline h 9 sups pt cols nm kws abs addTys addSubs (some cs) rest
+      else collectPredefinedInline h 7 { acc with addCols := some cs } rest
+    | .addTypes tys =>
+      if (stage > 3 && stage != 7) || tys.isEmpty then none
+      else collectPredefinedInline h 8 { acc with addTys := tys.toList } rest
+    | .addSubtypes subs =>
+      if (stage > 3 && stage != 7 && stage != 8) || subs.isEmpty ||
+          subs.any (fun s => s.englishName.contains ' ') then none
+      else collectPredefinedInline h 9 { acc with addSubs := subs.toList } rest
+    | .setTypes tys =>
+      if stage > 3 || tys.isEmpty ||
+          (tys.contains .artifact && tys.contains .creature) then none
+      else collectPredefinedInline h 10 { acc with setTys := tys.toList } rest
+    | .replaceCreatureSubtypes subs =>
+      if (stage > 3 && stage != 10) || subs.isEmpty ||
+          !subs.all (fun s => s.kind == .creature && !s.englishName.contains ' ') then none
+      else collectPredefinedInline h 11 { acc with setSubs := subs.toList } rest
+    | .setSubtypes subs =>
+      if (stage > 3 && stage != 10) || subs.isEmpty ||
+          !subs.any (fun s => s.kind != .creature) ||
+          subs.any (fun s => s.englishName.contains ' ') then none
+      else collectPredefinedInline h 11 { acc with setSubs := subs.toList } rest
     | _ => none
 
 /-- Render a modified predefined token using inline Oracle syntax (and comma-free
-`that's …` / `that are …` type/subtype/color additions) when modifications are
+`that's …` / `that are …` additive or replacing clauses) when modifications are
 in canonical parser order, or `none` to fall back to `, except …`. -/
 def printPredefinedInlineCore? (h : PrintOracleHooks) (p : PredefinedToken)
     (mods : Array CopyModification) (plural : Bool) : Option String :=
-  match collectPredefinedInline h 0 [] [] [] [] [] [] [] [] none mods.toList with
+  match collectPredefinedInline h 0 {} mods.toList with
   | none => none
-  | some (sups, pt, cols, nm, kws, abs, addTys, addSubs, addCols) =>
+  | some acc =>
     let baseNoun := if plural then s!"{p.name} tokens" else p.oracleNoun
     let kwSuffix :=
-      if kws.isEmpty then []
-      else ["with " ++ String.intercalate " and " kws]
+      if acc.kws.isEmpty then []
+      else ["with " ++ String.intercalate " and " acc.kws]
     let abSuffix :=
-      if abs.isEmpty then []
-      else ["with " ++ String.intercalate " and " (abs.map fun q => s!"\"{q.replace "\"" "'"}\"")]
+      if acc.abs.isEmpty then []
+      else ["with " ++ String.intercalate " and " (acc.abs.map fun q => s!"\"{q.replace "\"" "'"}\"")]
+    let fmtNounPhrase (colParts : List String) (subs : List CardSubtype) (tys : List CardType) : String :=
+      let subWords :=
+        if plural && tys.isEmpty then
+          match subs.reverse with
+          | last :: revInit => revInit.reverse.map CardSubtype.englishName ++ [last.pluralName]
+          | [] => []
+        else subs.map CardSubtype.englishName
+      let tyWords :=
+        if plural then
+          match tys.reverse with
+          | last :: revInit =>
+            revInit.reverse.map CardType.oracleWord ++ [last.pluralName.map Char.toLower]
+          | [] => []
+        else tys.map CardType.oracleWord
+      String.intercalate " " (colParts ++ subWords ++ tyWords)
     let thatSuffix :=
-      match addCols with
-      | some cs =>
-        let cStr := String.intercalate " and " (cs.toList.map Color.englishName)
-        if plural then [s!"that are {cStr} in addition to their other colors"]
-        else [s!"that's {cStr} in addition to its other colors"]
-      | none =>
-        if addTys.isEmpty && addSubs.isEmpty then []
+      if acc.addCols.isSome || !acc.addTys.isEmpty || !acc.addSubs.isEmpty then
+        let colParts :=
+          match acc.addCols with
+          | some cs => [String.intercalate " and " (cs.toList.map Color.englishName)]
+          | none => []
+        if acc.addTys.isEmpty && acc.addSubs.isEmpty then
+          let cStr := String.intercalate " " colParts
+          if plural then [s!"that are {cStr} in addition to their other colors"]
+          else [s!"that's {cStr} in addition to its other colors"]
         else
-          let subWords :=
-            if plural && addTys.isEmpty then
-              match addSubs.reverse with
-              | last :: revInit => revInit.reverse.map CardSubtype.englishName ++ [last.pluralName]
-              | [] => []
-            else addSubs.map CardSubtype.englishName
-          let tyWords :=
-            if plural then
-              match addTys.reverse with
-              | last :: revInit =>
-                revInit.reverse.map CardType.oracleWord ++ [last.pluralName.map Char.toLower]
-              | [] => []
-            else addTys.map CardType.oracleWord
-          let phrase := String.intercalate " " (subWords ++ tyWords)
-          if plural then [s!"that are {phrase} in addition to their other types"]
-          else [s!"that's {indefinite phrase} {phrase} in addition to its other types"]
-    some (String.intercalate " " (sups ++ pt ++ cols ++ [baseNoun] ++ nm ++ kwSuffix ++ abSuffix ++ thatSuffix))
+          let phrase := fmtNounPhrase colParts acc.addSubs acc.addTys
+          let kindS := if acc.addCols.isSome then "colors and types" else "types"
+          if plural then [s!"that are {phrase} in addition to their other {kindS}"]
+          else [s!"that's {indefinite phrase} {phrase} in addition to its other {kindS}"]
+      else if !acc.setTys.isEmpty || !acc.setSubs.isEmpty then
+        let phrase := fmtNounPhrase [] acc.setSubs acc.setTys
+        if plural then [s!"that are {phrase}"]
+        else [s!"that's {indefinite phrase} {phrase}"]
+      else []
+    some (String.intercalate " " (acc.sups ++ acc.pt ++ acc.cols ++ [baseNoun] ++ acc.nm ++ kwSuffix ++ abSuffix ++ thatSuffix))
 
 def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
   | .predefined p mods =>
