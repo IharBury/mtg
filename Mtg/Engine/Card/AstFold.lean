@@ -998,7 +998,10 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     let acc := f.expr.foldObjectFilter acc sc
     if f.sc acc then acc else f.expr.foldValueExpr acc lifeCost
   | .secretNumberBid pf _ => f.expr.foldPlayerFilter acc pf
-  | .emptyManaPool w | .removeCounters w _ | .doubleCounters w _ => f.expr.foldPlayerExpr acc w
+  | .emptyManaPool w to? =>
+    let acc := f.expr.foldPlayerExpr acc w
+    f.foldOption f.expr.foldPlayerExpr acc to?
+  | .removeCounters w _ | .doubleCounters w _ => f.expr.foldPlayerExpr acc w
   | .inspectLibrary s => f.foldInspectLibrarySpec acc s
   | .searchLibrary s => f.foldSearchLibrarySpec acc s
   | .reveal w o cnt? _ _ =>

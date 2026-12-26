@@ -482,7 +482,7 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
     id_mapExprCountRange, ExprTransform.id_mapObjectPred, id_mapDestZoneSpec, id_mapMoveMods,
     option_map_id_of id_mapExprCountRange, id_mapManaProductionSpec,
     option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapCondition,
-    option_map_id_of ExprTransform.id_mapValueExpr,
+    option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter,
     ExprTransform.id_mapObjectFilter,
     option_map_id_of id_mapDestZoneSpec,

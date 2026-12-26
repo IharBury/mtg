@@ -271,6 +271,57 @@ def apnapLivingPlayers (g : Game) (rawPids : Array PlayerId) : Array PlayerId :=
   if living.size > 1 then g.apnapOrder.filter living.contains
   else living
 
+/-- Phase 1 of CR 106.4 / CR 106.13: empty the mana pool of every living player
+in `fromPlayers`, recording `GameEvent.manaEmptied` for each non-empty pool and
+returning the exact `ManaUnit`s lost in order. -/
+def emptyPlayerManaPools (g : Game) (fromPlayers : Array PlayerId)
+    (cause : EventCause) : Game × Array ManaUnit :=
+  fromPlayers.foldl (fun (acc : Game × Array ManaUnit) p =>
+    let (g, lost) := acc
+    if !g.stillInGame p then (g, lost)
+    else
+      let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}
+      if pool.isEmpty then (g, lost)
+      else
+        let units := pool.toUnits
+        let g' :=
+          (g.record (GameEvent.manaEmptied g.turnNumber p units false (cause := some cause)))
+            |>.logMsg s!"{g.playerName p} loses all unspent mana"
+        (g', lost ++ units)) (g, #[])
+
+/-- Phase 2 of CR 106.13: put the exact `lostUnits` emptied from the losing
+player(s) into each living player in `toPlayers`'s mana pool verbatim without
+altering producing-source provenance, spending restrictions, spell riders, or
+step-retention flags. -/
+def addTransferredMana (g : Game) (toPlayers : Array PlayerId)
+    (lostUnits : Array ManaUnit) (cause : EventCause) : Game :=
+  if lostUnits.isEmpty then g
+  else
+    toPlayers.foldl (fun g q =>
+      if !g.stillInGame q then g
+      else
+        (g.record (GameEvent.manaAdded g.turnNumber q lostUnits (cause := some cause)))
+          |>.logMsg s!"{g.playerName q} adds the mana lost this way") g
+
+/-- CR 106.13: empty all unspent mana from living players in `fromPlayers` and
+put the exact mana lost this way into living players in `toPlayers`'s mana pool(s)
+within a single atomic event batch. Preserves which permanents, spells, and/or
+abilities produced that mana as well as every spending restriction and additional
+effect associated with it (including when `fromPlayers` and `toPlayers` overlap or
+name the same player). -/
+def loseAndTransferUnspentMana (g : Game) (fromPlayers toPlayers : Array PlayerId)
+    (cause : EventCause) : Game × Array ManaUnit :=
+  let livingFrom := apnapLivingPlayers g fromPlayers
+  let hasAnyMana := livingFrom.any fun p =>
+    ((g.findPlayer? p).map (!·.manaPool.isEmpty)).getD false
+  if !hasAnyMana then (g, #[])
+  else
+    let livingTo := apnapLivingPlayers g toPlayers
+    g.withBatchCoreReturn (some cause) fun g =>
+      let (g1, lostUnits) := g.emptyPlayerManaPools livingFrom cause
+      let g2 := g1.addTransferredMana livingTo lostUnits cause
+      (g2, lostUnits)
+
 /-- Pause-safe APNAP draw loop for `PlayerOp.discardHandThenDrawDelta` (Dark Deal,
 CR 101.4 / 121.2). -/
 def execDiscardHandDrawLoopStep (g : Game) (remaining : Array (PlayerId × Nat))
@@ -4029,15 +4080,14 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
       else
         let (g1, cs) := execRollDieLoopStep g pids (max 1 sides) cause n
         (g1, none, cs)
-  | .emptyManaPool whoExpr =>
-    let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-    let g1 := ps.foldl (fun g p =>
-      let pool := ((g.findPlayer? p).map (·.manaPool)).getD {}
-      if pool.isEmpty then g
-      else
-        (g.record (GameEvent.manaEmptied g.turnNumber p pool.toUnits false (cause := some cause)))
-          |>.logMsg s!"{g.playerName p} loses all unspent mana") g
-    (g1, some { players := ps, succeeded := !ps.isEmpty }, #[])
+  | .emptyManaPool whoExpr transferTo? =>
+    let livingFrom := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+    let toRaw :=
+      match transferTo? with
+      | some toExpr => EvalExpr.evalPlayer g env toExpr
+      | none => #[]
+    let (g1, _) := g.loseAndTransferUnspentMana livingFrom toRaw cause
+    (g1, some { players := livingFrom, succeeded := !livingFrom.isEmpty }, #[])
   | .clash whoExpr withOppExpr =>
     -- CR 701.30 (`Hoarder's Greed`): clash with a chosen opponent (or specific opponent).
     match (EvalExpr.evalPlayer g env whoExpr).find? g.stillInGame with
@@ -5278,6 +5328,25 @@ theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
             (g', tot + effN)) (g, 0)
         (g', some { players := ps, countersChanged := Int.ofNat totalPut,
                     succeeded := totalPut > 0 }, #[]) := by
+  unfold execPlayer execPlayerCountersAndMisc
+  rfl
+
+/-- Tier-A contract for `execPlayer` on `.emptyManaPool whoExpr transferTo?` (CR 106.4 /
+CR 106.13): evaluates `whoExpr` (filtered to living players in APNAP order) and optional
+`transferTo?`, invokes `Game.loseAndTransferUnspentMana`, and returns the `StepOutcome`
+summary with no continuation frames. -/
+theorem execPlayer_emptyManaPool (g : Game) (ctx : InterpCtx)
+    (whoExpr : PlayerExpr) (transferTo? : Option PlayerExpr) :
+    execPlayer g ctx (.emptyManaPool whoExpr transferTo?) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let livingFrom := apnapLivingPlayers g (EvalExpr.evalPlayer g env whoExpr)
+      let toRaw :=
+        match transferTo? with
+        | some toExpr => EvalExpr.evalPlayer g env toExpr
+        | none => #[]
+      let (g1, _) := g.loseAndTransferUnspentMana livingFrom toRaw cause
+      (g1, some { players := livingFrom, succeeded := !livingFrom.isEmpty }, #[]) := by
   unfold execPlayer execPlayerCountersAndMisc
   rfl
 
