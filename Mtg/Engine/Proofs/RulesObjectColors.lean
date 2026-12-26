@@ -1,4 +1,4 @@
-import Mtg.Engine.Card.AstTransform
+import Mtg.Engine.Card.ExprTraverse
 import Mtg.Engine.Game.Actions
 import Mtg.Engine.Proofs.Primitives
 import Mtg.Engine.Proofs.RulesFiveColors
@@ -70,7 +70,7 @@ The suite is organized into seven sections:
 
 2. **Printed Mana Costs, `CardDef.colors`, Labels & AST Invariance
    (`Mana.lean`, `Card/CardDef.lean`, `Card/ManaTypes.lean`, `Card/Expr.lean`,
-   `Card/AstTransform.lean`, CR 105.2a–c / 202.2 / 204.2 / 702.114a)**:
+   `Card/ExprTraverse.lean`, CR 105.2a–c / 202.2 / 204.2 / 702.114a)**:
    - `ManaSymbol.colorContribution_noncolored_isColorless`,
      `ManaSymbol.colorContribution_single_colored_isMonocolored`,
      `ManaSymbol.colorContribution_hybrid_isMulticolored_iff`,
