@@ -343,7 +343,7 @@ private inductive ForEachPlayerBatchKind where
   | sacDamagersEach
   | wheel (amtExpr : ValueExpr)
   | wheelShuffleGy (amtExpr : ValueExpr)
-  | collectDiscard (n : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction))
+  | collectDiscard (n : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction × Option VarId))
   | loseLifeEach (amtExpr : ValueExpr)
   | returnExtremePerm (pred : ObjectPred) (isMax : Bool) (metric : ObjectMetric)
   | revealLoseMvToHand
@@ -484,7 +484,7 @@ private inductive ForEachPlayerBatchKind where
       (.ifCond (.cmp .lt (.aggregate .count .one (.filter (.stepObjects vDisc') matchPred)) (.const m))
         follow .noop) =>
     if v == v1 && vDisc == vDisc' && n > 0 && m ≥ 0 then
-      some (.collectDiscard n.toNat (some (m.toNat, matchPred, follow)))
+      some (.collectDiscard n.toNat (some (m.toNat, matchPred, follow, some v)))
     else none
   | .any, .bind vTop (.player (.reveal (.stepPlayers vP1) (.topOfLibrary (.stepPlayers vP2) (.const 1)) none false false))
       (.seq #[.life (.lose (.stepPlayers vP3) (.objectStat .manaValue (.stepObjects vTop1))),

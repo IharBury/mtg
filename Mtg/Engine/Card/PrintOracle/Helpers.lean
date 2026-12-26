@@ -1341,6 +1341,18 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
 
 def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectLibrarySpec) : String :=
   match spec.source, spec.action, spec.rest with
+  | .topCards .you cnt false,
+    .splitIntoPiles (.target i) .you 2 d1 d2 true,
+    .graveyard =>
+    let splitterS := printPlayerRef ctx targets (.target i)
+    let cntS := match printCountInt cnt with
+      | some 1 => "the top card"
+      | some n => s!"the top {englishNumber n} cards"
+      | none => s!"the top {printVal ctx cnt} cards"
+    let d2S :=
+      if d2 == .graveyard && d1 == .hand .controller then "into your graveyard"
+      else printDestZone ctx targets d2
+    applyCap ctx s!"{splitterS} looks at {cntS} of your library and separates them into a face-down pile and a face-up pile. Put one pile {printDestZone ctx targets d1} and the other {d2S}"
   | .revealUntil w (.not (.hasType .land)) (.const 1) true,
     .moveAll .exile { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, .. }, .. } .anyObject,
     .leaveInPlace =>

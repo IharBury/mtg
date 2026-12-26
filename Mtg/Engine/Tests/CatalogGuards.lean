@@ -70,6 +70,7 @@ import Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales
 import Mtg.Engine.Catalog.CommanderMasters
 import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
 import Mtg.Engine.Catalog.MarchOfTheMachineCommander
+import Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2352,6 +2353,24 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := theGreatAerie; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := thePit; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := unyaro; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
-  (let c := valorsReach; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
+  (let c := valorsReach; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := aegarTheFreezingFlame; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := atrisOracleOfHalfTruths; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := baralChiefOfCompliance; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := firesongAndSunspeaker; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := gyrudaDoomOfDepths; c.keywords.contains (.companion .evenManaValues) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := imotiCelebrantOfBounty; c.hasSimpleKeyword .cascade && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := jinGitaxiasCoreAugur; c.hasSimpleKeyword .flash && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := kaheeraTheOrphanguard; c.hasSimpleKeyword .vigilance && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := kroxaTitanOfDeathsHunger; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := lathielTheBounteousDawn; c.hasSimpleKeyword .lifelink && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := lurrusOfTheDreamDen; c.keywords.contains (.companion (.permanentMvAtMost 2)) && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := lutriTheSpellchaser; c.keywords.contains (.companion .nonlandDistinctNames) && c.hasSimpleKeyword .flash && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := oboshThePreypiercer; c.keywords.contains (.companion .oddManaValuesOrLand) && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := shannaSisaysLegacy; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := squeeTheImmortal; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := taigamOjutaiMaster; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := umoriTheCollector; c.keywords.contains (.companion .nonlandShareCardType) && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := zirdaTheDawnwaker; c.keywords.contains (.companion .permanentsHaveActivatedAbility) && c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

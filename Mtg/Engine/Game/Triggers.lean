@@ -307,7 +307,8 @@ def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAb
       match eff.dividedDamage? with
       | some (0, _) => false
       | some (_, _) =>
-        (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
+        !targetSpecIsUpToDivision spec &&
+          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
       | none =>
         !eff.allowsZeroTargets && !spec.allowsZero &&
           !g.effectHasEnoughTargets controller eff srcIdOpt (allowFreeX := false)
@@ -319,7 +320,8 @@ def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAb
       match eff.dividedDamage? with
       | some (0, _) => false
       | some (_, _) =>
-        (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
+        !targetSpecIsUpToDivision spec &&
+          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
       | none =>
         !eff.allowsZeroTargets && !spec.allowsZero &&
           (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
@@ -578,9 +580,12 @@ def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=
             | some (.preventDamage, n, maxTargets) =>
               (.chooseTargets e.controller,
                 s!"{g.playerName e.controller} must divide preventing the next {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)")
-            | some (.counters k, n, maxTargets) =>
+            | some (.counters k upTo, n, maxTargets) =>
               (.chooseTargets e.controller,
-                s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)")
+                if upTo then
+                  s!"{g.playerName e.controller} may distribute up to {k.countersPhrase n} among any number of targets (CR 603.3d / 601.2d)"
+                else
+                  s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)")
             | none =>
               match g.findObject? e.objectId with
               | some trigObj =>

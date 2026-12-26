@@ -912,7 +912,11 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return none
   | "distribute" =>
     if let some rest := sl.dropPrefixLow? "distribute " then
-      if let some (ctrPart, amongRaw) := splitFirstUnquotedCI? rest " among " then
+      if let some (ctrPart0, amongRaw) := splitFirstUnquotedCI? rest " among " then
+        let (ctrPart, isUpTo) : String × Bool :=
+          match dropPrefixCI? ctrPart0 "up to " with
+          | some pre => (pre, true)
+          | none => (ctrPart0, false)
         let (amongPart, whereX?) : String × Option ValueExpr :=
           match splitFirstUnquotedCI? amongRaw ", where x is " with
           | some (a, wRaw) =>
@@ -922,9 +926,9 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         if let some (k, amt0) := parseCounterSpec? ctrPart then
           let amt := match whereX? with | some xv => substValueX xv amt0 | none => amt0
           if let some slot := parseTargetSlot amongPart then
-            let (idx, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k, amt) }
+            let (idx, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k isUpTo, amt) }
             let obj : ObjectExpr := if idx > 0 then .target idx else .allTargets
-            return some (.permanent (.modifyCounters (.distribute k amt) obj), true, ctx1)
+            return some (.permanent (.modifyCounters (.distribute k amt isUpTo) obj), true, ctx1)
           let (poolRaw, hasAnyNum) :=
             match dropPrefixCI? amongPart "any number of " with
             | some rest => (rest, true)
@@ -932,7 +936,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           if let some (poolObj, ctx1) := parseObjWithCtx ctx poolRaw then
             let ch? : Option MoveChoiceSpec :=
               if hasAnyNum then some { chooser := .player .you, count := .anyNumber } else none
-            return some (.permanent (.modifyCounters (.distribute k amt) poolObj ch?), true, ctx1)
+            return some (.permanent (.modifyCounters (.distribute k amt isUpTo) poolObj ch?), true, ctx1)
     return none
   | "double" =>
     if let some rest := sl.dropPrefixLow? "double the number of " then

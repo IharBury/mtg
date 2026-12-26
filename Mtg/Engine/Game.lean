@@ -309,7 +309,9 @@ def mustApply (g : Game) (p : PlayerId) (a : Action) : Game :=
         else
           match spell.triggeredAbility with
           | some ab =>
-            if ab.allowsZeroTargets then mustApply g actor .decline
+            if ab.allowsZeroTargets || ab.targetSpec.allowsZero ||
+                spell.abilityEffect.any (fun e => e.allowsZeroTargets || e.effectiveTargetSpec.allowsZero) then
+              mustApply g actor .decline
             else panic! "no legal target (CR 601.2c)"
           | none => panic! "no legal target (CR 601.2c)"
   | _, some actor =>

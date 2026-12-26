@@ -293,8 +293,11 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.expr.foldPlayerFilter acc who
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc tp
     f.foldOption f.expr.foldRecipientFilter acc tgt?
-  | .drawCard who _ _ | .gainLife who | .playerAction who _ _ _ | .bend who _ =>
+  | .drawCard who _ _ | .playerAction who _ _ _ | .bend who _ =>
     f.expr.foldPlayerFilter acc who
+  | .gainLife who sp? =>
+    let acc := f.expr.foldPlayerFilter acc who
+    f.foldOption f.expr.foldObjectPred acc sp?
   | .loseLife who _ fromCtrl? _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     f.foldOption f.expr.foldPlayerFilter acc fromCtrl?
@@ -305,9 +308,12 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .blocks subj | .becomesBlocked subj _ | .exerts subj
   | .connives subj | .evolves subj | .trains subj | .mutates subj | .attacksWithGreaterPower subj
   | .becomesDesignation subj _ _ | .becomesPlotted subj
-  | .spellCountered subj | .stackObjectResolves subj | .abilityTriggers subj _
+  | .stackObjectResolves subj | .abilityTriggers subj _
   | .lastCounterRemoved _ subj =>
     f.expr.foldObjectPred acc subj
+  | .spellCountered subj byCtrl? =>
+    let acc := f.expr.foldObjectPred acc subj
+    f.foldOption f.expr.foldPlayerFilter acc byCtrl?
   | .transformsInto subj _ intoPred? =>
     let acc := f.expr.foldObjectPred acc subj
     f.foldOption f.expr.foldObjectPred acc intoPred?
@@ -406,7 +412,7 @@ def foldStaticSubject {α : Type} (f : AstFold α) (acc : α) : StaticSubject �
   | .matching flt => f.expr.foldObjectFilter acc flt
 
 def foldStaticPlayerRule {α : Type} (f : AstFold α) (acc : α) : StaticPlayerRule → α
-  | .maxHandSize w _ | .additionalLands w _ | .cantGainLife w | .cantLoseLife w | .cantDrawCards w | .cantLoseGame w
+  | .maxHandSize w _ | .maxHandSizeDelta w _ | .additionalLands w _ | .cantGainLife w | .cantLoseLife w | .cantDrawCards w | .cantLoseGame w
   | .dontLoseForZeroLife w | .cantWinGame w | .cantAttack w | .lifeTotalCantChange w
   | .gainDesignation w _ | .controlPlayer w _ _
   | .cantActivateAbilities w | .playWithHandRevealed w | .skipStep w _
@@ -779,7 +785,7 @@ def foldLifeOp {α : Type} (f : AstFold α) (acc : α) : LifeOp → α
   | .redistribute => acc
 
 def foldCounterModifyMode {α : Type} (f : AstFold α) (acc : α) : CounterModifyMode → α
-  | .put _ c _ | .distribute _ c => f.expr.foldValueExpr acc c
+  | .put _ c _ | .distribute _ c _ => f.expr.foldValueExpr acc c
   | .remove _ c _ _ => f.foldExprCountRange acc c
   | .moveAll src _ | .moveOne src _ | .moveAnyOne src | .moveAnyNumber src _ _
   | .moveOneOfEachMissingKind src | .copyFromLki src | .copyMissingKeywords src =>

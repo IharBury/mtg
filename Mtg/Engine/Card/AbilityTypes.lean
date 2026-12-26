@@ -133,6 +133,10 @@ inductive StaticPlayerRule where
   | maxHandSize (who : PlayerFilter := .you) (limit? : Option Nat)
   /-- Dynamic maximum hand size equal to `limit` (CR 402.3, e.g. Winter, Misanthropic Guide). -/
   | maxHandSizeExpr (who : PlayerFilter := .opponent) (limit : ValueExpr)
+  /-- Relative maximum hand size adjustment (`delta < 0` reduces, `delta > 0` increases;
+  CR 402.3 / 613.7a, e.g. Jin-Gitaxias, Core Augur: `-7`). Applied in timestamp order;
+  does not override "no maximum hand size" and clamps at 0. -/
+  | maxHandSizeDelta (who : PlayerFilter := .opponent) (delta : Int)
   /-- Matching players may play `count` additional land(s) on each of their turns (CR 305.2). -/
   | additionalLands (who : PlayerFilter := .you) (count : Nat := 1)
   /-- Matching players can't gain life (CR 119.7). -/
@@ -1306,7 +1310,7 @@ deriving Inhabited, BEq, HasTextChange
 /-- Counter modification mode for `PermanentOp.modifyCounters` (CR 122; 9 constructors). -/
 inductive CounterModifyMode where
   | put (kind : CounterKind) (count : ValueExpr) (upTo : Bool := false)
-  | distribute (kind : CounterKind) (count : ValueExpr)
+  | distribute (kind : CounterKind) (count : ValueExpr) (upTo : Bool := false)
   | remove (kind? : Option CounterKind) (count : ExprCountRange) (allCounters : Bool := false)
       (leaveCount : Nat := 0)
   | moveAll (fromObj : ObjectExpr) (kind? : Option CounterKind := none)

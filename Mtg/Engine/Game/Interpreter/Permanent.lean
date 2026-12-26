@@ -640,7 +640,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
     return (g, #[])
   let distributeShares : Array Nat :=
     match mode with
-    | .distribute _ countExpr =>
+    | .distribute _ countExpr _ =>
       match distributeShares? with
       | some sh => sh
       | none =>
@@ -906,7 +906,7 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
               g := g.beginResolutionChoice ctx.controller
                 (.chooseOption (.counterModify cur.id kinds (.putAnother cause)))
                 s!"{g.playerName ctx.controller} chooses a counter kind on {g.name cur}"
-          | .distribute kind _ =>
+          | .distribute kind _ _ =>
             let share : Nat := distributeShares[i]?.getD 0
             if share > 0 then
               if kind == .plusOnePlusOne then
@@ -1251,7 +1251,7 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     match choice? with
     | some ch =>
       match mode with
-      | .distribute kind countExpr =>
+      | .distribute kind countExpr _ =>
         match resolveLivingMoveChooser g env ctx ch.chooser with
         | none => (g, #[])
         | some chooser =>

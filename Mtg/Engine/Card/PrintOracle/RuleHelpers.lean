@@ -727,6 +727,15 @@ def activationTagWord : ActivationMechanicTag → String
       else if w == .opponent then "each opponent's"
       else s!"{pRef w}'s"
     fin s!"{poss} maximum hand size is equal to {toOracleStr limit { ctx with capitalize := false }}"
+  | .maxHandSizeDelta w delta =>
+    let poss :=
+      if w == .you then "your"
+      else if w == .opponent then "each opponent's"
+      else s!"{pRef w}'s"
+    if delta < 0 then
+      fin s!"{poss} maximum hand size is reduced by {englishNumber (-delta).toNat}"
+    else
+      fin s!"{poss} maximum hand size is increased by {englishNumber delta.toNat}"
   | .additionalLands w n =>
     let cnt := if n == 1 then "an additional land" else s!"{englishNumber n} additional lands"
     if isStatic then
@@ -1217,6 +1226,9 @@ def activationTagWord : ActivationMechanicTag → String
               | .stat .manaValue _ _ _ =>
                 let pS := (toOracleStr p { ctx with plural := false, capitalize := false }).replace "permanent " ""
                 if lands then s!"a card {pS}" else s!"a spell {pS}"
+              | .all #[.isKind .permanentCard, .stat .manaValue op v false] =>
+                let pS := (toOracleStr (ObjectPred.stat .manaValue op v false) { ctx with plural := false, capitalize := false }).replace "permanent " ""
+                if lands then s!"a permanent card {pS}" else s!"a permanent spell {pS}"
               | _ =>
                 if lands then
                   if p == ObjectPred.historic then "a historic land or cast a historic spell"
@@ -2840,6 +2852,12 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     let tail := match mod with
       | .increaseGeneric (.const n) => s!"cost \{{n.toNat}} more to activate{exS}."
       | .reduceGeneric (.const n) => s!"cost \{{n.toNat}} less to activate{exS}."
+      | .reduceGenericMin (.const n) minMana =>
+        let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
+        s!"cost \{{n.toNat}} less to activate{exS}. This effect can't reduce the mana in that cost to less than {minWord}."
+      | .reduceGenericMin v minMana =>
+        let minWord := if minMana == 1 then "one mana" else s!"{englishNumber minMana} mana"
+        s!"cost \{X} less to activate{exS}, where X is {toOracleStr v { ctx with capitalize := false }}. This effect can't reduce the mana in that cost to less than {minWord}."
       | .increaseGeneric v => s!"cost \{X} more to activate{exS}, where X is {toOracleStr v { ctx with capitalize := false }}."
       | .reduceGeneric v => s!"cost \{X} less to activate{exS}, where X is {toOracleStr v { ctx with capitalize := false }}."
       | .reduceMana m _ => s!"cost {m} less to activate{exS}."
