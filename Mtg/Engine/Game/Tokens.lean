@@ -181,6 +181,18 @@ def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
     | none => gSnapBase.snapshot obj
   (obj, effectiveAttackTarget, snapObj)
 
+/-- Tier-A post-condition: when no ETB replacements modify the entering token and it
+does not enter attacking, `createOneTokenProbeAndSnap` returns `(obj, none, g.snapshot obj)`. -/
+theorem createOneTokenProbeAndSnap_clean (g : Game) (controller : PlayerId)
+    (newId : ObjectId) (obj : GameObject)
+    (hnoAtk : obj.status.attackingTarget = none) :
+    createOneTokenProbeAndSnap g controller newId obj { candidate := obj } =
+      (obj, none, g.snapshot obj) := by
+  unfold createOneTokenProbeAndSnap applyTokenEtbSnapEffects
+  have hres : ∀ (gx : Game) (c : PlayerId), gx.resolveEnteringAttackTarget? c false none = none :=
+    fun _ _ => rfl
+  simp [hnoAtk, hres]
+
 @[noinline] def createOneTokenCommit (g : Game) (controller : PlayerId)
     (printed : CardDef) (newId : ObjectId) (etb : EtbReplacementResult)
     (recordRecent : Bool) : Game × GameObject :=
@@ -1271,7 +1283,7 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
       let fallbackCtrl := (batches[0]?.map (·.controller)).getD g.activePlayer
       let fallbackCard := (batches[0]?.map (·.printed)).getD { name := "", types := #[], isToken := true }
       (g, noTokenCreated fallbackCtrl fallbackCard)
-  if !hadOpenBatch then
+  if !hadOpenBatch && g.currentBatch.isNone && !g.queuedLinkedExile.isEmpty then
     let g := g.flushQueuedLinkedExile
     (g, (g.findObject? tok.id).getD tok)
   else
@@ -1770,11 +1782,14 @@ def makeTokenSpecBatched (g : Game) (p : PlayerId) (k : TokenSpec) (n : Nat := 1
   else
     let g := g.change (.recentTokenIds #[])
     let batchCause := cause.orElse (fun _ => g.resolvingBatchCause p none)
-    (g.withBatchCore batchCause fun g =>
+    let g' := g.withBatchCore batchCause fun g =>
       g.createKindTokens p k n (resetRecent := false) (cause := cause)
         (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)
         (attachToPlayer := attachToPlayer) (attachToHost := attachToHost)
-        (isEmbalmed := isEmbalmed)).flushQueuedLinkedExile
+        (isEmbalmed := isEmbalmed)
+    if g'.currentBatch.isNone && !g'.queuedLinkedExile.isEmpty then
+      g'.flushQueuedLinkedExile
+    else g'
 
 /-- Conjure one or more non-token cards (`cards`) into `destZone` owned by `owner`
 (MBA / Alchemy conjure rules: conjured cards are not tokens, persist across zone

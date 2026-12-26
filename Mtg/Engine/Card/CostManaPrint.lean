@@ -977,7 +977,7 @@ instance : ToString KeywordAbility := ⟨toOracleStr { capitalize := false }⟩
 /-- Canonical ordered lowercase Oracle names of keywords in `ks`, deduplicating
 identical non-cumulative entries while keeping cumulative multiplicity. -/
 def toOracleList (ks : Array KeywordAbility) : List String :=
-  let sorted := ks.qsort (fun a b => a.displayOrder < b.displayOrder)
+  let sorted := if ks.size ≤ 1 then ks else ks.qsort (fun a b => a.displayOrder < b.displayOrder)
   sorted.toList.map (toOracleStr { capitalize := false })
 
 /-- Oracle-style keyword list for ability sentences: one keyword prints as
