@@ -16,6 +16,7 @@ namespace PredefinedToken
 def name : PredefinedToken → String
   | .treasure => "Treasure"
   | .gold => "Gold"
+  | .walker => "Walker"
   | .food => "Food"
   | .clue => "Clue"
   | .blood => "Blood"
@@ -44,6 +45,7 @@ def ofOracle? (s : String) : Option PredefinedToken :=
   match s.trimAscii.copy.map Char.toLower with
   | "treasure" => some .treasure
   | "gold" => some .gold
+  | "walker" => some .walker
   | "food" => some .food
   | "clue" => some .clue
   | "blood" => some .blood
@@ -65,6 +67,14 @@ def ofOracle? (s : String) : Option PredefinedToken :=
   | "questing role" => some .questingRole
   | "shard" => some .shard
   | _ => none
+
+/-- All CR 111.10a–x predefined tokens in exact Comprehensive Rules order. -/
+def cr111_10All : Array PredefinedToken := #[
+  .treasure, .food, .gold, .walker, .shard, .clue, .blood, .powerstone,
+  .incubator, .cursedRole, .monsterRole, .royalRole, .sorcererRole,
+  .virtuousRole, .wickedRole, .youngHeroRole, .map, .junk, .lander,
+  .mutagen, .vibranium, .heartwood
+]
 
 /-- True iff `p` is one of the predefined Role Aura tokens (CR 111.10j–r / 303.7). -/
 def isRole : PredefinedToken → Bool
@@ -359,18 +369,28 @@ end GrantedAbility
 namespace TokenSpec
 
 -- CR 111.10a–x predefined token shortcuts.
-def treasure : TokenSpec := .predefined .treasure
-def food : TokenSpec := .predefined .food
-def clue : TokenSpec := .predefined .clue
-def blood : TokenSpec := .predefined .blood
-def powerstone : TokenSpec := .predefined .powerstone
-def incubator : TokenSpec := .predefined .incubator
-def map : TokenSpec := .predefined .map
-def junk : TokenSpec := .predefined .junk
-def lander : TokenSpec := .predefined .lander
-def mutagen : TokenSpec := .predefined .mutagen
-def vibranium : TokenSpec := .predefined .vibranium
-def heartwood : TokenSpec := .predefined .heartwood
+def treasure : TokenSpec := .predefined .treasure #[]
+def food : TokenSpec := .predefined .food #[]
+def gold : TokenSpec := .predefined .gold #[]
+def walker : TokenSpec := .predefined .walker #[]
+def shard : TokenSpec := .predefined .shard #[]
+def clue : TokenSpec := .predefined .clue #[]
+def blood : TokenSpec := .predefined .blood #[]
+def powerstone : TokenSpec := .predefined .powerstone #[]
+def incubator : TokenSpec := .predefined .incubator #[]
+def cursedRole : TokenSpec := .predefined .cursedRole #[]
+def monsterRole : TokenSpec := .predefined .monsterRole #[]
+def royalRole : TokenSpec := .predefined .royalRole #[]
+def sorcererRole : TokenSpec := .predefined .sorcererRole #[]
+def virtuousRole : TokenSpec := .predefined .virtuousRole #[]
+def wickedRole : TokenSpec := .predefined .wickedRole #[]
+def youngHeroRole : TokenSpec := .predefined .youngHeroRole #[]
+def map : TokenSpec := .predefined .map #[]
+def junk : TokenSpec := .predefined .junk #[]
+def lander : TokenSpec := .predefined .lander #[]
+def mutagen : TokenSpec := .predefined .mutagen #[]
+def vibranium : TokenSpec := .predefined .vibranium #[]
+def heartwood : TokenSpec := .predefined .heartwood #[]
 
 /-- Helper for standard fixed-P/T custom creature tokens. -/
 def creature (subtypes : Array CardSubtype) (power toughness : Int)

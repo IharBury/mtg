@@ -181,7 +181,10 @@ def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : Stri
       ["token"] ++ ptSuffix ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
 
 def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
-  | .predefined p => p.oracleNoun
+  | .predefined p mods =>
+    let modParts := mods.toList.filterMap (printCopyModPhraseCore? h)
+    if modParts.isEmpty then p.oracleNoun
+    else s!"{p.oracleNoun}, except {String.intercalate ", " modParts}"
   | .namedCard c => c.oracleNoun
   | .custom s => printCustomTokenNounCore h s
   | .copyOf ref mods =>
@@ -193,6 +196,10 @@ def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
 def printTokenPluralNounCore (h : PrintOracleHooks) (t : TokenSpec) : String :=
   match t with
   | .copyOf .attachedHost #[] => "tokens that are copies of equipped creature"
+  | .predefined p mods =>
+    let modParts := mods.toList.filterMap (printCopyModPhraseCore? h)
+    if modParts.isEmpty then s!"{p.name} tokens"
+    else s!"{p.name} tokens, except {String.intercalate ", " modParts}"
   | _ =>
     let s := printTokenNounCore h t
     match s.splitOn "\"" with

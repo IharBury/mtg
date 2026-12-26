@@ -968,7 +968,7 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     return some #[.replacement none (.redirectDraw .opponent .you true)]
   if sl.startsWithLow "if an opponent would draw a card except the first one they draw in each of their draw steps" &&
       (selfLow.contains "instead you create a treasure token" || selfLow.contains "instead create a treasure token") then
-    return some #[.replacement none (.replaceDraw .opponent true (.create (.tokens .you (.const 1) (.predefined .treasure))))]
+    return some #[.replacement none (.replaceDraw .opponent true (.create (.tokens .you (.const 1) (.predefined .treasure #[]))))]
   if sl.startsWithLow "if a player would draw a card except the first one they draw in each of their draw steps" &&
       (selfLow.contains "that player discards a card instead" || selfLow.contains "instead that player discards a card") then
     let chainsBody : Instruction :=
@@ -2252,7 +2252,7 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     let tokCore := ((dropPrefixCI? tokStr "an ").orElse fun _ => dropPrefixCI? tokStr "a ") |>.getD tokStr
     let tokCore := (dropSuffixCI? tokCore " token").getD tokCore
     if let some pt := PredefinedToken.ofOracle? tokCore then
-      return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt) 1 (perEvent := true))]
+      return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt #[]) 1 (perEvent := true))]
   let extractTokPred? : Option ObjectPred :=
     match sl.dropPrefixLow? "if one or more " with
     | some afterOne =>

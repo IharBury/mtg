@@ -3192,7 +3192,7 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
         let (vVote, c1) := ctx.allocLoopVar
         let voteCount : ValueExpr := .stepMetric .chosenNumber vVote
         let onProfit : Instruction :=
-          .create (.tokens .you (.binary .mul (.const 2) voteCount) (.predefined .treasure) {})
+          .create (.tokens .you (.binary .mul (.const 2) voteCount) (.predefined .treasure #[]) {})
         let onSecurity : Instruction :=
           .permanent (.modifyCounters (.put .plusOnePlusOne voteCount)
             (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you])))
@@ -3968,10 +3968,10 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           pred := .controls { zones := .battlefield, pred := .all #[.hasType .creature, .combatRole (.attackingPlayer (.triggerPlayer .defendingPlayer))] } (.const 1)
         }
         let body : Instruction := .forEach (.eachPlayer atkOppFilter false) v
-          (.create (.tokens (.stepPlayers v) (.const 1) (.predefined .gold) {}))
+          (.create (.tokens (.stepPlayers v) (.const 1) (.predefined .gold #[]) {}))
         return some {
           ctx := ctx1
-          steps := steps.push (none, .create (.tokens .you (.const 1) (.predefined .gold) {})) |>.push (none, body)
+          steps := steps.push (none, .create (.tokens .you (.const 1) (.predefined .gold #[]) {})) |>.push (none, body)
           idx := idx + 2
         }
 
@@ -4288,7 +4288,7 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
           let discI : Instruction := .player (.discover .you nVal)
           let cond : Condition := .all #[.exists (.stepObjects vDisc), .cmp .lt (.objectStat .manaValue (.stepObjects vDisc)) nVal]
           let diffV : ValueExpr := .binary .sub nVal (.objectStat .manaValue (.stepObjects vDisc))
-          let mkTreas : Instruction := .create (.tokens .you diffV (.predefined .treasure) { tapped := true })
+          let mkTreas : Instruction := .create (.tokens .you diffV (.predefined .treasure #[]) { tapped := true })
           return some {
             ctx := ctx1
             steps := steps.push (some vDisc, discI) |>.push (none, .ifCond cond mkTreas .noop)
@@ -5085,8 +5085,8 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
         let ae : ObjectExpr := .inZones .battlefield (.all #[.any #[.hasType .artifact, .hasType .enchantment], .controlledBy .opponent])
         let cnt : ValueExpr := .aggregate .count .one ae
         let body : Instruction := .ifCond (.cmp .lt cnt (.const 4))
-          (.create (.tokens .you (.const 4) (.predefined .treasure) {}))
-          (.create (.tokens .you cnt (.predefined .treasure) {}))
+          (.create (.tokens .you (.const 4) (.predefined .treasure #[]) {}))
+          (.create (.tokens .you cnt (.predefined .treasure #[]) {}))
         return some { ctx, steps := steps.push (none, body), idx := idx + 2 }
 
   -- 8. `My Will Is Irresistible`
@@ -5432,7 +5432,7 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
         let dt : DelayedTriggerSpec := {
           pattern := .damageDealt (.all #[.hasType .creature, .controlledBy .you])
             (.player { relation := .anyPlayer, pred := .matchesExpr opp }) true
-          effect := { body := .create (.tokens .you (.const 1) (.predefined .treasure) { tapped := true }) }
+          effect := { body := .create (.tokens .you (.const 1) (.predefined .treasure #[]) { tapped := true }) }
           duration := .untilEndOfTurn
           oneShot := false
         }
@@ -5447,7 +5447,7 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
     let dt : DelayedTriggerSpec := {
       pattern := .damageDealt (.all #[.hasType .creature, .controlledBy .you])
         (.player { relation := .anyPlayer, pred := .matchesExpr opp }) true
-      effect := { body := .create (.tokens .you (.const 1) (.predefined .treasure) { tapped := true }) }
+      effect := { body := .create (.tokens .you (.const 1) (.predefined .treasure #[]) { tapped := true }) }
       duration := .untilEndOfTurn
       oneShot := false
     }
@@ -5992,7 +5992,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         ])
       let onFortune : Instruction := .seq #[
         .player (.drawCards .you (.const 1)),
-        .create (.tokens .you (.const 1) (.predefined .treasure) {})
+        .create (.tokens .you (.const 1) (.predefined .treasure #[]) {})
       ]
       let body : Instruction := .councilsDilemma "fame" "fortune" vVoter onFame onFortune
         (batched := false) (voters := .opponent) (isVote := false)
@@ -6162,7 +6162,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         }
         let body : Instruction := .seq #[
           .ifCond cCre (.create (.tokens .you (.const 1) rogueTok {})) .noop,
-          .ifCond cLand (.create (.tokens .you (.const 1) (.predefined .treasure) {})) .noop,
+          .ifCond cLand (.create (.tokens .you (.const 1) (.predefined .treasure #[]) {})) .noop,
           .ifCond (.not (.any #[cCre, cLand])) (.life (.gain .you (.const 3))) .noop
         ]
         return some { ctx, steps := steps.push (none, body), idx := idx + 3 }
@@ -6423,7 +6423,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         let (vRoll, ctx1) := ctx.allocVar
         let body : Instruction := .bind vRoll (.player (.rollDie .you 6 cnt))
           (.seq #[
-            .create (.tokens .you (.stepMetric .evenCount vRoll) (.predefined .treasure) { tapped := true }),
+            .create (.tokens .you (.stepMetric .evenCount vRoll) (.predefined .treasure #[]) { tapped := true }),
             .ifCond (.cmp .eq (.stepMetric .rolledSixCount vRoll) (.const 7)) (.player (.setStatus .you .winGame)) .noop
           ])
         return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
@@ -6436,7 +6436,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         let robotSub := (CardSubtype.ofOracle? "Robot").getD .construct
         let robotTok : TokenSpec := .custom { power? := some (.const 3), toughness? := some (.const 3), types := #[.artifact, .creature], subtypes := #[robotSub], abilities := #[] }
         let body : Instruction := .ifCond (.cmp .ge .eventAmount (.const 6))
-          (.seq #[.create (.tokens .you (.const 1) robotTok {}), .create (.tokens .you (.const 1) (.predefined .treasure) {})])
+          (.seq #[.create (.tokens .you (.const 1) robotTok {}), .create (.tokens .you (.const 1) (.predefined .treasure #[]) {})])
           (.create (.tokens .you (.const 1) robotTok {}))
         return some { ctx, steps := steps.push (none, body), idx := idx + 2 }
   if sLow.startsWith "if that much is 6 or greater, create a 3/3 colorless robot artifact creature token; create a treasure token" ||
@@ -6447,7 +6447,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         let robotSub := (CardSubtype.ofOracle? "Robot").getD .construct
         let robotTok : TokenSpec := .custom { power? := some (.const 3), toughness? := some (.const 3), types := #[.artifact, .creature], subtypes := #[robotSub], abilities := #[] }
         let body : Instruction := .ifCond (.cmp .ge .eventAmount (.const 6))
-          (.seq #[.create (.tokens .you (.const 1) robotTok {}), .create (.tokens .you (.const 1) (.predefined .treasure) {})])
+          (.seq #[.create (.tokens .you (.const 1) robotTok {}), .create (.tokens .you (.const 1) (.predefined .treasure #[]) {})])
           (.create (.tokens .you (.const 1) robotTok {}))
         return some { ctx, steps := steps.push (none, body), idx := idx + 2 }
   if sLow == "if that much is 6 or greater, create a 3/3 colorless robot artifact creature token" ||
@@ -6459,7 +6459,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         let robotSub := (CardSubtype.ofOracle? "Robot").getD .construct
         let robotTok : TokenSpec := .custom { power? := some (.const 3), toughness? := some (.const 3), types := #[.artifact, .creature], subtypes := #[robotSub], abilities := #[] }
         let body : Instruction := .ifCond (.cmp .ge .eventAmount (.const 6))
-          (.seq #[.create (.tokens .you (.const 1) robotTok {}), .create (.tokens .you (.const 1) (.predefined .treasure) {})])
+          (.seq #[.create (.tokens .you (.const 1) robotTok {}), .create (.tokens .you (.const 1) (.predefined .treasure #[]) {})])
           (.create (.tokens .you (.const 1) robotTok {}))
         return some { ctx, steps := steps.push (none, body), idx := idx + 3 }
 
@@ -6518,9 +6518,9 @@ cards and their canonical `PrintOracle` round-trip forms. -/
   if sLow == "enchanted opponent creates a clue token, a food token, and a junk token" ||
       sLow == "enchanted player creates a clue token, a food token, and a junk token" then
     let body : Instruction := .seq #[
-      .create (.tokens .enchantedPlayer (.const 1) (.predefined .clue) {}),
-      .create (.tokens .enchantedPlayer (.const 1) (.predefined .food) {}),
-      .create (.tokens .enchantedPlayer (.const 1) (.predefined .junk) {})
+      .create (.tokens .enchantedPlayer (.const 1) (.predefined .clue #[]) {}),
+      .create (.tokens .enchantedPlayer (.const 1) (.predefined .food #[]) {}),
+      .create (.tokens .enchantedPlayer (.const 1) (.predefined .junk #[]) {})
     ]
     return some { ctx, steps := steps.push (none, body), idx := idx + 1 }
   if sLow == "that player may pay {1} for each artifact they control" ||
@@ -6686,7 +6686,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
           (s1.startsWith "create a number of treasure tokens equal to the number of cards revealed this way that share a mana value") then
         let (v, ctx1) := ctx.allocVar
         let revI : Instruction := .player (.reveal .you (.inZones (.handOf .you) (.not (.hasType .land))) (some (.upTo (.const 5))))
-        let body : Instruction := .bind v revI (.create (.tokens .you (.stepMetric .matchingManaValueCount v) (.predefined .treasure) {}))
+        let body : Instruction := .bind v revI (.create (.tokens .you (.stepMetric .matchingManaValueCount v) (.predefined .treasure #[]) {}))
         return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
 
   -- 20. `Yes Man, Personal Securitron`: Target opponent gains control of this -> when they do, draw 2 + quest counter
@@ -7431,7 +7431,7 @@ round-trip renderings (`Call for Aid`, `Champions of Minas Tirith`, `Círdan the
       toughness? := some (.const 1)
     }
     let body : Instruction := .seq #[
-      .create (.tokens .you (.const 1) (.predefined .food) {}),
+      .create (.tokens .you (.const 1) (.predefined .food #[]) {}),
       .bind vTok (.create (.tokens .you (.const 1) halflingSpec {}))
         (.permanent (.attach .this (.stepObjects vTok)))
     ]
@@ -8798,7 +8798,7 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
         let tgt : ObjectExpr := .target tIdx
         let body : Instruction := .seq #[
           .moveZone tgt (.library .owner .shuffledIn false) .shuffleIntoLibrary {},
-          .create (.tokens (.ownerOf tgt) (.const 1) (.predefined .clue) { isInvestigate := true })
+          .create (.tokens (.ownerOf tgt) (.const 1) (.predefined .clue #[]) { isInvestigate := true })
         ]
         return some { ctx := { ctx1 with lastSubject? := some tgt }, steps := steps.push (none, body), idx := idx + 2 }
 
@@ -9006,7 +9006,7 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
         let body : Instruction := .seq #[
           .installEffect (.applyContinuous .untilEndOfTurn .allTargets (.grantKeywords #[.simple .haste])),
           .forEach (.eachObject .allTargets) vLoop
-            (.create (.tokens .you (.const 1) (.predefined .monsterRole) { attachTo? := some (.stepObjects vLoop) }))
+            (.create (.tokens .you (.const 1) (.predefined .monsterRole #[]) { attachTo? := some (.stepObjects vLoop) }))
         ]
         return some { ctx := { ctx2 with lastSubject? := some .allTargets }, steps := steps.push (none, body), idx := idx + 2 }
 
@@ -9194,7 +9194,7 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
       if s1 == "when you do, that creature fights up to one target creature you don't control" then
         let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you]) }
         let (vTok, ctx2) := ctx1.allocVar
-        let tokI : Instruction := .create (.tokens .you (.const 1) (.predefined .monsterRole) { attachTo? := some (.target tIdx) })
+        let tokI : Instruction := .create (.tokens .you (.const 1) (.predefined .monsterRole #[]) { attachTo? := some (.target tIdx) })
         let reflEff : Effect := {
           targets := { slots := #[{ domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)]), count := .upTo 1 }] }
           body := .damage (.fight (.outerTarget tIdx) (.target 0) false)

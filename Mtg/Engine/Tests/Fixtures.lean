@@ -81,6 +81,7 @@ import Mtg.Engine.Tests.AuraSwap
 import Mtg.Engine.Tests.OwnerZone
 import Mtg.Engine.Tests.ColorIndicator
 import Mtg.Engine.Tests.LostManaTransfer
+import Mtg.Engine.Tests.PredefinedTokens
 
 /-!
 # Engine Test Fixtures

@@ -578,7 +578,7 @@ private def countCreatedEvents (g : Game) : Nat :=
     manaCost := ManaCost.ofGeneric 2
     types := #[.enchantment]
     staticAbilities := #[
-      .replacement none (.replaceTokensWithSet .you (.hasType .creature) #[.predefined .clue, bonusBoltSpec])
+      .replacement none (.replaceTokensWithSet .you (.hasType .creature) #[.predefined .clue #[], bonusBoltSpec])
     ]
   }
   let gSetMix0 := addPermanent isMain replSetMixedEnch ⟨0⟩ ⟨0⟩

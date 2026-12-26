@@ -1437,7 +1437,8 @@ termination_by sizeOf cm
 
 def mapTokenSpec (tr : AstTransform) (ts : TokenSpec) : TokenSpec :=
   match ts with
-  | .predefined k => .predefined k
+  | .predefined k mods =>
+    .predefined k (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m)
   | .custom cs => .custom (mapCustomTokenSpec tr cs)
   | .copyOf ref mods =>
     .copyOf (tr.expr.mapObjectExpr ref) (mods.attach.map fun ⟨m, _⟩ => mapCopyModification tr m)

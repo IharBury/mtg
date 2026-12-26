@@ -2170,13 +2170,23 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       for item in rawItems do
         match parsePredefinedTokenWord? item with
         | some pt =>
-          toks := toks.push (.predefined pt)
+          toks := toks.push (.predefined pt #[])
           let p? : Option ObjectPred := match pt with
             | .clue => some (.hasSubtype (.literal .clue))
             | .food => some (.hasSubtype (.literal .food))
             | .treasure => some (.hasSubtype (.literal .treasure))
+            | .gold => some (.hasSubtype (.literal .gold))
+            | .walker => some (.all #[.named (.literal "Walker"), .hasSubtype (.literal .zombie)])
+            | .shard => some (.hasSubtype (.literal .shard))
             | .blood => some (.hasSubtype (.literal .blood))
+            | .powerstone => some (.hasSubtype (.literal .powerstone))
+            | .incubator => some (.hasSubtype (.literal .incubator))
             | .map => some (.hasSubtype (.literal .map))
+            | .junk => some (.hasSubtype (.literal .junk))
+            | .lander => some (.hasSubtype (.literal .lander))
+            | .mutagen => some (.hasSubtype (.literal .mutagen))
+            | .vibranium => some (.hasSubtype (.literal .vibranium))
+            | .heartwood => some (.hasSubtype (.literal .heartwood))
             | _ => none
           match p? with
           | some p => preds := preds.push p
