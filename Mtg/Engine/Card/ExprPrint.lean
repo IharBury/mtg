@@ -745,7 +745,10 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     | .wasCrewedByMatchingThisTurn pred =>
       let pS := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"crewed by {indefinite pS} {pS} this turn"
-    | .firstCounterPutThisTurn => "that had counters put on it for the first time this turn"
+    | .firstCounterPutThisTurn none => "that had counters put on it for the first time this turn"
+    | .firstCounterPutThisTurn (some k) => s!"that had {k.oracleName} counters put on it for the first time this turn"
+    | .attackedBattleThisTurn =>
+      if ctx.plural then "that attacked a battle this turn" else "that attacked a battle this turn"
     | .playedFromHand =>
       if ctx.plural then "that were played from your hand" else "that was played from your hand"
     | .enteredByThisAbility => "that was put onto the battlefield with this ability"
@@ -777,6 +780,9 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         [if ctx.plural then "that aren't enchanted" else "that isn't enchanted"] }
   else match inner with
   | .hasColor (.literal c) => { acc with colorMods := acc.colorMods ++ [s!"non{c.englishName}"] }
+  | .colorCount .eq 2 =>
+    { acc with thatClauses := acc.thatClauses ++
+        [if ctx.plural then "that aren't exactly two colors" else "that isn't exactly two colors"] }
   | .hasSupertype s => { acc with superMods := acc.superMods ++ [s!"non{s.oracleWord}"] }
   | .hasSubtype (.literal s) =>
     { acc with subtypeMods := acc.subtypeMods ++ [(s!"non-{s.englishName}", s!"non-{pluralSubtypeName s}")] }
@@ -946,6 +952,14 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       if pf.relation == .you && pf.pred == .any then "attached to you"
       else s!"attached to {printPlayerFilter { ctx with capitalize := false } pf}"
     { acc with thatClauses := acc.thatClauses ++ [s] }
+  | .protectedBy pf =>
+    let s :=
+      if pf == .you then "you protect"
+      else if pf == .opponent then "an opponent protects"
+      else if pf.relation == .anyPlayer && pf.pred == .matchesExpr (.triggerPlayer .damagedPlayer) then
+        "that player protects"
+      else s!"{printPlayerFilter { ctx with capitalize := false } pf} protects"
+    { acc with ctrlSuffix := acc.ctrlSuffix ++ [s] }
   | .hasAttachment f =>
     { acc with withClauses := acc.withClauses ++ [s!"{printObjectFilter { ctx with capitalize := false } f} attached to it"] }
   | .targets tgt =>
@@ -1048,6 +1062,8 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["attacking you or a planeswalker you control"] }
   | .combatRole (.attackingPlayerOrPlaneswalker who) =>
     { acc with thatClauses := acc.thatClauses ++ [s!"attacking {printPlayerExpr { ctx with capitalize := false } who} or a planeswalker they control"] }
+  | .combatRole .attackingBattle =>
+    { acc with thatClauses := acc.thatClauses ++ ["attacking a battle"] }
   | .combatRole (.blockingObject o) =>
     { acc with thatClauses := acc.thatClauses ++ [s!"blocking {printObjectExpr { ctx with capitalize := false } o}"] }
   | .combatRole (.blockedByObject o) =>
@@ -1106,6 +1122,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .exiledWithSource => { acc with thatClauses := acc.thatClauses ++ [s!"exiled with {ctx.selfRef}"] }
   | .isKind .lastChosenBySource => { acc with thatClauses := acc.thatClauses ++ [s!"last chosen with {ctx.selfRef}"] }
   | .isKind .warpedInExile => { acc with preMods := acc.preMods ++ ["warped"] }
+  | .isKind .transformed => { acc with preMods := acc.preMods ++ ["transformed"] }
   | .isKind .hasNonManaActivatedAbility => { acc with withClauses := acc.withClauses ++ ["an activated ability that isn't a mana ability"] }
   | .isKind .hasAnotherActivatedAbility => { acc with withClauses := acc.withClauses ++ ["another activated ability"] }
   | .isKind .hasNonKeywordAbility => { acc with withClauses := acc.withClauses ++ ["an ability that isn't a keyword ability"] }
@@ -1324,7 +1341,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     s!"half {printValueExpr { ctx with capitalize := false } x}, rounded up"
   | .add, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} plus {printValueExpr { ctx with capitalize := false } b}"
-  | .sub, .objectStat .manaValue .triggerSubject, .manaSpent .triggerSubject false false none =>
+  | .sub, .objectStat .manaValue .triggerSubject, .manaSpent .triggerSubject false false none false =>
     "the difference"
   | .sub, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} minus {printValueExpr { ctx with capitalize := false } b}"
@@ -1394,13 +1411,15 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     else
       let colNames := String.intercalate " and " (cols.toList.map Color.englishName)
       s!"the number of {colNames} mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .manaSpent obj false false none =>
+  | .manaSpent obj false false none false =>
     s!"the amount of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj true false none =>
+  | .manaSpent obj true false none false =>
     s!"the number of colors of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj _ true none =>
+  | .manaSpent obj _ true none _ =>
     s!"the amount of mana from an artifact source spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj _ _ (some sr) =>
+  | .manaSpent obj _ _ none true =>
+    s!"the amount of mana from creatures spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .manaSpent obj _ _ (some sr) _ =>
     let subS := match sr with
       | .literal s => s.englishName
       | .chosenOnSource | .fromStep _ => "chosen type"
@@ -1627,6 +1646,10 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
     s!"you planeswalked to {ctx.selfRef} this turn"
   | .planeswalkedToThisThisTurn pf =>
     s!"{printPlayerFilter { ctx with capitalize := false } pf} planeswalked to {ctx.selfRef} this turn"
+  | .dealtCombatDamageSinceLastTurn { relation := .you, pred := .any } =>
+    "you've been dealt combat damage since your last turn"
+  | .dealtCombatDamageSinceLastTurn pf =>
+    s!"{printPlayerFilter { ctx with capitalize := false } pf} has been dealt combat damage since their last turn"
 where
   printEventAtTurn (ctx : PrintCtx) (who : PlayerFilter) (pat : EventPattern) (whenS : String) : String :=
     let whoS :=
@@ -1774,13 +1797,24 @@ where
       else
         let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .yourGraveyard
         s!"{indefinite noun} {noun} left {gyS} {whenS}"
-    | .putCounter pred =>
+    | .putCounter pred none =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       let whoS :=
         match who with
         | { relation := .you, pred := .any } => "you"
         | pf => printPlayerFilter { ctx with capitalize := false } pf
       s!"{whoS} put a counter on {indefinite noun} {noun} {whenS}"
+    | .putCounter pred (some k) =>
+      let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
+      let ctrS := k.countersPhrase 1
+      if who == PlayerFilter.any then
+        s!"{ctrS} was put on {indefinite noun} {noun} {whenS}"
+      else
+        let whoS :=
+          match who with
+          | { relation := .you, pred := .any } => "you"
+          | pf => printPlayerFilter { ctx with capitalize := false } pf
+        s!"{whoS} put {ctrS} on {indefinite noun} {noun} {whenS}"
     | .bent kind =>
       let past := match kind with
         | .waterbend => "waterbent"
@@ -1939,10 +1973,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} has {englishNumber n.toNat} or fewer {k.oracleName} counters on it"
   | .cmp .ge (.counterCount none .this) (.const n) =>
     s!"there are {englishNumber n.toNat} or more counters on it"
-  | .cmp .lt (.manaSpent (.target i) false false none) (.objectStat .manaValue (.target j)) =>
+  | .cmp .lt (.manaSpent (.target i) false false none false) (.objectStat .manaValue (.target j)) =>
     if i == j then "the amount of mana spent to cast that spell was less than its mana value"
-    else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false none)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
-  | .cmp .lt (.manaSpent .triggerSubject false false none) (.objectStat .manaValue .triggerSubject) =>
+    else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false none false)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
+  | .cmp .lt (.manaSpent .triggerSubject false false none false) (.objectStat .manaValue .triggerSubject) =>
     "the amount of mana spent to cast it was less than its mana value"
   | .cmp op a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} is {renderCmpBound op (printValueExpr { ctx with capitalize := false } b)}"
@@ -2014,8 +2048,16 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"it's attached to {art}{oS}"
   | .exists (.filter .this (.history (.receivedCounterThisTurn none none))) =>
     s!"a counter was put on {ctx.selfRef} this turn"
-  | .exists (.filter .triggerSubject (.history .firstCounterPutThisTurn)) =>
+  | .exists (.filter .triggerSubject (.history (.firstCounterPutThisTurn none))) =>
     "it's the first time counters have been put on that creature this turn"
+  | .exists (.filter .triggerSubject (.history (.firstCounterPutThisTurn (some k)))) =>
+    s!"it's the first time {k.oracleName} counters have been put on that permanent this turn"
+  | .exists (.filter .this (.history .attackedBattleThisTurn)) =>
+    s!"{ctx.selfRef} attacked a battle this turn"
+  | .exists (.filter (.target _) (.combatRole .attackingBattle)) =>
+    "it's attacking a battle"
+  | .exists (.filter (.target _) (.protectedBy { relation := .opponent, pred := .any })) =>
+    "an opponent protects it"
   | .exists (.filter .triggerSubject (.counterCount none .ge (.const 1))) =>
     "it had one or more counters on it"
   | .exists (.filter .triggerSubject (.counterCount (some k) .ge (.const 1))) =>

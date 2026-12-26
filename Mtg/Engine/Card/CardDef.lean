@@ -1097,6 +1097,7 @@ uniqueness checks do not walk the Card AST in `Demo.lean`. -/
 structure StaticManaSpentInterest where
   fromTreasure : Bool := false
   fromArtifact : Bool := false
+  fromCreature : Bool := false
   fromSource : Bool := false
   colors : Array Color := #[]
   anyAmount : Bool := false
@@ -1110,7 +1111,7 @@ private def pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α 
   if xs.contains x then xs else xs.push x
 
 def isEmpty (i : StaticManaSpentInterest) : Bool :=
-  !i.fromTreasure && !i.fromArtifact && !i.fromSource && i.colors.isEmpty &&
+  !i.fromTreasure && !i.fromArtifact && !i.fromCreature && !i.fromSource && i.colors.isEmpty &&
     !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
 
 def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
@@ -1119,6 +1120,7 @@ def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
   else
     { fromTreasure := a.fromTreasure || b.fromTreasure
       fromArtifact := a.fromArtifact || b.fromArtifact
+      fromCreature := a.fromCreature || b.fromCreature
       fromSource := a.fromSource || b.fromSource
       colors := b.colors.foldl pushUnique a.colors
       anyAmount := a.anyAmount || b.anyAmount
@@ -1165,9 +1167,10 @@ private def manaSpentFold : AstFold StaticManaSpentInterest := {
   expr := {
     onValueExpr := fun v acc =>
       match v with
-      | .manaSpent _ distinctColors fromArtifactOnly fromSubtype? =>
+      | .manaSpent _ distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
         let m : StaticManaSpentInterest :=
           if fromArtifactOnly then { fromArtifact := true }
+          else if fromCreatureOnly then { fromCreature := true, anyAmount := true }
           else if fromSubtype? == some (.literal .treasure) then
             { fromTreasure := true, anyAmount := true }
           else if distinctColors then { anyColorCount := true }

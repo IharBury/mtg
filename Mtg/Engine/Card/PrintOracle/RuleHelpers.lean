@@ -422,6 +422,7 @@ def renderCda (ctx : PrintCtx) : CdaSpec → String
   | .allCardNames => "This card has every card name."
   | .setColors cs =>
     if cs.isColorless then "This card is colorless."
+    else if cs == ColorSet.ofList Color.all then "This card is all colors."
     else
       let names := Color.all.filter cs.contains |>.map Color.englishName
       s!"This card is {String.intercalate " and " names}."
@@ -1059,6 +1060,8 @@ def activationTagWord : ActivationMechanicTag → String
   let plainFlags := who == .you && !linked && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && !asSneak && zo?.isNone && extraCost?.isNone && altCost?.isNone && !thisCardOnly && grantDieExileGainLife?.isNone && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !asFlash && !duringYourTurnOnly && !castAnyTypeMana && !payLifeInsteadOfMana && !asBlitz && !asBestow && !entersTapped && !grantHaste && !onlyLifeLossMana && !onceLandAndOnceSpellEachTurn && enterAddSubtype?.isNone && !notOwnedByCaster && !exileIfWouldLeaveBattlefield && !reflexiveCreateFood
   if plainFlags && z == .graveyard && p == .hasType .land && lands then
     fin "you may play lands from your graveyard"
+  else if plainFlags && z == .graveyard && p == .isKind .permanentCard && lands then
+    fin "you may play lands and cast permanent spells from your graveyard"
   else if plainFlags && z == .graveyard && lands && (match p with | .hasSubtype (.literal _) => true | _ => false) then
     match p with
     | .hasSubtype (.literal sub) => fin s!"you may play {sub.pluralName} from your graveyard"

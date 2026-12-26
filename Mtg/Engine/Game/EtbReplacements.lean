@@ -1299,14 +1299,16 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                   let (lo, hi) := g.turnEventRange g.turnNumber
                   let spellId := GameEvent.stackSpellIdOf g.events sid
                   GameEvent.spellsCastBefore g.events g.turnNumber (some spellId) lo hi
-              | .manaSpent .this distinctColors fromArtifactOnly fromSubtype? =>
+              | .manaSpent .this distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
                 let sid := originStackId?.getD cur.id
                 let units0 : Array ManaUnit := EvalExpr.manaUnitsSpentOn g.events sid
+                let units1 : Array ManaUnit :=
+                  if fromCreatureOnly then units0.filter (·.fromCreature) else units0
                 let units : Array ManaUnit :=
                   match fromSubtype? with
-                  | some (.literal sub) => units0.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
-                  | some _ => units0
-                  | none => if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+                  | some (.literal sub) => units1.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
+                  | some _ => units1
+                  | none => if fromArtifactOnly then units1.filter (·.fromArtifact) else units1
                 if distinctColors then
                   (units.foldl (fun acc u =>
                     match u.mana with
@@ -1647,14 +1649,16 @@ selection (CR 303.4f–g). -/
                   if applyHope && srcCtrl == ctrl && board.matchesStaticScopeFull src srcCtrl curBf sc then
                     let bonus : Nat :=
                       match amtExpr with
-                      | .manaSpent .candidate distinctColors fromArtifactOnly fromSubtype? =>
+                      | .manaSpent .candidate distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
                         let sid := originStackId?.getD cur.id
                         let units0 : Array ManaUnit := EvalExpr.manaUnitsSpentOn g.events sid
+                        let units1 : Array ManaUnit :=
+                          if fromCreatureOnly then units0.filter (·.fromCreature) else units0
                         let units : Array ManaUnit :=
                           match fromSubtype? with
-                          | some (.literal sub) => units0.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
-                          | some _ => units0
-                          | none => if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+                          | some (.literal sub) => units1.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
+                          | some _ => units1
+                          | none => if fromArtifactOnly then units1.filter (·.fromArtifact) else units1
                         if distinctColors then
                           (units.foldl (fun acc u =>
                             match u.mana with

@@ -73,6 +73,7 @@ import Mtg.Engine.Catalog.CommanderMasters
 import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
 import Mtg.Engine.Catalog.MarchOfTheMachineCommander
 import Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends
+import Mtg.Engine.Catalog.MarchOfTheMachine
 
 /-!
 # Supported catalog
@@ -164,5 +165,6 @@ open Catalog
     ++ Catalog.marchOfTheMachineTheAftermathCards
     ++ Catalog.marchOfTheMachineCommanderCards
     ++ Catalog.marchOfTheMachineMultiverseLegendsCards
+    ++ Catalog.marchOfTheMachineCards
 
 end Mtg.Engine

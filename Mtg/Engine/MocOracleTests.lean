@@ -62,7 +62,7 @@ Live `Game` checks in `Part2` exercise official MOC rulings across:
 namespace Mtg.Engine.MocRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14853
+#guard uniqueOracleRulingCount == 15115
 #guard uniqueMocOracleRulingCount == 846
 #guard uniqueMocOracleRulings.all (fun r => (mocRuling r.id).id == r.id)
 #guard uniqueMocOracleRulings.all (fun r => r.sets.any (· == "moc"))

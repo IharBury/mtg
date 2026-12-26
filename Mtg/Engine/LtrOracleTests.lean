@@ -95,7 +95,7 @@ official Gatherer LTR rulings across:
 namespace Mtg.Engine.LtrRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14853
+#guard uniqueOracleRulingCount == 15115
 #guard uniqueLtrOracleRulingCount == 333
 #guard uniqueLtrOracleRulings.all (fun r => (ltrRuling r.id).id == r.id)
 #guard uniqueLtrOracleRulings.all (fun r => r.sets.any (· == "ltr"))

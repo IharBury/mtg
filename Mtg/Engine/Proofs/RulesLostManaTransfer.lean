@@ -341,7 +341,7 @@ field (`mana`, `source`, `restriction`, `fromTreasure`, `fromArtifact`,
 `keepUntilEndOfTurn`, `keepUntilEndOfCombat`). -/
 theorem ManaUnit.beq_self (u : ManaUnit) : (u == u) = true := by
   cases u with
-  | mk m src restr ft fa fs fl subs fll rs keot keoc =>
+  | mk m src restr ft fa fc fs fl subs fll rs keot keoc =>
     have hm : (m == m) = true := manaType_beq_self m
     have hsrc : (src == src) = true := option_objectId_beq_self src
     have hrestr : (restr == restr) = true := by
@@ -353,10 +353,10 @@ theorem ManaUnit.beq_self (u : ManaUnit) : (u == u) = true := by
     have hrs : (rs == rs) = true :=
       array_beq_self_of rs (fun r _ => spellRiderSpec_beq_self r)
     change ((m == m) && ((src == src) && ((restr == restr) && ((ft == ft) &&
-      ((fa == fa) && ((fs == fs) && ((fl == fl) && ((subs == subs) && ((fll == fll) &&
-      ((rs == rs) && ((keot == keot) && (keoc == keoc)))))))))))) = true
+      ((fa == fa) && ((fc == fc) && ((fs == fs) && ((fl == fl) && ((subs == subs) && ((fll == fll) &&
+      ((rs == rs) && ((keot == keot) && (keoc == keoc))))))))))))) = true
     rw [hm, hsrc, hrestr, hsubs, hrs, beq_self_eq_true ft, beq_self_eq_true fa,
-      beq_self_eq_true fs, beq_self_eq_true fl, beq_self_eq_true fll,
+      beq_self_eq_true fc, beq_self_eq_true fs, beq_self_eq_true fl, beq_self_eq_true fll,
       beq_self_eq_true keot, beq_self_eq_true keoc]
     rfl
 

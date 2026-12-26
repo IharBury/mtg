@@ -708,6 +708,16 @@ def mulRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.MulRulingTests
 
+namespace Mtg.Engine.MomRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def momRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.MomRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,
@@ -717,6 +727,15 @@ def checkRulingComments (checks : Array (Nat × String)) : Option (Nat × String
     if id == 0 then true
     else match uniqueOracleRulings[id - 1]? with
       | some r => !r.comment.contains sub
+      | none => true
+
+/-- Check a batch of `(rulingId, expectedFullComment)` exact-equality assertions against
+`uniqueOracleRulings`, returning the first failing entry or `none` when all pass. -/
+def checkRulingCommentsExact (checks : Array (Nat × String)) : Option (Nat × String) :=
+  checks.find? fun (id, expected) =>
+    if id == 0 then true
+    else match uniqueOracleRulings[id - 1]? with
+      | some r => r.comment != expected
       | none => true
 
 end Mtg.Engine

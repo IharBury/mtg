@@ -122,7 +122,7 @@ termination_by e => sizeOf e
 private def valExprMentionsThatPlayer : ValueExpr → Bool
   | .aggregate _ _ e | .basicLandTypeCount e | .cardTypeCount e
   | .subtypeCount _ e | .colorCountAmong e | .objectStat _ e
-  | .counterCount _ e | .manaSymbols _ e _ | .manaSpent e _ _ _ | .castCount _ e =>
+  | .counterCount _ e | .manaSymbols _ e _ | .manaSpent e _ _ _ _ | .castCount _ e =>
     objExprMentionsThatPlayer e
   | .playerMetric _ pe =>
     match pe with

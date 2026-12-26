@@ -133,6 +133,23 @@ open Mtg.Engine.OracleNorm
             division? := some (.preventDamage, amt)
           }
           return some (.installEffect (.applyReplacement .untilEndOfTurn (.preventDividedDamage idx)), false, ctx1)
+  -- `Surge of Salvation`: `"prevent all damage that <srcPred> would deal to <dstPred> this turn"`
+  if let some dmgRest := sl.dropPrefixLow? "prevent all damage that " then
+    if let some (srcRaw, dstRaw0) := splitFirstUnquotedCI? dmgRest " would deal to " then
+      let (dstStr, dur?) := peelTrailingDuration dstRaw0 (some ctx)
+      let dur := dur?.getD .untilEndOfTurn
+      let srcPred? : Option ObjectPred := Id.run do
+        if let some preSrc := (dropSuffixCI? srcRaw " sources").orElse (fun _ => dropSuffixCI? srcRaw " source") then
+          if let some (c1s, c2s) := (splitFirstUnquotedCI? preSrc " and/or ").orElse (fun _ => splitFirstUnquotedCI? preSrc " or ") then
+            match parseColorWord? (cleanClause c1s), parseColorWord? (cleanClause c2s) with
+            | some c1, some c2 => return some (.any #[.hasColor (.literal c1), .hasColor (.literal c2)])
+            | _, _ => pure ()
+          if let some c1 := parseColorWord? (cleanClause preSrc) then
+            return some (.hasColor (.literal c1))
+        return (parseNounPhrase srcRaw).map (·.filter.pred)
+      if let (some sp, some dstNp) := (srcPred?, parseNounPhrase dstStr) then
+        return some (.installEffect (.applyReplacement dur
+          (.preventDamage (.matching { zones := .battlefield, pred := dstNp.filter.pred }) none (some sp) false none none false true)), false, ctx)
   -- `Dromoka's Command`: `"prevent all damage target instant or sorcery spell would deal this turn"`
   if let some dmgRest := sl.dropPrefixLow? "prevent all damage " then
     if let some tgtStr := (dropSuffixCI? dmgRest " would deal this turn").orElse
@@ -208,11 +225,11 @@ open Mtg.Engine.OracleNorm
             (.all #[.preventDamageToPlayer pf none combatOnly srcPred?,
                     .preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none srcPred? combatOnly none none false true])), false, ctx)
     if let some pf := parsePlayerFilter? whoStr then
-      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer pf none combatOnly)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamageToPlayer pf none combatOnly srcPred?)), false, ctx)
     if DiscourseCtx.isSelfPhrase whoStr then
-      return some (.installEffect (.applyReplacement dur (.preventDamage .self none none combatOnly none none false true)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamage .self none srcPred? combatOnly none none false true)), false, ctx)
     if let some np := parseNounPhrase whoStr then
-      return some (.installEffect (.applyReplacement dur (.preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none none combatOnly none none false true)), false, ctx)
+      return some (.installEffect (.applyReplacement dur (.preventDamage (.matching { zones := .battlefield, pred := np.filter.pred }) none srcPred? combatOnly none none false true)), false, ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx whoStr then
       let subj : StaticSubject :=
         match obj with
@@ -220,7 +237,7 @@ open Mtg.Engine.OracleNorm
         | .target k => .matching { zones := .battlefield, pred := .sameAs (.target k) }
         | .inZones zs pred => .matching { zones := zs, pred }
         | _ => .self
-      return some (.installEffect (.applyReplacement dur (.preventDamage subj none none combatOnly none none false true)), false, ctx1)
+      return some (.installEffect (.applyReplacement dur (.preventDamage subj none srcPred? combatOnly none none false true)), false, ctx1)
     return none
   if let some rest := sl.dropPrefixLow? "prevent all damage that would be dealt by " then
     let (subjStr, dur?) := peelTrailingDuration rest (some ctx)

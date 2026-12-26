@@ -1264,6 +1264,42 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
                     consumed := consumed + 3
                     handledSplitReveal := true
                   | _, _, _ => pure ()
+    -- Two-sentence reveal + put (`Knight-Errant of Eos`):
+    -- `"You may reveal <what> from among them[, where X is <val>]."` + `"Put the revealed cards <dest>[, then shuffle]."`
+    if !handledSplitReveal then
+      if h2 : idx + consumed + 1 < sents.size then
+        let sRev := pClean (sents[idx + consumed]'(by omega))
+        let sPut := pClean sents[idx + consumed + 1]
+        if let some revRest0 := pDropPrefixCI? sRev "you may reveal " then
+          let (revRest1, whereXVal?) : String × Option ValueExpr :=
+            match pSplitFirstCI? revRest0 ", where x is " with
+            | some (a, b) => (a, parseValueWithCtx ctx1 (replaceCardNameOutsideQuotes b ctx1.cardName "this permanent"))
+            | none => (revRest0, none)
+          if let some whatPart := pDropSuffixCI? revRest1 " from among them" then
+            let (sPutMain, hasShuffle) : String × Bool :=
+              match pDropSuffixCI? sPut ", then shuffle" with
+              | some a => (a, true)
+              | none => (sPut, false)
+            if let some destStr := (pDropPrefixCI? sPutMain "put the revealed cards ").orElse
+                (fun _ => pDropPrefixCI? sPutMain "put the revealed card ") then
+              let (cnt0, fRaw0) := (parseExprCountRange? whatPart).getD (.upTo (.const 1), whatPart)
+              let cnt := match cnt0 with | .exact v => .upTo v | other => other
+              let fRaw := ((pDropSuffixCI? fRaw0 " card(s)").orElse fun _ =>
+                (pDropSuffixCI? fRaw0 " cards").orElse fun _ => pDropSuffixCI? fRaw0 " card") |>.getD fRaw0
+              let rawPred0 := (parseNounPhrase fRaw).map (·.filter.pred)
+                |>.orElse (fun _ => (parseNounPhrase (fRaw ++ " card")).map (·.filter.pred))
+                |>.getD .anyObject
+              let rawPred := match whereXVal? with
+                | some xv =>
+                  let tr : ExprTransform := { onValueExpr := fun | .chosenX => xv | v => v }
+                  tr.mapObjectPred rawPred0
+                | none => rawPred0
+              if let some (d, m, c2) := parseDestZoneWithMods? ctx1 destStr then
+                action := .takeMatching (stripCardKindPred rawPred) cnt d m true false
+                if hasShuffle then restPlace := .shuffleIntoLibrary
+                ctx1 := c2
+                consumed := consumed + 2
+                handledSplitReveal := true
     -- Alternating opponent picks (`Memories Returning`):
     -- `"Put one of them <d1>. Then choose an opponent. They put one [of them] <d2>. Then you put one [of them] <d3>. Then they put one [of them] <d4>.[ Put the other/rest <d5>.]"`
     if !handledSplitReveal then

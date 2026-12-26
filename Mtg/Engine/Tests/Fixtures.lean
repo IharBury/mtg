@@ -55,6 +55,7 @@ import Mtg.Engine.Tests.CommanderMasters
 import Mtg.Engine.Tests.MarchOfTheMachineTheAftermath
 import Mtg.Engine.Tests.MarchOfTheMachineCommander
 import Mtg.Engine.Tests.MarchOfTheMachineMultiverseLegends
+import Mtg.Engine.Tests.MarchOfTheMachine
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

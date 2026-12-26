@@ -440,9 +440,37 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoPart then
         if let some n := parseNatWord? amtPart then
           return some (.player (.modifySpeed who (-(Int.ofNat n)) 0), false, ctx1)
-  if let some incRest := sl.dropPrefixLow? "incubate " then
-    if let some v := parseValueWithCtx ctx incRest then
-      return some (.create (.tokens .you (.const 1) (.predefined .incubator #[]) { counters := #[(.plusOnePlusOne, v)] }), true, ctx)
+  if let some incRest0 := sl.dropPrefixLow? "incubate " then
+    let (incMain, whereX?) : String × Option ValueExpr :=
+      match splitFirstUnquotedCI? incRest0 ", where x is " with
+      | some (a, b) => (a, parseValueWithCtx ctx b)
+      | none => (incRest0, none)
+    let (valStr, times?) : String × Option ValueExpr :=
+      match dropSuffixCI? incMain " twice" with
+      | some pre => (pre, some (.const 2))
+      | none =>
+        match dropSuffixCI? incMain " x times" with
+        | some pre => (pre, some .chosenX)
+        | none =>
+          match dropSuffixCI? incMain " times" with
+          | some preTimes =>
+            match splitLastCI? preTimes " " with
+            | some (vPart, nPart) =>
+              match parseNatWord? nPart with
+              | some n => (vPart, some (.const (Int.ofNat n)))
+              | none => (incMain, none)
+            | none => (incMain, none)
+          | none => (incMain, none)
+    if let some v0 := parseValueWithCtx ctx valStr then
+      let v := match whereX? with | some xv => substValueX xv v0 | none => v0
+      let oneInc : Instruction :=
+        .create (.tokens .you (.const 1) (.predefined .incubator #[]) { counters := #[(.plusOnePlusOne, v)] })
+      match times? with
+      | some tv =>
+        let (vLoop, ctx1) := ctx.allocLoopVar
+        return some (.forEach (.repeatTimes tv) vLoop oneInc, true, ctx1)
+      | none =>
+        return some (oneInc, true, ctx)
   if let some dblRest := sl.dropPrefixLow? "double " then
     if lower dblRest == "your life total" then
       return some (.life (.set .you (.binary .mul (.playerMetric .life .you) (.const 2))), true, ctx)

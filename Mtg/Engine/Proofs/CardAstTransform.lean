@@ -807,7 +807,7 @@ termination_by sizeOf eff
 theorem id_mapActivatedAbility (ab : ActivatedAbility) :
     ({} : AstTransform).mapActivatedAbility ab = ab := by
   match ab with
-  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor⟩ =>
+  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor, spendManaAsAnyColor⟩ =>
     unfold mapActivatedAbility; dsimp only [id]
     rw [id_mapCostSpec cost, id_mapEffect effect,
         option_map_id_of ExprTransform.id_mapCondition,
@@ -818,7 +818,7 @@ termination_by sizeOf ab
 theorem id_mapTriggeredAbility (ab : TriggeredAbility) :
     ({} : AstTransform).mapTriggeredAbility ab = ab := by
   match ab with
-  | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect⟩ =>
+  | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect, isBackup⟩ =>
     unfold mapTriggeredAbility; dsimp only [id]
     rw [id_mapTriggerPattern pattern, option_map_id_of ExprTransform.id_mapCondition, id_mapEffect effect]
 termination_by sizeOf ab

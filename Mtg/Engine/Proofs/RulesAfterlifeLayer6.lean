@@ -87,16 +87,16 @@ private def isEmptyEnterMods (mods : EnterMods) : Bool :=
 def afterlifeTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .when,
     .zoneChange (.sameAs .this) (.inZones fz) (.inZones tz) none none none,
     .perOccurrence, none, [.battlefield], .unlimited, [], [],
-    .create (.tokens .you (.const (Int.ofNat n)) spec mods) =>
+    .create (.tokens .you (.const (Int.ofNat n)) spec mods), false =>
     match fz.zones.toList, fz.owner, tz.zones.toList, tz.owner with
     | [.battlefield], .any, [.graveyard], .any =>
       if isAfterlifeSpiritSpec spec && isEmptyEnterMods mods then some n else none
     | _, _, _, _ => none
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -353,7 +353,7 @@ theorem afterlifeTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     afterlifeTriggerVal? tr = some n ↔ tr = afterlifeTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold afterlifeTriggerVal? at h
     dsimp only at h
     split at h

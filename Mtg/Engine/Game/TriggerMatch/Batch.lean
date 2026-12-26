@@ -645,6 +645,22 @@ def addManaUnits (g : Game) (p : PlayerId) (units : Array ManaUnit)
                 else GameEvent.isArtifactSourceInLog g.events srcId
               | none => GameEvent.isArtifactSourceInLog g.events srcId
             | none => false
+        let isCreatureSrc : Bool :=
+          u.fromCreature ||
+            match u.source with
+            | some srcId =>
+              match g.findObject? srcId with
+              | some src =>
+                if src.isOnBattlefield then g.isCreature src
+                else
+                  match g.lastKnownBefore? srcId with
+                  | some eo => eo.types.contains .creature
+                  | none => src.printed.types.contains .creature
+              | none =>
+                match g.lastKnownBefore? srcId with
+                | some eo => eo.types.contains .creature
+                | none => false
+            | none => false
         let isSnowSrc : Bool :=
           u.fromSnow ||
             match u.source.bind g.findObject? with
@@ -673,6 +689,7 @@ def addManaUnits (g : Game) (p : PlayerId) (units : Array ManaUnit)
                 | none => #[]
             | none => #[]
         { u with fromTreasure := isTreasureSrc, fromArtifact := isArtifactSrc,
+                 fromCreature := isCreatureSrc,
                  fromSnow := isSnowSrc, fromLegendary := isLegendarySrc,
                  sourceSubtypes := srcSubs }
     let c := cause.orElse (fun _ => g.resolvingOneShotCause p (units[0]?.bind (·.source)))

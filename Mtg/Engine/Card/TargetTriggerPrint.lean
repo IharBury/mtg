@@ -283,6 +283,10 @@ def TargetSlot.renderOracle (ctx : PrintCtx) (slot : TargetSlot) : String :=
       if slot.count == CountRange.exact 1 then "another target permanent or opponent"
       else if qPfx.isEmpty then "other target permanents or opponents"
       else s!"{qPfx} other target permanents or opponents"
+    | .anyOf #[.object { zones := #[.battlefield], owner := .any } (.all #[.otherThan .this, .hasType .battle]), .player { relation := .opponent, pred := .any }] =>
+      if slot.count == CountRange.exact 1 then "another target battle or opponent"
+      else if qPfx.isEmpty then "other target battles or opponents"
+      else s!"{qPfx} other target battles or opponents"
     | .anyOf #[.object { zones := #[.battlefield], owner := .any } (.all #[.otherThan .this, .hasType .creature]), .object { zones := #[.stack], owner := .any } (.isKind .spell)] =>
       let noun := if plural then "creatures or spells" else "creature or spell"
       if slot.count == CountRange.exact 1 then s!"another target {noun}"
@@ -811,14 +815,23 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
 
 @[noinline] private def renderCombatDamageLifeClause (ctx : PrintCtx) (grouping : BatchGrouping) :
     TriggerPattern → String
-  | .attacks att tgt alone minAtt minPow? mustIncludeSelf exactAtt? firstTimeEachTurn =>
+  | .attacks att tgt alone minAtt minPow? mustIncludeSelf exactAtt? firstTimeEachTurn otherAttPred? =>
     let ftS := if firstTimeEachTurn then " for the first time each turn" else ""
+    if let some op := otherAttPred? then
+      let noun0 := subjPhrase ctx op (plural := false)
+      let noun :=
+        if noun0.startsWith "an " then (noun0.drop 3).copy
+        else if noun0.startsWith "a " then (noun0.drop 2).copy
+        else noun0
+      s!"{subjPhrase ctx att} and at least one other {noun} attack{ftS}"
+    else
     match exactAtt?, minPow? with
     | some k, _ =>
       let nWord := englishNumber k
       let noun := if k == 1 then "creature" else "creatures"
       let tgtS := match tgt with
         | .any => ""
+        | .battle => " a battle"
         | .player pf => s!" {playerClause ctx pf}"
         | .playerOrPlaneswalker pf => s!" {playerClause ctx pf} or a planeswalker they control"
       let isYourTeam : Bool :=
@@ -861,6 +874,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         else
           let tgtS := match tgt with
             | .any => ""
+            | .battle => " a battle"
             | .player pf => s!" {playerClause ctx pf}"
             | .playerOrPlaneswalker pf =>
             if pf == PlayerFilter.you then " you or a planeswalker you control"
@@ -870,6 +884,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         let suffix :=
           match tgt with
           | .any => ""
+          | .battle => " a battle"
           | .player pf => s!" {playerClause ctx pf}"
           | .playerOrPlaneswalker pf =>
             if pf == PlayerFilter.you then " you or a planeswalker you control"
@@ -903,6 +918,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         let tgtS :=
           match tgt with
           | .any => ""
+          | .battle => " a battle"
           | .player pf => s!" {playerClause ctx pf}"
           | .playerOrPlaneswalker pf =>
             if pf == PlayerFilter.you then " you or a planeswalker you control"
@@ -917,6 +933,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
   | .attackersUnblocked att tgt =>
     let tgtS := match tgt with
       | .any => ""
+      | .battle => " a battle"
       | .player pf => s!" {playerClause ctx pf}"
       | .playerOrPlaneswalker pf => s!" {playerClause ctx pf} or a planeswalker they control"
     if grouping == .oncePerBatch then
@@ -1030,6 +1047,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           if batch then s!"one or more {subjPhrase ctx src (plural := true)}"
           else if src == .sameAs .attachedHost then "equipped creature"
           else if src == .controlledBy .you then "a source you control"
+          else if src == .controlledBy .opponent then "a source an opponent controls"
+          else if src == .isKind .damageSource then "a source"
           else subjPhrase ctx src
         let v := if batch then "deal" else "deals"
         match rec with
@@ -1046,7 +1065,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           let recS := subjPhrase ctx f.pred (zone := f.zones)
           s!"{s} {v} {amtS} to {recS}{turnS}{eqToughS}{ftS}"
         | .playerOrObject pf f =>
-          let objS := ToOracle.toOracle { ctx with capitalize := false } f
+          let objS0 := ToOracle.toOracle { ctx with capitalize := false } f
+          let objS := if objS0 == "permanent you control" then "a permanent you control" else objS0
           s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}{eqToughS}{ftS}"
         | .ownerOfSource =>
           s!"{s} {v} {amtS} to its owner{turnS}{ftS}"
@@ -1367,6 +1387,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | .spell => "a spell"
       | .ability => "an ability"
       | .activatedAbility => "an activated ability"
+      | .backupAbility => "a backup ability"
     let ctrlS :=
       if byCtrl == .you then " you control"
       else if byCtrl == .opponent then " an opponent controls"
@@ -1628,13 +1649,13 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .planeswalkToThis, .stepBegins .upkeep _ false true =>
       s!"you planeswalk to {ctx.selfRef} and at the beginning of the first upkeep of the game"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none none,
-      .attacks (.sameAs .this) .any false 1 none false none false =>
+      .attacks (.sameAs .this) .any false 1 none false none false none =>
       s!"{ctx.selfRef} enters or attacks"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none none,
       .hauntedCreatureDies =>
       s!"{ctx.selfRef} enters or the creature it haunts dies"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none none,
-      .attacks (.all #[.sameAs .this, .hasDesignation .saddled]) .any false 1 none false none false =>
+      .attacks (.all #[.sameAs .this, .hasDesignation .saddled]) .any false 1 none false none false none =>
       s!"{ctx.selfRef} enters and whenever it attacks while saddled"
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none none,
       .transformsInto (.sameAs .this) (some fn) none =>
@@ -1664,13 +1685,13 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     | .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones { zones := #[.battlefield], .. }) none none none none,
       .playLandOrCastSpell who pred =>
       s!"{ctx.selfRef} enters and whenever {(TriggerPattern.playLandOrCastSpell who pred).renderClause ctx grouping limit}"
-    | .attacks (.sameAs .this) .any false 1 none false none false,
+    | .attacks (.sameAs .this) .any false 1 none false none false none,
       .becomesTarget (.object (.sameAs .this)) .opponent .spell false =>
       s!"{ctx.selfRef} attacks or becomes the target of a spell an opponent controls"
-    | .or (.attacks (.sameAs .this) .any false 1 none false none false) (.blocks (.sameAs .this)),
+    | .or (.attacks (.sameAs .this) .any false 1 none false none false none) (.blocks (.sameAs .this)),
       .becomesTarget (.object (.sameAs .this)) .any .spell false =>
       s!"{ctx.selfRef} attacks, blocks, or becomes the target of a spell"
-    | .attacks (.sameAs .attachedHost) .any false 1 none false none false,
+    | .attacks (.sameAs .attachedHost) .any false 1 none false none false none,
       .blocks (.sameAs .attachedHost) =>
       "enchanted creature attacks or blocks"
     | .playerAction who .scry false false, .playerAction _ .surveil false false =>
@@ -1745,7 +1766,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
         s!"{renderZoneAndCardClause ctx grouping limit a} or {renderZoneAndCardClause ctx grouping limit b}"
     | a@(.damageDealt ..), b@(.loseLife ..) =>
       s!"{renderCombatDamageLifeClause ctx grouping a} and whenever {renderCombatDamageLifeClause ctx grouping b}"
-    | a@(.attacks pred .any false 1 none false none false),
+    | a@(.attacks pred .any false 1 none false none false none),
       b@(.zoneChange (.all ps) (.notIn .battlefield) (.inZones { zones := #[.battlefield], owner := .any }) none none none none) =>
       if ps == #[pred, .combatRole .attacking] ||
           (match pred with

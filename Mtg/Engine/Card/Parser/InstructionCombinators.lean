@@ -343,7 +343,7 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       (nxtSl.dropPrefixLow? "if you search your library this way, ").orElse fun _ =>
         nxtSl.dropPrefixLow? "if you searched your library this way, "
     else none
-  if let some followStr0 := (nxtSl.dropPrefixLow? "if you do, ").orElse
+  if let some followStr0 := (if nxtSl.startsWithLow "if you do, when you do, " then none else nxtSl.dropPrefixLow? "if you do, ").orElse
       (fun _ => (nxtSl.dropPrefixLow? "if you pay, ").orElse (fun _ => searchFollow?)) then
     let followStr1 :=
       if searchFollow?.isSome then

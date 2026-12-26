@@ -259,6 +259,20 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this creature is attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this permanent is attacking", .exists (.filter .this (.combatRole .attacking))),
+    ("this creature attacked a battle this turn", .exists (.filter .this (.history .attackedBattleThisTurn))),
+    ("this permanent attacked a battle this turn", .exists (.filter .this (.history .attackedBattleThisTurn))),
+    ("it attacked a battle this turn", .exists (.filter .this (.history .attackedBattleThisTurn))),
+    ("you haven't been dealt combat damage since your last turn", .not (.turnHistory (.dealtCombatDamageSinceLastTurn .you))),
+    ("not (you've been dealt combat damage since your last turn)", .not (.turnHistory (.dealtCombatDamageSinceLastTurn .you))),
+    ("you've been dealt combat damage since your last turn", .turnHistory (.dealtCombatDamageSinceLastTurn .you)),
+    ("an artifact or creature was put into a graveyard from the battlefield this turn",
+      .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.any #[.hasType .artifact, .hasType .creature])))),
+    ("an artifact or creature died this turn",
+      .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.any #[.hasType .artifact, .hasType .creature])))),
+    ("a permanent was put into a graveyard from the battlefield this turn",
+      .turnHistory (.eventOccurredThisTurn .any (.permanentDied .anyObject))),
+    ("a permanent died this turn",
+      .turnHistory (.eventOccurredThisTurn .any (.permanentDied .anyObject))),
     ("it's attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
     ("it is attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
     ("this creature is attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
@@ -964,6 +978,27 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       return some (.castPred (.manaSpentMatches (.ofColor c) .this))
     if let some (op, v) := parseCmpBound? pre then
       return some (.cmp op (.manaSpent .this false) v)
+  if let some pre := (sl.dropSuffixLow? " mana from creatures was spent to cast that spell").orElse
+      (fun _ => (sl.dropSuffixLow? " mana from creatures was spent to cast that object").orElse
+      (fun _ => sl.dropSuffixLow? " mana from creatures was spent to cast it")) then
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op (.manaSpent .triggerSubject false false none true) v)
+  if let some pre := sl.dropSuffixLow? " mana from creatures was spent to cast this spell" then
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op (.manaSpent .this false false none true) v)
+  if let some rest := sl.dropPrefixLow? "it's the first time " then
+    if let some ctrStr := (dropSuffixCI? rest " counters have been put on that permanent this turn").orElse
+        (fun _ => dropSuffixCI? rest " counters have been put on that creature this turn") then
+      let kWords := (splitWords ctrStr).toList.map lower
+      if let some (k, consumed) := CounterKind.ofPrefix kWords then
+        if consumed == kWords.length then
+          return some (.exists (.filter .triggerSubject (.history (.firstCounterPutThisTurn (some k)))))
+  if let some prePut := (sl.dropSuffixLow? " was put on a permanent under your control this turn").orElse
+      (fun _ => sl.dropSuffixLow? " was put on a permanent you control this turn") then
+    let kWords := (splitWords prePut).toList.map lower
+    if let some (_, k, consumed) := CounterKind.matchPhrase kWords then
+      if consumed == kWords.length then
+        return some (.turnHistory (.eventOccurredThisTurn .any (.putCounter (.controlledBy .you) (some k))))
   if let some pre := (sl.dropSuffixLow? " mana was spent to cast that spell").orElse
       (fun _ => (sl.dropSuffixLow? " mana was spent to cast that object").orElse
       (fun _ => sl.dropSuffixLow? " mana was spent to cast it")) then

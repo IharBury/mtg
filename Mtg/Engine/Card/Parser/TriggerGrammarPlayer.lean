@@ -73,6 +73,12 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     return some (.all #[.hasType .land, .sameAs .attachedHost], isBatch)
   if rLow == "the chosen creature" || rLow == "the chosen permanent" then
     return some (.sameAs .chosenObject, isBatch)
+  if rLow == "a source you control" then
+    return some (.controlledBy .you, isBatch)
+  if rLow == "a source an opponent controls" then
+    return some (.controlledBy .opponent, isBatch)
+  if rLow == "a source" then
+    return some (.isKind .damageSource, isBatch)
   if let some rhs := thisOrOtherPrefixes.findSome? (dropPrefixCI? rest ·) then
     let rhsLow := lower rhs
     if rhsLow == "a creature it's paired with" || rhsLow == "a creature paired with it" ||
@@ -1209,6 +1215,20 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true, false, false),
       (" deal combat damage to a player or battle",
         RecipientFilter.playerOrObject .any { zones := .battlefield, pred := .hasType .battle }, true, false, false),
+      (" deals damage to you or a permanent you control",
+        RecipientFilter.playerOrObject .you { zones := .battlefield, pred := .controlledBy .you }, false, false, false),
+      (" deal damage to you or a permanent you control",
+        RecipientFilter.playerOrObject .you { zones := .battlefield, pred := .controlledBy .you }, false, false, false),
+      (" deals damage to an opponent or battle",
+        RecipientFilter.playerOrObject .opponent { zones := .battlefield, pred := .hasType .battle }, false, false, false),
+      (" deal damage to an opponent or battle",
+        RecipientFilter.playerOrObject .opponent { zones := .battlefield, pred := .hasType .battle }, false, false, false),
+      (" deals damage to this permanent",
+        RecipientFilter.object { zones := .battlefield, pred := .sameAs .this }, false, false, false),
+      (" deals damage to this creature",
+        RecipientFilter.object { zones := .battlefield, pred := .sameAs .this }, false, false, false),
+      (" deals damage to this",
+        RecipientFilter.object { zones := .battlefield, pred := .sameAs .this }, false, false, false),
       (" deals noncombat damage to one or more of your opponents", RecipientFilter.player .opponent, false, true, true),
       (" deal noncombat damage to one or more of your opponents", RecipientFilter.player .opponent, false, true, true),
       (" deals noncombat damage to your opponents", RecipientFilter.player .opponent, false, true, true),

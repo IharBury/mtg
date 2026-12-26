@@ -1398,11 +1398,12 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
     | .playerOrPlaneswalker pf, .planeswalker pwId =>
       (post.damageSourceById? pwId).any fun pw =>
         (post.controllerOf pw).any (post.matchTriggerPlayerFilter src srcCtrl pf · (matchCtx? := matchCtx?))
+    | .battle, .battle _ => true
     | _, _ => false
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
     match pat, e.change with
-    | .attacks attPred tgtFilter alone minAtk minTotalPow? mustIncludeSelf exactAtk? firstTimeEachTurn,
+    | .attacks attPred tgtFilter alone minAtk minTotalPow? mustIncludeSelf exactAtk? firstTimeEachTurn otherAttPred?,
         .rules (.combat (.attackersDeclared _ decls)) =>
       let declaredCountThisTurn (oid : ObjectId) : Nat :=
         let (lo, hi) := post.turnEventRange post.turnNumber
@@ -1430,7 +1431,15 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                   !decls.any (fun (eo', tgt') => eo'.id != eo.id && tgt' == .player d)
                 | .any, _ => decls.size == 1
                 | _, _ => false
-            if aloneOk then some (aObj, tgt) else none
+            let otherAttOk :=
+              match otherAttPred? with
+              | none => true
+              | some op =>
+                decls.any fun (eo', _) =>
+                  eo'.id != some aObj.id &&
+                    let otherObj := (eo'.id.bind post.findLiveSourceObject?).getD (damageSourceObjectFromLki eo')
+                    post.evalTriggerPred src srcCtrl otherObj op (matchCtx? := matchCtx?)
+            if aloneOk && otherAttOk then some (aObj, tgt) else none
           else none
       let selfDeclared := decls.any (fun (eo, _) => eo.id == some src.id)
       let selfOk := !mustIncludeSelf || selfDeclared
@@ -1633,7 +1642,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
           if pkt.amount > 0 && exactAmount?.all (· == pkt.amount) &&
               (!combatOnly || pkt.combat) && (!noncombatOnly || !pkt.combat) then
             let dmgSrc := resolveTriggerDamageSrc pre post pkt.source
-            let srcIsAny : Bool := match srcPred with | .all ps => ps.isEmpty | _ => false
+            let srcIsAny : Bool := match srcPred with | .all ps => ps.isEmpty | .isKind .damageSource => true | _ => false
             let srcOk := srcIsAny || post.evalTriggerPred src srcCtrl dmgSrc srcPred (matchCtx? := matchCtx?)
             if srcOk then
               let (recOk, recObj?, recPl?) : Bool × Option GameObject × Option PlayerId :=
@@ -1716,9 +1725,11 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
           matchedDamagePackets := matched.map (·.2.2.2.2) }]
     | .perPlayerInBatch =>
       let mut players : Array PlayerId := #[]
+      let mut permRecs : Array ObjectId := #[]
       let mut out : Array TriggerMatchPayload := #[]
-      for (_, _, _, pl?, _) in matched do
-        if let some d := pl? then
+      for (_, _, ro?, pl?, _) in matched do
+        match pl?, ro? with
+        | some d, _ =>
           if !players.contains d then
             players := players.push d
             let grp := matched.filter (fun (_, _, _, p?, _) => p? == some d)
@@ -1732,6 +1743,21 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                   causeController := some d,
                   lastKnownPower := some (Int.ofNat tot), groupPlayer? := some d,
                   matchedDamagePackets := grp.map (·.2.2.2.2) }
+        | none, some ro =>
+          if !permRecs.contains ro.id then
+            permRecs := permRecs.push ro.id
+            let grp := matched.filter (fun (_, _, r?, p?, _) => p?.isNone && r?.any (·.id == ro.id))
+            let tot := grp.foldl (fun a (_, _, _, _, pkt) => a + pkt.amount) 0
+            if minAmount?.all (· ≤ tot) then
+              let grpIds := grp.foldl (fun acc (_, ds, _, _, _) =>
+                if acc.contains ds.id then acc else acc.push ds.id) #[]
+              if let some (eIdx0, ds0, _, _, _) := grp[0]? then
+                out := out.push {
+                  eventIdx := eIdx0, cause := some ds0, causeIds := grpIds,
+                  causeController := ro.status.protector.orElse (fun _ => post.controllerOf ro),
+                  lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ro.id,
+                  matchedDamagePackets := grp.map (·.2.2.2.2) }
+        | none, none => pure ()
       return out
     | .perSourceInBatch =>
       -- When source is wildcard (`creatureYouControlDealtDamage`, She-Hulk), group by
@@ -2139,22 +2165,23 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
       let alreadyTargeted (targetId : ObjectId) (beforeIdx : Nat) : Bool := Id.run do
         let (lo, _) := post.turnEventRange post.turnNumber
         let hi := min beforeIdx post.events.size
-        let kindMatches (isAb isAct : Bool) : Bool :=
+        let kindMatches (isAb isAct isBak : Bool) : Bool :=
           match srcKind with
           | .spellOrAbility => true
           | .spell => !isAb
           | .ability => isAb
           | .activatedAbility => isAct
+          | .backupAbility => isBak
         let mut stagedTargets : Array (ObjectId × Array Target) := #[]
-        let mut liveMeta : Array (ObjectId × PlayerId × Bool × Bool) := #[]
+        let mut liveMeta : Array (ObjectId × PlayerId × Bool × Bool × Bool) := #[]
         for h : i in [lo:hi] do
           let ev := post.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right beforeIdx post.events.size))
           if ev.turn == post.turnNumber then
             match ev.change with
             | .rules (.cast (.targeted oid rawTargets _ _)) =>
               match liveMeta.find? (·.1 == oid) with
-              | some (_, actor, isAb, isAct) =>
-                if kindMatches isAb isAct && rawTargets.contains (.permanent targetId) &&
+              | some (_, actor, isAb, isAct, isBak) =>
+                if kindMatches isAb isAct isBak && rawTargets.contains (.permanent targetId) &&
                     post.matchTriggerPlayerFilter src srcCtrl byCtrl actor (matchCtx? := matchCtx?) then
                   return true
               | none =>
@@ -2163,26 +2190,29 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               if !(spellSnap.name.isEmpty && !spellSnap.faceDown) then
                 if let some sid := spellSnap.id then
                   liveMeta := liveMeta.filter (·.1 != sid)
-                  liveMeta := liveMeta.push (sid, caster, false, false)
+                  liveMeta := liveMeta.push (sid, caster, false, false, false)
                   if stagedTargets.any (fun (k, ts) => k == sid && ts.contains (.permanent targetId)) then
-                    if kindMatches false false &&
+                    if kindMatches false false false &&
                         post.matchTriggerPlayerFilter src srcCtrl byCtrl caster (matchCtx? := matchCtx?) then
                       return true
             | .rules (.cast (.abilityActivated abilityId _ ctrl (.nonMana ..))) =>
               liveMeta := liveMeta.filter (·.1 != abilityId)
-              liveMeta := liveMeta.push (abilityId, ctrl, true, true)
+              liveMeta := liveMeta.push (abilityId, ctrl, true, true, false)
               if stagedTargets.any (fun (k, ts) => k == abilityId && ts.contains (.permanent targetId)) then
-                if kindMatches true true &&
+                if kindMatches true true false &&
                     post.matchTriggerPlayerFilter src srcCtrl byCtrl ctrl (matchCtx? := matchCtx?) then
                   return true
             | .rules (.triggerQueue (.putOnStack stackObj _ ctrl _)) =>
+              let isBak := (post.findObject? stackObj).any (fun o => o.triggeredAbility.any (·.isBackup))
               liveMeta := liveMeta.filter (·.1 != stackObj)
-              liveMeta := liveMeta.push (stackObj, ctrl, true, false)
-            | .rules (.stackObject (.copied _ copySnap ctrl)) =>
+              liveMeta := liveMeta.push (stackObj, ctrl, true, false, isBak)
+            | .rules (.stackObject (.copied origId copySnap ctrl)) =>
               if let some cid := copySnap.id then
                 let isAb := copySnap.types.isEmpty && !copySnap.faceDown
+                let isBak := (post.findObject? cid).any (fun o => o.triggeredAbility.any (·.isBackup)) ||
+                  (liveMeta.find? (·.1 == origId)).any (fun (_, _, _, _, b) => b)
                 liveMeta := liveMeta.filter (·.1 != cid)
-                liveMeta := liveMeta.push (cid, ctrl, isAb, false)
+                liveMeta := liveMeta.push (cid, ctrl, isAb, false, isBak)
             | _ => pure ()
         return false
       match extractTargetingInfo pre post e with
@@ -2197,6 +2227,8 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               match e.change with
               | .rules (.cast (.abilityActivated ..)) => true
               | _ => causeObj?.any (fun o => o.abilityEffect.isSome && o.triggeredAbility.isNone && !o.isReflexive)
+          | .backupAbility =>
+            isAbility && causeObj?.any (fun o => o.triggeredAbility.any (·.isBackup))
         if kindOk && post.matchTriggerPlayerFilter src srcCtrl byCtrl actor (matchCtx? := matchCtx?) then
           match subjFilter with
           | .playerOrPermanent =>
@@ -2219,7 +2251,8 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                       !alreadyTargeted o.id (batchStart + eIdx))
                 if firstOk then
                   hits := hits.push {
-                    eventIdx := eIdx, cause := some o, causeController := some actor,
+                    eventIdx := eIdx, cause := if preferSpellCause && causeObj?.isSome then causeObj? else some o,
+                    causeController := some actor,
                     groupSourceId? := some o.id }
       | none => pure ()
     | _ => pure ()

@@ -71,6 +71,7 @@ import Mtg.Engine.Catalog.CommanderMasters
 import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
 import Mtg.Engine.Catalog.MarchOfTheMachineCommander
 import Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends
+import Mtg.Engine.Catalog.MarchOfTheMachine
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2371,6 +2372,24 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := squeeTheImmortal; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := taigamOjutaiMaster; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := umoriTheCollector; c.keywords.contains (.companion .nonlandShareCardType) && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
-  (let c := zirdaTheDawnwaker; c.keywords.contains (.companion .permanentsHaveActivatedAbility) && c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone)
+  (let c := zirdaTheDawnwaker; c.keywords.contains (.companion .permanentsHaveActivatedAbility) && c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := breachTheMultiverse; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := dranaAndLinvala; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .vigilance && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := eleshNorn; c.hasSimpleKeyword .vigilance && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := hoardingBroodlord; c.hasSimpleKeyword .convoke && c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ingaAndEsika; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := invasionOfAlara; c.hasType .battle && c.hasSubtype .siege && c.otherFace.isSome && c.otherFace.any (fun b => b.staticAbilities.contains (.characteristicDefining (.setColors (ColorSet.ofList Color.all)))) && c.modellingError?.isNone) &&
+  (let c := invasionOfNewPhyrexia; c.hasType .battle && c.hasSubtype .siege && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := invasionOfTarkir; c.hasType .battle && c.hasSubtype .siege && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := jinGitaxias; c.keywords.any (fun | .ward _ => true | _ => false) && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := knightErrantOfEos; c.hasSimpleKeyword .convoke && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := mirrorShieldHoplite; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := omnathLocusOfAll; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := seeDouble; c.isInstant && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := sheoldred; c.hasSimpleKeyword .menace && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := urabrask; c.hasSimpleKeyword .firstStrike && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := vorinclex; c.hasSimpleKeyword .trample && c.hasSimpleKeyword .reach && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := wrennAndRealmbreaker; c.hasType .planeswalker && c.staticAbilities.size == 1 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := zurgoAndOjutai; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .haste && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

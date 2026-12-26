@@ -215,7 +215,7 @@ theorem foldCombatRolePred_rel {α : Type} {f : ExprFold α} {R : α → α → 
     (h : f.Preserves R) (acc : α) (r : CombatRolePred) :
     R acc (f.foldCombatRolePred acc r) := by
   match r with
-  | .attacking | .attackingAlone | .blocking | .blockingAlone | .blocked | .unblocked =>
+  | .attacking | .attackingAlone | .attackingBattle | .blocking | .blockingAlone | .blocked | .unblocked =>
     unfold foldCombatRolePred; exact h.refl acc
   | .attackingPlayer who | .attackingPlayerOrPlaneswalker who =>
     unfold foldCombatRolePred; exact foldPlayerExpr_rel h acc who
@@ -276,7 +276,7 @@ theorem foldObjectHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   | .putIntoGraveyardFromBattlefieldThisTurn | .putIntoGraveyardFromAnywhereThisTurn
   | .putIntoGraveyardFromLibraryThisTurn | .putIntoGraveyardFromOtherThanBattlefieldThisTurn
   | .drawnThisTurn | .discardedThisTurn | .milledThisTurn | .enlistedThisCombat
-  | .firstCounterPutThisTurn | .playedFromHand | .turnedFaceUpThisTurn | .surveilledIntoGraveyardThisTurn
+  | .firstCounterPutThisTurn _ | .attackedBattleThisTurn | .playedFromHand | .turnedFaceUpThisTurn | .surveilledIntoGraveyardThisTurn
   | .enteredByThisAbility | .activatedThisTurn =>
     unfold foldObjectHistoryPred; exact h.refl acc
   | .dealtDamageThisTurn _ rec? _ =>
@@ -331,7 +331,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .statParity _ pr | .counterParity _ pr => exact foldParityRef_rel h _ pr
     | .combatRole r => exact foldCombatRolePred_rel h _ r
     | .sameAs r | .otherThan r | .pairedWith r | .adjacentTo r | .hostedAt r => exact foldObjectRef_rel h _ r
-    | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => exact foldPlayerFilter_rel h _ pf
+    | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf | .protectedBy pf => exact foldPlayerFilter_rel h _ pf
     | .attachedTo host _ | .shares _ host => exact foldObjectExpr_rel h _ host
     | .hasAttachment flt => exact foldObjectFilter_rel h _ flt
     | .targets tgt => exact foldObjectOrPlayerExpr_rel h _ tgt
@@ -387,7 +387,7 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     exact foldObjectExpr_rel h _ o
   · split
     · rename_i who _ _; exact foldPlayerExpr_rel h _ who
-    · rename_i o _ _ fs? _ _; exact step_if h.trans (foldObjectExpr_rel h _ o) (f.foldOption_rel R h.refl _ (foldSubtypeRef_rel h) _ fs?)
+    · rename_i o _ _ fs? _ _ _; exact step_if h.trans (foldObjectExpr_rel h _ o) (f.foldOption_rel R h.refl _ (foldSubtypeRef_rel h) _ fs?)
     · rename_i pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
     · rename_i who pred _ _ _; exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
     · rename_i _ pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
@@ -417,7 +417,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | permanentReturnedToHand p | attackedWith p _ _ | castSpell p _ | castOrCopySpell p
   | playedLand p _ | permanentDealtDamage p | permanentEnteredOrLeft p
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
-  | putCounter p | turnedFaceUp p =>
+  | putCounter p _ | turnedFaceUp p =>
     exact foldObjectPred_rel h acc p
   | dealtDamage _ _ _ sp? =>
     exact f.foldOption_rel R h.refl _ (foldObjectPred_rel h) acc sp?
@@ -431,7 +431,8 @@ theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   unfold foldEventHistoryPred
   apply step_if h.trans (h.onEventHistoryPred hp acc)
   cases hp with
-  | scriedThisTurn who | surveilledThisTurn who | wasMonarchAtTurnStart who | planeswalkedToThisThisTurn who =>
+  | scriedThisTurn who | surveilledThisTurn who | wasMonarchAtTurnStart who | planeswalkedToThisThisTurn who
+  | dealtCombatDamageSinceLastTurn who =>
     exact foldPlayerFilter_rel h _ who
   | eventOccurredThisTurn who pat | eventOccurredLastTurn who pat =>
     exact step_if h.trans (foldPlayerFilter_rel h _ who) (foldEventPattern_rel h _ pat)

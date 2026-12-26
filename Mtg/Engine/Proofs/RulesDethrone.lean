@@ -807,6 +807,7 @@ private theorem matchCombatPattern_dethrone_eq_foldl (post : Game)
                       | .playerOrPlaneswalker pf, .planeswalker pwId =>
                         (post.damageSourceById? pwId).any fun pw =>
                           (post.controllerOf pw).any fun x => post.matchTriggerPlayerFilter src srcCtrl pf x none matchCtx?
+                      | .battle, .battle _ => true
                       | _, _ => false) = true then
                     some (aObj, tgt)
                   else none) =
@@ -838,6 +839,7 @@ private theorem matchCombatPattern_dethrone_eq_foldl (post : Game)
                     | .playerOrPlaneswalker pf, .planeswalker pwId =>
                       (post.damageSourceById? pwId).any fun pw =>
                         (post.controllerOf pw).any fun x => post.matchTriggerPlayerFilter src srcCtrl pf x none matchCtx?
+                    | .battle, .battle _ => true
                     | _, _ => false) = true then
                   some (aObj, tgt)
                 else none

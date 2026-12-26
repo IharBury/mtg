@@ -393,7 +393,7 @@ private def canAssignDistinctCardTypes : List (Array CardType) → Array CardTyp
 /-- Precomputed per-candidate attributes for `GroupTargetConstraint` checks
 during backtracking so Layer 2/4/5 queries run once per candidate instead of on
 every search node. -/
-private structure TargetAttrs where
+structure TargetAttrs where
   hasObj : Bool := false
   manaValue : Nat := 0
   power : Int := 0
@@ -409,7 +409,7 @@ private structure TargetAttrs where
 
 /-- Precomputed group-constraint predicate (with evaluated `totalManaValueAtMost` /
 `totalPowerAtMost` cap) for fast backtracking checks over cached `TargetAttrs`. -/
-private inductive PreparedGroupConstraint where
+inductive PreparedGroupConstraint where
   | totalManaValueAtMost (cap : Nat)
   | totalPowerAtMost (cap : Int)
   | shareCharacteristic (char : SharedCharacteristic)
@@ -423,7 +423,7 @@ private inductive PreparedGroupConstraint where
   | minCardTypes (minTypes : Nat)
   | sameToughness
 
-private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId) :
+def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option ObjectId) :
     GroupTargetConstraint → PreparedGroupConstraint
   | .totalManaValueAtMost capExpr =>
     let capVal := EvalExpr.evalValue g { controller := caster, sourceId } capExpr
@@ -442,7 +442,7 @@ private def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Op
   | .minCardTypes n => .minCardTypes n
   | .sameToughness => .sameToughness
 
-private def computeTargetAttrs (g : Game)
+def computeTargetAttrs (g : Game)
     (needMv needPower needToughness needColors needTypes needSubtypes needCreatureSubtypes needName needCtrl needOwner : Bool)
     (t : Target) (useLki : Bool := false) : TargetAttrs :=
   match t with
@@ -485,7 +485,7 @@ private def computeTargetAttrs (g : Game)
         controller? := if needCtrl then some ((g.controllerOf o).getD o.owner) else none
         owner? := if needOwner then some o.owner else none }
 
-private def buildTargetAttrCache (g : Game)
+def buildTargetAttrCache (g : Game)
     (constraints : Array PreparedGroupConstraint)
     (targets : Array Target) (useLki : Bool := false) : Std.HashMap Target TargetAttrs := Id.run do
   let mut needMv := false
@@ -534,7 +534,7 @@ def slotDependencyChanged (slot : TargetSlot)
   }
   fold.foldTargetSlot false slot
 
-private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
+def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
     (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=
   match gc with
   | .minCardTypes minTypes =>
@@ -663,7 +663,7 @@ private def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
           let a := attrOf t
           a.hasObj && a.toughness == a0.toughness
 
-private def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
+def satisfiesPreparedConstraint (cache : Std.HashMap Target TargetAttrs)
     (gc : PreparedGroupConstraint) (targets : Array Target) : Bool :=
   satisfiesPreparedConstraintWith (fun t => cache.getD t {}) gc targets
 

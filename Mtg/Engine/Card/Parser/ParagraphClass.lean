@@ -374,6 +374,14 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       bLow.startsWith "cast this spell only " ||
       bLow.startsWith "you may cast this spell as though it had flash" ||
       normSpellLow.startsWith "this spell has flash " ||
+      normSpellLow == "this spell is all colors." ||
+      normSpellLow == "this spell is all colors" ||
+      bLow == "this card is all colors." ||
+      bLow == "this card is all colors" ||
+      bLow == "this permanent is all colors." ||
+      bLow == "this permanent is all colors" ||
+      bLow == "this creature is all colors." ||
+      bLow == "this creature is all colors" ||
       bLow.endsWith " can be your commander." ||
       bLow.endsWith " can be your commander" ||
       (bLow.contains "you may cast this spell without paying its mana cost") ||

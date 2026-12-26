@@ -709,7 +709,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         (fun _ => splitFirstCI? rest " would deal damage")) | return none
   let noncombat := selfLow.contains " would deal noncombat damage"
   let combatOnly := selfLow.contains " would deal combat damage"
-  if let some (recPart0, replPart) := splitFirstCI? dmgTail ", " then
+  let splitRecRepl? : Option (String × String) :=
+    (match splitFirstCI? dmgTail ", it " with | some (a, b) => some (a, "it " ++ b) | none => none).orElse fun _ =>
+    (match splitFirstCI? dmgTail ", that " with | some (a, b) => some (a, "that " ++ b) | none => none).orElse fun _ =>
+    (match splitFirstCI? dmgTail ", they " with | some (a, b) => some (a, "they " ++ b) | none => none).orElse fun _ =>
+    (match splitFirstCI? dmgTail ", double " with | some (a, b) => some (a, "double " ++ b) | none => none).orElse fun _ =>
+    (match splitFirstCI? dmgTail ", triple " with | some (a, b) => some (a, "triple " ++ b) | none => none).orElse fun _ =>
+    splitFirstCI? dmgTail ", "
+  if let some (recPart0, replPart) := splitRecRepl? then
     let (recPart, whileCond?) : String × Option Condition :=
       match splitFirstCI? recPart0 " while " with
       | some (rp, cStr) =>
@@ -727,6 +734,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           some .any
         else if tl == "an opponent or a permanent an opponent controls" then
           some (.playerOrObject .opponent { zones := .battlefield, pred := .controlledBy .opponent })
+        else if tl == "a creature, battle, or opponent" || tl == "an opponent or a creature or battle" then
+          some (.playerOrObject .opponent { zones := .battlefield, pred := .any #[.hasType .creature, .hasType .battle] })
         else if tl == "that player or a permanent that player controls" then
           some (.playerOrObject .thatPlayer { zones := .battlefield, pred := .controlledBy .thatPlayer })
         else if let some (pPart, oPart) := splitFirstCI? toStr " or " then
@@ -759,6 +768,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         some { zones := .allZones, pred := .all #[.otherThan .this, .controlledBy .you] }
       else if sLow == "a source you control" then
         some { zones := .allZones, pred := .controlledBy .you }
+      else if sLow == "a noncreature source you control" then
+        some { zones := .allZones, pred := .all #[.not (.hasType .creature), .controlledBy .you] }
       else if sLow == "enchanted creature" then
         some ObjectFilter.enchantedCreature
       else if sLow == "equipped creature" then
@@ -1068,6 +1079,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       if let some (subjStr, _) := splitFirstCI? rest " would be put into a graveyard from anywhere" then
         if isSelfObjectPhrase subjStr then
           return some #[.replacement none .exileSelfInsteadOfGraveyard]
+  -- CR 614.1a self leave-battlefield exile replacement (e.g. granted by Realmbreaker, the Invasion Tree):
+  -- `"If <this> would leave the battlefield, exile it instead of putting it anywhere else."`
+  if sl.startsWithLow "if " &&
+      selfLow.endsWith " would leave the battlefield, exile it instead of putting it anywhere else" then
+    if let some rest := dropPrefixCI? selfLow "if " then
+      if let some (subjStr, _) := splitFirstCI? rest " would leave the battlefield" then
+        if isSelfObjectPhrase subjStr then
+          return some #[.replacement none .exileSelfIfWouldLeaveBattlefield]
   if sl.startsWithLow "while an opponent is searching their library, they exile each card they find" then
     let ctrlMayPlay := selfLow.contains "you may play those cards"
     let anyColor := selfLow.contains "mana of any color"

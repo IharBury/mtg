@@ -356,6 +356,7 @@ def mapZoneEndpointSpec (tr : AstTransform) : ZoneEndpointSpec → ZoneEndpointS
 
 def mapAttackTargetFilter (tr : AstTransform) : AttackTargetFilter → AttackTargetFilter
   | .any => .any
+  | .battle => .battle
   | .player pf => .player (tr.expr.mapPlayerFilter pf)
   | .playerOrPlaneswalker pf => .playerOrPlaneswalker (tr.expr.mapPlayerFilter pf)
 
@@ -395,8 +396,9 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .lastCounterRemoved k subj => .lastCounterRemoved k (tr.expr.mapObjectPred subj)
   | .championed subj byObj =>
     .championed (tr.expr.mapObjectPred subj) (tr.expr.mapObjectPred byObj)
-  | .attacks att tgt al ma mp mis ea ftet =>
+  | .attacks att tgt al ma mp mis ea ftet otherPred? =>
     .attacks (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt) al ma mp mis ea ftet
+      (otherPred?.map tr.expr.mapObjectPred)
   | .attacksWithGreaterPower s => .attacksWithGreaterPower (tr.expr.mapObjectPred s)
   | .attackersUnblocked att tgt =>
     .attackersUnblocked (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt)
@@ -1335,6 +1337,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .exileInsteadOfGraveyard owner incTok wc? pred notCtrl =>
     .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc? (tr.expr.mapObjectPred pred) notCtrl
   | .exileSelfInsteadOfGraveyard => .exileSelfInsteadOfGraveyard
+  | .exileSelfIfWouldLeaveBattlefield => .exileSelfIfWouldLeaveBattlefield
   | .discardSelfToBattlefieldIfOpponent => .discardSelfToBattlefieldIfOpponent
   | .umbraArmor => .umbraArmor
   | .discardToLibraryTop w eo opt =>
@@ -1399,7 +1402,7 @@ def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification �
   | .grantKeywords ks keepAura => .grantKeywords (ks.map tr.mapKeywordAbility) keepAura
   | .grantEscapeEqualManaCost ec => .grantEscapeEqualManaCost (tr.mapCostSpec ec)
   | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
-  | .copyActivatedFrom src it lo em => .copyActivatedFrom (tr.expr.mapObjectFilter src) it lo em
+  | .copyActivatedFrom src it lo em sac => .copyActivatedFrom (tr.expr.mapObjectFilter src) it lo em sac
   | .copyActivatedFromExpr src oet => .copyActivatedFromExpr (tr.expr.mapObjectExpr src) oet
   | .gainOtherAbilitiesOf src => .gainOtherAbilitiesOf (tr.expr.mapObjectExpr src)
   | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
@@ -1602,7 +1605,7 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
   | some custom => custom
   | none =>
     match ab with
-    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor⟩ =>
+    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor, spendManaAsAnyColor⟩ =>
       ⟨tr.mapCostSpec cost,
        mapEffect tr effect,
        timing, activeZones, turnLimit?, lifetimeLimit?,
@@ -1614,7 +1617,8 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
        xCantBeZero,
        cantBeCopied,
        convokeCreatures,
-       spendOnlyChosenColor⟩
+       spendOnlyChosenColor,
+       spendManaAsAnyColor⟩
 termination_by sizeOf ab
 
 def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredAbility :=
@@ -1622,13 +1626,14 @@ def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredA
   | some custom => custom
   | none =>
     match ab with
-    | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect⟩ =>
+    | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect, isBackup⟩ =>
       ⟨word,
        tr.mapTriggerPattern pattern,
        grouping,
        interveningIf?.map tr.expr.mapCondition,
        activeZones, limit,
-       mapEffect tr effect⟩
+       mapEffect tr effect,
+       isBackup⟩
 termination_by sizeOf ab
 
 def mapContinuousModification (tr : AstTransform) (cm : ContinuousModification) :

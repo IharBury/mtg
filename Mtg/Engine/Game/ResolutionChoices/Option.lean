@@ -351,11 +351,12 @@ namespace Game
       let srcObj? := src?.bind g.findObject?
       let isTreasure := srcObj?.any (g.hasSubtype · .treasure)
       let isArtifact := srcObj?.any (g.hasType · .artifact)
+      let isCreature := srcObj?.any (g.isCreature ·)
       let isSnow := srcObj?.any (g.hasSupertype · .snow)
       let isLegendary := srcObj?.any (g.hasSupertype · .legendary)
       let units : Array ManaUnit := Array.replicate perPick
         { mana := mt, source := src?, restriction := restriction?,
-          fromTreasure := isTreasure, fromArtifact := isArtifact,
+          fromTreasure := isTreasure, fromArtifact := isArtifact, fromCreature := isCreature,
           fromSnow := isSnow, fromLegendary := isLegendary,
           riders := addSpec.riders, keepUntilEndOfTurn := addSpec.dontLoseUntilEot,
           keepUntilEndOfCombat := addSpec.dontLoseUntilEndOfCombat }

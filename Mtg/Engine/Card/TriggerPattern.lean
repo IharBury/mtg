@@ -168,6 +168,8 @@ inductive AttackTargetFilter where
   | any
   | player (who : PlayerFilter)
   | playerOrPlaneswalker (who : PlayerFilter)
+  /-- Attacking any battle (CR 310.8 / 508.1b, e.g. Thrashing Frontliner, War-Trained Slasher). -/
+  | battle
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player action watched by `TriggerPattern.playerAction`. -/
@@ -233,6 +235,8 @@ inductive TargetingSourceKind where
   | spell
   | ability
   | activatedAbility
+  /-- CR 702.165a backup ETB triggered ability (e.g. Mirror-Shield Hoplite). -/
+  | backupAbility
 deriving DecidableEq, Inhabited, BEq
 
 /-- Target subject watched by `TriggerPattern.becomesTarget`. -/
@@ -312,13 +316,16 @@ inductive TriggerPattern where
   | damagePrevented (recipient : RecipientFilter := .any)
   /-- A matching permanent is championed with `byObj` (CR 702.72c, e.g. Mistbind Clique). -/
   | championed (subject : ObjectPred) (byObj : ObjectPred := .sameAs .this)
-  /-- One or more matching creatures are declared as attackers (CR 508.3). -/
+  /-- One or more matching creatures are declared as attackers (CR 508.3). When `otherAttackerPred?`
+  is `some p`, requires at least one other creature matching `p` to be declared as an attacker
+  alongside `attacker` (e.g. Valor's Reach Tag Team: "this token and at least one other creature token"). -/
   | attacks (attacker : ObjectPred) (target : AttackTargetFilter := .any)
       (alone : Bool := false) (minAttackers : Nat := 1)
       (minTotalPower? : Option Int := none)
       (mustIncludeSelf : Bool := false)
       (exactAttackers? : Option Nat := none)
       (firstTimeEachTurn : Bool := false)
+      (otherAttackerPred? : Option ObjectPred := none)
   /-- A matching creature and at least one other creature with power greater than that creature's
   power attack (CR 702.149a Training). -/
   | attacksWithGreaterPower (subject : ObjectPred)
@@ -698,8 +705,8 @@ def label : TriggerPattern → String
   | .counterRemoved _ _ _ => "counter-removed trigger"
   | .damagePrevented _ => "damage-prevented trigger"
   | .championed _ _ => "champion trigger"
-  | .attacks _ _ true _ _ _ _ _ => "attacks-alone trigger"
-  | .attacks _ _ _ _ (some _) _ _ _ => "total-power-attack trigger"
+  | .attacks _ _ true _ _ _ _ _ _ => "attacks-alone trigger"
+  | .attacks _ _ _ _ (some _) _ _ _ _ => "total-power-attack trigger"
   | .attacks .. => "attack trigger"
   | .attacksWithGreaterPower _ => "training-attack trigger"
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"

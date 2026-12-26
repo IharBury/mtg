@@ -503,6 +503,8 @@ structure ManaUnit where
   restriction : Option ManaSpendRestriction := none
   fromTreasure : Bool := false
   fromArtifact : Bool := false
+  /-- True when this mana was produced by a creature source (e.g. Inga and Esika). -/
+  fromCreature : Bool := false
   /-- True when this mana was produced by a snow source (CR 107.4h `{S}`). -/
   fromSnow : Bool := false
   /-- True when this mana was produced by a legendary source (MB2 playtest `{L}`). -/
@@ -654,8 +656,9 @@ def add (p : ManaPool) (t : ManaType) (n : Nat := 1)
     (restriction : Option ManaSpendRestriction := none)
     (source : Option ObjectId := none) (fromTreasure : Bool := false)
     (riders : Array SpellRiderSpec := #[]) (fromArtifact : Bool := false)
-    (fromSnow : Bool := false) (fromLegendary : Bool := false) : ManaPool :=
-  p.addUnits (Array.replicate n { mana := t, source, restriction, fromTreasure, fromArtifact, fromSnow, fromLegendary, riders })
+    (fromSnow : Bool := false) (fromLegendary : Bool := false)
+    (fromCreature : Bool := false) : ManaPool :=
+  p.addUnits (Array.replicate n { mana := t, source, restriction, fromTreasure, fromArtifact, fromCreature, fromSnow, fromLegendary, riders })
 
 /-- Try to spend one mana of the given type, returning the updated pool and the
 `ManaUnit` spent. Narrow positive restrictions are spent before broad negative

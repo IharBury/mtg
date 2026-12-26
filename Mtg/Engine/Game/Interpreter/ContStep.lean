@@ -251,8 +251,9 @@ namespace Game
     if remainingPids.isEmpty then
       let (g2, st') := deliverStepOutcomeOverride g stack
         { objects := nextObjs, players := nextPlayers,
+          movedCount := nextObjs.size,
           matchingManaValueCount := countMatchingManaValues g nextObjs,
-          succeeded := !nextObjs.isEmpty }
+          succeeded := !nextObjs.isEmpty || count? == some .anyNumber }
       g := g2; stack := st'
     else
       let env := interpEnv g ctx
@@ -664,6 +665,11 @@ namespace Game
   | .onePerPlayerKeepDestroyRest chooser remainingPlayers allPoolIds kept filter? cause =>
     let kept' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) kept
     let (g1, cs) := stepOnePerPlayerKeepDestroyRest g (interpEnv g ctx) ctx chooser remainingPlayers allPoolIds kept' filter? cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .onePerPlayerChooseAndMove chooser remainingPlayers allPoolIds picked dest verb mods cause =>
+    let picked' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) picked
+    let (g1, cs) := stepOnePerPlayerChooseAndMove g (interpEnv g ctx) ctx chooser remainingPlayers allPoolIds picked' dest verb mods cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .auraSwapPick srcId cause =>

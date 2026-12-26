@@ -47,11 +47,11 @@ def afflictCount (ks : Array KeywordAbility) : Nat :=
 def afflictTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .whenever, .becomesBlocked (.sameAs .this) 1, .perOccurrence, none, [.battlefield],
-    .unlimited, [], [], .life (.lose .defendingPlayer (.const (Int.ofNat n))) =>
+    .unlimited, [], [], .life (.lose .defendingPlayer (.const (Int.ofNat n))), false =>
     some n
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -226,7 +226,7 @@ theorem afflictTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     afflictTriggerVal? tr = some n ↔ tr = afflictTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold afflictTriggerVal? at h
     dsimp only at h
     split at h
