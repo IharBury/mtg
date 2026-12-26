@@ -31,7 +31,8 @@ The suite is organized into six sections:
 
 2. **Event Reducer & `setStackEntryTargets` Mode-Preservation Invariants
    (`Game/Layers/ApplyChange.lean`, `Game/TriggerMatch/Batch.lean`,
-   `Game/Casting.lean`, `Game/SpellTargets.lean`, CR 115.8)**:
+   `Game/TriggerMatch/Tasks.lean`, `Game/Casting.lean`, `Game/SpellTargets.lean`,
+   CR 115.8)**:
    - Unconditional `StackModesPreserved` invariant (preserving every stack slot's
      `objectId`, `chosenMode`, and `extraModes`, plus every object's `id`,
      `printed`, `owner`, `controller`, `zone`, `abilityEffect`,
@@ -109,13 +110,6 @@ namespace Mtg.Engine
 /-! ## Section 1: Per-Mode Targeting Requirements for Modal Spells & Abilities -/
 
 section ModalAstAndSpecs
-
-/-- CR 115.8: Each mode in a `ModalSpec` carries its own independent `TargetSpec`. -/
-theorem ModalSpec.modes_targets_independent (ms : ModalSpec) (i j : Nat)
-    (hi : i < ms.modes.size) (hj : j < ms.modes.size)
-    (hne : (ms.modes[i]'hi).targets ≠ (ms.modes[j]'hj).targets) :
-    (ms.modes[i]'hi).targets ≠ (ms.modes[j]'hj).targets :=
-  hne
 
 /-- CR 115.8: A `CardDef` whose `spellEffect` is `.chooseModes ms` (with
 `chooseAtResolution = false`) is modal. -/
@@ -311,17 +305,62 @@ theorem targetSpecOf_modal_spell_single (g : Game) (o : GameObject) (e : StackEn
     simp only [hne, Bool.false_eq_true, ↓reduceIte]
     exact resolveObjTargetSpec_of_static g o m.targets hstat hnoX2
 
-/-- CR 115.8: For a modal spell with two modes `m0` and `m1` carrying distinct
-`TargetSpec`s, choosing mode `0` vs. choosing mode `1` yields distinct
-`targetSpecOf` results. -/
+/-- CR 115.8: For a modal spell with two modes `m0` (at index `i`) and `m1` (at
+index `j`) carrying distinct static `TargetSpec`s, choosing `e0.chosenMode = some i`
+in `g0` versus `e1.chosenMode = some j` in `g1` yields `g0.targetSpecOf o = m0.targets`,
+`g1.targetSpecOf o = m1.targets`, and `g0.targetSpecOf o ≠ g1.targetSpecOf o`. -/
 theorem targetSpecOf_modal_spell_diff_modes (g0 g1 : Game) (o : GameObject)
-    (m0 m1 : Effect)
-    (ht0 : g0.targetSpecOf o = m0.targets)
-    (ht1 : g1.targetSpecOf o = m1.targets)
+    (e0 e1 : StackEntry) (i j : Nat) (m0 m1 : Effect)
+    (hab : o.abilityEffect = none)
+    (htrig : o.triggeredAbility = none)
+    (hsplice : o.splicedEffects = #[])
+    (hprop0 : g0.proposedSpell.all (fun pr => pr.spellId != o.id) = true)
+    (hprop1 : g1.proposedSpell.all (fun pr => pr.spellId != o.id) = true)
+    (hse0 : g0.stack.find? (fun s => s.objectId == o.id) = some e0)
+    (hse1 : g1.stack.find? (fun s => s.objectId == o.id) = some e1)
+    (hcm0 : e0.chosenMode = some i)
+    (hcm1 : e1.chosenMode = some j)
+    (hextra0 : e0.extraModes = #[])
+    (hextra1 : e1.extraModes = #[])
+    (hmodal0 : (g0.baseCard o).isModal = true)
+    (hmodal1 : (g1.baseCard o).isModal = true)
+    (hmode0 : (g0.baseCard o).modes[i]? = some m0)
+    (hmode1 : (g1.baseCard o).modes[j]? = some m1)
+    (htcs0 : g0.evalLayer3 o = #[])
+    (htcs1 : g1.evalLayer3 o = #[])
+    (hkick0 : g0.wasKicked o.id = false)
+    (hkick1 : g1.wasKicked o.id = false)
+    (hgift0 : ((g0.giftPromisedTo? o.id).isSome ||
+      g0.proposedSpell.any (fun p => p.spellId == o.id && p.giftTo.isSome)) = false)
+    (hgift1 : ((g1.giftPromisedTo? o.id).isSome ||
+      g1.proposedSpell.any (fun p => p.spellId == o.id && p.giftTo.isSome)) = false)
+    (hbarg0 : (g0.wasBargained o.id ||
+      g0.proposedSpell.any (fun p => p.spellId == o.id && p.bargained)) = false)
+    (hbarg1 : (g1.wasBargained o.id ||
+      g1.proposedSpell.any (fun p => p.spellId == o.id && p.bargained)) = false)
+    (hnoX0 : (if o.zone == .stack then o.chosenX.orElse (fun _ => g0.chosenXOf? o.id) else none) = none)
+    (hnoX1 : (if o.zone == .stack then o.chosenX.orElse (fun _ => g1.chosenXOf? o.id) else none) = none)
+    (hnoX2_0 : (o.chosenX.orElse (fun _ => g0.chosenXOf? o.id)).orElse
+      (fun _ => o.sourceId.bind (fun sid =>
+        (g0.monstrosityXOf? sid).orElse (fun _ => g0.chosenXOf? sid))) = none)
+    (hnoX2_1 : (o.chosenX.orElse (fun _ => g1.chosenXOf? o.id)).orElse
+      (fun _ => o.sourceId.bind (fun sid =>
+        (g1.monstrosityXOf? sid).orElse (fun _ => g1.chosenXOf? sid))) = none)
+    (hexp0 : ∀ p sid src, g0.expandEachOpponentEffect p m0 sid (sourceId := src) = m0)
+    (hexp1 : ∀ p sid src, g1.expandEachOpponentEffect p m1 sid (sourceId := src) = m1)
+    (hstat0 : StaticTargetSpec m0.targets)
+    (hstat1 : StaticTargetSpec m1.targets)
     (hne : m0.targets ≠ m1.targets) :
+    g0.targetSpecOf o = m0.targets ∧
+    g1.targetSpecOf o = m1.targets ∧
     g0.targetSpecOf o ≠ g1.targetSpecOf o := by
-  rw [ht0, ht1]
-  exact hne
+  have ht0 : g0.targetSpecOf o = m0.targets :=
+    targetSpecOf_modal_spell_single g0 o e0 i m0 hab htrig hsplice hprop0 hse0 hcm0 hextra0
+      hmodal0 hmode0 htcs0 hkick0 hgift0 hbarg0 hnoX0 hnoX2_0 hexp0 hstat0
+  have ht1 : g1.targetSpecOf o = m1.targets :=
+    targetSpecOf_modal_spell_single g1 o e1 j m1 hab htrig hsplice hprop1 hse1 hcm1 hextra1
+      hmodal1 hmode1 htcs1 hkick1 hgift1 hbarg1 hnoX1 hnoX2_1 hexp1 hstat1
+  exact ⟨ht0, ht1, by rw [ht0, ht1]; exact hne⟩
 
 /-- CR 115.8: For a modal activated or triggered ability on the stack whose chosen
 mode(s) have been committed to `obj.abilityEffect = some chosen`, `targetSpecOf`
@@ -4014,6 +4053,7 @@ theorem concrete_modal_spell_different_mode_targetSpecs_witness :
     let g2 := mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj] #[e2]
     g0.targetSpecOf mrSpellObj = TargetSpec.creature ∧
     g1.targetSpecOf mrSpellObj = TargetSpec.player ∧
+    g0.targetSpecOf mrSpellObj ≠ g1.targetSpecOf mrSpellObj ∧
     g2.targetSpecOf mrSpellObj = TargetSpec.none ∧
     g2.execStack { controller := ⟨0⟩, sourceId := some ⟨10⟩ } (.chooseNewTargets .this true none) = g2 := by
   have hism : mrThreeModeSpellCard.isModal = true :=
@@ -4028,29 +4068,42 @@ theorem concrete_modal_spell_different_mode_targetSpecs_witness :
   have hnoX : ∀ (stk : Array StackEntry),
       (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj] stk).chosenXOf? ⟨10⟩ = none := fun stk =>
     chosenXOf?_none_of_no_cast_events _ ⟨10⟩ (by rw [hfindSpell stk]; rfl) rfl
-  refine ⟨hism, by rw [hmodes]; rfl, ?_, ?_, ?_, ?_⟩
-  · have hbc := baseCard_clean_stack (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj]
-        #[{ objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.permanent ⟨1⟩], chosenMode := some 0 }]) mrSpellObj rfl rfl rfl
-    exact targetSpecOf_modal_spell_single _ mrSpellObj _ 0 mrModeDestroyCreature
-      rfl rfl rfl rfl rfl rfl rfl (by rw [hbc]; exact hism)
-      (by rw [hbc]; dsimp only [mrSpellObj]; rw [hmodes]; rfl)
-      (evalLayer3_clean _ _ rfl) rfl rfl (by simp [wasBargained, GameEvent.wasBargained, mkMrGame])
-      (mrSpellObj_noX_if _ (hnoX _))
-      (mrSpellObj_noX2 _ (hnoX _))
-      (fun p sid src => expandEachOpponentEffect_of_static_mr _ p mrModeDestroyCreature sid src
-        (by simp [mrModeDestroyCreature, TargetSpec.creature, TargetSpec.ofDomain, TargetSpec.single]))
-      (staticTargetSpec_ofDomain .creature)
-  · have hbc := baseCard_clean_stack (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj]
-        #[{ objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.player ⟨0⟩], chosenMode := some 1 }]) mrSpellObj rfl rfl rfl
-    exact targetSpecOf_modal_spell_single _ mrSpellObj _ 1 mrModeGainLifePlayer
-      rfl rfl rfl rfl rfl rfl rfl (by rw [hbc]; exact hism)
-      (by rw [hbc]; dsimp only [mrSpellObj]; rw [hmodes]; rfl)
-      (evalLayer3_clean _ _ rfl) rfl rfl (by simp [wasBargained, GameEvent.wasBargained, mkMrGame])
-      (mrSpellObj_noX_if _ (hnoX _))
-      (mrSpellObj_noX2 _ (hnoX _))
-      (fun p sid src => expandEachOpponentEffect_of_static_mr _ p mrModeGainLifePlayer sid src
-        (by simp [mrModeGainLifePlayer, TargetSpec.player, TargetSpec.ofDomain, TargetSpec.single]))
-      (staticTargetSpec_ofDomain .anyPlayer)
+  have hbc0 := baseCard_clean_stack (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj]
+      #[{ objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.permanent ⟨1⟩], chosenMode := some 0 }]) mrSpellObj rfl rfl rfl
+  have hbc1 := baseCard_clean_stack (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj]
+      #[{ objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.player ⟨0⟩], chosenMode := some 1 }]) mrSpellObj rfl rfl rfl
+  have hdiff01 := targetSpecOf_modal_spell_diff_modes
+    (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj]
+      #[{ objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.permanent ⟨1⟩], chosenMode := some 0 }])
+    (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj]
+      #[{ objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.player ⟨0⟩], chosenMode := some 1 }])
+    mrSpellObj
+    { objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.permanent ⟨1⟩], chosenMode := some 0 }
+    { objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[.player ⟨0⟩], chosenMode := some 1 }
+    0 1 mrModeDestroyCreature mrModeGainLifePlayer
+    rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    (by rw [hbc0]; exact hism) (by rw [hbc1]; exact hism)
+    (by rw [hbc0]; dsimp only [mrSpellObj]; rw [hmodes]; rfl)
+    (by rw [hbc1]; dsimp only [mrSpellObj]; rw [hmodes]; rfl)
+    (evalLayer3_clean _ _ rfl) (evalLayer3_clean _ _ rfl)
+    rfl rfl rfl rfl
+    (by simp [wasBargained, GameEvent.wasBargained, mkMrGame])
+    (by simp [wasBargained, GameEvent.wasBargained, mkMrGame])
+    (mrSpellObj_noX_if _ (hnoX _)) (mrSpellObj_noX_if _ (hnoX _))
+    (mrSpellObj_noX2 _ (hnoX _)) (mrSpellObj_noX2 _ (hnoX _))
+    (fun p sid src => expandEachOpponentEffect_of_static_mr _ p mrModeDestroyCreature sid src
+      (by simp [mrModeDestroyCreature, TargetSpec.creature, TargetSpec.ofDomain, TargetSpec.single]))
+    (fun p sid src => expandEachOpponentEffect_of_static_mr _ p mrModeGainLifePlayer sid src
+      (by simp [mrModeGainLifePlayer, TargetSpec.player, TargetSpec.ofDomain, TargetSpec.single]))
+    (staticTargetSpec_ofDomain .creature) (staticTargetSpec_ofDomain .anyPlayer)
+    (by
+      intro heq
+      have h0 : (mrModeDestroyCreature.targets.slots[0]?.map (·.domain)) =
+          (mrModeGainLifePlayer.targets.slots[0]?.map (·.domain)) := by
+        rw [heq]
+      simp [mrModeDestroyCreature, mrModeGainLifePlayer, TargetSpec.creature, TargetSpec.player,
+        TargetSpec.ofDomain, TargetSpec.single, TargetDomain.creature, TargetDomain.anyPlayer] at h0)
+  refine ⟨hism, by rw [hmodes]; rfl, hdiff01.1, hdiff01.2.1, hdiff01.2.2, ?_, ?_⟩
   · have hbc := baseCard_clean_stack (mkMrGame #[mrCreatureA, mrCreatureB, mrSpellObj]
         #[{ objectId := ⟨10⟩, controller := ⟨0⟩, targets := #[], chosenMode := some 2 }]) mrSpellObj rfl rfl rfl
     exact targetSpecOf_modal_spell_single _ mrSpellObj _ 2 mrModeDrawCard
