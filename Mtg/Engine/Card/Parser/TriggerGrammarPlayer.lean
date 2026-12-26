@@ -1053,6 +1053,20 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
         let zs : Array ZoneKind := if whileExiled then #[.exile] else #[.battlefield]
         return some (.counterRemoved none kind? pred, grp, .unlimited, zs)
 
+  -- Spell-caused life gain (`Firesong and Sunspeaker`: `"a white instant or sorcery spell causes you to gain life"`)
+  if let some (srcSpellRaw, toWhoRaw) := sl.splitFirstLow? " causes " false then
+    if let some whoRaw := dropSuffixCI? toWhoRaw " to gain life" then
+      if (lower srcSpellRaw).endsWith " spell" || (lower srcSpellRaw).endsWith " spells" then
+        let who? : Option PlayerFilter :=
+          if lower (cleanClause whoRaw) == "you" then some .you
+          else parsePlayerFilter? whoRaw
+        if let (some who, some np) := (who?, parseNounPhrase srcSpellRaw) then
+          let spPred := match np.filter.pred with
+            | .isKind .spell => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+            | other => other
+          return some (.gainLife who (some spPred), .perOccurrence, .unlimited, #[.battlefield])
+
   -- Passive tap-for-mana (`Extraplanar Lens`: `"a land with the same name as the exiled card is tapped for mana"`)
   for tapSfx in #[" is tapped for mana", " are tapped for mana"] do
     if let some permStr := sl.dropSuffixLow? tapSfx then

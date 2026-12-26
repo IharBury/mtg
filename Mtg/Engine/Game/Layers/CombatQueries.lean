@@ -1650,11 +1650,22 @@ def playerHasHexproof (g : Game) (p : PlayerId) (src? : Option GameObject := non
 def assignedDividedDamage (e : StackEntry) : Nat :=
   e.dividedDamage.foldl (· + ·) 0
 
+/-- True when `ts` is a divided-counters spec with `"up to"` (e.g. Lathiel, the Bounteous Dawn),
+so 0 targets and partial counter distributions are legal even when the total budget is positive.
+Contrast mandatory divided damage/counters (e.g. Polukranos with `X > 0`), which still require
+at least 1 target and full assignment (CR 601.2d / 603.3d). -/
+def targetSpecIsUpToDivision (ts : TargetSpec) : Bool :=
+  match ts.divisionInfo? with
+  | some (.counters _ true, _, _) => true
+  | _ => false
+
 /-- Whether this stacked triggered ability still needs targets or a damage
 division announced (CR 603.3d / 601.2d). -/
 def triggerStillNeedsTargets (e : StackEntry) (ab : TriggeredAbility) : Bool :=
   match ab.dividedDamage? with
-  | some (amount, _) => assignedDividedDamage e < amount
+  | some (amount, _) =>
+    if targetSpecIsUpToDivision ab.targetSpec then !e.targetsAnnounced
+    else assignedDividedDamage e < amount
   | none =>
     if ab.targetSpec.allowsZero || ab.targetSpec.totalPositions > 1 then
       !e.targetsAnnounced
@@ -1671,7 +1682,9 @@ def triggerNeedingTargets (g : Game) : Option StackEntry :=
       | some _, some eff =>
         -- A modal trigger whose modes were chosen (CR 603.3c).
         match eff.dividedDamage? with
-        | some (amount, _) => assignedDividedDamage e < amount
+        | some (amount, _) =>
+          if targetSpecIsUpToDivision eff.targets then !e.targetsAnnounced
+          else assignedDividedDamage e < amount
         | none =>
           let spec := eff.targets
           if spec.maxTargetCount == 0 then false

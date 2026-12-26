@@ -356,8 +356,11 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | activateAbility who p _ _ _ _ tgt? _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc who) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldRecipientFilter_rel h.expr) _ tgt?)
-  | drawCard who _ _ | gainLife who | playerAction who _ _ | bend who _ | getPlayerCounters who _ | rollDie who _ | rollPlanarDie who _ =>
+  | drawCard who _ _ | playerAction who _ _ | bend who _ | getPlayerCounters who _ | rollDie who _ | rollPlanarDie who _ =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc who
+  | gainLife who sp? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc who)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ sp?)
   | loseLife who _ fromCtrl? _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc who)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ fromCtrl?)
@@ -367,9 +370,12 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | becomesUntapped subj _ | phasesOut subj | phasesIn subj | becomesDesignation subj _ _ | becomesPlotted subj
   | blocks subj | becomesBlocked subj _ | connives subj | evolves subj | trains subj | mutates subj
   | attacksWithGreaterPower subj | exerts subj
-  | spellCountered subj | stackObjectResolves subj | abilityTriggers subj _
+  | stackObjectResolves subj | abilityTriggers subj _
   | lastCounterRemoved _ subj =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
+  | spellCountered subj byCtrl? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byCtrl?)
   | transformsInto subj _ intoPred? =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ intoPred?)
@@ -469,7 +475,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
     (h : f.Preserves R) (acc : α) (r : StaticPlayerRule) :
     R acc (f.foldStaticPlayerRule acc r) := by
   cases r with
-  | maxHandSize w _ | additionalLands w _ | cantGainLife w | cantLoseLife w | cantDrawCards w | cantLoseGame w
+  | maxHandSize w _ | maxHandSizeDelta w _ | additionalLands w _ | cantGainLife w | cantLoseLife w | cantDrawCards w | cantLoseGame w
   | dontLoseForZeroLife w | cantWinGame w | cantAttack w | lifeTotalCantChange w
   | gainDesignation w _ | controlPlayer w _ _ | cantActivateAbilities w
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w
@@ -882,7 +888,7 @@ theorem foldCounterModifyMode_rel {α : Type} {f : AstFold α} {R : α → α �
     (h : f.Preserves R) (acc : α) (m : CounterModifyMode) :
     R acc (f.foldCounterModifyMode acc m) := by
   cases m with
-  | put _ c _ | distribute _ c => exact ExprFold.foldValueExpr_rel h.expr acc c
+  | put _ c _ | distribute _ c _ => exact ExprFold.foldValueExpr_rel h.expr acc c
   | remove _ c => exact foldExprCountRange_rel h acc c
   | moveAll src _ | moveOne src _ | moveAnyOne src | moveAnyNumber src _ _
   | moveOneOfEachMissingKind src | copyFromLki src | copyMissingKeywords src =>

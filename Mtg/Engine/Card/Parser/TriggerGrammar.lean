@@ -666,6 +666,21 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           return some (.lastCounterRemoved k (.sameAs .this), .perOccurrence, .unlimited, #[.battlefield])
 
   -- Countered spell (CR 603.10e / 113.6)
+  if let some restCounter := sl.dropPrefixLow? "a spell or ability " then
+    if let some (ctrlPart, spellStr) := splitFirstCI? restCounter " counters " then
+      let ctrlLow := lower (cleanClause ctrlPart)
+      let byCtrl? : Option PlayerFilter :=
+        if ctrlLow == "you control" then some .you
+        else if ctrlLow == "an opponent controls" || ctrlLow == "opponents control" then some .opponent
+        else if ctrlLow == "a player controls" || ctrlLow == "players control" then some .any
+        else none
+      if let some byCtrl := byCtrl? then
+        let spLow := lower (cleanClause spellStr)
+        let spPred? : Option ObjectPred :=
+          if spLow == "a spell" || spLow == "spell" then some .anyObject
+          else (parseTriggerSubjectPred? spellStr cardName).map Prod.fst
+        if let some spPred := spPred? then
+          return some (.spellCountered spPred (some byCtrl), .perOccurrence, .unlimited, #[.battlefield])
   if let some spellStr := sl.dropSuffixLow? " is countered" then
     if let some (pred, _) := parseTriggerSubjectPred? spellStr cardName then
       let isSelf : Bool :=
@@ -674,7 +689,7 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           | .all ps => ps.contains (.sameAs .this)
           | _ => false
       let zones : Array ZoneKind := if isSelf then #[.stack] else #[.battlefield]
-      return some (.spellCountered pred, .perOccurrence, .unlimited, zones)
+      return some (.spellCountered pred none, .perOccurrence, .unlimited, zones)
   return none
 
 private partial def parseAtomicTriggerEvent? (clause : String) (cardName : String) :

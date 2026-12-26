@@ -2784,19 +2784,30 @@ def execDiscoverPlayersLoopStep (g : Game) (remainingPids : Array PlayerId)
 (or let controller pick an opponent from `pileChooserOptions` first in multiplayer). -/
 def promptSplitPiles (g : Game) (owner splitter pileChooser : PlayerId)
     (looked : Array ObjectId) (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
-    (pileChooserOptions : Array PlayerId := #[]) :
+    (pileChooserOptions : Array PlayerId := #[])
+    (faceDownAndFaceUp : Bool := false) :
     Game × Array InterpCont :=
+  let prompt :=
+    if faceDownAndFaceUp then
+      "separate the cards into a face-up pile and a face-down pile (choose cards for the face-up pile, or decline for an empty face-up pile)"
+    else
+      "separate the revealed cards into two piles (choose cards for pile 1, or decline for an empty pile 1)"
+  let logMsg :=
+    if faceDownAndFaceUp then
+      s!"{g.playerName splitter} separates the {looked.size} cards into a face-up pile and a face-down pile"
+    else
+      s!"{g.playerName splitter} separates the {looked.size} revealed cards into two piles"
   (g.beginResolutionChoice splitter
     (.chooseObjects {
       candidates := looked
-      prompt := "separate the revealed cards into two piles (choose cards for pile 1, or decline for an empty pile 1)"
+      prompt
       policy := .range 0 looked.size true
       defaultPick := .first ((looked.size + 1) / 2)
       action := .resumeInterp
       subjectPlayer? := some owner
     })
-    s!"{g.playerName splitter} separates the {looked.size} revealed cards into two piles",
-   #[.onObjectsChoice (.splitPilesChoose splitter pileChooser looked chosenDest otherDest cause pileChooserOptions)])
+    logMsg,
+   #[.onObjectsChoice (.splitPilesChoose splitter pileChooser looked chosenDest otherDest cause pileChooserOptions faceDownAndFaceUp)])
 
 /-- Execute one step of `InspectAction.sequentialPicks` (e.g. Expressive Iteration):
 pick 1 card from `remaining` for `picks[0]` (moving it to `dest` with `mods`) and
@@ -2871,7 +2882,7 @@ any leftover cards via `rest`. -/
     (p : PlayerId) (looked : Array ObjectId)
     (splitterExpr pileChooserExpr : PlayerExpr) (chosenDest otherDest : DestZoneSpec)
     (faceDownAndFaceUp : Bool) (cause : EventCause) : Game × Option StepOutcome × Array InterpCont :=
-  if faceDownAndFaceUp then
+  if faceDownAndFaceUp && splitterExpr == .you then
     (g.beginResolutionChoice p
       (.chooseObjects {
         candidates := looked
@@ -2894,7 +2905,7 @@ any leftover cards via `rest`. -/
           execMoveLoopStep g env ctx looked chosenDest .put {} cause
         (g1, none, cs)
     else if h1 : splitters.size = 1 then
-      let (g1, conts) := promptSplitPiles g p (splitters[0]'(by omega)) pileChooser looked chosenDest otherDest cause pileChooserOpts
+      let (g1, conts) := promptSplitPiles g p (splitters[0]'(by omega)) pileChooser looked chosenDest otherDest cause pileChooserOpts faceDownAndFaceUp
       (g1, none, conts)
     else
       (g.beginResolutionChoice ctx.controller
@@ -3079,33 +3090,107 @@ any leftover cards via `rest`. -/
             (g, acc.push (p, hits, rest))) (g, #[])
         finishRevealUntilAction g env ctx perPlayer spec.action spec.rest chooser? effCause
 
+/-- Mill `count` cards for each player in `remainingPlayers`, pausing cleanly if a mill
+replacement prompts, then apply `spec.action` to all cards milled since `startEventIdx`
+that remain in public zones (graveyards or replacement exile, CR 701.17c / Gyruda MUL 14792). -/
+def execMillInspectStep (g : Game) (_env : EvalEnv) (ctx : InterpCtx)
+    (remainingPlayers : Array PlayerId) (count : Nat) (startEventIdx : Nat)
+    (spec : InspectLibrarySpec) (cause : EventCause) :
+    Game × Option StepOutcome × Array InterpCont := Id.run do
+  let mut g := g
+  for i in [0:remainingPlayers.size] do
+    if let some pid := remainingPlayers[i]? then
+      if g.stillInGame pid then
+        let prevPending := g.pending
+        let prevRandom := g.afterRandom
+        g := g.mill pid count (cause := some cause)
+        if g.sbaPaused || (g.pending != prevPending && g.pending != .none) ||
+            (g.afterRandom != prevRandom && g.afterRandom != .none) then
+          let rem := remainingPlayers.extract (i + 1) remainingPlayers.size
+          return (g, none, #[.ext (.afterMillInspect rem count startEventIdx spec cause)])
+  let envPost := interpEnv g ctx
+  let milledPublic : Array ObjectId :=
+    (g.events.extract startEventIdx g.events.size).foldl (fun acc ev =>
+      match ev.change with
+      | .rules (.zone (.moved _ after (.library _) toZone .mill _ _ _)) =>
+        if isPublicZone toZone then
+          match after.id.bind g.findObject? with
+          | some o =>
+            if o.zone == toZone && !acc.contains o.id then acc.push o.id else acc
+          | none => acc
+        else acc
+      | _ => acc) #[]
+  match spec.action with
+  | .takeMatching filter cnt dest mods revealTaken _ secondTake? splitDest? groupConstraint? attachEqPred? altDestIf? splitDestOptional =>
+    let (dest, mods) :=
+      match altDestIf? with
+      | some (cond, altDest, altMods) =>
+        if EvalExpr.evalCondition g envPost cond then (altDest, altMods) else (dest, mods)
+      | none => (dest, mods)
+    let eligible := milledPublic.filter fun id =>
+      (g.findObject? id).any fun o => EvalExpr.evalObjectPred g envPost (.live o) filter
+    let (lo, hi) := evalInterpCountRange g envPost cnt
+    let (distinctNames, distinctPowers, maxTotalMv?) : Bool × Bool × Option Nat :=
+      match groupConstraint? with
+      | some .distinctNames => (true, false, none)
+      | some .distinctPowers => (false, true, none)
+      | some (.totalManaValueAtMost capExpr) => (false, false, some (EvalExpr.evalValue g envPost capExpr).toNat)
+      | _ => (false, false, none)
+    let attachExpr? := attachEqPred?.map (.inZones .battlefield ·)
+    let chooser? := (EvalExpr.evalPlayer g envPost spec.chooser).find? g.stillInGame
+    if eligible.isEmpty || hi == 0 then
+      return (g, some { objects := milledPublic, movedCount := milledPublic.size, succeeded := !milledPublic.isEmpty }, #[])
+    else
+      match chooser? with
+      | some chooser =>
+        return promptInspectTakeMatching g chooser #[] eligible lo hi dest mods .leaveInPlace
+          cause revealTaken secondTake? splitDest? distinctNames maxTotalMv? attachExpr? distinctPowers splitDestOptional
+      | none =>
+        return (g, some { objects := milledPublic, movedCount := milledPublic.size, succeeded := !milledPublic.isEmpty }, #[])
+  | _ =>
+    return (g, some { objects := milledPublic, movedCount := milledPublic.size, succeeded := !milledPublic.isEmpty }, #[])
+
 @[noinline] private def execInspectMillAndOutside (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (spec : InspectLibrarySpec) (cause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
   match spec.source with
   | .millCards whoExpr countExpr =>
-    let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    let rawPids := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    let pids :=
+      if rawPids.size ≤ 1 then rawPids
+      else
+        let apnap := g.apnapOrder.filter fun p => g.stillInGame p && rawPids.contains p
+        if apnap.isEmpty then rawPids else apnap
     let n := (EvalExpr.evalValue g env countExpr).toNat
-    if !g.stillInGame p then (g, none, #[])
+    if pids.isEmpty then (g, none, #[])
     else
-      let g :=
-        match spec.action with
-        | .takeMatching filter cnt (.hand _) _ _ _ _ _ _ _ _ =>
-          let types : Array CardType :=
-            match filter with
-            | .hasType ty => #[ty]
-            | .any ps =>
-              let ts := ps.filterMap fun | .hasType ty => some ty | _ => none
-              if ts.size == ps.size then ts else #[]
-            | _ => #[]
-          match cnt with
-          | .anyNumber =>
-            g.millThenPutFromGy p n (fun o => EvalExpr.evalObjectPred g env (.live o) filter) (types := types)
-          | _ =>
-            let (lo, hi) := evalInterpCountRange g env cnt
-            g.millThenChooseForHand p n (fun o => EvalExpr.evalObjectPred g env (.live o) filter) hi (lo > 0) (types := types)
-        | _ => g.mill p n (cause := some cause)
-      (g, none, #[])
+      let isSingleHandTake :=
+        pids.size == 1 &&
+          match spec.action with
+          | .takeMatching _ _ (.hand _) .. => true
+          | _ => false
+      if isSingleHandTake then
+        let p := pids[0]?.getD ctx.controller
+        let g :=
+          match spec.action with
+          | .takeMatching filter cnt (.hand _) _ _ _ _ _ _ _ _ =>
+            let types : Array CardType :=
+              match filter with
+              | .hasType ty => #[ty]
+              | .any ps =>
+                let ts := ps.filterMap fun | .hasType ty => some ty | _ => none
+                if ts.size == ps.size then ts else #[]
+              | _ => #[]
+            match cnt with
+            | .anyNumber =>
+              g.millThenPutFromGy p n (fun o => EvalExpr.evalObjectPred g env (.live o) filter) (types := types)
+            | _ =>
+              let (lo, hi) := evalInterpCountRange g env cnt
+              g.millThenChooseForHand p n (fun o => EvalExpr.evalObjectPred g env (.live o) filter) hi (lo > 0) (types := types)
+          | _ => g.mill p n (cause := some cause)
+        (g, none, #[])
+      else
+        execMillInspectStep g env ctx pids n g.events.size spec cause
   | .allButBottom whoExpr keepCount =>
     let faceDown : Bool :=
       match spec.action with

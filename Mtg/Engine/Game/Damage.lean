@@ -1380,10 +1380,11 @@ def recordDamagePrevented (g : Game) (srcEvent : EventObject)
     g.record (GameEvent.damagePrevented g.turnNumber srcEvent recipient amount prevCause)
 
 /-- Controller who gains life from lifelink on damage dealt by `(srcId?, srcEvent?)`
-(CR 702.15b / 113.7a: live battlefield object wins; otherwise LKI snapshot). -/
+(CR 702.15b / 113.7a: live battlefield permanent or stack spell wins; otherwise LKI snapshot). -/
 def lifelinkControllerOf (g : Game) (srcId? : Option ObjectId)
     (srcEvent? : Option EventObject) : Option PlayerId :=
-  match srcId?.orElse (fun _ => srcEvent?.bind (·.id)) |>.bind g.findObject? |>.filter (·.isOnBattlefield) with
+  match srcId?.orElse (fun _ => srcEvent?.bind (·.id)) |>.bind g.findObject?
+      |>.filter (fun o => o.isOnBattlefield || o.zone == .stack) with
   | some liveSrc =>
     if g.hasLifelink liveSrc then g.controllerOf liveSrc else none
   | none =>

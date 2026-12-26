@@ -1675,6 +1675,38 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
   -- `O(1)` exact-string condition table (covers general idioms).
   if let some c := generalExactCondMap.get? low then
     return some c
+  -- Aegar, the Freezing Flame: `"a Giant, Wizard, or spell you controlled dealt damage to it this turn"`
+  if let some srcRaw := sl.dropSuffixLow? " dealt damage to it this turn" then
+    let srcClean := cleanClause srcRaw
+    let srcClean := ((dropPrefixCI? srcClean "an ").orElse fun _ => dropPrefixCI? srcClean "a ") |>.getD srcClean
+    let (srcCore, ctrlPred?) : String × Option ObjectPred :=
+      match (dropSuffixCI? srcClean " you controlled").orElse (fun _ => dropSuffixCI? srcClean " you control") with
+      | some pre => (pre, some (.controlledBy .you))
+      | none =>
+        match (dropSuffixCI? srcClean " an opponent controlled").orElse (fun _ => dropSuffixCI? srcClean " an opponent controls") with
+        | some pre => (pre, some (.controlledBy .opponent))
+        | none => (srcClean, none)
+    let normParts := ((srcCore.replace ", or " ",").replace " or " ",").splitOn ","
+      |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+    if normParts.length >= 2 then
+      let branchPreds := normParts.filterMap fun p =>
+        let pl := lower p
+        if pl == "spell" || pl == "a spell" then some (.isKind .spell)
+        else if let some sub := CardSubtype.ofOracle? p then some (.hasSubtype (.literal sub))
+        else if let some ty := CardType.ofOracle? pl then some (.hasType ty)
+        else (parseNounPhrase p).map (·.filter.pred)
+      if branchPreds.length == normParts.length then
+        let dis := ObjectPred.orAny branchPreds.toArray
+        let finalP := match ctrlPred? with
+          | some cp => ObjectPred.andAll #[dis, cp]
+          | none => dis
+        return some (Condition.triggerSubjectMatches (.history (.wasDealtDamageByMatchingThisTurn finalP)))
+    let srcAsPresent :=
+      if (lower srcRaw).endsWith " you controlled" then
+        (srcRaw.dropEnd " you controlled".length).copy ++ " you control"
+      else srcRaw
+    if let some np := parseNounPhrase srcAsPresent then
+      return some (Condition.triggerSubjectMatches (.history (.wasDealtDamageByMatchingThisTurn np.filter.pred)))
   if let some restNot := (sl.dropPrefixLow? "it's not ").orElse
       (fun _ => (sl.dropPrefixLow? "it isn't ").orElse
       (fun _ => sl.dropPrefixLow? "it is not ")) then

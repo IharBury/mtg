@@ -1069,7 +1069,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if batch then s!"one or more {playerClause ctx pf} are dealt {dmgW}"
       else s!"{playerClause ctx pf} is dealt {dmgW}"
     | _ => s!"a creature is dealt {dmgW}"
-  | .gainLife who => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
+  | .gainLife who none => s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
+  | .gainLife who (some sp) =>
+    let spS := (ToOracle.toOracle { ctx with plural := false, capitalize := false } (ObjectFilter.mk .stack sp)).replace " on the stack" ""
+    let spPhrase := if spS.endsWith " spell" then spS else s!"{spS} spell"
+    let whoObj := if who == .you then "you" else playerClause ctx who
+    s!"{indefinite spPhrase} {spPhrase} causes {whoObj} to gain life"
   | .loseLife who exactAmt? (some fromCtrl) duringTheirTurn firstTime =>
     let amtS := match exactAmt? with | some n => s!"exactly {n} life" | none => "life"
     let ctrlS := if fromCtrl == .you then "you control" else s!"{playerClause ctx fromCtrl} controls"
@@ -1374,10 +1379,17 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         s!"one or more {subjPhrase ctx p (plural := true)} become the target of {what}{ctrlS}{firstS}"
       else
         s!"{subjPhrase ctx p} becomes the target of {what}{ctrlS}{firstS}"
-  | .spellCountered sp =>
+  | .spellCountered sp none =>
     if sp == .anyObject then "a spell is countered"
     else if sp == .sameAs .this then "this spell is countered"
     else s!"{subjPhrase ctx sp (zone := .stack)} is countered"
+  | .spellCountered sp (some byCtrl) =>
+    let ctrlS := if byCtrl == .you then "you control" else s!"{playerClause ctx byCtrl} controls"
+    let spS :=
+      if sp == .anyObject then "a spell"
+      else if sp == .sameAs .this then "this spell"
+      else subjPhrase ctx sp (zone := .stack)
+    s!"a spell or ability {ctrlS} counters {spS}"
   | _ => ""
 
 @[noinline] private def renderStepAndPlayerClause (ctx : PrintCtx) : TriggerPattern → String
@@ -1569,9 +1581,11 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.controlLost ..) | pat@(.putCounters ..) | pat@(.lastCounterRemoved ..)
   | pat@(.counterRemoved ..) | pat@(.championed ..) | pat@(.exiledWhileActivating ..) =>
     renderZoneAndCardClause ctx grouping limit pat
-  | .gainLife who =>
+  | .gainLife who none =>
     let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time each turn" else base
+  | pat@(.gainLife _ (some _)) =>
+    renderCombatDamageLifeClause ctx grouping pat
   | .loseLife who none none false false =>
     let base :=
       if grouping == .oncePerBatch && who == .opponent then "one or more opponents lose life"
@@ -1597,7 +1611,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>
     s!"{inner.renderClause ctx grouping limit} using teamwork"
-  | .whenCond (.gainLife who) .isYourTurn =>
+  | .whenCond (.gainLife who none) .isYourTurn =>
     let base := s!"{playerClause ctx who} {pluralVerb who "gains" "gain"} life"
     if limit == .nthEachTurn 1 then s!"{base} for the first time during each of your turns"
     else s!"{base} during your turn"

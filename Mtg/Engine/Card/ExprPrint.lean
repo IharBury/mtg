@@ -2157,6 +2157,14 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "it was activated this turn"
   | .all #[.exists .triggerSubject, .forAll .triggerSubject (.not (.history .activatedThisTurn))] =>
     "it wasn't activated this turn"
+  | .all #[.exists .triggerSubject, .forAll .triggerSubject (.history (.wasDealtDamageByMatchingThisTurn sp))] =>
+    match sp with
+    | .all #[.any #[.hasSubtype (.literal s1), .hasSubtype (.literal s2), .isKind .spell], .controlledBy { relation := .you, pred := .any }] =>
+      s!"{indefinite s1.englishName} {s1.englishName}, {s2.englishName}, or spell you controlled dealt damage to it this turn"
+    | _ =>
+      let pS0 := printObjectPredParts { ctx with plural := false, capitalize := false } sp .battlefield
+      let pS := if pS0.endsWith " you control" then s!"{(pS0.dropEnd 12).copy} you controlled" else pS0
+      s!"{indefinite pS} {pS} dealt damage to it this turn"
   | .all #[.exists .this, .forAll .this .wasCast] =>
     "you cast it"
   | .all #[.exists .this, .forAll .this (.history (.enteredFrom z yourZ))] =>

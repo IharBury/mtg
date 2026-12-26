@@ -424,7 +424,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .excessDamageDealt (tr.expr.mapObjectPred src) (tr.expr.mapRecipientFilter rec) nco
   | .exiledWhileActivating subj fromZ ck =>
     .exiledWhileActivating (tr.expr.mapObjectPred subj) (tr.mapZoneEndpointSpec fromZ) ck
-  | .gainLife who => .gainLife (tr.expr.mapPlayerFilter who)
+  | .gainLife who sp? => .gainLife (tr.expr.mapPlayerFilter who) (sp?.map tr.expr.mapObjectPred)
   | .loseLife who exact? fromCtrl? dtt ftet =>
     .loseLife (tr.expr.mapPlayerFilter who) exact? (fromCtrl?.map tr.expr.mapPlayerFilter) dtt ftet
   | .castSpell caster sp fz ms prep nth tgt? msc? duringTurnOf? hasX nfz ost reqTgt nobc otf =>
@@ -440,7 +440,8 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
       (tgt?.map tr.expr.mapRecipientFilter) ost
   | .becomesTarget subj byCtrl sk ft =>
     .becomesTarget (tr.mapTargetSubjectFilter subj) (tr.expr.mapPlayerFilter byCtrl) sk ft
-  | .spellCountered sp => .spellCountered (tr.expr.mapObjectPred sp)
+  | .spellCountered sp byCtrl? =>
+    .spellCountered (tr.expr.mapObjectPred sp) (byCtrl?.map tr.expr.mapPlayerFilter)
   | .playerAction who act dyt ftet => .playerAction (tr.expr.mapPlayerFilter who) act dyt ftet
   | .counterRemoved rem? ck? subj =>
     .counterRemoved (rem?.map tr.expr.mapPlayerFilter) ck? (tr.expr.mapObjectPred subj)
@@ -526,6 +527,7 @@ def mapStaticSubject (tr : AstTransform) : StaticSubject → StaticSubject
 def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerRule
   | .maxHandSize w lim => .maxHandSize (tr.expr.mapPlayerFilter w) lim
   | .maxHandSizeExpr w lim => .maxHandSizeExpr (tr.expr.mapPlayerFilter w) (tr.expr.mapValueExpr lim)
+  | .maxHandSizeDelta w d => .maxHandSizeDelta (tr.expr.mapPlayerFilter w) d
   | .additionalLands w n => .additionalLands (tr.expr.mapPlayerFilter w) n
   | .cantGainLife w => .cantGainLife (tr.expr.mapPlayerFilter w)
   | .cantLoseLife w => .cantLoseLife (tr.expr.mapPlayerFilter w)
@@ -925,7 +927,7 @@ def mapLifeOp (tr : AstTransform) : LifeOp → LifeOp
 
 def mapCounterModifyMode (tr : AstTransform) : CounterModifyMode → CounterModifyMode
   | .put k c upTo => .put k (tr.expr.mapValueExpr c) upTo
-  | .distribute k c => .distribute k (tr.expr.mapValueExpr c)
+  | .distribute k c upTo => .distribute k (tr.expr.mapValueExpr c) upTo
   | .remove k? c allC leaveC => .remove k? (tr.mapExprCountRange c) allC leaveC
   | .moveAll src k? => .moveAll (tr.expr.mapObjectExpr src) k?
   | .moveOne src k => .moveOne (tr.expr.mapObjectExpr src) k

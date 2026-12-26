@@ -788,6 +788,14 @@ namespace PrintOracle
         "Double all damage that sources you control of the chosen type would deal."
       else if sc.zones == .allZones && sc.pred == .controlledBy .you then
         "If a source you control would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
+      else if sc.zones == .allZones &&
+          (sc.pred == .all #[.controlledBy .you, .statParity .manaValue .odd] ||
+           sc.pred == .all #[.statParity .manaValue .odd, .controlledBy .you]) then
+        "If a source you control with an odd mana value would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
+      else if sc.zones == .allZones &&
+          (sc.pred == .all #[.controlledBy .you, .statParity .manaValue .even] ||
+           sc.pred == .all #[.statParity .manaValue .even, .controlledBy .you]) then
+        "If a source you control with an even mana value would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
       else if sc.zones == .allZones && sc.pred == .anyObject then
         "If a source would deal damage to a permanent or player, it deals double that damage instead."
       else s!"Double all damage {toOracleStr sc { ctx with plural := false, capitalize := false }} would deal."
@@ -1470,7 +1478,8 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
             | some n => k.countersPhrase n
             | none => s!"{printVal ctx v} {k.oracleName} counters"
           s!"put {upToS}{cntS} on {subj}"
-      | .distribute k v =>
+      | .distribute k v upTo =>
+        let upToS := if upTo then "up to " else ""
         let cntS :=
           match printCountInt v with
           | some n => k.countersPhrase n
@@ -1479,7 +1488,7 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
           match ch? with
           | some ch => if ch.count == ExprCountRange.anyNumber then "any number of " else ""
           | none => ""
-        s!"distribute {cntS} among {anyPref}{printObjRef ctx targets objs anaphor0}"
+        s!"distribute {upToS}{cntS} among {anyPref}{printObjRef ctx targets objs anaphor0}"
       | .remove k? c allC leaveCount =>
         let kindS := match k? with | some k => s!"{k.oracleName} " | none => ""
         if leaveCount > 0 then
@@ -4280,6 +4289,20 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           if onNoRaw.startsWith "that player " then (onNoRaw.drop "that player ".length).copy
           else onNoRaw
         some (applyCap ctx s!"{who} may sacrifice {indefinite pS} {pS}. {whoCap} who doesn't {onNoTail}")
+      else none
+    | .eachPlayer pf false,
+      .bind vD (.moveZone (.inZones zs .anyObject) .graveyard .discard { choice? := some { chooser := .player (.stepPlayers v1), count := .exact (.const 1), .. }, .. })
+        (.ifCond (.cmp .lt (.aggregate .count .one (.filter (.stepObjects vD') matchPred)) (.const 1)) (.life (.lose (.stepPlayers v2) amt)) .noop) =>
+      if v == v1 && v == v2 && vD == vD' && zs == .handOf (.stepPlayers v) &&
+          (pf == .opponent || pf == .any) then
+        let who := if pf == .opponent then "each opponent" else "each player"
+        let predS :=
+          if matchPred == .not (.hasType .land) then "a nonland card"
+          else
+            let raw := toOracleStr matchPred { ctx with plural := false, capitalize := false }
+            let noun := if raw.endsWith " card" then raw else s!"{raw} card"
+            s!"{indefinite noun} {noun}"
+        some (applyCap ctx s!"{who} discards a card, then {who} who didn't discard {predS} this way loses {printVal ctx amt} life")
       else none
     | .eachPlayer pf false,
       .bind vD (.moveZone (.inZones zs .anyObject) .graveyard .discard { choice? := some { chooser := .player (.stepPlayers v1), count := .exact (.const 1), .. }, .. })

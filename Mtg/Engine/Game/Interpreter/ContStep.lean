@@ -199,7 +199,7 @@ namespace Game
     let (g2, st') := deliverStepOutcomeOverride g stack
       { objects := liveIds, movedCount := liveIds.size, succeeded := !liveIds.isEmpty }
     g := g2; stack := st'
-  | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause pileChooserOptions =>
+  | .splitPilesChoose splitter pileChooser looked chosenDest otherDest cause pileChooserOptions faceDownAndFaceUp =>
     let pile1 := ids.filter fun id => (g.findObject? id).isSome
     let pile2 := looked.filter fun id => !pile1.contains id && (g.findObject? id).isSome
     let fmtPile (xs : Array ObjectId) : String :=
@@ -207,7 +207,16 @@ namespace Game
       else String.intercalate ", " (xs.filterMap fun id => (g.findObject? id).map g.name).toList
     let p1Desc := fmtPile pile1
     let p2Desc := fmtPile pile2
-    g := g.logMsg s!"{g.playerName splitter} separates the cards into Pile 1 [{p1Desc}] and Pile 2 [{p2Desc}]"
+    if faceDownAndFaceUp then
+      if !pile1.isEmpty then
+        g := g.record (GameEvent.revealed g.turnNumber splitter pile1 (cause := some cause))
+        g := pile1.foldl (fun acc id =>
+          match acc.findObject? id with
+          | some o => acc.logMsg s!"{acc.playerName splitter} puts {acc.name o} into the face-up pile"
+          | none => acc) g
+      g := g.logMsg s!"{g.playerName splitter} separates the cards into a face-up pile [{p1Desc}] and a face-down pile ({pile2.size} card(s))"
+    else
+      g := g.logMsg s!"{g.playerName splitter} separates the cards into Pile 1 [{p1Desc}] and Pile 2 [{p2Desc}]"
     let liveChooserOpts := pileChooserOptions.filter g.stillInGame
     if liveChooserOpts.size > 1 && g.stillInGame ctx.controller then
       stack := stack.push (.ext (.chooseSplitPileChooser pile1 pile2 chosenDest otherDest cause none))
@@ -218,9 +227,14 @@ namespace Game
       let effChooser := liveChooserOpts[0]?.getD pileChooser
       if g.stillInGame effChooser then
         let defaultAns : BoolDefault := if pile1.size ≥ pile2.size then .accept else .decline
+        let promptStr :=
+          if faceDownAndFaceUp then
+            s!"choose the face-up pile [{p1Desc}] (accept) or the face-down pile ({pile2.size} card(s)) (decline)"
+          else
+            s!"choose Pile 1 [{p1Desc}] (accept) or Pile 2 [{p2Desc}] (decline)"
         stack := stack.push (.afterSplitPilePick pile1 pile2 chosenDest otherDest cause none (some effChooser))
         g := g.beginResolutionChoice effChooser
-          (.chooseBool s!"choose Pile 1 [{p1Desc}] (accept) or Pile 2 [{p2Desc}] (decline)"
+          (.chooseBool promptStr
             (defaultAns := defaultAns)
             (guard := { subjectPlayer? := some effChooser }))
           s!"{g.playerName effChooser} chooses one of the piles"
@@ -971,7 +985,7 @@ namespace Game
     (stack : Array InterpCont) (mode : MultiPlayerCollectMode)
     (currentPlayer? : Option PlayerId) (rest : Array PlayerId)
     (chosen : Array (PlayerId × Array ObjectId)) (deliveredObjects? : Option (Array ObjectId))
-    (lo hi : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction))
+    (lo hi : Nat) (afterBatch? : Option (Nat × ObjectPred × Instruction × Option VarId))
     (objs? : Option ObjectExpr) (filter? : Option ObjectPred)
     (extremeMetric? : Option (Bool × ObjectMetric)) : Game × Array InterpCont := Id.run do
   let mut g := g
@@ -1044,8 +1058,8 @@ namespace Game
     if !pairs.isEmpty then
       g := g.withBatch (some cause) fun g =>
         g.discardMultiHandIdsLoop pairs (logEach := true) (cause := some cause)
-    if let some (minMatch, matchPred, follow) := afterBatch? then
-      stack := stack.push (.afterMultiPlayerBatch (.afterCollectDiscard oppIds startIdx minMatch matchPred follow))
+    if let some (minMatch, matchPred, follow, loopVar?) := afterBatch? then
+      stack := stack.push (.afterMultiPlayerBatch (.afterCollectDiscard oppIds startIdx minMatch matchPred follow loopVar?))
   return (g, stack)
 
 @[noinline] private def stepInterpContCollectMayWheel (g : Game) (ctx : InterpCtx)
@@ -1210,7 +1224,7 @@ namespace Game
     g := g.change (.bindStepOutcome exiledVar {
       objects := stillExiled, movedCount := stillExiled.size
       movedCardsCount? := some stillCards, succeeded := !stillExiled.isEmpty })
-  | .afterCollectDiscard opps startIdx minMatch matchPred follow =>
+  | .afterCollectDiscard opps startIdx minMatch matchPred follow loopVar? =>
     let env := interpEnv g ctx
     let matchedBy (opp : PlayerId) : Nat :=
       (g.events.extract startIdx g.events.size).foldl (fun acc e =>
@@ -1221,12 +1235,25 @@ namespace Game
             acc + 1
           else acc
         | _ => acc) 0
-    let shortCount := (opps.filter (fun opp => g.stillInGame opp && matchedBy opp < minMatch)).size
+    let shortOpps := opps.filter (fun opp => g.stillInGame opp && matchedBy opp < minMatch)
+    let shortCount := shortOpps.size
     if shortCount > 0 then
-      match follow with
-      | .player (.drawCards who (.const k)) =>
+      match follow, loopVar? with
+      | .player (.drawCards who (.const k)), _ =>
         queue := #[.player (.drawCards who (.const (k * Int.ofNat shortCount)))]; pc := 0
-      | _ =>
+      | .life (.lose (.stepPlayers v) amtExpr), some vLoop =>
+        if v == vLoop then
+          let n := (EvalExpr.evalValue g env amtExpr).toNat
+          if n > 0 then
+            let cause := interpCause g ctx
+            g := g.withBatch (some cause) fun g =>
+              shortOpps.foldl (fun g opp =>
+                if g.stillInGame opp then g.loseLife opp n (cause := some cause) else g) g
+        else
+          stack := stack.push (.forEachPlayerRest vLoop shortOpps follow)
+      | _, some vLoop =>
+        stack := stack.push (.forEachPlayerRest vLoop shortOpps follow)
+      | _, none =>
         if shortCount > 1 then
           stack := stack.push (.repeatRest (shortCount - 1) follow)
         queue := #[follow]; pc := 0
@@ -3721,6 +3748,14 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
     let (g1, ov) := finishDrawReveal g pids startIdx effCause
     let (g2, st') := deliverStepOutcomeOverride g1 stack ov
     (g2, { ctx, queue, pc, stack := st' })
+  | .afterMillInspect remainingPlayers count startEventIdx spec cause =>
+    let env := interpEnv g ctx
+    let (g1, ov?, cs) := execMillInspectStep g env ctx remainingPlayers count startEventIdx spec cause
+    let (g2, st') :=
+      match ov? with
+      | some ov => deliverStepOutcomeOverride g1 stack ov
+      | none => (g1, stack)
+    (g2, { ctx, queue, pc, stack := st' ++ cs })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

@@ -454,6 +454,9 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
       return some #[.ruleModifying none (.player (.damageDealtAsInfect who))]
   if let some (subjStr, rest) := sl.splitFirstLow? " can't be the target of " false then
     let rSl := LowerSlice.of rest
+    let subj? : Option StaticSubject :=
+      if isSelfObjectPhrase subjStr then some .self
+      else (parseNounPhrase subjStr).map fun np => .matching np.filter
     let (abOnly, fromPart?) :=
       if let some r := rSl.dropPrefixLow? "abilities from " then (true, some r)
       else if let some r := rSl.dropPrefixLow? "spells or abilities from " then (false, some r)
@@ -470,11 +473,24 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
         if let some ct := CardType.ofOracle? srcClean then some (.hasType ct)
         else if let some c := parseColorWord? srcClean then some (.hasColor (.literal c))
         else (parseNounPhrase srcClean).map (·.filter.pred)
-      let subj? : Option StaticSubject :=
-        if isSelfObjectPhrase subjStr then some .self
-        else (parseNounPhrase subjStr).map fun np => .matching np.filter
       if let (some subj, some sp) := (subj?, srcPred?) then
         return some #[.ruleModifying none (.game (.cantBeTargetedBy subj sp ctrl abOnly))]
+    -- Bare `"abilities your opponents control"` / `"spells or abilities your opponents control"` (`Shanna, Sisay's Legacy`)
+    let (bareAbOnly, bareTail?) : Bool × Option String :=
+      if rSl.low == "abilities" then (true, some "")
+      else if let some r := rSl.dropPrefixLow? "abilities " then (true, some r)
+      else if rSl.low == "spells or abilities" then (false, some "")
+      else if let some r := rSl.dropPrefixLow? "spells or abilities " then (false, some r)
+      else (false, none)
+    if let (some subj, some bareTail) := (subj?, bareTail?) then
+      let cLow := lower (cleanClause bareTail)
+      let ctrl? : Option PlayerFilter :=
+        if cLow.isEmpty then some .any
+        else if cLow == "your opponents control" || cLow == "opponents control" then some .opponent
+        else if cLow == "you control" then some .you
+        else none
+      if let some ctrl := ctrl? then
+        return some #[.ruleModifying none (.game (.cantBeTargetedBy subj .anyObject ctrl bareAbOnly))]
   return none
 
 @[noinline] private def parseBoardPlayerCombatRuleStatic? (sl : LowerSlice) :

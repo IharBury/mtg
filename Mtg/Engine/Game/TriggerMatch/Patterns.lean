@@ -816,15 +816,26 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
         else none
       else none
     else none
-  | .spellCountered spellPred,
-      .rules (.zone (.moved before _ .stack toZ .counter _ _ _)) =>
+  | .spellCountered spellPred byCtrl?,
+      .rules (.zone (.moved before _ .stack toZ .counter actor? _ _)) =>
     if toZ != .stack then
-      let beforeObj := findTriggerEventObj pre before
-      if pre.evalTriggerPred src srcCtrl beforeObj spellPred (matchCtx? := matchCtx?) then
-        some {
-          eventIdx := eIdx, cause := some beforeObj,
-          causeController := before.controller.orElse (fun _ => pre.controllerOf beforeObj),
-          groupSourceId? := some beforeObj.id }
+      let byOk : Bool :=
+        match byCtrl? with
+        | none => true
+        | some byPf =>
+          match e.cause?.map EventCause.unreplaced with
+          | some (.oneShotEffect _ _ ctrl?) =>
+            (ctrl?.orElse (fun _ => actor?)).any
+              (post.matchTriggerPlayerFilter src srcCtrl byPf · (matchCtx? := matchCtx?))
+          | _ => false
+      if byOk then
+        let beforeObj := findTriggerEventObj pre before
+        if pre.evalTriggerPred src srcCtrl beforeObj spellPred (matchCtx? := matchCtx?) then
+          some {
+            eventIdx := eIdx, cause := some beforeObj,
+            causeController := before.controller.orElse (fun _ => pre.controllerOf beforeObj),
+            groupSourceId? := some beforeObj.id }
+        else none
       else none
     else none
   | .playLand who landPred fromZone? notFromZone?,
@@ -1774,7 +1785,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
           { eventIdx := eIdx, cause := causeObj, causeController := pl?,
             lastKnownPower := some (Int.ofNat pkt.amount), groupSourceId? := some ds.id,
             matchedDamagePackets := #[pkt] }
-  | .gainLife who =>
+  | .gainLife who causedBySpell? =>
     let mut hits : Array TriggerMatchPayload := #[]
     let batchStart := post.events.size - batch.size
     let (turnLo, _) := post.turnEventRange post.turnNumber
@@ -1783,6 +1794,29 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
       match e.change with
       | .rules (.life (.gained p amount)) =>
         if amount > 0 && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) then
+          let causeOk : Bool :=
+            match causedBySpell? with
+            | none => true
+            | some spPred =>
+              let spellId? : Option ObjectId :=
+                match e.cause?.map EventCause.unreplaced with
+                | some (.oneShotEffect _ (some sid) _) =>
+                  if post.resolvingAbility.isSome then none else some sid
+                | some (.costPayment _ _ (some sid)) => some sid
+                | _ => none
+              match spellId? with
+              | none => false
+              | some sid =>
+                let obj? : Option GameObject :=
+                  (post.findObject? sid).orElse (fun _ =>
+                    (pre.findObject? sid).orElse (fun _ =>
+                      (post.lastKnownBefore? sid).map lkiEventObjectAsGameObject))
+                match obj? with
+                | none => false
+                | some spObj =>
+                  spObj.abilityEffect.isNone && spObj.triggeredAbility.isNone &&
+                    post.evalTriggerPred src srcCtrl spObj spPred (matchCtx? := matchCtx?)
+          if !causeOk then continue
           let nthOk : Bool :=
             match limit with
             | .nthEachTurn n =>

@@ -1129,7 +1129,8 @@ def effectHasEnoughTargets (g : Game) (p : PlayerId) (e : Effect)
   else
     match spec.dividedDamage? with
     | some (0, _) => true
-    | some (_, _) => !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty
+    | some (_, _) => targetSpecIsUpToDivision spec ||
+        !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty
     | none =>
       if e.allowsZeroTargets || spec.allowsZero then true
       else if !(g.legalTargetsForSpec p spec sourceId stackSelfId).isEmpty then true

@@ -527,24 +527,71 @@ def CardDef.companionRequirement? (c : CardDef) : Option CompanionRequirement :=
     | .companion req => some req
     | _ => none
 
-/-- Check whether `c` satisfies companion requirement `req` in a starting deck (CR 702.139a).
-Checks only printed mana cost (front face for DFCs, ignoring Adventure mana cost and rules-text
-mana symbols); for split cards, combines both halves' mana symbols (CR 709.4b). -/
+/-- Effective starting-deck mana value of `c` (CR 702.139a / 709.4b / 202.3e):
+front face only for DFCs/adventures, sum of both halves for split cards, X = 0. -/
+private def companionCardManaValue (c : CardDef) : Nat :=
+  match c.splitFace with
+  | some sf => c.manaCost.manaValue + sf.manaCost.manaValue
+  | none => c.manaCost.manaValue
+
+/-- Whether permanent card `c` has an activated ability in the starting deck
+(CR 702.139a / 305.6 / 602.1; Zirda rulings 14756 & 14823): includes printed
+activated abilities, keyword-expanded activated abilities (Cycling, Equip, Crew,
+etc.), and intrinsic basic-land-type mana abilities (`Plains`, `Island`, `Swamp`,
+`Mountain`, `Forest`). Checks only the front face for DFCs/adventures. -/
+private def cardHasDeckActivatedAbility (c : CardDef) : Bool :=
+  !c.allActivatedAbilities.isEmpty ||
+    (c.isLand && c.subtypes.any fun s => s.basicLandManaColor?.isSome)
+
+/-- Check whether single card `c` satisfies per-card companion requirement `req`
+in a starting deck (CR 702.139a). Checks only front face for DFCs and adventures;
+for split cards, combines both halves' mana symbols/values (CR 709.4b). -/
 def cardSatisfiesCompanion (req : CompanionRequirement) (c : CardDef) : Bool :=
   let mc : ManaCost :=
     match c.splitFace with
     | some sf => { symbols := c.manaCost.symbols ++ sf.manaCost.symbols }
     | none => c.manaCost
-  req.cardSatisfies mc
+  match req with
+  | .noDuplicateManaSymbols => req.cardSatisfies mc
+  | .mvAtLeastOrLand minMv => c.isLand || companionCardManaValue c ≥ minMv
+  | .minExtraDeckCards _ | .pauperExpansionSymbols => true
+  | .evenManaValues => companionCardManaValue c % 2 == 0
+  | .oddManaValuesOrLand => c.isLand || companionCardManaValue c % 2 == 1
+  | .creaturesAreSubtypes subtypes =>
+    !c.isCreature || c.hasSimpleKeyword .changeling ||
+      subtypes.any fun s => c.subtypes.contains s
+  | .permanentMvAtMost maxMv => !c.isPermanentCard || companionCardManaValue c ≤ maxMv
+  | .nonlandDistinctNames => true
+  | .nonlandShareCardType => true
+  | .permanentsHaveActivatedAbility => !c.isPermanentCard || cardHasDeckActivatedAbility c
 
-/-- Validate that `comp` has a companion ability and every card in `startingDeck`
-(including commanders in Commander, excluding sideboard) satisfies it (CR 702.139a). -/
+/-- Nonland card types eligible for Umori's shared-card-type requirement (CR 205.2a). -/
+private def umoriNonlandCardTypes : Array CardType :=
+  #[.creature, .artifact, .enchantment, .instant, .sorcery, .planeswalker, .battle, .kindred]
+
+/-- Validate that `comp` has a companion ability and `startingDeck`
+(including commanders in Commander, excluding sideboard) satisfies both per-card
+and deck-wide companion constraints (CR 702.139a). -/
 def validateCompanion (comp : CardDef) (startingDeck : Array CardDef) : Except String Unit := do
   let some req := comp.companionRequirement?
     | throw s!"{comp.name} does not have a companion ability (CR 702.139a)"
   for c in startingDeck do
     if !cardSatisfiesCompanion req c then
       throw s!"{c.name} violates {comp.name}'s companion requirement: {req.oracleText} (CR 702.139a)"
+  match req with
+  | .nonlandDistinctNames =>
+    let mut seen : Array String := #[]
+    for c in startingDeck do
+      if !c.isLand then
+        if seen.contains c.name then
+          throw s!"Duplicate nonland card {c.name} violates {comp.name}'s companion requirement: {req.oracleText} (CR 702.139a)"
+        seen := seen.push c.name
+  | .nonlandShareCardType =>
+    let nonlands := startingDeck.filter (!·.isLand)
+    if !nonlands.isEmpty &&
+        !umoriNonlandCardTypes.any (fun ct => nonlands.all fun c => c.hasType ct) then
+      throw s!"Nonland cards do not share a card type, violating {comp.name}'s companion requirement: {req.oracleText} (CR 702.139a)"
+  | _ => pure ()
   return ()
 
 end Mtg.Engine

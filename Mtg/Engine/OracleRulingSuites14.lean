@@ -31,7 +31,7 @@ Runtime gameplay checks for SOS rulings live in `Mtg.Engine.SosOracleTests2`,
 namespace Mtg.Engine.SosRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14747
+#guard uniqueOracleRulingCount == 14853
 #guard uniqueSosOracleRulingCount == 235
 #guard uniqueSosOracleRulings.all (fun r => (sosRuling r.id).id == r.id)
 #guard uniqueSosOracleRulings.all (fun r => r.sets.any (· == "sos"))
@@ -912,7 +912,7 @@ Runtime gameplay checks for SOC rulings live in `Mtg.Engine.SocOracleTests2`,
 namespace Mtg.Engine.SocRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14747
+#guard uniqueOracleRulingCount == 14853
 #guard uniqueSocOracleRulingCount == 826
 #guard uniqueSocOracleRulings.all (fun r => (socRuling r.id).id == r.id)
 #guard uniqueSocOracleRulings.all (fun r => r.sets.any (· == "soc"))
@@ -3286,7 +3286,7 @@ Runtime gameplay checks for EOE rulings live in `Mtg.Engine.EoeOracleTests2`,
 namespace Mtg.Engine.EoeRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14747
+#guard uniqueOracleRulingCount == 14853
 #guard uniqueEoeOracleRulingCount == 257
 #guard uniqueEoeOracleRulings.all (fun r => (eoeRuling r.id).id == r.id)
 #guard uniqueEoeOracleRulings.all (fun r => r.sets.any (· == "eoe"))

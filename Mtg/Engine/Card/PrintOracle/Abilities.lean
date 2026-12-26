@@ -44,7 +44,7 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
       if ab.effect.targets == .land then
         some "Whenever this token attacks, destroy target land."
       else some (h.printTriggeredAbility ab)
-    | .gainLife .you, .permanent (.modifyCounters (.put .plusOnePlusOne (.const n)) .this none) =>
+    | .gainLife .you none, .permanent (.modifyCounters (.put .plusOnePlusOne (.const n)) .this none) =>
       if n == 1 then some "Whenever you gain life, put a +1/+1 counter on this token."
       else some s!"Whenever you gain life, put {plusOnePlusOneCountersPhrase n.toNat} on this token."
     | .landYouControlEnters, .permanent (.modifyCounters (.put .plusOnePlusOne (.const n)) .this none) =>

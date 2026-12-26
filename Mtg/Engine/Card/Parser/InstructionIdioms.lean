@@ -2635,6 +2635,23 @@ private def reflPassiveSuffixes : Array String := #[
             } then
               return some { ctx := ctx1, steps := steps.push (none, .forEach (.eachPlayer pf) v subEff.body), idx := idx + 2 }
 
+  -- 2d4b-ii. `Kroxa, Titan of Death's Hunger`: `"Each opponent discards a card, then each opponent who didn't discard a <pred> card this way loses <N> life."`
+  if let some afterDisc := sl.dropPrefixLow? "each opponent discards a card, then each opponent who didn't discard " then
+    if let some (predRaw, loseRest) := splitFirstUnquotedCI? afterDisc " this way loses " then
+      if let some nStr := dropSuffixCI? loseRest " life" then
+        if let some n := parseNatWord? nStr then
+          let pred1 := ((dropPrefixCI? predRaw "an ").orElse fun _ => dropPrefixCI? predRaw "a ") |>.getD predRaw
+          let predCore := ((dropSuffixCI? pred1 " cards").orElse fun _ => dropSuffixCI? pred1 " card") |>.getD pred1
+          let filtPred : ObjectPred :=
+            if lower predCore == "nonland" then .not (.hasType .land)
+            else (parseNounPhrase ("a " ++ predCore)).map (·.filter.pred) |>.getD .anyObject
+          let (vLoop, ctx1) := ctx.allocLoopVar
+          let (vDisc, ctx2) := ctx1.allocLoopVar
+          let body := Instruction.bind vDisc (Instruction.discardFixed 1 (.stepPlayers vLoop))
+            (.ifCond (.cmp .lt (.aggregate .count .one (.filter (.stepObjects vDisc) filtPred)) (.const 1))
+              (.life (.lose (.stepPlayers vLoop) (.const (Int.ofNat n)))) .noop)
+          return some { ctx := ctx2, steps := steps.push (none, .forEach (.eachPlayer .opponent) vLoop body), idx := idx + 1 }
+
   -- 2d4b. `"Each opponent discards <N> cards. For each opponent who didn't discard <M> <pred> cards this way, <follow>."`
   if let some discRest := sl.dropPrefixLow? "each opponent discards " then
     if h1 : idx + 1 < sents.size then
@@ -8178,6 +8195,26 @@ round-trip renderings (`Elven Farsight`, `Doors of Durin`, `Ent's Fury`, `Farami
               .noop)
             .noop
         return some { ctx := ctx2, steps := steps.push (none, .bind vSac sacI retI), idx := idx + 2 }
+
+  -- 14b. `Atris, Oracle of Half-Truths`: `"target opponent looks at the top <N> cards of your library and separates them into a face-down pile and a face-up pile. Put one pile <d1> and the other <d2>."`
+  if let some topRest := sl.dropPrefixLow? "target opponent looks at the top " then
+    if let some (cntStr, _) := splitFirstCI? topRest " cards of your library and separates them into a face-down pile and a face-up pile" then
+      if let some cntVal := parseCountVal? cntStr then
+        if h1 : idx + 1 < sents.size then
+          let s1 := normSent (sents[idx + 1]'(by omega))
+          if let some pRest := dropPrefixCI? s1 "put one pile " then
+            if let some (d1Str, d2Str) := splitFirstCI? pRest " and the other " then
+              if let (some (d1, _, ctx1), some (d2, _, ctx2)) :=
+                  (parseDestZoneWithMods? ctx d1Str, parseDestZoneWithMods? ctx d2Str) then
+                let _ := ctx1
+                let (oppSlot, ctx3) := ctx2.pushTargetSlot { domain := .player .opponent, count := .exact 1 }
+                let body : Instruction :=
+                  .player (.inspectLibrary {
+                    source := .topCards .you cntVal false
+                    action := .splitIntoPiles (.target oppSlot) .you 2 d1 d2 true
+                    rest := .graveyard
+                  })
+                return some { ctx := ctx3, steps := steps.push (none, body), idx := idx + 2 }
 
   -- 14. `Sauron's Ransom`
   if sLow == "choose an opponent" then
