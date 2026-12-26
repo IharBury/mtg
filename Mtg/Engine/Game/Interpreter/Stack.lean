@@ -133,7 +133,7 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
             return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause])
   return (g, #[])
 
-private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
+def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
     (op : StackOp) : Game × Option StepOutcome :=
   match op with
   | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ toHandInstead whileExiledMayCastFree =>
