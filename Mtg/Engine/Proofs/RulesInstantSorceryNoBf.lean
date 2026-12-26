@@ -766,10 +766,30 @@ theorem predefinedTokenPrinted_not_instantOrSorcery (p : PredefinedToken) :
     cardFaceIsInstantOrSorcery (predefinedTokenPrinted p) = false := by
   cases p <;>
     exact cardFaceIsInstantOrSorcery_false_of_fields _
-      (by simp [predefinedTokenPrinted, treasureToken, goldToken, foodToken, clueToken,
-        bloodToken, powerstoneToken, vibraniumToken, heartwoodToken, shardToken,
-        CardType.isInstantOrSorcery])
+      (by simp [predefinedTokenPrinted, treasureToken, goldToken, walkerToken, creatureToken,
+        foodToken, clueToken, bloodToken, powerstoneToken, vibraniumToken, heartwoodToken,
+        shardToken, CardType.isInstantOrSorcery])
       rfl
+
+/-- CR 111.5 / 111.10 / 304.4 / 307.4: `finalizePredefinedTokenPrinted` never produces an
+instant or sorcery token, even when characteristic modifications are applied. -/
+theorem finalizePredefinedTokenPrinted_not_instantOrSorcery (p : PredefinedToken)
+    (mods : Array CopyModification) (c : CardDef)
+    (h : finalizePredefinedTokenPrinted p mods = some c) :
+    cardFaceIsInstantOrSorcery c = false := by
+  unfold finalizePredefinedTokenPrinted at h
+  cases hemp : mods.isEmpty with
+  | true =>
+    simp only [hemp, ↓reduceIte, Option.some.injEq] at h
+    rw [← h]
+    exact predefinedTokenPrinted_not_instantOrSorcery p
+  | false =>
+    simp only [hemp, Bool.false_eq_true, ↓reduceIte] at h
+    split at h <;> split at h
+    · cases h
+    · rename_i hnot; simp only [Option.some.injEq] at h; rw [← h]; exact Bool.eq_false_iff.mpr hnot
+    · cases h
+    · rename_i hnot; simp only [Option.some.injEq] at h; rw [← h]; exact Bool.eq_false_iff.mpr hnot
 
 /-- Every CR 111.11 named-card token is a permanent (never an instant or sorcery). -/
 theorem namedCardTokenPrinted_not_instantOrSorcery (c : NamedCardToken) :
@@ -852,10 +872,8 @@ theorem tokenPrinted?_not_instantOrSorcery (spec : TokenSpec) (x : Nat) (c : Car
     (h : tokenPrinted? spec x = some c) :
     cardFaceIsInstantOrSorcery c = false := by
   cases spec with
-  | predefined p =>
-    simp [tokenPrinted?] at h
-    rw [← h]
-    exact predefinedTokenPrinted_not_instantOrSorcery p
+  | predefined p mods =>
+    exact finalizePredefinedTokenPrinted_not_instantOrSorcery p mods c h
   | namedCard nc =>
     simp [tokenPrinted?] at h
     rw [← h]
@@ -1006,10 +1024,8 @@ theorem resolveReplacementTokenCard?_not_instantOrSorcery (g : Game) (env : Eval
     cardFaceIsInstantOrSorcery c = false := by
   unfold resolveReplacementTokenCard? at h
   cases tok with
-  | predefined p =>
-    simp only [Option.some.injEq] at h
-    rw [← h]
-    exact predefinedTokenPrinted_not_instantOrSorcery p
+  | predefined p mods =>
+    exact finalizePredefinedTokenPrinted_not_instantOrSorcery p mods c h
   | namedCard nc =>
     simp only [Option.some.injEq] at h
     rw [← h]
@@ -1042,10 +1058,8 @@ theorem resolveTokenPrinted?_not_instantOrSorcery (g : Game) (spec : TokenSpec) 
     cardFaceIsInstantOrSorcery c = false := by
   unfold resolveTokenPrinted? at h
   cases spec with
-  | predefined p =>
-    simp only [Option.some.injEq] at h
-    rw [← h]
-    exact predefinedTokenPrinted_not_instantOrSorcery p
+  | predefined p mods =>
+    exact finalizePredefinedTokenPrinted_not_instantOrSorcery p mods c h
   | namedCard nc =>
     simp only [Option.some.injEq] at h
     rw [← h]

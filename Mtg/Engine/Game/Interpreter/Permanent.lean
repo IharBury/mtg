@@ -38,7 +38,7 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       if g.stillInGame p then
         let resolvedTok? := g.resolveTokenPrinted? spec ctx.chosenX copyEnv (controller := p)
         let isAuraToken :=
-          (match spec with | .predefined pt => pt.isRole | _ => false) ||
+          (match spec with | .predefined pt mods => mods.isEmpty && pt.isRole | _ => false) ||
             resolvedTok?.any (·.subtypes.contains .aura)
         let auraCanAttachHost : Bool :=
           match attachHost?.bind g.findObject?, resolvedTok? with

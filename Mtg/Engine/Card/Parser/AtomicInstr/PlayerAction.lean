@@ -32,9 +32,9 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
   Std.HashMap.ofList [
     ("recruit", (Instruction.recruit .you, true)),
     ("you recruit", (Instruction.recruit .you, true)),
-    ("investigate", (.create (.tokens .you (.const 1) (.predefined .clue) { isInvestigate := true }), true)),
-    ("investigate an additional time", (.create (.tokens .you (.const 1) (.predefined .clue) { isInvestigate := true }), true)),
-    ("investigate twice", (.create (.tokens .you (.const 2) (.predefined .clue) { isInvestigate := true }), true)),
+    ("investigate", (.create (.tokens .you (.const 1) (.predefined .clue #[]) { isInvestigate := true }), true)),
+    ("investigate an additional time", (.create (.tokens .you (.const 1) (.predefined .clue #[]) { isInvestigate := true }), true)),
+    ("investigate twice", (.create (.tokens .you (.const 2) (.predefined .clue #[]) { isInvestigate := true }), true)),
     ("secretly choose an opponent", (.player .secretChooseOpponent, true)),
     ("manifest dread", (.player (.manifestDread .you (.const 1)), true)),
     ("you manifest dread", (.player (.manifestDread .you (.const 1)), true)),
@@ -364,35 +364,35 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
         return some (.player (.manifestDread .you v), true, ctx)
   if let some invWho := sl.dropSuffixLow? " investigates twice" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
-      return some (.create (.tokens who (.const 2) (.predefined .clue) { isInvestigate := true }), true, ctx1)
+      return some (.create (.tokens who (.const 2) (.predefined .clue #[]) { isInvestigate := true }), true, ctx1)
   if let some (invWho, invTail) := sl.splitFirstLow? " investigates " false then
     if let some cntStr := dropSuffixCI? invTail " times" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
         if let some v := parseValueWithCtx ctx1 cntStr then
-          return some (.create (.tokens who v (.predefined .clue) { isInvestigate := true }), true, ctx1)
+          return some (.create (.tokens who v (.predefined .clue #[]) { isInvestigate := true }), true, ctx1)
   if let some invWho := sl.dropSuffixLow? " investigates" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx invWho then
-      return some (.create (.tokens who (.const 1) (.predefined .clue) { isInvestigate := true }), true, ctx1)
+      return some (.create (.tokens who (.const 1) (.predefined .clue #[]) { isInvestigate := true }), true, ctx1)
   if let some invRest := sl.dropPrefixLow? "investigate " then
     if let some cntStr := dropSuffixCI? invRest " times" then
       if let some v := parseValueWithCtx ctx cntStr then
-        return some (.create (.tokens .you v (.predefined .clue) { isInvestigate := true }), true, ctx)
+        return some (.create (.tokens .you v (.predefined .clue #[]) { isInvestigate := true }), true, ctx)
   if let some pfStr := sl.dropPrefixLow? "investigate twice for each " then
     let lowPf := lower (cleanClause pfStr)
     if lowPf == "card discarded this way" || lowPf == "card moved this way" then
       let v := ctx.lastActionVar?.getD ⟨0⟩
-      return some (.create (.tokens .you (.binary .mul (.const 2) (.stepMetric .movedCount v)) (.predefined .clue) { isInvestigate := true }), true, ctx)
+      return some (.create (.tokens .you (.binary .mul (.const 2) (.stepMetric .movedCount v)) (.predefined .clue #[]) { isInvestigate := true }), true, ctx)
     if let some v := parseValueWithCtx ctx ("for each " ++ pfStr) then
-      return some (.create (.tokens .you (.binary .mul (.const 2) v) (.predefined .clue) { isInvestigate := true }), true, ctx)
+      return some (.create (.tokens .you (.binary .mul (.const 2) v) (.predefined .clue #[]) { isInvestigate := true }), true, ctx)
   if let some pfStr := sl.dropPrefixLow? "investigate once for each " then
     if let some pf := parsePlayerFilter? pfStr then
       let (v, ctx1) := ctx.allocLoopVar
-      return some (.forEach (.eachPlayer pf) v (.create (.tokens .you (.const 1) (.predefined .clue) { isInvestigate := true })), true, ctx1)
+      return some (.forEach (.eachPlayer pf) v (.create (.tokens .you (.const 1) (.predefined .clue #[]) { isInvestigate := true })), true, ctx1)
   if let some pfStr := sl.dropPrefixLow? "investigate for each " then
     let v? := (parseValueWithCtx ctx ("for each " ++ pfStr)).orElse fun _ =>
       (parseNounPhrase pfStr).map fun np => .aggregate .count .one np.filter.toExpr
     if let some v := v? then
-      return some (.create (.tokens .you v (.predefined .clue) { isInvestigate := true }), true, ctx)
+      return some (.create (.tokens .you v (.predefined .clue #[]) { isInvestigate := true }), true, ctx)
   if let some ceRest := (sl.dropPrefixLow? "you may collect evidence ").orElse (fun _ => sl.dropPrefixLow? "collect evidence ") then
     let isOpt := sl.startsWithLow "you may "
     let ceClean := cleanClause ceRest
@@ -464,7 +464,7 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     if let some v0 := parseValueWithCtx ctx valStr then
       let v := match whereX? with | some xv => substValueX xv v0 | none => v0
       let oneInc : Instruction :=
-        .create (.tokens .you (.const 1) (.predefined .incubator) { counters := #[(.plusOnePlusOne, v)] })
+        .create (.tokens .you (.const 1) (.predefined .incubator #[]) { counters := #[(.plusOnePlusOne, v)] })
       match times? with
       | some tv =>
         let (vLoop, ctx1) := ctx.allocLoopVar
@@ -1842,7 +1842,7 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       let valStr := (splitFirstUnquotedCI? tail ", where x is ").map Prod.snd |>.getD tail
       if let some v := parseValueWithCtx ctx1 valStr then
-        return some (.create (.tokens who (.const 1) (.predefined .incubator) { counters := #[(.plusOnePlusOne, v)] }), true,
+        return some (.create (.tokens who (.const 1) (.predefined .incubator #[]) { counters := #[(.plusOnePlusOne, v)] }), true,
           { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " scries " then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then

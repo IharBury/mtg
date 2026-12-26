@@ -1035,7 +1035,7 @@ private def artDef : CardDef := { name := "P62i3 Relic", types := #[.artifact] }
   let emAttackBear := HasTextChange.applyTextChanges #[.replaceCreatureType .goblin .bear] emAttackGob
   let emPrinted :=
     Effect.toOracle {} {
-      body := .create (.tokens .you (.const 1) (.predefined .treasure) emAttackGob)
+      body := .create (.tokens .you (.const 1) (.predefined .treasure #[]) emAttackGob)
     }
   let cantSacDef : CardDef := {
     name := "P62i3 CantSac", types := #[.enchantment]

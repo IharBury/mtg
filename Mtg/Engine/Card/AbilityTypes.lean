@@ -825,12 +825,14 @@ deriving DecidableEq, Inhabited, BEq
 
 /-! ### 3. Predefined Tokens & One-Shot Instruction Sub-Families (Every Enum < 100 Ctors) -/
 
-/-- Predefined tokens defined directly by CR 111.10a–x (6 November 2026; 11 constructors). -/
+/-- Predefined tokens defined directly by CR 111.10a–x (plus MB2 Questing Role). -/
 inductive PredefinedToken where
   /-- CR 111.10a: Colorless Treasure artifact token. -/
   | treasure
   /-- CR 111.10c: Colorless Gold artifact token ("Sacrifice this token: Add one mana of any color."). -/
   | gold
+  /-- CR 111.10d: 2/2 black Zombie creature token named Walker. -/
+  | walker
   /-- CR 111.10b: Colorless Food artifact token. -/
   | food
   /-- CR 111.10f: Colorless Clue artifact token. -/
@@ -869,7 +871,7 @@ inductive PredefinedToken where
   | youngHeroRole
   /-- MB2 Questing Cosplayer: Questing Role enchantment Aura token granting all abilities of Questing Beast. -/
   | questingRole
-  /-- CR 111.10g: Colorless Shard enchantment token ("{2}, Sacrifice this token: Scry 1, then draw a card."). -/
+  /-- CR 111.10e: Colorless Shard enchantment token ("{2}, Sacrifice this token: Scry 1, then draw a card."). -/
   | shard
 deriving DecidableEq, Inhabited, BEq
 

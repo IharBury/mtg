@@ -1439,7 +1439,13 @@ theorem foldTokenSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (ts : TokenSpec) :
     R acc (f.foldTokenSpec acc ts) := by
   match ts with
-  | .predefined _ | .namedCard _ => unfold foldTokenSpec; exact h.expr.refl acc
+  | .predefined k mods =>
+    unfold foldTokenSpec
+    exact f.expr.foldArrayAttach_rel R h.expr.refl h.expr.trans mods acc _ (fun a m hm =>
+      have : sizeOf m < sizeOf (TokenSpec.predefined k mods) := by
+        have := Array.sizeOf_lt_of_mem hm; simp only [TokenSpec.predefined.sizeOf_spec]; omega
+      foldCopyModification_rel h a m)
+  | .namedCard _ => unfold foldTokenSpec; exact h.expr.refl acc
   | .custom cs => unfold foldTokenSpec; exact foldCustomTokenSpec_rel h acc cs
   | .copyOf ref mods =>
     unfold foldTokenSpec

@@ -1615,7 +1615,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
 active continuous replacement effects, instant/sorcery battlefield-entry
 rejection (CR 304.4 / 307.4 / 400.4a / 712.11b), and non-cast Aura host
 selection (CR 303.4f–g). -/
-@[noinline] private def collectEtbOtherReplacements (g board : Game) (cur curBf : GameObject)
+@[noinline] def collectEtbOtherReplacements (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (bc : CardDef) (retains applyHope leavingPlay forceBackFace nonCastBattlefield : Bool)
     (preBattlefield : Option (Array GameObject)) (curApplied : Array ReplacementId)
     (preBfOk : GameObject → Bool) (originStackId? : Option ObjectId) (st : EtbLoopState) (specs : Array ReplacementSpec)
@@ -2198,7 +2198,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
 modifications (`entersSubtypes`, `entersKeywords`, `riotHaste`) from earlier
 passes of `applyEtbReplacements` so subsequent entry replacements see the
 permanent's updated hypothetical battlefield characteristics. -/
-private def mkEtbLookaheadBoard (g : Game) (cur : GameObject) (st : EtbLoopState)
+def mkEtbLookaheadBoard (g : Game) (cur : GameObject) (st : EtbLoopState)
     (preBattlefield : Option (Array GameObject))
     (originStackId? : Option ObjectId) : Game :=
   let board := mkEtbStackCharBoard g

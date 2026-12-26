@@ -995,7 +995,7 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     return some #[.replacement none (.redirectDraw .opponent .you true)]
   if sl.startsWithLow "if an opponent would draw a card except the first one they draw in each of their draw steps" &&
       (selfLow.contains "instead you create a treasure token" || selfLow.contains "instead create a treasure token") then
-    return some #[.replacement none (.replaceDraw .opponent true (.create (.tokens .you (.const 1) (.predefined .treasure))))]
+    return some #[.replacement none (.replaceDraw .opponent true (.create (.tokens .you (.const 1) (.predefined .treasure #[]))))]
   if sl.startsWithLow "if a player would draw a card except the first one they draw in each of their draw steps" &&
       (selfLow.contains "that player discards a card instead" || selfLow.contains "instead that player discards a card") then
     let chainsBody : Instruction :=
@@ -2289,27 +2289,48 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
     let tokCore := ((dropPrefixCI? tokStr "an ").orElse fun _ => dropPrefixCI? tokStr "a ") |>.getD tokStr
     let tokCore := (dropSuffixCI? tokCore " token").getD tokCore
     if let some pt := PredefinedToken.ofOracle? tokCore then
-      return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt) 1 (perEvent := true))]
-  let extractTokPred? : Option ObjectPred :=
-    match sl.dropPrefixLow? "if one or more " with
-    | some afterOne =>
-      match splitFirstCI? afterOne " tokens would be created" with
-      | some (predRaw, _) =>
-        let pClean := cleanClause predRaw
-        if pClean.isEmpty then none
-        else (parseNounPhrase ("a " ++ pClean)).map (·.filter.pred)
-      | none => none
+      return some #[.replacement none (.extraTokenWith .you .anyObject (.predefined pt #[]) 1 (perEvent := true))]
+  -- `some (who, none)` = no filter phrase (matches all tokens for `who`);
+  -- `some (who, some p)` = recognized filter predicate `p` for `who`;
+  -- `none` = unrecognized prefix, scope, or filter phrase (reject the ability).
+  let extractTokRepl? : Option (PlayerFilter × Option ObjectPred) :=
+    let pref? : Option (String × PlayerFilter) :=
+      ((sl.dropPrefixLow? "if one or more ").map (·, .any)).orElse fun _ =>
+      ((sl.dropPrefixLow? "if an effect would create one or more ").map (·, .any)).orElse fun _ =>
+      ((sl.dropPrefixLow? "if you would create one or more ").map (·, .you))
+    match pref? with
     | none => none
+    | some (afterOne, baseWho) =>
+      let aLow := lower afterOne
+      if aLow.startsWith "tokens would be created under your control," ||
+          aLow.startsWith "tokens under your control," then
+        some (.you, none)
+      else if aLow.startsWith "tokens would be created," || aLow.startsWith "tokens," then
+        some (baseWho, none)
+      else
+        let splitRes? : Option (String × PlayerFilter) :=
+          ((splitFirstCI? afterOne " tokens would be created under your control,").map fun (p, _) => (p, .you)).orElse fun _ =>
+          ((splitFirstCI? afterOne " tokens would be created,").map fun (p, _) => (p, baseWho)).orElse fun _ =>
+          ((splitFirstCI? afterOne " tokens under your control,").map fun (p, _) => (p, .you)).orElse fun _ =>
+          ((splitFirstCI? afterOne " tokens,").map fun (p, _) => (p, baseWho))
+        match splitRes? with
+        | some (predRaw, who) =>
+          let pClean := cleanClause predRaw
+          if pClean.isEmpty then none
+          else (parseTokenReplFromPred? pClean).map fun p => (who, some p)
+        | none => none
   if selfLow.contains "twice that many of those tokens are created instead" ||
       selfLow.contains "creates twice that many of those tokens instead" then
-    let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any
-    return some #[.replacement none (.multiplyTokens who 2 (tokenPred? := extractTokPred?))]
-  if let some (beforeTimes, _) := sl.splitFirstLow? " times that many of those tokens are created instead" false then
-    let factorWord := (beforeTimes.splitOn ",").getLastD beforeTimes |>.trimAscii.copy
+    if let some (who, tokPred?) := extractTokRepl? then
+      return some #[.replacement none (.multiplyTokens who 2 (tokenPred? := tokPred?))]
+  if let some (beforeTimes, _) := (sl.splitFirstLow? " times that many of those tokens are created instead" false).orElse
+      (fun _ => sl.splitFirstLow? " times that many of those tokens instead" false) then
+    let factorTail := (beforeTimes.splitOn ",").getLastD beforeTimes |>.trimAscii.copy
+    let factorWord := (dropPrefixCI? factorTail "it creates ").getD factorTail |>.trimAscii.copy
     if let some factor := parseNatWord? factorWord then
       if factor > 1 then
-        let who : PlayerFilter := if selfLow.contains "under your control" then .you else .any
-        return some #[.replacement none (.multiplyTokens who factor (tokenPred? := extractTokPred?))]
+        if let some (who, tokPred?) := extractTokRepl? then
+          return some #[.replacement none (.multiplyTokens who factor (tokenPred? := tokPred?))]
   if selfLow.contains "except the first one you draw in each of your draw steps" then
     return some #[StaticAbility.drawTwoExceptFirstDrawStep]
   return none
