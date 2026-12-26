@@ -601,7 +601,7 @@ namespace CardDef
 #guard TriggeredAbility.onEnterDestroyOppArtifactsEnchantmentsGainLife ==
   TriggeredAbility.mkTrigger .thisEnters Effect.triggerDestroyOppArtifactsEnchantmentsGainLife
 #guard TriggeredAbility.toNotation .onEnterDestroyOppArtifactsEnchantmentsGainLife ==
-  "When this permanent enters, destroy artifact or enchantment an opponent controls. You gain life equal to the number of cards moved this way."
+  "When this permanent enters, destroy all artifacts or enchantments an opponent controls. You gain life equal to the number of cards moved this way."
 #guard TriggeredAbility.onEnterOrAttackPlusOneEachOtherGainLife ==
   TriggeredAbility.mkTrigger .enterOrAttack Effect.triggerPlusOneEachOtherGainLife
 #guard TriggeredAbility.toNotation .onEnterOrAttackPlusOneEachOtherGainLife ==
@@ -1229,7 +1229,7 @@ namespace Mtg.Engine
 #guard TriggeredAbility.toNotation .onActivateCreatureAbilityDrawOnce ==
   "Whenever you activate an ability of a creature, draw a card. This ability triggers only once each turn."
 #guard TriggeredAbility.toNotation .onYourBeginCombatCastInstantSorceryFromHand ==
-  "At the beginning of combat on your turn, you may cast instant or sorcery card in your hand with total mana value twice the number of legendary Wizard you control or less now without paying their mana costs."
+  "At the beginning of combat on your turn, you may cast instant or sorcery card in your hand with total mana value twice the number of legendary Wizards you control or less now without paying their mana costs."
 #guard TriggeredAbility.toNotation .onEquippedCombatDamageCastInstantSorcery ==
   "Whenever equipped creature deals combat damage to a player, you may cast instant or sorcery card in your hand with total mana value that much or less now without paying their mana costs."
 #guard (TriggeredAbility.toNotation .onAttackCastFromGyArtifactInstantSorcery).startsWith

@@ -1472,7 +1472,7 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       match who with
       | .matching rel pred =>
-        let eqLow := lower eqPart
+        let eqLow := (lower eqPart).replace " on them" ""
         if eqLow.contains "that player" || eqLow.contains "they " || eqLow.contains "their " ||
             eqLow.endsWith " them" || eqLow.contains " them " then
           let (v, ctx2) := ctx1.allocVar

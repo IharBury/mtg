@@ -275,4 +275,11 @@ private def testBlueSorceryRexR : CardDef :=
     hasPermRexR gDone ⟨0⟩ "Jurassic Park" &&
     replayMatchesRex g0 gDone
 
+/-! ### Welcome to . . .: chapter III renders plural subtype head (`Destroy all Walls.`) -/
+
+#guard
+  let rendered := renderFullOracle welcomeTo
+  (rendered.splitOn "III — Destroy all Walls.").length > 1 &&
+    (rendered.splitOn "Destroy all Wall.").length == 1
+
 end Mtg.Engine.Tests

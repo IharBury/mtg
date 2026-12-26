@@ -26,7 +26,8 @@ open Mtg.Engine.OracleNorm
     some (.sameAs .triggerSubject)
   else if low == "is one of those objects" then
     some (.sameAs (.stepVar ⟨0⟩))
-  else if low == "isn't permanent you control" || low == "isn't a permanent you control" then
+  else if low == "isn't permanent you control" || low == "isn't a permanent you control" ||
+      low == "aren't permanents you control" then
     some (.not (.controlledBy .you))
   else if low == "you've put a counter on this turn" ||
       low == "you've put one or more counters on this turn" ||

@@ -3256,5 +3256,28 @@ def freeCloudAfterDeath : Game :=
     (combatDamageTargetRefs gBatAtk trObj true).contains batRef
   addBlocksOk && altBlocksOk && repBlocksOk && twBlocksOk && battleRenderOk
 
+-- The Echoverse Fulcrum displays its activated ability with "Destroy all creatures."
+-- (never singular "Destroy creature") across card summary, hand, battlefield, and stack.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let gHand := addToHand afterDraw theEchoverseFulcrum p0
+  let handCard := handCardNamed gHand p0 "The Echoverse Fulcrum"
+  let handStr := handLine gHand handCard.id
+  let gBf := (addPermanent afterDraw theEchoverseFulcrum p0 p0).addMana p0 .colorless 5
+  let fulcrum := namedPermanent gBf "The Echoverse Fulcrum"
+  let bfStr := objectLine gBf fulcrum
+  let gStack := mustApply (mustApply gBf p0 (.activate fulcrum.id 0)) p0 .pay
+  let stackStr := stackBlock gStack
+  let expected := "{5}, {T}, Exile this permanent: Destroy all creatures. Activate only as a sorcery."
+  mentions theEchoverseFulcrum.summary expected &&
+    mentions theEchoverseFulcrum.renderFullOracle expected &&
+    !mentions (theEchoverseFulcrum.summary.toLower) "destroy creature" &&
+    mentions handStr expected &&
+    !mentions handStr.toLower "destroy creature" &&
+    mentions bfStr expected &&
+    !mentions bfStr.toLower "destroy creature" &&
+    mentions stackStr "The Echoverse Fulcrum's ability Destroy all creatures" &&
+    !mentions stackStr.toLower "destroy creature"
+
 end Mtg.Demo.RenderTestsB
 end

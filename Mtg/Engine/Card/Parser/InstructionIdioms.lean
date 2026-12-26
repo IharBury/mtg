@@ -4386,7 +4386,11 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
           (.moveZone .allTargets .graveyard .destroy { cantBeRegenerated := true }) .noop
         return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
   if sLow == "if each target are the exact same colors, destroy two target nonblack creatures" then
-    let consumed := if h1 : idx + 1 < sents.size then if lower (cleanClause sents[idx + 1]) == "it can't be regenerated" then 2 else 1 else 1
+    let consumed :=
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1 == "they can't be regenerated" || s1 == "it can't be regenerated" then 2 else 1
+      else 1
     let (_, ctx1) := ctx.pushTargetSlot {
       domain := .object .battlefield (.all #[.not (.hasColor (.literal .black)), .hasType .creature])
       count := .exact 2
@@ -6560,7 +6564,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
       if s1.contains "gain control of" && s1.contains "until end of turn" &&
           s2.startsWith "untap " &&
           s3.contains "gains haste until end of turn" &&
-          (s4 == "then destroy all other creatures" || s4 == "destroy other creature" || s4 == "destroy another creature") then
+          (s4 == "then destroy all other creatures" || s4 == "destroy all other creatures" || s4 == "destroy other creature" || s4 == "destroy another creature") then
         let (v, ctx1) := ctx.allocVar
         let body : Instruction := .bind v
           (.player (.chooseObjects .you (.inZones .battlefield (.hasType .creature)) (.exact (.const 1)) false true))
@@ -6707,6 +6711,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
 
   -- 21. `Mutational Advantage`: lock permanents with counters at resolution for both hexproof/indestructible AND prevent all damage
   if sLow == "permanents you control with counters on them gain hexproof and indestructible until end of turn" ||
+      sLow == "permanents you control with a counter on them gain hexproof and indestructible until end of turn" ||
       sLow == "permanents you control with a counter on it gain hexproof and indestructible until end of turn" then
     if h1 : idx + 1 < sents.size then
       let s1 := lower (cleanClause sents[idx + 1])

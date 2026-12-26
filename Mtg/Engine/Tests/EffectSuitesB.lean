@@ -261,7 +261,7 @@ opposing creatures are not counted. None gains nothing. -/
   "you gain 3 life"
 
 #guard TriggeredAbility.resolutionPhrase Effect.triggerDestroyOppArtifactsEnchantmentsGainLife ==
-  "destroy artifact or enchantment an opponent controls. You gain life equal to the number of cards moved this way"
+  "destroy all artifacts or enchantments an opponent controls. You gain life equal to the number of cards moved this way"
 
 #guard TriggeredAbility.resolutionPhrase Effect.triggerPlusOneEachOtherGainLife ==
   "put a +1/+1 counter on each other creature you control. You gain life equal to the number of other creatures you control"
