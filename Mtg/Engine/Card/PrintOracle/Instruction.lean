@@ -489,6 +489,8 @@ namespace PrintOracle
     fin s!"if {whatS}{ctrlS} would be put into {gyS} from anywhere, exile it{ctrS} instead"
   | .exileSelfInsteadOfGraveyard =>
     fin s!"if {ctx.selfRef} would be put into a graveyard from anywhere, exile it instead"
+  | .exileSelfIfWouldLeaveBattlefield =>
+    fin "if this permanent would leave the battlefield, exile it instead of putting it anywhere else"
   | .discardSelfToBattlefieldIfOpponent =>
     fin "if a spell or ability an opponent controls causes you to discard this card, put it onto the battlefield instead of putting it into your graveyard"
   | .discardToLibraryTop w eo opt =>
@@ -1089,7 +1091,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .multiplyTappedMana .. | .replacePayLifeWithExileTop ..
   | .extraTokenWith .. | .replaceTokens .. | .replaceTokensWithSet .. | .extraDraw .. | .redirectDraw .. | .replaceMultiDraw ..
   | .extraDrawOnConnive .. | .exileOnLeaveStack | .shuffleIntoLibraryInsteadOfGraveyard ..
-  | .exileInsteadOfGraveyard .. | .exileSelfInsteadOfGraveyard | .discardSelfToBattlefieldIfOpponent | .discardToLibraryTop ..
+  | .exileInsteadOfGraveyard .. | .exileSelfInsteadOfGraveyard | .exileSelfIfWouldLeaveBattlefield | .discardSelfToBattlefieldIfOpponent | .discardToLibraryTop ..
   | .replaceDrawWithRevealUntil .. | .winOnEmptyLibraryDraw .. | .skipEmptyLibraryDraw ..
   | .exileFoundWhileSearching .. | .exileSpellOnResolve ..
   | .exileIfNotCast .. | .replaceDraw .. | .replaceTappedMana ..
@@ -2948,21 +2950,25 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"\"{sDot.replace "\"" "'"}\""
     let parts := sas.toList.map renderGrantedStatic
     s!"{if isPlural then "gain" else "gains"} {String.intercalate " and " parts}"
-  | .copyActivatedFrom src includeTriggered loyaltyOnly excludeMana =>
+  | .copyActivatedFrom src includeTriggered loyaltyOnly excludeMana spendAnyColor =>
     let kindS :=
       if loyaltyOnly then "all loyalty abilities"
       else if includeTriggered then "all activated and triggered abilities"
       else "all activated abilities"
     let exclS := if excludeMana then " except mana abilities" else ""
+    let tail :=
+      if spendAnyColor then
+        ". You may spend mana as though it were mana of any color to activate those abilities"
+      else ""
     match src.pred with
     | .sameAs (.target i) =>
-      s!"{if isPlural then "gain" else "gains"} {kindS} of {printObjRef ctx targets (.target i) anaphor0}{exclS}"
+      s!"{if isPlural then "gain" else "gains"} {kindS} of {printObjRef ctx targets (.target i) anaphor0}{exclS}{tail}"
     | .isKind .lastChosenBySource =>
-      s!"{if isPlural then "have" else "has"} {kindS} of the last chosen card{exclS}"
+      s!"{if isPlural then "have" else "has"} {kindS} of the last chosen card{exclS}{tail}"
     | .isKind .exiledWithSource =>
-      s!"{if isPlural then "have" else "has"} {kindS} of the exiled card{exclS}"
+      s!"{if isPlural then "have" else "has"} {kindS} of the exiled card{exclS}{tail}"
     | _ =>
-      s!"{if isPlural then "have" else "has"} {kindS} of {toOracleStr src { ctx with capitalize := false }}{exclS}"
+      s!"{if isPlural then "have" else "has"} {kindS} of {toOracleStr src { ctx with capitalize := false }}{exclS}{tail}"
   | .copyActivatedFromExpr src onceEachTurn =>
     let srcS := toOracleStr src { ctx with capitalize := false }
     let tail := if onceEachTurn then ". You may activate each of those abilities only once each turn" else ""

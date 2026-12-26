@@ -1079,6 +1079,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
       if let some (subjStr, _) := splitFirstCI? rest " would be put into a graveyard from anywhere" then
         if isSelfObjectPhrase subjStr then
           return some #[.replacement none .exileSelfInsteadOfGraveyard]
+  -- CR 614.1a self leave-battlefield exile replacement (e.g. granted by Realmbreaker, the Invasion Tree):
+  -- `"If <this> would leave the battlefield, exile it instead of putting it anywhere else."`
+  if sl.startsWithLow "if " &&
+      selfLow.endsWith " would leave the battlefield, exile it instead of putting it anywhere else" then
+    if let some rest := dropPrefixCI? selfLow "if " then
+      if let some (subjStr, _) := splitFirstCI? rest " would leave the battlefield" then
+        if isSelfObjectPhrase subjStr then
+          return some #[.replacement none .exileSelfIfWouldLeaveBattlefield]
   if sl.startsWithLow "while an opponent is searching their library, they exile each card they find" then
     let ctrlMayPlay := selfLow.contains "you may play those cards"
     let anyColor := selfLow.contains "mana of any color"

@@ -226,6 +226,9 @@ inductive StaticReplacementSpec where
   /-- CR 614.1a / 702.146: If this object would be put into a graveyard from anywhere,
   exile it instead (Disturb back faces, e.g. Luminous Phantom, Lanterns' Lift). -/
   | exileSelfInsteadOfGraveyard
+  /-- CR 614.1a: If this permanent would leave the battlefield, exile it instead of putting
+  it anywhere else (granted static replacement ability, e.g. Realmbreaker, the Invasion Tree). -/
+  | exileSelfIfWouldLeaveBattlefield
   /-- CR 614.1a / 701.9: If a spell or ability an opponent controls causes you to discard this
   card, put it onto the battlefield instead of putting it into your graveyard (e.g. Obstinate Baloth). -/
   | discardSelfToBattlefieldIfOpponent
@@ -548,6 +551,9 @@ structure ActivatedAbility where
   /-- True when only mana of the color chosen on this source permanent may be spent to activate
   this ability (CR 106.6, e.g. Throne of Eldraine). -/
   spendOnlyChosenColor : Bool := false
+  /-- True when mana may be spent as though it were mana of any color to activate this specific
+  ability (e.g. abilities copied by Drana and Linvala via `copyActivatedFrom (spendAnyColor := true)`). -/
+  spendManaAsAnyColor : Bool := false
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/
@@ -603,6 +609,7 @@ inductive ContinuousModification where
   | grantStatic (abilities : Array StaticAbility)
   | copyActivatedFrom (source : ObjectFilter) (includeTriggered : Bool := false)
       (loyaltyOnly : Bool := false) (excludeMana : Bool := false)
+      (spendAnyColor : Bool := false)
   /-- CR 613.1f / 702.167c (Locus of Enlightenment): affected permanent has each activated ability
   of every object evaluated from `source` (e.g. `.craftedWith .this`). When `onceEachTurn := true`,
   each copied ability instance carries `turnLimit? := some 1`. -/

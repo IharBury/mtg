@@ -729,4 +729,13 @@ def checkRulingComments (checks : Array (Nat × String)) : Option (Nat × String
       | some r => !r.comment.contains sub
       | none => true
 
+/-- Check a batch of `(rulingId, expectedFullComment)` exact-equality assertions against
+`uniqueOracleRulings`, returning the first failing entry or `none` when all pass. -/
+def checkRulingCommentsExact (checks : Array (Nat × String)) : Option (Nat × String) :=
+  checks.find? fun (id, expected) =>
+    if id == 0 then true
+    else match uniqueOracleRulings[id - 1]? with
+      | some r => r.comment != expected
+      | none => true
+
 end Mtg.Engine

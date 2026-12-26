@@ -368,6 +368,27 @@ private def replaceZoneMoveCore (g : Game) (old : GameObject) (beforeSnap : Even
                     affectedPlayer := affected
                     kind := .exileInsteadOfGraveyard (some old.id) hasReflexiveTok },
                   some src, false)
+        -- CR 614.1a: self leave-battlefield exile replacement static ability
+        -- (e.g. granted by Realmbreaker, the Invasion Tree; removable in Layer 6 by Dress Down).
+        if old.zone == .battlefield && curDest != .battlefield && curDest != .exile then
+          let selfStatics := board.staticAbilities boardOld
+          let selfEnv : EvalEnv := { controller := oldCtrl.getD old.owner, sourceId := some old.id }
+          let selfExileOnLeave : Bool :=
+            selfStatics.any fun ab =>
+              match ab with
+              | .replacement cond? spec =>
+                cond?.all (EvalExpr.evalCondition board selfEnv) &&
+                  spec.flatten.any fun
+                    | .exileSelfIfWouldLeaveBattlefield => true
+                    | _ => false
+              | _ => false
+          if selfExileOnLeave then
+            specs := specs.push (
+              { id := { kind := .exileIfLeavesBattlefield, object := some old.id }
+                source := some old.id
+                controller := oldCtrl
+                affectedPlayer := affected
+                kind := .exileIfLeavesBattlefield old.id }, none, false)
         -- CR 614.1a / 113.6m / 702.178b: self shuffle-into-library-instead-of-graveyard from any zone (Nexus of Fate).
         if (match curDest with | .graveyard _ => true | _ => false) && !old.printed.isToken then
           let selfStatics := board.staticAbilities boardOld

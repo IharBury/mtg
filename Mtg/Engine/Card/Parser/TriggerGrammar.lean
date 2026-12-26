@@ -351,6 +351,28 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         return some (.becomesTarget (.object pred) byCtrl srcKind isFirstTimeAtk, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   return none
 
+/-- Parse combined transform-or-enter triggers such as *Corruption of Towashi*
+(`"a permanent you control transforms or a permanent you control enters[ the battlefield][ transformed]"`). -/
+private def parseTransformsOrEntersTrigger?
+    (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
+  if let some (lhsTr, rhsEnt) := sl.splitFirstLow? " transforms or " false then
+    if let some (pred1, _) := parseTriggerSubjectPred? lhsTr cardName then
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters transformed").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield transformed") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          let pred2Full :=
+            match pred2 with
+            | .all ps => ObjectPred.andAll (rankObjectPreds (#[.isKind .transformed] ++ ps))
+            | other => ObjectPred.andAll (rankObjectPreds #[.isKind .transformed, other])
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2Full),
+            .perOccurrence, .unlimited, #[.battlefield])
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2),
+            .perOccurrence, .unlimited, #[.battlefield])
+  return none
+
 @[noinline] private def parseTapAndZoneTrigger?
     (sl : LowerSlice) (cardName : String) : Option AtomicTriggerResult := Id.run do
   -- Class level designation trigger (`"When this Class becomes level N, ..."`, CR 717.2b)
@@ -373,22 +395,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         | none => (some cleaned, none)
       else (some cleaned, none)
   -- Combined transform or enter transformed trigger (`Corruption of Towashi`)
-  if let some (lhsTr, rhsEnt) := sl.splitFirstLow? " transforms or " false then
-    if let some (pred1, _) := parseTriggerSubjectPred? lhsTr cardName then
-      if let some entSubj := (dropSuffixCI? rhsEnt " enters transformed").orElse
-          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield transformed") then
-        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
-          let pred2Full :=
-            match pred2 with
-            | .all ps => ObjectPred.andAll (rankObjectPreds (#[.isKind .transformed] ++ ps))
-            | other => ObjectPred.andAll (rankObjectPreds #[.isKind .transformed, other])
-          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2Full),
-            .perOccurrence, .unlimited, #[.battlefield])
-      if let some entSubj := (dropSuffixCI? rhsEnt " enters").orElse
-          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield") then
-        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
-          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2),
-            .perOccurrence, .unlimited, #[.battlefield])
+  if let some res := parseTransformsOrEntersTrigger? sl cardName then
+    return some res
   for sep in #[
       " enters or transforms or converts into ", " enter or transform or convert into ",
       " enters or transforms into ", " enter or transform into ",
@@ -399,23 +407,6 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           let (fn?, ip?) := parseIntoTarget intoRest
           let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
           return some (.or (.permanentEnters pred) (.transformsInto pred fn? ip?), grp, .unlimited, #[.battlefield])
-  -- Combined transform or enter transformed trigger (`Corruption of Towashi`)
-  if let some (lhsTr, rhsEnt) := sl.splitFirstLow? " transforms or " false then
-    if let some (pred1, _) := parseTriggerSubjectPred? lhsTr cardName then
-      if let some entSubj := (dropSuffixCI? rhsEnt " enters transformed").orElse
-          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield transformed") then
-        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
-          let pred2Full :=
-            match pred2 with
-            | .all ps => ObjectPred.andAll (rankObjectPreds (#[.isKind .transformed] ++ ps))
-            | other => ObjectPred.andAll (rankObjectPreds #[.isKind .transformed, other])
-          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2Full),
-            .perOccurrence, .unlimited, #[.battlefield])
-      if let some entSubj := (dropSuffixCI? rhsEnt " enters").orElse
-          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield") then
-        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
-          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2),
-            .perOccurrence, .unlimited, #[.battlefield])
   for sep in #[
       " transforms or converts into ", " transform or convert into ",
       " converts or transforms into ", " convert or transform into ",
@@ -834,22 +825,8 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
         return some (.or p1 p2, g1, l1, z1)
 
   -- Combined transform or enter transformed trigger (`Corruption of Towashi`)
-  if let some (lhsTr, rhsEnt) := sl.splitFirstLow? " transforms or " false then
-    if let some (pred1, _) := parseTriggerSubjectPred? lhsTr cardName then
-      if let some entSubj := (dropSuffixCI? rhsEnt " enters transformed").orElse
-          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield transformed") then
-        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
-          let pred2Full :=
-            match pred2 with
-            | .all ps => ObjectPred.andAll (rankObjectPreds (#[.isKind .transformed] ++ ps))
-            | other => ObjectPred.andAll (rankObjectPreds #[.isKind .transformed, other])
-          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2Full),
-            .perOccurrence, .unlimited, #[.battlefield])
-      if let some entSubj := (dropSuffixCI? rhsEnt " enters").orElse
-          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield") then
-        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
-          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2),
-            .perOccurrence, .unlimited, #[.battlefield])
+  if let some res := parseTransformsOrEntersTrigger? sl cardName then
+    return some res
   for sep in #[", or a ", ", or an ", ", or another ", " or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or enchanted creature ", " or equipped creature ", " or another ", " or a ", " or an "] do
     if let some (lhs, rhsTail) := sl.splitFirstLow? sep false then
       let rhs := ((dropPrefixCI? sep ", or ").orElse (fun _ => dropPrefixCI? sep " or ") |>.getD "") ++ " " ++ rhsTail

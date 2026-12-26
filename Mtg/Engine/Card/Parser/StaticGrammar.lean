@@ -2397,9 +2397,6 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
         match splitFirstCI? srcStr00 ". you may spend mana as though it were mana of any color to activate those abilities" with
         | some (pre, _) => (pre, true)
         | none => (srcStr00, false)
-      let extraSpend : Array StaticAbility :=
-        if spendAnyForThose then #[.ruleModifying none (.player (.spendManaAsAnyColor .you none true))]
-        else #[]
       let (srcStr, exclMana) :=
         match dropSuffixCI? srcStr0 " except mana abilities" with
         | some pre => (pre, true)
@@ -2411,9 +2408,9 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
           srcLow == "card exiled with this permanent" || srcLow == "card exiled with this artifact" ||
           srcLow == "cards exiled with it" || srcLow == "the card exiled with this permanent" ||
           srcLow == "the card exiled with this artifact" then
-        return some (#[.continuous cond? scope (.copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } false false exclMana)] ++ extraSpend)
+        return some #[.continuous cond? scope (.copyActivatedFrom { zones := .exile, pred := .isKind .exiledWithSource } false false exclMana spendAnyForThose)]
       if let some np := parseNounPhrase srcClean then
-        return some (#[.continuous none scope (.copyActivatedFrom np.filter false false exclMana)] ++ extraSpend)
+        return some #[.continuous none scope (.copyActivatedFrom np.filter false false exclMana spendAnyForThose)]
 
   -- 3h5. Graveyard encore-equal-mana-value grant (`"Each outlaw creature card in your graveyard has encore {X}, where X is its mana value."`, `Graywater's Fixer`)
   if let some (scopeStr, afterEnc) := (b1Sl.splitFirstLow? " has encore {x}" false).orElse

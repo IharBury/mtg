@@ -1337,6 +1337,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .exileInsteadOfGraveyard owner incTok wc? pred notCtrl =>
     .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc? (tr.expr.mapObjectPred pred) notCtrl
   | .exileSelfInsteadOfGraveyard => .exileSelfInsteadOfGraveyard
+  | .exileSelfIfWouldLeaveBattlefield => .exileSelfIfWouldLeaveBattlefield
   | .discardSelfToBattlefieldIfOpponent => .discardSelfToBattlefieldIfOpponent
   | .umbraArmor => .umbraArmor
   | .discardToLibraryTop w eo opt =>
@@ -1401,7 +1402,7 @@ def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification �
   | .grantKeywords ks keepAura => .grantKeywords (ks.map tr.mapKeywordAbility) keepAura
   | .grantEscapeEqualManaCost ec => .grantEscapeEqualManaCost (tr.mapCostSpec ec)
   | .loseKeywords ks => .loseKeywords (ks.map tr.mapKeywordAbility)
-  | .copyActivatedFrom src it lo em => .copyActivatedFrom (tr.expr.mapObjectFilter src) it lo em
+  | .copyActivatedFrom src it lo em sac => .copyActivatedFrom (tr.expr.mapObjectFilter src) it lo em sac
   | .copyActivatedFromExpr src oet => .copyActivatedFromExpr (tr.expr.mapObjectExpr src) oet
   | .gainOtherAbilitiesOf src => .gainOtherAbilitiesOf (tr.expr.mapObjectExpr src)
   | .setBasePT p? t? => .setBasePT (p?.map tr.expr.mapValueExpr) (t?.map tr.expr.mapValueExpr)
@@ -1603,7 +1604,7 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
   | some custom => custom
   | none =>
     match ab with
-    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor⟩ =>
+    | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor, spendManaAsAnyColor⟩ =>
       ⟨tr.mapCostSpec cost,
        mapEffect tr effect,
        timing, activeZones, turnLimit?, lifetimeLimit?,
@@ -1615,7 +1616,8 @@ def mapActivatedAbility (tr : AstTransform) (ab : ActivatedAbility) : ActivatedA
        xCantBeZero,
        cantBeCopied,
        convokeCreatures,
-       spendOnlyChosenColor⟩
+       spendOnlyChosenColor,
+       spendManaAsAnyColor⟩
 termination_by sizeOf ab
 
 def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredAbility :=

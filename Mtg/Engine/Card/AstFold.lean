@@ -1214,7 +1214,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.expr.foldPlayerFilter acc fromW
     if f.sc acc then acc else f.expr.foldPlayerFilter acc toW
   | .shuffleIntoLibraryInsteadOfGraveyard subj _ => f.foldStaticSubject acc subj
-  | .exileSelfInsteadOfGraveyard | .discardSelfToBattlefieldIfOpponent | .umbraArmor => acc
+  | .exileSelfInsteadOfGraveyard | .exileSelfIfWouldLeaveBattlefield | .discardSelfToBattlefieldIfOpponent | .umbraArmor => acc
   | .extraDrawOnConnive w sc _ =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectFilter acc sc
@@ -1277,7 +1277,7 @@ def foldInstructionLeaf {α : Type} (f : AstFold α) (acc : α) : Instruction �
 def foldContinuousModificationLeaf {α : Type} (f : AstFold α) (acc : α) : ContinuousModification → α
   | .grantKeywords ks _ | .loseKeywords ks => f.foldArray f.foldKeywordAbility acc ks
   | .grantEscapeEqualManaCost ec => f.foldCostSpec acc ec
-  | .copyActivatedFrom src _ _ _ => f.expr.foldObjectFilter acc src
+  | .copyActivatedFrom src _ _ _ _ => f.expr.foldObjectFilter acc src
   | .copyActivatedFromExpr src _ => f.expr.foldObjectExpr acc src
   | .gainOtherAbilitiesOf src => f.expr.foldObjectExpr acc src
   | .setBasePT p? t? =>
@@ -1527,7 +1527,7 @@ def foldActivatedAbility {α : Type} (f : AstFold α) (acc : α)
   if f.skipActivated ab then acc
   else
     match ab with
-    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _, _⟩ =>
+    | ⟨cost, effect, _, _, _, _, condition?, costReductions, tag?, _, _, _, _, _, _, _⟩ =>
       let acc := f.foldCostSpec acc cost
       let acc := if f.sc acc then acc else foldEffect f acc effect
       let acc := f.foldOption f.expr.foldCondition acc condition?

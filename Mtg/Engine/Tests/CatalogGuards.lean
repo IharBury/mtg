@@ -2374,7 +2374,7 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := umoriTheCollector; c.keywords.contains (.companion .nonlandShareCardType) && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := zirdaTheDawnwaker; c.keywords.contains (.companion .permanentsHaveActivatedAbility) && c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := breachTheMultiverse; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
-  (let c := dranaAndLinvala; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .vigilance && c.staticAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := dranaAndLinvala; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .vigilance && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := eleshNorn; c.hasSimpleKeyword .vigilance && c.otherFace.isSome && c.modellingError?.isNone) &&
   (let c := hoardingBroodlord; c.hasSimpleKeyword .convoke && c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := ingaAndEsika; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&

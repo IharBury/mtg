@@ -370,7 +370,7 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                 addActivated := acc.addActivated ++ abs
                 addMana := acc.addMana ++ mAdd
                 addLantern := acc.addLantern || lAdd }
-          | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana =>
+          | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana spendAnyColor =>
             let usePeerLayered := loyaltyOnly || (!includeTriggered && (excludeMana || filter.zones == .battlefield))
             if (skipLoyaltyCopy && usePeerLayered) || (usePeerLayered && !isFull) ||
                 !target.isOnBattlefield || (!isFull && !trackKw) then acc
@@ -454,6 +454,9 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                         aKw ++ bc.keywords.filter (fun | .simple .prowess | .ward _ => true | _ => false)
                       else aKw
                     (aAct', aMana', aTrig', aKw')) (#[], #[], #[], #[])
+              let copiedAct :=
+                if spendAnyColor then copiedAct.map fun ab => { ab with spendManaAsAnyColor := true }
+                else copiedAct
               let acc1 :=
                 if copiedAct.isEmpty && copiedMana.isEmpty then acc
                 else { acc with addActivated := acc.addActivated ++ copiedAct, addMana := acc.addMana ++ copiedMana }
@@ -544,7 +547,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
-      | .copyActivatedFrom _ _ _ _ | .copyActivatedFromExpr _ _ => true
+      | .copyActivatedFrom _ _ _ _ _ | .copyActivatedFromExpr _ _ => true
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod
   | .ruleModifying _ rule =>
@@ -565,7 +568,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
-      | .copyActivatedFrom _ _ _ _ | .copyActivatedFromExpr _ _ => true
+      | .copyActivatedFrom _ _ _ _ _ | .copyActivatedFromExpr _ _ => true
       | .setEnchantRestriction _ => true
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod

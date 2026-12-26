@@ -35,14 +35,29 @@ private def momReplayMain : Game :=
 private def momReplay3p : Game :=
   emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
 
+private def clearLibMomR (g : Game) (p : PlayerId) : Game :=
+  { g with
+    objects := g.objects.filter (fun o => o.zone != .library p)
+    players := g.players.mapIdx fun i pl =>
+      if i == p.idx then { pl with library := #[] } else pl }
+
 private def replayMatchesMom (g0 gFinal : Game) : Bool :=
   let delta := gFinal.events.extract g0.events.size gFinal.events.size
   let r := g0.replayEvents delta
+  let bfSnap (g : Game) :=
+    g.battlefield.map fun o =>
+      (o.id, o.controller, o.status.protector, o.status.tapped, o.status.transformed,
+       o.status.counters, o.attachedTo)
+  let exileIds (g : Game) :=
+    (g.objects.filter (fun o => o.zone == .exile)).map (·.id)
   r.events.size == gFinal.events.size &&
     r.players.size == gFinal.players.size &&
     (r.players.map (·.life)) == (gFinal.players.map (·.life)) &&
-    (r.players.map (·.hand.size)) == (gFinal.players.map (·.hand.size)) &&
-    r.battlefield.size == gFinal.battlefield.size &&
+    (r.players.map (·.hand)) == (gFinal.players.map (·.hand)) &&
+    (r.players.map (·.graveyard)) == (gFinal.players.map (·.graveyard)) &&
+    (r.players.map (·.library)) == (gFinal.players.map (·.library)) &&
+    exileIds r == exileIds gFinal &&
+    bfSnap r == bfSnap gFinal &&
     r.over == gFinal.over
 
 private def drainAgentMom (cur : Game) : Nat → Bool × Game
@@ -129,9 +144,8 @@ private def testDragonMomR : CardDef :=
 /-! ### 5. Omnath, Locus of All & Invasion of Alara — agent safety & replay determinism -/
 
 #guard
-  let g0 := addToHand momReplayMain invasionOfAlara ⟨0⟩
-  let g0 := { g0 with objects := g0.objects.filter (fun o => o.zone != .library ⟨0⟩) }
-  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 mountain ⟨0⟩) grizzlyBears ⟨0⟩) shock ⟨0⟩
+  let g0 := clearLibMomR (addToHand momReplayMain invasionOfAlara ⟨0⟩) ⟨0⟩
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop g0 forest ⟨0⟩) shock ⟨0⟩) mountain ⟨0⟩) grizzlyBears ⟨0⟩
   let g0 := withWhiteMana (withBlueMana (withBlackMana (withRedMana (withGreenMana g0 ⟨0⟩ 1) ⟨0⟩ 1) ⟨0⟩ 1) ⟨0⟩ 1) ⟨0⟩ 1
   let ia := handCardNamed g0 ⟨0⟩ "Invasion of Alara"
   let g1 := mustApply (mustApply g0 ⟨0⟩ (.cast ia.id)) ⟨0⟩ .pay

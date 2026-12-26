@@ -1050,12 +1050,10 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj ex fc bf? ia af true we)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`, `Whip of Erebos`, `Realmbreaker, the Invasion Tree`)
+  -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`, `Whip of Erebos`)
   if sLow == "if that creature would leave the battlefield, exile it instead of putting it anywhere else" ||
       sLow == "if that permanent would leave the battlefield, exile it instead of putting it anywhere else" ||
-      sLow == "if it would leave the battlefield, exile it instead of putting it anywhere else" ||
-      sLow == "it gains \"if this land would leave the battlefield, exile it instead of putting it anywhere else.\"" ||
-      sLow == "it gains \"if this land would leave the battlefield, exile it instead of putting it anywhere else\"" then
+      sLow == "if it would leave the battlefield, exile it instead of putting it anywhere else" then
     for k in [0 : steps.size] do
       let j := steps.size - 1 - k
       if hj : j < steps.size then

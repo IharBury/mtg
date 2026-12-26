@@ -987,7 +987,8 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   if effCost.containsX then
     throw s!"{pl.name} cannot pay {effCost}"
   let abSpend := g.withSpendAsAnyColor p
-    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)) (forSource? := some id)
+    { ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless) with
+      spendAsAnyColor := d.ability.spendManaAsAnyColor } (forSource? := some id)
   let (spentUnits?, extraManaLife) ←
     if effCost.includesManaPayment then
       match pl.manaPool.payUnits? effCost abSpend with

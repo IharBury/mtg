@@ -849,21 +849,25 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         let qDot := if q.endsWith "." then q else q ++ "."
         s!"{haveVerb} \"{qDot.replace "\"" "'"}\""
     (xs, [])
-  | .copyActivatedFrom src includeTriggered loyaltyOnly excludeMana =>
+  | .copyActivatedFrom src includeTriggered loyaltyOnly excludeMana spendAnyColor =>
     let kindS :=
       if loyaltyOnly then "all loyalty abilities"
       else if includeTriggered then "all activated and triggered abilities"
       else "all activated abilities"
     let exclS := if excludeMana then " except mana abilities" else ""
+    let extra :=
+      if spendAnyColor then
+        ["You may spend mana as though it were mana of any color to activate those abilities."]
+      else []
     match src.pred with
     | .all #[.isCard, .hasSubtype (.literal sub)] =>
-      ([s!"{haveVerb} {kindS} of all {sub} cards in your graveyard{exclS}"], [])
+      ([s!"{haveVerb} {kindS} of all {sub} cards in your graveyard{exclS}"], extra)
     | .isKind .lastChosenBySource =>
-      ([s!"{haveVerb} {kindS} of the last chosen card{exclS}"], [])
+      ([s!"{haveVerb} {kindS} of the last chosen card{exclS}"], extra)
     | .isKind .exiledWithSource =>
-      ([s!"{haveVerb} {kindS} of the exiled card{exclS}"], [])
+      ([s!"{haveVerb} {kindS} of the exiled card{exclS}"], extra)
     | _ =>
-      ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}{exclS}"], [])
+      ([s!"{haveVerb} {kindS} of {toOracleStr src { ctx with plural := true, capitalize := false }}{exclS}"], extra)
   | .copyActivatedFromExpr src onceEachTurn =>
     let srcS := toOracleStr src { ctx with plural := true, capitalize := false }
     let extra := if onceEachTurn then ["You may activate each of those abilities only once each turn."] else []

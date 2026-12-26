@@ -239,7 +239,8 @@ private def canPayNonPlainEffCost (g : Game) (p : PlayerId) (prop? : Option Prop
     (effSrcs : Array (GameObject × Array ManaType))
     (picksOkWith : Array ObjectId → Bool) : Bool :=
   let spendEff := g.withSpendAsAnyColor p
-    (ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless)) (forSource? := some o.id)
+    { ManaSpend.forAbility (g.types o) (g.supertypes o) (g.subtypes o) (sourceOnBattlefield := o.isOnBattlefield) (sourceIsColorless := (g.colors o).isColorless) with
+      spendAsAnyColor := d.ability.spendManaAsAnyColor } (forSource? := some o.id)
   let pool : ManaPool := ((g.findPlayer? p).map Player.manaPool).getD {}
   let preparedEff := prepareSourcesValid g effSrcs effCost spendEff none false
   have hprepEff : ∀ s ∈ preparedEff, s.Valid :=
@@ -587,6 +588,7 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                           otherManaCosts.any (fun (o2, d2, c2) =>
                             canChainTo o d o2 d2 &&
                               (c2.symbolsIncludingColor c > 0 ||
+                                d2.ability.spendManaAsAnyColor ||
                                 g.playerCanSpendManaAsAnyColor p (some c) (some o2.id)))
                       if !req then
                         if zeroCount < zeroCap then
@@ -605,7 +607,8 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                     canChainTo o d o2 d2 &&
                       simPool.coveredMana eff2
                         (g.withSpendAsAnyColor p
-                          (ManaSpend.forAbility (g.types o2) (g.supertypes o2) (g.subtypes o2) (sourceOnBattlefield := o2.isOnBattlefield) (sourceIsColorless := (g.colors o2).isColorless))
+                          { ManaSpend.forAbility (g.types o2) (g.supertypes o2) (g.subtypes o2) (sourceOnBattlefield := o2.isOnBattlefield) (sourceIsColorless := (g.colors o2).isColorless) with
+                            spendAsAnyColor := d2.ability.spendManaAsAnyColor }
                           (forSource? := some o2.id)) > 0))
 
 end Game

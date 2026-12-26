@@ -252,12 +252,14 @@ def proposedManaSpend (g : Game) (prop : ProposedSpell) : ManaSpend :=
           abilitySourceIsColorless := (g.colors src).isColorless
           abilitySourceOnBattlefield := src.isOnBattlefield
           costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX
-          onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some src.status.chosenColor else none }
+          onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some src.status.chosenColor else none
+          spendAsAnyColor := prop.activation.any (·.spendManaAsAnyColor) }
       | none =>
         { equip := prop.activation.any (·.isEquip)
           powerUp := prop.activation.any (·.isPowerUp)
           costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX
-          onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some none else none }
+          onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some none else none
+          spendAsAnyColor := prop.activation.any (·.spendManaAsAnyColor) }
     | .turnFaceUp =>
       let isCrea := (g.findObject? prop.spellId).any (g.isCreature ·)
       { ManaSpend.forTurnFaceUp with turnFaceUpIsCreature := isCrea }
@@ -367,7 +369,8 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
               (plainOnly ||
                 !effCost.includesManaPayment ||
                 let pool := ((g.findPlayer? p).map Player.manaPool).getD {}
-                if (pool.payUnits? effCost abSpend).isSome then true
+                let dSpend := { abSpend with spendAsAnyColor := abSpend.spendAsAnyColor || d.ability.spendManaAsAnyColor }
+                if (pool.payUnits? effCost dSpend).isSome then true
                 else if g.costHasLifePayableSymbol p effCost then
                   let availLife :=
                     match g.findPlayer? p with
@@ -376,7 +379,7 @@ def manaAbilityIndexForWithDefs (g : Game) (o : GameObject) (defs : Array ManaAb
                     | none => 0
                   (g.manaCostLifeVariants p effCost availLife).any fun (extraLife, mc) =>
                     (extraLife == 0 || g.canPayLife p (d.payLife + extraLife)) &&
-                      (!mc.includesManaPayment || (pool.payUnits? mc abSpend).isSome)
+                      (!mc.includesManaPayment || (pool.payUnits? mc dSpend).isSome)
                 else false)
           let propOk :=
             match activeProp? with
