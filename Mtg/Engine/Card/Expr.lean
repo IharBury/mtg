@@ -538,6 +538,12 @@ inductive EventHistoryPred where
   /-- True when the resolving ability of this permanent has been activated at least `minCount`
   times this turn (e.g. Dragon Whelp). -/
   | thisAbilityActivatedAtLeastThisTurn (minCount : Nat)
+  /-- True when a player matching `who` was the monarch as the current turn began
+  (CR 726, e.g. Knights of the Black Rose). -/
+  | wasMonarchAtTurnStart (who : PlayerFilter := { relation := .you, pred := .any })
+  /-- True when a player matching `who` planeswalked to this plane during the current turn
+  (CR 701.31 / 901.11, e.g. Unyaro). -/
+  | planeswalkedToThisThisTurn (who : PlayerFilter := { relation := .you, pred := .any })
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/
@@ -606,6 +612,8 @@ inductive DurationExpr where
   | whileAttached (attachment host : ObjectExpr)
   /-- Lasts through the next combat phase of the current turn (e.g. Illusionist's Gambit: "that combat"). -/
   | duringNextCombat
+  /-- Lasts until a player planeswalks away from a Plane card (not a Phenomenon; CR 901.11, Chaotic Aether). -/
+  | untilPlaneswalkAwayFromPlane
   | indefinite
   | perpetual
 deriving Inhabited, BEq, HasTextChange

@@ -409,6 +409,7 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
     some (.target 0)
   | "enchanted creature" | "equipped creature" | "enchanted permanent"
+  | "enchanted planeswalker"
   | "enchanted artifact" | "enchanted land"
   | "enchanted forest" | "enchanted island" | "enchanted swamp" | "enchanted mountain" | "enchanted plains"
   | "enchanted or equipped permanent" | "fortified land" => some .attachedHost
@@ -958,6 +959,24 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
       (preds, colorChoices) := flushColors preds colorChoices
       if lower nextClean == lower ty.pluralName then sawPluralHead := true
       headChoices := headChoices.push (.all #[.not (.hasType neg), .hasType ty])
+      if !headContinuesOr (idx + 1) then
+        (preds, headChoices) := flushHeads preds headChoices
+      inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2
+    else if let some (sub, ty2, nextClean) :=
+        (if rawTok0.endsWith "," || (tokHasComma[idx]?.getD false) then none
+        else match nounSubtype? rawTok, toks[idx + 1]? with
+        | some sub, some t1 =>
+          let nc := stripTrailingComma t1
+          match CardType.ofOracle? nc with
+          | some ty2 =>
+            if !inOrChain && headChoices.isEmpty && headContinuesOr (idx + 1) then
+              some (sub, ty2, nc)
+            else none
+          | none => none
+        | _, _ => none) then
+      (preds, colorChoices) := flushColors preds colorChoices
+      if lower nextClean == lower ty2.pluralName then sawPluralHead := true
+      headChoices := headChoices.push (.all #[.hasSubtype (.literal sub), .hasType ty2])
       if !headContinuesOr (idx + 1) then
         (preds, headChoices) := flushHeads preds headChoices
       inOrChain := false; sawAnyNounOrMod := true; idx := idx + 2

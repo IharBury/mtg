@@ -1046,6 +1046,16 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
       (g.findObject? crId).any (·.isOnBattlefield)
   | .whileFaceUp src =>
     (g.findObject? src).any (fun o => (o.zone == .command || o.zone == .battlefield) && !o.status.faceDown)
+  | .untilPlaneswalkAwayFromPlane createdIdx =>
+    Id.run do
+      let start := min createdIdx g.events.size
+      for h : i in [start : g.events.size] do
+        match (g.events[i]'h.upper).change with
+        | .rules (.player (.planeswalked _ _ fromIds _)) =>
+          if fromIds.any (fun fid => (g.findObject? fid).any (fun o => o.printed.types.contains .plane)) then
+            return false
+        | _ => pure ()
+      return true
   | _ => true
 
 def isOneShotEffectCause : EventCause → Bool

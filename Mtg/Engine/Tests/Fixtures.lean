@@ -53,6 +53,7 @@ import Mtg.Engine.Tests.WildsOfEldraineCommander
 import Mtg.Engine.Tests.WildsOfEldraineEnchantingTales
 import Mtg.Engine.Tests.CommanderMasters
 import Mtg.Engine.Tests.MarchOfTheMachineTheAftermath
+import Mtg.Engine.Tests.MarchOfTheMachineCommander
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

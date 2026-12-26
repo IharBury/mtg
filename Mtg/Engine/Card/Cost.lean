@@ -167,9 +167,11 @@ inductive CostItem where
   /-- Exile this object or card(s)/permanent(s) from `zones` (incl. Collect Evidence CR 701.59). -/
   | exile (count : CostCountSpec) (zones : ZoneSetSpec) (what : SelfOrFilter)
       (isCollectEvidence : Bool := false)
-  /-- Remove counters from this permanent or matching permanent(s)/card(s) in `zones` (CR 122.1). -/
+  /-- Remove counters from this permanent or matching permanent(s)/card(s) in `zones` (CR 122.1).
+  When `kind? := none` and `allowedKinds` is non-empty, only counters of a kind in `allowedKinds`
+  may be removed (e.g. Ion Storm: `+1/+1` or `charge`). -/
   | removeCounters (count : CostCountSpec) (kind? : Option CounterKind) (fromObj : SelfOrFilter)
-      (zones : ZoneSetSpec := .battlefield)
+      (zones : ZoneSetSpec := .battlefield) (allowedKinds : Array CounterKind := #[])
   /-- Pay counters from the paying player (e.g. `Pay {E}{E}`, `Pay six {E}`, `pay one or more {E}`; CR 107.14 / 118.3 / 122.1). -/
   | payPlayerCounters (count : CostCountSpec) (kind : CounterKind)
   /-- Put counters on this permanent, matching permanent(s), or the paying player (e.g. stun / poison; CR 122.1). -/
@@ -256,7 +258,7 @@ def costKind? : CostItem → Option CostKind
   | .discard _ _ => some .discard
   | .exile _ _ _ isCollectEvidence =>
     some (if isCollectEvidence then .collectEvidence else .exile)
-  | .removeCounters _ _ _ _ | .payPlayerCounters _ _ => some .removeCounters
+  | .removeCounters _ _ _ _ _ | .payPlayerCounters _ _ => some .removeCounters
   | .putCounters _ _ _ => some .putCounters
   | .returnToHand _ _ => some .returnToHand
   | .putOnLibrary _ _ _ _ => some .putOnLibrary
@@ -303,7 +305,7 @@ def containsX : CostItem → Bool
   | .putCounters v _ _ | .havePlayerGainLife _ v | .havePlayerDraw _ v
   | .haveSourceDealDamage v => v.usesChosenX
   | .tapObjects c _ | .untapObjects c _ | .sacrifice c _ | .discard c _ | .exile c _ _ _
-  | .removeCounters c _ _ _ | .payPlayerCounters c _ | .returnToHand c _ | .putOnLibrary c _ _ _
+  | .removeCounters c _ _ _ _ | .payPlayerCounters c _ | .returnToHand c _ | .putOnLibrary c _ _ _
   | .putIntoGraveyard c _ _
   | .reveal c _ | .unattach c _ _ | .chooseObject c _ => c.containsX
   | .or cs =>
@@ -441,13 +443,13 @@ def exileGrantor (c : CostSpec) : Bool :=
 /-- True when `c` removes a counter of `kind` from the source itself (fixed count 1). -/
 def removesCounterFromSelf (c : CostSpec) (kind : CounterKind) : Bool :=
   c.items.any fun
-    | .removeCounters (.count (.const 1)) (some k) .self _ => k == kind
+    | .removeCounters (.count (.const 1)) (some k) .self _ _ => k == kind
     | _ => false
 
 /-- True when `c` removes any number of `+1/+1` counters from the source itself. -/
 def removeAnyNumberPlusOne (c : CostSpec) : Bool :=
   c.items.any fun
-    | .removeCounters .anyNumber (some .plusOnePlusOne) .self _ => true
+    | .removeCounters .anyNumber (some .plusOnePlusOne) .self _ _ => true
     | _ => false
 
 def removeIndestructibleCounter (c : CostSpec) : Bool :=

@@ -70,7 +70,7 @@ private theorem mem_of_isConsecutiveIdx :
 set_option maxRecDepth 2048 in
 private theorem ctorIdx_lt_all_length (ck : CounterKind) :
     ck.ctorIdx < CounterKind.all.length := by
-  have hlen : CounterKind.all.length = 129 := by decide
+  have hlen : CounterKind.all.length = 130 := by decide
   rw [hlen]
   cases ck <;> decide
 

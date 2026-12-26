@@ -84,6 +84,8 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("the legend rule doesn't apply to permanents you control until end of turn", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),
     ("the legend rule doesn't apply to permanents you control", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),
     ("after this main phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false none false true), false)),
+    ("if it's a main phase, there is an additional combat phase after this phase, followed by an additional main phase", (.turn (.extraPhase .combat true none true false none false true), false)),
+    ("if it is a main phase, there is an additional combat phase after this phase, followed by an additional main phase", (.turn (.extraPhase .combat true none true false none false true), false)),
     ("after this phase, there is an additional combat phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("there is an additional combat phase after this phase followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
     ("there is an additional combat phase after this phase, followed by an additional main phase", (.turn (.extraPhase .combat true none true false), false)),
@@ -118,6 +120,7 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("after this step, there is an additional end step", (.turn (.extraStep .end true), false)),
     ("there is an additional end step", (.turn (.extraStep .end false), false)),
     ("planeswalk", (.player .planeswalk, false)),
+    ("roll the planar die", (.player .rollPlanarDie, false)),
     ("the player who wins this game also wins the match", (.installEffect (.applyRule .indefinite (.playtest .winnerWinsMatch)), false)),
     ("the player who wins this game also wins the match for the rest of the game", (.installEffect (.applyRule .indefinite (.playtest .winnerWinsMatch)), false)),
     ("choose a color or colorless", (.player (.choose .you .colorOrColorless), true)),
@@ -1788,6 +1791,12 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
         return some (.player (.bolster who v), true, { ctx1 with lastPlayer? := some who })
+  if let some (whoStr, tail) := (sl.splitFirstLow? " incubates ").orElse (fun _ => sl.splitFirstLow? " incubate ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      let valStr := (splitFirstUnquotedCI? tail ", where x is ").map Prod.snd |>.getD tail
+      if let some v := parseValueWithCtx ctx1 valStr then
+        return some (.create (.tokens who (.const 1) (.predefined .incubator) { counters := #[(.plusOnePlusOne, v)] }), true,
+          { ctx1 with lastPlayer? := some who })
   if let some (whoStr, tail) := sl.splitFirstLow? " scries " then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then

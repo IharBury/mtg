@@ -709,6 +709,17 @@ private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) :
     g.playerIsMonarchAt p evIdx
   | .whileInZone oid z =>
     (g.objectZoneAndPhasedOutAt? oid evIdx).any (fun (z', _) => z' == z)
+  | .untilPlaneswalkAwayFromPlane createdIdx =>
+    let bound := min evIdx g.events.size
+    let start := min createdIdx bound
+    Id.run do
+      for h : i in [start : bound] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
+        | .rules (.player (.planeswalked _ _ fromIds _)) =>
+          if fromIds.any (fun fid => (g.findObject? fid).any (fun o => o.printed.types.contains .plane)) then
+            return false
+        | _ => pure ()
+      return true
   | _ => true
 
 /-- Check whether non-`.whileControlledBy` duration `d` remained uninterrupted

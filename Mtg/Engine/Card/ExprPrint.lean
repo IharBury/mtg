@@ -1619,6 +1619,14 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
   | .anyPlayerCastMinSpellsLastTurn n => s!"a player cast {englishNumber n} or more spells last turn"
   | .thisAbilityActivatedAtLeastThisTurn n =>
     s!"this ability has been activated {englishNumber n} or more times this turn"
+  | .wasMonarchAtTurnStart { relation := .you, pred := .any } =>
+    "you were the monarch as the turn began"
+  | .wasMonarchAtTurnStart pf =>
+    s!"{printPlayerFilter { ctx with capitalize := false } pf} was the monarch as the turn began"
+  | .planeswalkedToThisThisTurn { relation := .you, pred := .any } =>
+    s!"you planeswalked to {ctx.selfRef} this turn"
+  | .planeswalkedToThisThisTurn pf =>
+    s!"{printPlayerFilter { ctx with capitalize := false } pf} planeswalked to {ctx.selfRef} this turn"
 where
   printEventAtTurn (ctx : PrintCtx) (who : PlayerFilter) (pat : EventPattern) (whenS : String) : String :=
     let whoS :=
@@ -2010,6 +2018,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "it's the first time counters have been put on that creature this turn"
   | .exists (.filter .triggerSubject (.counterCount none .ge (.const 1))) =>
     "it had one or more counters on it"
+  | .exists (.filter .triggerSubject (.counterCount (some k) .ge (.const 1))) =>
+    s!"it had {k.countersPhrase 1} on it"
   | .exists (.filter .this .isModified) =>
     s!"{ctx.selfRef} is modified"
   | .exists (.filter .this .isPaired) =>
@@ -2339,6 +2349,7 @@ instance : ToOracle DurationExpr where
       | .untilControllerPaysToEnd cost =>
         s!"until you pay {cost} to end this effect"
       | .duringNextCombat => "during that combat"
+      | .untilPlaneswalkAwayFromPlane => "until a player planeswalks away from a plane"
       | .indefinite => "for the rest of the game"
       | .perpetual => "perpetually"
     applyCap ctx s

@@ -141,7 +141,7 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
               match picks[0]? with
               | some pick =>
                 match pick with
-                | .custom (.removeCounters _ none _) =>
+                | .custom (.removeCounters _ none _ _ allowedKinds) =>
                   !kinds.isEmpty &&
                     allIds.size == pick.count &&
                     allIds.all (fun id =>
@@ -155,11 +155,14 @@ def proposalCostPromptStillPayable (g : Game) (caster : PlayerId) (p : Pending) 
                     allIds.toList.eraseDups.all (fun id =>
                       let needed := (allIds.filter (· == id)).size
                       (g.findObject? id).any (fun o =>
-                        o.status.toCounterBag.foldl (fun acc (_, n) => acc + n) 0 >= needed)) &&
+                        o.status.toCounterBag.foldl (fun acc (k, n) =>
+                          if allowedKinds.isEmpty || allowedKinds.contains k then acc + n else acc) 0 >= needed)) &&
                     chosen.all (fun (id, k) =>
+                      (allowedKinds.isEmpty || allowedKinds.contains k) &&
                       let usedK := (chosen.filter (fun (id', k') => id' == id && k' == k)).size
                       (g.findObject? id).any (fun o => o.status.counterCount k >= usedK)) &&
                     kinds.any (fun k =>
+                      (allowedKinds.isEmpty || allowedKinds.contains k) &&
                       let usedK := (chosen.filter (fun (id', k') => id' == tid && k' == k)).size
                       (g.findObject? tid).any (fun o => o.status.counterCount k > usedK))
                 | _ => false
@@ -491,9 +494,9 @@ partial def continueCostPicksWith (g : Game) (drain : TrampolineDrain) (prop : P
       g.reverseProposedSpell?With drain (resumeContinuation := true)
     else
       match pick with
-      | .custom (.removeCounters _ none .self) =>
+      | .custom (.removeCounters _ none .self _ allowedKinds) =>
         let selfIds := Array.replicate pick.count sid
-        match g.resolveCostCounterKinds selfIds #[] with
+        match g.resolveCostCounterKinds selfIds #[] allowedKinds with
         | .inl (tid, kinds, remIds, acc) =>
           let tName := ((g.findObject? tid).map g.name).getD "the permanent"
           let g := g.changes #[
@@ -2738,7 +2741,7 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
         | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
         | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
-        | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ => true
+        | .removeCounters (.count .chosenX) _ _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ _ => true
         | .exile (.totalManaValueExact v _) _ _ _ => v.usesChosenX
         | _ => false
       let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX || costHasX

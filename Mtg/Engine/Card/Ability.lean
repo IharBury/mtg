@@ -304,8 +304,14 @@ inductive StaticReplacementSpec where
   /-- CR 616.1b: This permanent enters under the control of an opponent of your choice (Xantcha). -/
   | entersUnderChosenOpponentControl
   /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt by
-  sources matching `sourcePred` (MB2 New Master of Arms). -/
+  sources matching `sourcePred` (MB2 New Master of Arms, Dromoka's Command). When
+  `gainLifeController := true` (Chant of Vitu-Ghazi), controller gains life equal to the damage
+  prevented this way. -/
   | preventDamageFrom (sourcePred : ObjectPred) (combatOnly : Bool := true)
+      (gainLifeController : Bool := false)
+  /-- CR 615 / 601.2d (Angel of Salvation): Prevent damage divided among the targets in `slot`
+  according to the announcement-time division (`resolvingDivision`). -/
+  | preventDividedDamage (slot : Nat := 0)
   /-- MB2 Catch of the Day: as this permanent enters, choose one keyword, one attack trigger, and one base P/T. -/
   | asEntersChooseModular (keywords : Array KeywordAbility) (attackTriggers : Array Effect)
       (sizes : Array (Int × Int))
@@ -365,6 +371,9 @@ inductive StaticReplacementSpec where
   /-- CR 901 / Fixed Point in Time: If a player would planeswalk as a result of rolling the planar
   die, chaos ensues instead. -/
   | planeswalkBecomesChaos
+  /-- CR 901.9 / Ichor Elixir: If `who` would roll one or more planar dice, instead roll that many
+  planar dice plus one and ignore one. -/
+  | rollPlanarDieExtraIgnore (who : PlayerFilter := .you)
   /-- CR 614.1a / 120.3c (Deification): If damage dealt to a planeswalker matching `scope` would
   result in all loyalty counters on it being removed, instead all but one of those counters are
   removed (the full damage is still dealt). -/
@@ -405,6 +414,9 @@ inductive CreateOp where
   its toughness is the total toughness of those creatures, and it's a colorless Eldrazi creature
   (retaining supertypes, CR 707.9b). -/
   | benthicAnomalyCopy
+  /-- The Pit: starting with controller in turn order, each player chooses `tokA` or `tokB`, then
+  all chosen tokens are created simultaneously. -/
+  | eachPlayerChoosesToken (tokA tokB : TokenSpec)
 
 /-- Delayed triggered ability specification (CR 603.7). -/
 structure DelayedTriggerSpec where

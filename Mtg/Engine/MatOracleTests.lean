@@ -74,7 +74,7 @@ Live `Game` checks in `Part2` exercise official MAT rulings across:
 namespace Mtg.Engine.MatRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14458
+#guard uniqueOracleRulingCount == 14747
 #guard uniqueMatOracleRulingCount == 156
 #guard uniqueMatOracleRulings.all (fun r => (matRuling r.id).id == r.id)
 #guard uniqueMatOracleRulings.all (fun r => r.sets.any (· == "mat"))

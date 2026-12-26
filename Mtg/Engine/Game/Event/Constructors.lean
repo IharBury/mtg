@@ -793,13 +793,15 @@ def schemeAbandoned (turn : Nat) (player : PlayerId) (schemeId : ObjectId)
 
 /-- `player` planeswalked (CR 701.31 / 901.11). -/
 def planeswalked (turn : Nat) (player : PlayerId) (toPlane? : Option ObjectId := none)
-    (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
-  rules turn (.player (.planeswalked player toPlane?)) cause
+    (cause : EventCause := .gameRule .continuousEffect)
+    (fromPlaneIds : Array ObjectId := #[]) (extraToPlaneIds : Array ObjectId := #[]) : GameEvent :=
+  rules turn (.player (.planeswalked player toPlane? fromPlaneIds extraToPlaneIds)) cause
 
 /-- Chaos ensued under `player`'s control (CR 311.7 / 901.9b). -/
 def chaosEnsued (turn : Nat) (player : PlayerId)
-    (cause : EventCause := .gameRule .continuousEffect) : GameEvent :=
-  rules turn (.player (.chaosEnsued player)) cause
+    (cause : EventCause := .gameRule .continuousEffect)
+    (onlyPlaneId? : Option ObjectId := none) : GameEvent :=
+  rules turn (.player (.chaosEnsued player onlyPlaneId?)) cause
 
 /-- `player` rolled the planar die (`0` = blank, `1` = planeswalk, `2` = chaos; CR 901.9). -/
 def rolledPlanarDie (turn : Nat) (player : PlayerId) (outcome : Nat)

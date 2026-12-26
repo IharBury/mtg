@@ -418,7 +418,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | paysTax payer srcCtrl =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc payer) (ExprFold.foldPlayerFilter_rel h.expr _ srcCtrl)
   | enchantedZoneCardMove | unlockThisDoor | setSchemeInMotion _ _ | hauntedCreatureDies
-  | planeswalkToThis | planeswalk | chaosEnsues | encounterThis | whenCond _ _ | or _ _ => exact h.expr.refl acc
+  | planeswalkToThis | planeswalkAwayFromThis | planeswalk | chaosEnsues | encounterThis | whenCond _ _ | or _ _ => exact h.expr.refl acc
   | fullyUnlockRoom who => exact ExprFold.foldPlayerFilter_rel h.expr acc who
 
 theorem foldTriggerPattern_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
@@ -553,7 +553,7 @@ theorem foldStaticPlayRule_rel {α : Type} {f : AstFold α} {R : α → α → P
   | castRestriction c => exact ExprFold.foldCondition_rel h.expr acc c
   | maxXValue lim => exact ExprFold.foldValueExpr_rel h.expr acc lim
   | rulebreaker spec => exact foldRulebreakerSpec_rel h acc spec
-  | mayBeginOnBattlefield _ _ _ | mayRevealOpeningHandUpkeepLook _ _ | canBeCommander | cantSpendManaToCast | mulliganAction _ => exact h.expr.refl acc
+  | mayBeginOnBattlefield _ _ _ | mayRevealOpeningHandUpkeepLook _ _ | canBeCommander | cantSpendManaToCast | mulliganAction _ | castOnlyFromZone _ => exact h.expr.refl acc
 
 theorem foldStaticCombatRule_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (r : StaticCombatRule) :
@@ -645,7 +645,7 @@ theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → P
     cases sp? with
     | none => exact h.expr.refl acc
     | some sp => exact ExprFold.foldObjectPred_rel h.expr acc sp
-  | allDamageDealtAsWither => exact h.expr.refl acc
+  | allDamageDealtAsWither | blankPlanarDieIsChaos => exact h.expr.refl acc
   | cantHaveKeywords sc kws =>
     exact step_if h.expr.trans (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ kws)
@@ -1087,7 +1087,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc ch) (ExprFold.foldObjectPred_rel h.expr _ p)
   | eachOpponentChoosesDistinctToBattlefield zs flt =>
     exact step_if h.expr.trans (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ flt)
-  | eachMayDiscardHandAndDraw _ _ | resolveRadiation => exact h.expr.refl acc
+  | eachMayDiscardHandAndDraw _ _ | resolveRadiation | rollPlanarDie | planeswalkRevealPlanes _ _ _ => exact h.expr.refl acc
   | secretNumberMatch opp _ _ | drawThenDiscardCompareMv opp => exact ExprFold.foldPlayerExpr_rel h.expr acc opp
   | flipCoinForEach objs _ => exact ExprFold.foldObjectExpr_rel h.expr acc objs
   | clash w opp =>
@@ -1338,7 +1338,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | replaceExploreDouble subj | replaceExploreScry subj _ => exact foldStaticSubject_rel h acc subj
   | asAttachedChooseCraftCard pred => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | untapStepRemoveCounterInstead subj _ => exact foldStaticSubject_rel h acc subj
-  | extraVillainousChoice w _ | planeswalkLookTopTwo w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
+  | extraVillainousChoice w _ | planeswalkLookTopTwo w | rollPlanarDieExtraIgnore w => exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | shuffleInsteadOfEnteringFromExile sc | keepOneLoyaltyOnFatalDamage sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | asAttachedChoose _ | planeswalkBecomesChaos => exact h.expr.refl acc
   | _ => exact h.expr.refl acc
@@ -1554,6 +1554,9 @@ theorem foldCreateOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
       foldTokenSpec_rel h a s))
     exact step_if h.expr.trans h2 (foldEnterMods_rel h _ mods)
   | .benthicAnomalyCopy => unfold foldCreateOp; exact h.expr.refl acc
+  | .eachPlayerChoosesToken tokA tokB =>
+    unfold foldCreateOp
+    exact step_if h.expr.trans (foldTokenSpec_rel h acc tokA) (foldTokenSpec_rel h _ tokB)
 termination_by sizeOf op
 
 theorem foldDelayedTriggerSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

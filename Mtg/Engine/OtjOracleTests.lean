@@ -43,7 +43,7 @@ Live `Game` checks in `Part2` exercise official Gatherer OTJ rulings across:
 namespace Mtg.Engine.OtjRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14458
+#guard uniqueOracleRulingCount == 14747
 #guard uniqueOtjOracleRulingCount == 385
 #guard uniqueOtjOracleRulings.all (fun r => (otjRuling r.id).id == r.id)
 #guard uniqueOtjOracleRulings.all (fun r => r.sets.any (· == "otj"))

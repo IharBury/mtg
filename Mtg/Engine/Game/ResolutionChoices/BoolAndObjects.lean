@@ -137,7 +137,7 @@ namespace Game
           pure (g.untapPermanent o (cause := some (.costPayment .untap p forObj)), true, #[])
         else throw s!"{g.name o} can't be untapped"
       | none => throw "The source is gone"
-    | [.removeCounters cnt (some ck) .self] =>
+    | [.removeCounters cnt (some ck) .self _ _] =>
       let n : Nat :=
         (match cnt with
          | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
@@ -229,7 +229,7 @@ namespace Game
             if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
             else g.resolvingAbility <|> g.resolvingSpell
           g ← g.payPlayerCountersCost p ck n (forObject := forObj)
-        | .removeCounters cnt (some ck) .self _ =>
+        | .removeCounters cnt (some ck) .self _ _ =>
           let n : Nat :=
             (match cnt with
              | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
@@ -699,9 +699,9 @@ def answerChooseBool (g : Game) (p : PlayerId) (resolvingForObj : Option ObjectI
     match answer with
     | .objects ids =>
       let abId := resolvingForObj <|> sourceId
-      if let .custom (.removeCounters _ none _) := pick then
-        g.validateRemoveCountersPick p sourceId pick none ids
-        match resolveCostCounterKinds g ids #[] with
+      if let .custom (.removeCounters _ none _ _ allowedKinds) := pick then
+        g.validateRemoveCountersPick p sourceId pick none ids (allowedKinds := allowedKinds)
+        match resolveCostCounterKinds g ids #[] allowedKinds with
         | .inl (tid, kinds, remIds, acc) =>
           return g.change (.pending (.resolutionChoice p
             (.chooseOption (.counterKind tid kinds remIds acc pick sourceId (some next) restPicks paidTimes canDecline))))

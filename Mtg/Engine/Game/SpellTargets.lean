@@ -815,7 +815,7 @@ def abilityCanChooseTarget (g : Game) (p : PlayerId) (ab : ActivatedAbility)
         | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
         | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
         | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
-        | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ => true
+        | .removeCounters (.count .chosenX) _ _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ _ => true
         | .exile (.totalManaValueExact v _) _ _ _ => v.usesChosenX
         | _ => false)
   let resolveModeMonX (m : Effect) : Effect :=

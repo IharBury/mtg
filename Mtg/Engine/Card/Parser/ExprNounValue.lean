@@ -148,6 +148,15 @@ open Mtg.Engine.OracleNorm
     some .hasNonbasicLandType
   else if low == "has an adventure" || low == "have an adventure" || low == "had an adventure" then
     some .hasAdventure
+  else if let some ctrPred := ((sl.dropPrefixLow? "has ").orElse (fun _ => sl.dropPrefixLow? "have ")).bind fun r =>
+      ((dropSuffixCI? r " on it").orElse (fun _ => dropSuffixCI? r " on them")).bind fun c =>
+        let ws := (splitWords (lower c)).toList
+        match CounterKind.matchPhrase ws with
+        | some (n, k, consumed) => if consumed == ws.length then some (.counterCount (some k) .ge (.const (Int.ofNat n))) else none
+        | none => none then
+    some ctrPred
+  else if let some kw := ((sl.dropPrefixLow? "has ").orElse (fun _ => sl.dropPrefixLow? "have ")).bind KeywordTag.ofOracle? then
+    some (.hasKeyword kw)
   else if low == "are instant cards, sorcery cards, and/or have an adventure" ||
       low == "is an instant card, a sorcery card, or has an adventure" ||
       low == "are instants, sorceries, or have an adventure" then
@@ -1166,10 +1175,14 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
       if np1.filter.zones == np2.filter.zones || np1.filter.zones == .battlefield then
         let p1 := stripPlainCard np1.filter.pred
         let p2 := stripPlainCard np2.filter.pred
+        let flatBranches :=
+          let b1 := match p1 with | .any ps => ps | x => #[x]
+          let b2 := match p2 with | .any ps => ps | x => #[x]
+          b1 ++ b2
         return some {
           quantifier := np1.quantifier
           isTarget := np1.isTarget
-          filter := { zones := np2.filter.zones, pred := .all #[.any #[p1, p2], .isKind .card] }
+          filter := { zones := np2.filter.zones, pred := .all #[.any flatBranches, .isKind .card] }
         }
     | _, _ => pure ()
   if let some (lhsRaw, rhsPre, modPfx) :=

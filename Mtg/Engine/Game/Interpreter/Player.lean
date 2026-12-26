@@ -4143,6 +4143,13 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if g1.pending != .none then (g1, none, #[])
     else
       (g1, some { objects := match toId? with | some id => #[id] | none => #[], succeeded := toId?.isSome }, #[])
+  | .rollPlanarDie =>
+    let g1 := g.rollPlanarDieWithReplacements ctx.controller (cause := some cause)
+    if g1.pending != .none then (g1, none, #[])
+    else (g1, some { succeeded := true }, #[])
+  | .planeswalkRevealPlanes count keepExisting chaosOnly =>
+    let g1 := g.planeswalkRevealPlanes ctx.controller count keepExisting chaosOnly (cause := some cause)
+    (g1, some { succeeded := true }, #[])
   | .mergeTopTwoIntoMdfcToHand whoExpr =>
     let p := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
     match g.findPlayer? p with

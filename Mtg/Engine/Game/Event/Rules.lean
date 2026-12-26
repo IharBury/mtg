@@ -255,10 +255,13 @@ inductive PlayerEvent where
   | finishedVoting (votes : Array (PlayerId × VoteChoice))
   /-- `player` used or declined a once-each-turn token-creation replacement window of `source` (CR 614.5). -/
   | tokenReplacementUsed (player : PlayerId) (source : ObjectId)
-  /-- CR 701.31 / 901.11: `player` planeswalked (optionally to plane `toPlane?`). -/
+  /-- CR 701.31 / 901.11: `player` planeswalked (optionally to plane `toPlane?`, away from `fromPlaneIds`,
+  and simultaneously to any additional `extraToPlaneIds` such as Spatial Merging). -/
   | planeswalked (player : PlayerId) (toPlane? : Option ObjectId := none)
-  /-- CR 311.7 / 901.9b: Chaos ensued under `player`'s control. -/
-  | chaosEnsued (player : PlayerId)
+      (fromPlaneIds : Array ObjectId := #[]) (extraToPlaneIds : Array ObjectId := #[])
+  /-- CR 311.7 / 901.9b: Chaos ensued under `player`'s control (optionally restricted to `onlyPlaneId?`
+  for The Fertile Lands of Saulvinia). -/
+  | chaosEnsued (player : PlayerId) (onlyPlaneId? : Option ObjectId := none)
   /-- CR 901.9: `player` rolled the planar die (`0` = blank, `1` = planeswalk, `2` = chaos). -/
   | rolledPlanarDie (player : PlayerId) (outcome : Nat)
   /-- CR 312 / 901.11: `player` encountered phenomenon `phenomenon`. -/

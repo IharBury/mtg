@@ -700,13 +700,33 @@ def parseCostItem (raw : String) : Option CostItem := Id.run do
   if let some rest := sl.dropPrefixLow? "remove " then
     if let some (cntStr, fromStr) := (splitLastCI? rest " from among ").orElse
         (fun _ => splitLastCI? rest " from ") then
-      if let some (cntSpec, kind?) := parseCounterPhrase? cntStr then
+      let resolveFrom (cntSpec : CostCountSpec) (kind? : Option CounterKind)
+          (allowedKinds : Array CounterKind := #[]) : Option CostItem :=
         if isGrantorObjectPhrase fromStr then
-          return some (.removeCounters cntSpec kind? .grantor)
+          some (.removeCounters cntSpec kind? .grantor .battlefield allowedKinds)
         else if isSelfObjectPhrase fromStr then
-          return some (.removeCounters cntSpec kind? .self)
+          some (.removeCounters cntSpec kind? .self .battlefield allowedKinds)
         else if let some np := parseNounPhrase fromStr then
-          return some (.removeCounters cntSpec kind? (.filter np.filter.pred) np.filter.zones)
+          some (.removeCounters cntSpec kind? (.filter np.filter.pred) np.filter.zones allowedKinds)
+        else none
+      if let some (cntSpec, kind?) := parseCounterPhrase? cntStr then
+        if let some item := resolveFrom cntSpec kind? then return some item
+      -- Disjunctive counter kinds (`Ion Storm`: `"a +1/+1 counter or a charge counter"`)
+      let orParts := (cntStr.splitOn " or ").map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+      if orParts.length ≥ 2 then
+        let mut sharedCnt? : Option CostCountSpec := none
+        let mut kinds : Array CounterKind := #[]
+        let mut ok := true
+        for p in orParts do
+          match parseCounterPhrase? p with
+          | some (c, some k) =>
+            match sharedCnt? with
+            | none => sharedCnt? := some c; kinds := kinds.push k
+            | some c0 => if c == c0 then kinds := kinds.push k else ok := false
+          | _ => ok := false
+        if ok && kinds.size ≥ 2 then
+          if let some c0 := sharedCnt? then
+            if let some item := resolveFrom c0 none kinds then return some item
 
   if let some rest := sl.dropPrefixLow? "collect evidence " then
     if let some n := parseNatWord? rest then

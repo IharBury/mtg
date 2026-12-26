@@ -1215,10 +1215,12 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
                       affectedPlayer := affected
                       kind := .modifyCountersPut (some target.id) (some .loyalty) (2 * pLife) 1 none none false }
                   pairs := pairs.push ((ReplacementOrPrevention.replacement spec).toCandidate, (-(Int.ofNat (2 * pLife)), 1))
-            -- Battlefield permanents (all controllers, so symmetric effects like Primal Vigor apply to every creature)
+            -- Battlefield permanents and active command-zone cards (e.g. Selesnya Loft Gardens;
+            -- all controllers, so symmetric effects like Primal Vigor apply to every creature)
+            let cmdActive := (g.zoneObjects .command).filter fun o => isCommandActiveCard o (g.baseCard o)
             let perms :=
-              if entersWith then g.battlefield.filter preBfOk
-              else g.battlefield
+              (if entersWith then g.battlefield.filter preBfOk
+               else g.battlefield) ++ cmdActive
             let allPerms :=
               match entering with
               | some ent =>
@@ -1318,7 +1320,7 @@ def modifyPlayerCountersToPut (g : Game) (targetPlayer : PlayerId) (kind : Count
       | .costPayment .. | .turnBased .. => false
       | _ => true
     let mut cur : Nat := count
-    for o in g.battlefield do
+    for o in g.battlefieldAndEmblems do
       if !o.status.faceDown then
         let oCtrl := (g.controllerOf o).getD o.owner
         for ab in g.staticAbilities o do
@@ -1369,7 +1371,7 @@ def modifyPlayerCountersToPut (g : Game) (targetPlayer : PlayerId) (kind : Count
 a `RuleModification` satisfying `p src srcCtrl outerScope? r`. -/
 def anyBattlefieldStaticRule (g : Game)
     (p : GameObject → PlayerId → Option ObjectFilter → RuleModification → Bool) : Bool :=
-  g.battlefield.any fun src =>
+  g.battlefieldAndEmblems.any fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRuleWithScope fun cond? outerScope? r =>
@@ -1377,7 +1379,7 @@ def anyBattlefieldStaticRule (g : Game)
           p src srcCtrl outerScope? r
 
 /-- True when any active static rule on `o` itself (when `o` is off-battlefield) or on
-any battlefield permanent satisfies `p src srcCtrl outerScope? r`. -/
+any battlefield permanent or active command-zone card satisfies `p src srcCtrl outerScope? r`. -/
 def anyStaticRuleFor (g : Game) (o : GameObject)
     (p : GameObject → PlayerId → Option ObjectFilter → RuleModification → Bool) : Bool :=
   let checkSrc (src : GameObject) : Bool :=
@@ -1387,7 +1389,7 @@ def anyStaticRuleFor (g : Game) (o : GameObject)
         cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
           p src srcCtrl outerScope? r
   (if o.zone != .battlefield then checkSrc o else false) ||
-    g.battlefield.any checkSrc
+    g.battlefieldAndEmblems.any checkSrc
 
 /-- Whether an active static `ignoreHexproofAndWard` rule (e.g. Nowhere to Run)
 allows `target` to be targeted as though it didn't have hexproof or ward

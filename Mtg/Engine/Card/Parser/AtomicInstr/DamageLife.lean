@@ -120,6 +120,27 @@ open Mtg.Engine.OracleNorm
 
 @[noinline] private def parsePreventLead? (ctx : DiscourseCtx)
     (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- `Angel of Salvation`: `"prevent the next N damage that would be dealt [this turn] to any number of targets, divided as you choose [until end of turn]"`
+  if let some nextRest := sl.dropPrefixLow? "prevent the next " then
+    if let some (amtStr, afterDmg) := splitFirstCI? nextRest " damage that would be dealt " then
+      let afterClean0 := ((dropPrefixCI? afterDmg "this turn ").orElse (fun _ => dropPrefixCI? afterDmg "until end of turn ")).getD afterDmg
+      let afterClean := ((dropSuffixCI? afterClean0 " until end of turn").orElse (fun _ => dropSuffixCI? afterClean0 " this turn")).getD afterClean0
+      if lower (cleanClause afterClean) == "to any number of targets, divided as you choose" then
+        if let some amt := parseValueWithCtx ctx amtStr then
+          let (idx, ctx1) := ctx.pushTargetSlot {
+            domain := .anyTarget .any
+            count := .anyNumber
+            division? := some (.preventDamage, amt)
+          }
+          return some (.installEffect (.applyReplacement .untilEndOfTurn (.preventDividedDamage idx)), false, ctx1)
+  -- `Dromoka's Command`: `"prevent all damage target instant or sorcery spell would deal this turn"`
+  if let some dmgRest := sl.dropPrefixLow? "prevent all damage " then
+    if let some tgtStr := (dropSuffixCI? dmgRest " would deal this turn").orElse
+        (fun _ => dropSuffixCI? dmgRest " would deal until end of turn") then
+      if (lower tgtStr).contains "target " then
+        if let some (.target idx, ctx1) := parseObjWithCtx ctx tgtStr then
+          return some (.installEffect (.applyReplacement .untilEndOfTurn
+            (.preventDamageFrom (.sameAs (.target idx)) false false)), false, ctx1)
   if let some byRest := (sl.dropPrefixLow? "prevent all combat damage that would be dealt this turn by ").orElse
       (fun _ => (sl.dropPrefixLow? "prevent all combat damage that would be dealt until end of turn by ").orElse
         (fun _ => sl.dropPrefixLow? "prevent all combat damage that would be dealt by ")) then
@@ -134,8 +155,13 @@ open Mtg.Engine.OracleNorm
         (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp) true,
                 .preventDamageToPlayer .any none true (some sp)])), false, ctx)
   if let some byRest := (sl.dropPrefixLow? "prevent all damage that would be dealt this turn by ").orElse
-      (fun _ => sl.dropPrefixLow? "prevent all damage that would be dealt until end of turn by ") then
+      (fun _ => (sl.dropPrefixLow? "prevent all damage that would be dealt until end of turn by ").orElse
+        (fun _ => sl.dropPrefixLow? "prevent all damage that would be dealt by ")) then
     let (srcStr, dur?) := peelTrailingDuration byRest (some ctx)
+    if (lower srcStr).contains "target " then
+      if let some (.target idx, ctx1) := parseObjWithCtx ctx srcStr then
+        return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
+          (.preventDamageFrom (.sameAs (.target idx)) false false)), false, ctx1)
     if let some np := parseNounPhrase srcStr then
       let sp := np.filter.pred
       return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)

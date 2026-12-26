@@ -104,7 +104,7 @@ def combatLocksNonManaAbilities (g : Game) : Bool :=
 def _root_.Mtg.Engine.CostSpec.otherSelfCounterRemovals (c : CostSpec) : Array (CounterKind × Nat) :=
   c.items.foldl (fun acc item =>
     match item with
-    | .removeCounters (.count (.const n)) (some k) .self =>
+    | .removeCounters (.count (.const n)) (some k) .self _ _ =>
       if n > 0 && k != .story && k != .indestructible && k != .charge && k != .plusOnePlusOne then
         let cnt := n.toNat
         match h : acc.findIdx? (·.1 == k) with
@@ -1024,6 +1024,8 @@ def hasSelfStaticPlayFromZone (g : Game) (p : PlayerId) (o : GameObject) (face :
               (!landsOnly || landsAllowed) &&
               (thisCardOnly || pred == .sameAs .this) &&
               EvalExpr.matchesPlayerFilter g env who p
+          | .play (.castOnlyFromZone z) =>
+            z == zk && !landsOnly
           | _ => false
 
 /-- Whether `p` may play `o` from exile under a granted or self-static permission (CR 701.18 / 716.3d / 702.178b). -/

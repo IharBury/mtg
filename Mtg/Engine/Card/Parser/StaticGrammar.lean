@@ -39,6 +39,25 @@ open Mtg.Engine.OracleNorm
         return some #[.ruleModifying cond? (.play (.grantSneak .you pred cost))]
 
   -- Plural graveyard scavenge-equal-mana-cost grant (`"Creature cards in your graveyard have scavenge. The scavenge cost is equal to ..."`)
+  -- Plural graveyard embalm grant (`Naktamun` rendered form: `"Creature cards in your graveyard have embalm. The embalm cost is equal to its mana cost."`)
+  if let some (cardPart, afterEmb) := bSl.splitFirstLow? " in your graveyard have embalm" false then
+    let afLow := lower (cleanClause afterEmb)
+    if afLow.contains "the embalm cost is equal to its mana cost" ||
+        afLow.contains "its embalm cost is equal to its mana cost" ||
+        afLow.contains "the embalm cost is equal to that card's mana cost" ||
+        afLow.contains "the embalm cost is equal to their mana costs" then
+      let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
+      let cLow := lower (cleanClause cBody)
+      let pred? : Option ObjectPred :=
+        if cLow == "card" || cLow == "cards" then some .anyObject
+        else (parseNounPhrase cBody).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some pred := pred? then
+        return some #[.continuous cond? { zones := .yourGraveyard, pred } .grantEmbalmEqualManaCost]
+
   if let some (cardPart, afterScav) := bSl.splitFirstLow? " in your graveyard have scavenge" false then
     let afLow := lower (cleanClause afterScav)
     if afLow.contains "the scavenge cost is equal to its mana cost" ||
@@ -295,7 +314,9 @@ open Mtg.Engine.OracleNorm
           | none => (zStr, none)
         | none => (zStr, none)
       if let some z := parsePlayZone zStrClean then
-        if asSneak || !restAfterDot.isEmpty || z == .library || extraCost?.isSome then
+        let objLow := lower (cleanClause objPart)
+        let isSelfCardObj := isSelfObjectPhrase objPart || objLow == "this card" || objLow == "this permanent"
+        if !isSelfCardObj && (asSneak || !restAfterDot.isEmpty || z == .library || z == .graveyard || extraCost?.isSome) then
           let spPred? : Option ObjectPred :=
             if let some (lhsSp, rhsSp) := splitFirstCI? objPart " spells and " then
               match parseNounPhrase (lhsSp ++ " spells"), parseNounPhrase rhsSp with
@@ -408,6 +429,9 @@ open Mtg.Engine.OracleNorm
           return some #[.costModifier cond? (.spells .any (.isKind .ofChosenCardType)) cm]
         if lower subjPart == "noncreature spells" then
           return some #[.costModifier cond? (.spells .any (.not (.hasType .creature))) cm]
+        if let some spHead := (LowerSlice.of subjPart).dropSuffixLow? " spells" then
+          if let some ty := CardType.ofOracle? (lower (cleanClause spHead)) then
+            return some #[.costModifier cond? (.spells .any (.hasType ty)) cm]
         if lower subjPart == "spells with the chosen name" then
           return some #[.costModifier cond? (.spells .any (.named .chosenOnSource)) cm]
         if lower subjPart == "creature spells of the chosen type" then
@@ -665,6 +689,18 @@ open Mtg.Engine.OracleNorm
               | other => #[other]
             let withPerm := if isPermSpell then basePs.push (.isKind .permanentCard) else basePs
             (.you, ObjectPred.andAll (withPerm.push (.castFrom .hand)))
+        else if let some pStr0 := sSl.dropSuffixLow? " spells players cast" then
+          let (pStr, isPermSpell) :=
+            match dropSuffixCI? pStr0 " permanent" with
+            | some pre => (pre, true)
+            | none => (pStr0, false)
+          (parseNounPhrase (pStr ++ " spells")).map fun np =>
+            let basePs : Array ObjectPred := match np.filter.pred with
+              | .isKind .spell => #[]
+              | .all ps => ps.filter (· != .isKind .spell)
+              | other => #[other]
+            let withPerm := if isPermSpell then basePs.push (.isKind .permanentCard) else basePs
+            (.any, if withPerm.isEmpty then .anyObject else ObjectPred.andAll withPerm)
         else if let some pStr0 := sSl.dropSuffixLow? " spells you cast" then
           let (pStr, isPermSpell) :=
             match dropSuffixCI? pStr0 " permanent" with
@@ -795,6 +831,23 @@ open Mtg.Engine.OracleNorm
              (dropPrefixCI? (cleanClause afterMir) "-")).getD (cleanClause afterMir) |>.trimAscii.copy
           if let some cost := parseCostSpec costStr then
             return some #[.ruleModifying cond? (.play (.grantMiracle .you cardPred cost none))]
+    -- Graveyard embalm grant (`"Each <pred> card in your graveyard has embalm. Its embalm cost is equal to its mana cost."`, `Naktamun`)
+    if let some (cardPart, afterEmb) := splitFirstCI? restEach " in your graveyard has embalm" then
+      let cardPred? : Option ObjectPred :=
+        let cLow := lower (cleanClause cardPart)
+        if cLow == "card" then some .anyObject
+        else (parseNounPhrase cardPart).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some cardPred := cardPred? then
+        let afLow := lower (cleanClause afterEmb)
+        if afLow.contains "its embalm cost is equal to its mana cost" ||
+            afLow.contains "the embalm cost is equal to its mana cost" ||
+            afLow.contains "the embalm cost is equal to that card's mana cost" ||
+            afLow.contains "the embalm cost is equal to their mana costs" then
+          return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } .grantEmbalmEqualManaCost]
     -- Graveyard scavenge grant (`"Each <pred> card in your graveyard has scavenge..."`, Varolz, the Scar-Striped)
     if let some (cardPart, afterScav) := splitFirstCI? restEach " in your graveyard has scavenge" then
       let cardPred? : Option ObjectPred :=
@@ -1454,6 +1507,13 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if !valStr.contains " and its toughness is equal to " then
       if let some v := parseValueExpr valStr then
         return some #[.characteristicDefining (.setPT (some v) none)]
+  if let some valStr := (b1Sl.dropPrefixLow? "this toughness is equal to ").orElse fun _ =>
+      (b1Sl.dropPrefixLow? "this permanent's toughness is equal to ").orElse fun _ =>
+      (b1Sl.dropPrefixLow? "this creature's toughness is equal to ").orElse fun _ =>
+      (b1Sl.dropPrefixLow? "this permanent's base toughness is equal to ").orElse fun _ =>
+      b1Sl.dropPrefixLow? "this creature's base toughness is equal to " then
+    if let some v := parseValueExpr valStr then
+      return some #[.characteristicDefining (.setPT none (some v))]
   if b1Sl.startsWithLow "this creature's power is equal to " || b1Sl.startsWithLow "this permanent's power is equal to " || b1Sl.startsWithLow "this vehicle's power is equal to " then
     if let some (pPart, tPart) := b1Sl.splitFirstLow? " and its toughness is equal to " then
       let pValStr := ((dropPrefixCI? pPart "this creature's power is equal to ").orElse fun _ =>
@@ -2769,7 +2829,11 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
               | other => other
             return some (sas1 ++ sas2.map addNegCond)
   let normForPeel :=
-    if (normSl.startsWithLow "equipped creature " || normSl.startsWithLow "enchanted creature " ||
+    if let some rest := (normSl.dropPrefixLow? "as long as this permanent is on the battlefield, ").orElse
+        (fun _ => (normSl.dropPrefixLow? "as long as this creature is on the battlefield, ").orElse
+          (fun _ => normSl.dropPrefixLow? "as long as ~ is on the battlefield, ")) then
+      rest
+    else if (normSl.startsWithLow "equipped creature " || normSl.startsWithLow "enchanted creature " ||
         normSl.startsWithLow "enchanted permanent ") && !norm.contains '"' && normSl.low.contains " attached to it" then
       norm.replace " attached to it" " attached to enchanted or equipped permanent"
     else norm

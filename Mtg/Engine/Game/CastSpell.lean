@@ -1000,10 +1000,11 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         return g.afterTriggerTargetsChosen
       if choices.isEmpty then
         throw "Choose a target (CR 601.2c)"
-      let isDamage := kind == .damage
+      let isDamage := kind == .damage || kind == .preventDamage
       let unitNoun :=
         match kind with
         | .damage => "damage"
+        | .preventDamage => "damage prevention"
         | .counters ck => s!"{ck.oracleName} counters"
       if total == 0 then
         throw (if isDamage then "All damage has already been divided (CR 601.2d)"
@@ -1034,6 +1035,7 @@ def announceTargetChoices (g : Game) (p : PlayerId)
         if n == 0 then
           throw (match kind with
             | .damage => "Each target must be dealt at least 1 damage (CR 601.2d)"
+            | .preventDamage => "Each target must be assigned at least 1 damage prevention (CR 601.2d)"
             | .counters ck => s!"Each target must receive at least 1 {ck.oracleName} counter (CR 601.2d)")
         assigned := assigned + n
         targets := targets.push t
@@ -1058,6 +1060,8 @@ def announceTargetChoices (g : Game) (p : PlayerId)
           match kind with
           | .damage =>
             s!"{g.playerName p} chooses {g.targetLogName t} to be dealt {n} damage (CR 601.2d)"
+          | .preventDamage =>
+            s!"{g.playerName p} chooses {g.targetLogName t} to have the next {n} damage prevented (CR 601.2d)"
           | .counters ck =>
             s!"{g.playerName p} chooses {g.targetLogName t} to get {ck.countersPhrase n} (CR 601.2d)"
       if g.proposedSpell.any (·.spellId == obj.id) then

@@ -422,6 +422,9 @@ inductive StaticPlayRule where
   | lookAtOpponentsFaceDown (who : PlayerFilter := .you)
   /-- Matching players may activate equip abilities any time they could cast an instant (CR 702.6, e.g. Forge Anew; does not apply to reconfigure). -/
   | activateEquipAsInstant (who : PlayerFilter := .you)
+  /-- CR 101.2 / 113.6b: You may cast this card from your `fromZone`, but not from anywhere else
+  (e.g. Haakon, Stromgald Scourge). Functions in all zones and overrides other cast permissions. -/
+  | castOnlyFromZone (fromZone : ZoneKind)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting combat declarations and combat damage
@@ -650,6 +653,8 @@ inductive StaticGameRule where
   | cantBecomeTappedExceptAttacking (scope : ObjectFilter)
   /-- Lethal damage dealt to matching creatures is determined by their power rather than their toughness (CR 704.5g, Zilortha). -/
   | lethalDamageByPower (scope : ObjectFilter)
+  /-- CR 901.9 / Chaotic Aether: Each blank roll of the planar die is a `{CHAOS}` roll. -/
+  | blankPlanarDieIsChaos
 deriving Inhabited, BEq, HasTextChange
 
 /-- Target spells or activated abilities of a cost modifier
@@ -1278,7 +1283,7 @@ inductive DamageOp where
   in a single simultaneous batch. -/
   | dealConditional (source : ObjectExpr)
       (branches : Array (Condition × RecipientExpr × ValueExpr))
-  | fight (a b : ObjectExpr) (oneWay : Bool := false)
+  | fight (a b : ObjectExpr) (oneWay : Bool := false) (useToughness : Bool := false)
   /-- Simultaneous 1-to-1 paired fights between objects in `sideA` and distinct objects in `sideB`
   (CR 701.14, e.g. Ezuri's Predation). Extra objects on either side do not fight. -/
   | pairFights (sideA sideB : ObjectExpr)
@@ -1361,7 +1366,7 @@ inductive PermanentOp where
   e.g. Obscuring Aether, Cyber Conversion). -/
   | turnFaceDown (objs : ObjectExpr) (asCyberman : Bool := false)
   | phaseOut (objs : ObjectExpr) (untilPlayerNextTurn? : Option PlayerExpr := none)
-      (untilSourceLeaves : Bool := false)
+      (untilSourceLeaves : Bool := false) (untilPlaneswalk : Bool := false)
   /-- CR 702.26: Immediately phase in matching phased-out permanent(s) (The Pandorica, The Doctor's Childhood Barn). -/
   | phaseIn (objs : ObjectExpr)
   /-- Choose a counter on each matching permanent or suspended card; remove it and/or put another
@@ -1976,6 +1981,18 @@ inductive PlayerOp where
   puts the rest on the bottom in a random order, then each player in turn order may cast the nonland
   card they exiled without paying its mana cost (Guff Rewrites History). -/
   | eachExileUntilNonlandAndCast (who : PlayerExpr)
+  /-- CR 901.9 / Fractured Powerstone: Roll the planar die as an effect (no-op in non-Planechase games;
+  does not count toward the special-action planar die cost). -/
+  | rollPlanarDie
+  /-- CR 901.11 / Planechase planar-deck reveal: reveal cards from the top of the planar deck until
+  `count` Plane card(s) are revealed.
+  - When `chaosOnly := true` (The Fertile Lands of Saulvinia): trigger chaos on the revealed plane
+    only (not the current plane), then put all revealed cards on the bottom of the planar deck.
+  - When `keepExisting := true` (Norn's Seedcore): planeswalk to the revealed plane without
+    planeswalking away from any currently face-up plane, and put the rest on bottom.
+  - Otherwise (Spatial Merging, `count := 2`): planeswalk away from current plane/phenomenon and
+    simultaneously planeswalk to all `count` revealed planes, putting all other revealed cards on bottom. -/
+  | planeswalkRevealPlanes (count : Nat := 1) (keepExisting : Bool := false) (chaosOnly : Bool := false)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -2042,6 +2059,9 @@ inductive StackOp where
       (grantKeywordsToBoth : Array KeywordAbility := #[])
       -- When set, forces every target of the copy to be this object instead of letting the copier choose new targets (e.g. Frontline Heroism).
       (fixedTarget? : Option ObjectExpr := none)
+      -- When true (Glimmervoid Basin / Radiate), copies the single-target spell for each other spell,
+      -- permanent, card not on the battlefield, and/or player the spell could legally target.
+      (radiateAllTargets : Bool := false)
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
       (fixedTarget? : Option ObjectExpr := none)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)

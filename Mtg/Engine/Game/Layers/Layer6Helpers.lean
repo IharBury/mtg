@@ -306,6 +306,14 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
                     else some (src.id, protKs)
                   else acc.keepProtSrc?
                 { acc with addKw := KeywordAbility.merge acc.addKw effKs, keepProtSrc? := keep? }
+          | .grantEmbalmEqualManaCost =>
+            if !trackKw then acc
+            else
+              let mc := (g.copiableValues target).manaCost
+              if mc.symbols.isEmpty then acc
+              else
+                let kw := KeywordAbility.embalm (CostSpec.ofMana mc)
+                { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
           | .grantScavengeEqualManaCost =>
             if !trackKw then acc
             else
@@ -516,7 +524,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
-      | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
+      | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
       | .copyActivatedFrom _ _ _ _ | .copyActivatedFromExpr _ _ => true
@@ -536,7 +544,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
-      | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
+      | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty
@@ -663,6 +671,7 @@ def staticFunctionsInZone (zk : ZoneKind) : Nat → StaticAbility → Bool
           | .play (.mayPlayFrom (fromZone := z) (pred := pred) (secondZone? := z2?)
               (thisCardOnly := thisCardOnly) ..) =>
             (thisCardOnly || pred == .sameAs .this) && (z == zk || z2? == some zk)
+          | .play (.castOnlyFromZone z) => z == zk
           | .play (.spellCantBeCountered none _) | .play (.spellCantBeCopied none) =>
             zk == .stack
           | .play (.castAsThoughFlash _ _ true _ _ _ _) | .play (.castRestriction _)
