@@ -7,13 +7,26 @@ import Mtg.Engine.Proofs.RulesFiveColors
 # CR 105.2 Object Color Classification Formal Proofs (`Mtg.Engine.Proofs.RulesObjectColors`)
 
 Non-precompiled Tier-B kernel-checked formal proof suite covering **CR 105.2**
-and all of its subrules **105.2a–c** (6 November 2026 Comprehensive Rules):
+and its subrules **105.2a–c** (6 November 2026 Comprehensive Rules):
 
 > **105.2.** An object can be one or more of the five colors, or it can be no
-> color at all.
+> color at all. An object is the color or colors of the mana symbols in its mana
+> cost, regardless of the color of its frame. An object's color or colors may
+> also be defined by a color indicator or a characteristic-defining ability.
+> See rule 202.2.
 > **105.2a.** A monocolored object is exactly one of the five colors.
 > **105.2b.** A multicolored object is two or more of the five colors.
 > **105.2c.** A colorless object has no color.
+
+*(Scope note: hybrid Phyrexian mana symbols such as `{G/W/P}` are not yet
+modeled in `ManaSymbol` — see CR 107.4 / CR 202.2 — so this suite is scoped to
+the modeled mana symbols alongside color indicators, color-defining CDAs, Layer-5
+color effects, and downstream runtime consumers. Color-indicator parsing/union
+and `baseColorsL5` CDA overriding are further proved in
+`Proofs/RulesColorIndicator.lean` (`Game.baseColorsL5_colorCda_overrides_colorIndicator`),
+and `ManaObjectPred.isMonocoloredOfColor` rejection of colorless/multicolored
+spells is proved in `Proofs/RulesChooseColor.lean`
+(`ManaObjectPred.satisfies_monocoloredOfColor_{colorless,multicolored}_false`).)*
 
 The suite is organized into seven sections:
 
@@ -57,7 +70,7 @@ The suite is organized into seven sections:
 
 2. **Printed Mana Costs, `CardDef.colors`, Labels & AST Invariance
    (`Mana.lean`, `Card/CardDef.lean`, `Card/ManaTypes.lean`, `Card/Expr.lean`,
-   `Card/AstTransform.lean`, CR 105.2a–c / 202.2 / 204.2 / 612.2 / 702.114a)**:
+   `Card/AstTransform.lean`, CR 105.2a–c / 202.2 / 204.2 / 702.114a)**:
    - `ManaSymbol.colorContribution_noncolored_isColorless`,
      `ManaSymbol.colorContribution_single_colored_isMonocolored`,
      `ManaSymbol.colorContribution_hybrid_isMulticolored_iff`,
@@ -76,24 +89,22 @@ The suite is organized into seven sections:
      `CardDef.colors_twoDistinctColors_isMulticolored`,
      `CardDef.colors_manaPlusDistinctIndicator_isMulticolored`,
      `CardDef.colors_devoid_always_isColorless`,
-     `ObjectPred.applyTextChanges_empty_colorless`,
-     `ObjectPred.applyTextChanges_empty_monocolored`,
-     `ObjectPred.applyTextChanges_empty_multicolored`,
-     `ObjectPred.applyTextChanges_empty_shares_color`,
      `ManaObjectPred.label_isColorless`,
      `ManaObjectPred.label_isMulticolored`,
      `ManaObjectPred.label_isMonocoloredOfColor`,
      `ExprTransform.id_mapObjectPred_colorCount`,
      `ExprTransform.id_mapValueExpr_colorCountAmong`.
 
-3. **Runtime Layer-5 Color Evaluation, Face-Down Masking, Active Effects,
-   `isColorlessNonland` & Snapshot Consistency (`Layers/Layer4.lean`,
-   `Layers/Layer5.lean`, `Layers/Snapshot.lean`, CR 105.2 / 613.1e / 708.2a)**:
+3. **Runtime Layer-5 Color Evaluation, Color CDAs, Face-Down Masking, Active
+   Effects, `isColorlessNonland` & Snapshot Consistency (`Layers/Layer4.lean`,
+   `Layers/Layer5.lean`, `Layers/Snapshot.lean`, CR 105.2 / 202.2 / 604.3 /
+   613.1e / 613.3 / 708.2a)**:
    - `Game.colors_tripartition`,
      `Game.baseColorsL5_faceDownMasked_isColorless`,
      `Game.baseColorsL5_faceDownExiled_isColorless`,
      `Game.colors_faceDown_noL5_isColorless`,
      `Game.colors_clean_eq_printed`,
+     `Game.colors_colorCda_noL5_eq`,
      `Game.colors_single_activeEffect_eq`,
      `Game.colors_activeEffect_set_empty_isColorless`,
      `Game.colors_activeEffect_set_singleton_isMonocolored`,
@@ -123,6 +134,9 @@ The suite is organized into seven sections:
      `EvalExpr.evalValueFromObjViews_colorCountAmong_bounds`,
      `EvalExpr.evalValueFromObjViews_colorCountAmong_all_colorless_zero`,
      `EvalExpr.evalValueFromObjViews_colorCountAmong_singleton`,
+     `EvalExpr.evalValueWith_colorCountAmong`,
+     `EvalExpr.evalValueWith_colorCountAmong_bounds`,
+     `EvalExpr.evalValueWith_colorCountAmong_all_colorless_zero`,
      `EvalExpr.evalValueFromObjViews_aggregate_sum_colorCount_colorless_zero`,
      `EvalExpr.evalConditionWith_sharesColorWithTriggerMana_colorless_objs_false`,
      `Game.evalObjPredL4With_colorless_iff`,
@@ -142,8 +156,8 @@ The suite is organized into seven sections:
      `Game.satisfiesGroupConstraint_shareColor_false_of_any_colorless`,
      `Game.satisfiesGroupConstraint_shareColor_pair_colorless_false`,
      `Game.satisfiesGroupConstraint_shareColor_pair_iff`,
-     `Game.legalTargetsForDomainLeaf_battlefield_colorCount_sound`,
-     `Game.legalTargetsForDomainLeaf_colorlessNonland_sound`,
+     `Game.legalTargetsForDomainLeaf_battlefield_colorCount_mem`,
+     `Game.legalTargetsForDomainLeaf_colorlessNonland_mem`,
      `Game.matchesProtectionQuality_colorless_iff`,
      `Game.matchesProtectionQuality_allColors_iff`,
      `Game.matchesProtectionQuality_color_literal_false_of_colorless`,
@@ -162,8 +176,6 @@ The suite is organized into seven sections:
      `ManaObjectPred.satisfies_isMulticolored_iff`,
      `ManaObjectPred.satisfies_isMonocoloredOfColor_iff`,
      `ManaObjectPred.satisfies_color_classes_exclusive`,
-     `ManaObjectPred.satisfies_isMonocoloredOfColor_rejects_colorless`,
-     `ManaObjectPred.satisfies_isMonocoloredOfColor_rejects_multicolored`,
      `ManaSpendRestriction.allows_onlyForSpells_isColorless_iff`,
      `ManaSpendRestriction.allows_onlyForSpells_isMulticolored_iff`,
      `ManaSpendRestriction.allows_onlyForSpells_isMonocoloredOfColor_iff`,
@@ -775,7 +787,7 @@ theorem apply_remove_all_isColorless (mode : SetOrAdd) (cols cur : ColorSet) :
 
 end ColorSetMod
 
-/-! ### 2. Printed Mana Costs, `CardDef.colors`, Oracle Parsing & AST Invariance (CR 105.2a–c) -/
+/-! ### 2. Printed Mana Costs, `CardDef.colors`, Labels & AST Invariance (CR 105.2a–c) -/
 
 namespace ManaSymbol
 
@@ -940,31 +952,6 @@ theorem colors_devoid_always_isColorless (c : CardDef)
 
 end CardDef
 
-namespace ObjectPred
-
-/-- CR 105.2c / 612.2: Empty Layer-3 text changes leave `ObjectPred.colorCount .eq 0`
-unchanged. -/
-theorem applyTextChanges_empty_colorless :
-    HasTextChange.applyTextChanges #[] (ObjectPred.colorCount .eq 0) = .colorCount .eq 0 := rfl
-
-/-- CR 105.2a / 612.2: Empty Layer-3 text changes leave `ObjectPred.colorCount .eq 1`
-unchanged. -/
-theorem applyTextChanges_empty_monocolored :
-    HasTextChange.applyTextChanges #[] (ObjectPred.colorCount .eq 1) = .colorCount .eq 1 := rfl
-
-/-- CR 105.2b / 612.2: Empty Layer-3 text changes leave `ObjectPred.colorCount .ge 2`
-unchanged. -/
-theorem applyTextChanges_empty_multicolored :
-    HasTextChange.applyTextChanges #[] (ObjectPred.colorCount .ge 2) = .colorCount .ge 2 := rfl
-
-/-- CR 105.2c / 612.2: Empty Layer-3 text changes leave `.shares .color ref` unchanged. -/
-theorem applyTextChanges_empty_shares_color (ref : ObjectExpr) :
-    HasTextChange.applyTextChanges #[] (ObjectPred.shares .color ref) = .shares .color ref := by
-  change (if (#[] : Array TextChange).isEmpty then ObjectPred.shares .color ref else _) = _
-  rfl
-
-end ObjectPred
-
 namespace ManaObjectPred
 
 theorem label_isColorless : ManaObjectPred.isColorless.label = "colorless" := rfl
@@ -1098,6 +1085,71 @@ theorem colors_clean_eq_printed (g : Game) (o : GameObject)
     rcases hnoBfStatic src hsrc with h1 | h2
     · simp [h1]
     · simp [h2]), hbase]
+  rfl
+
+/-- CR 105.2 / 202.2 / 604.3 / 613.1e / 613.3: When a face-up, non-stripped
+object `o` carries a color-defining CDA `#[.characteristicDefining (.setColors cdaCols)]`
+(with no active Layer-3 text changes and no active or static Layer-5 `.modifyColors`
+effects), runtime `g.colors o` equals `cdaCols` across every zone (including the
+battlefield), overriding any printed mana cost or color indicator. Complements
+`Game.baseColorsL5_colorCda_overrides_colorIndicator` in
+`Proofs/RulesColorIndicator.lean`. -/
+theorem colors_colorCda_noL5_eq (g : Game) (o : GameObject) (cdaCols : ColorSet)
+    (hlki : o.isLkiSnapshot = false)
+    (hnoMask : isFaceDownMasked o = false)
+    (hnoExileMask : isFaceDownExiled o = false)
+    (hnoText : g.layerSummary.hasText = false)
+    (hcda : (g.baseCard o).staticAbilities = #[.characteristicDefining (.setColors cdaCols)])
+    (hnotStripped :
+      (o.isOnBattlefield && (g.evalLayer4Full o).strippedRulesTextByBasicLandSet) = false)
+    (hnoActive : g.layerSummary.hasColor = false)
+    (hnoBfStatic : ∀ src ∈ g.battlefield, src.status.faceDown = true ∨
+      (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities.any staticHasColorMod = false)
+    (hnoCmdStatic : ∀ src ∈ g.zoneObjects .command,
+      src.printed.staticAbilities.any staticHasColorMod = false) :
+    g.colors o = cdaCols := by
+  have htcs : g.evalLayer3 o = #[] := by
+    unfold evalLayer3
+    simp [hnoText]
+  have hbase : g.baseColorsL5 o = cdaCols := by
+    have hanyEq : ∀ (f : StaticAbility → Bool),
+        f (.characteristicDefining (.setColors cdaCols)) = true →
+        #[StaticAbility.characteristicDefining (.setColors cdaCols)].any f = true := by
+      intro f hf
+      rw [← Array.any_toList]
+      simp [hf]
+    unfold baseColorsL5
+    dsimp only
+    rw [hlki, hnoMask, hnoExileMask, hcda]
+    simp only [Bool.false_eq_true, Bool.or_self, ↓reduceIte, hnotStripped, htcs]
+    rw [hanyEq _ rfl]
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty]
+    rfl
+  have hcmdFalse :
+      ((g.zoneObjects .command).any fun src =>
+        !src.printed.staticAbilities.isEmpty &&
+          isCommandActiveCard src (if g.layerSummary.hasCopy then g.baseCard src else src.printed) &&
+          src.printed.staticAbilities.any staticHasColorMod) = false := by
+    rw [Array.any_eq_false]
+    intro i hi
+    have hmem : (g.zoneObjects .command)[i] ∈ g.zoneObjects .command := Array.getElem_mem hi
+    simp [hnoCmdStatic _ hmem]
+  have hbfFalse :
+      ∀ (p : GameObject → Bool),
+        (∀ src ∈ g.battlefield, p src = false) →
+        g.battlefield.any p = false := array_any_false_of_forall_oc g.battlefield
+  unfold colors evalLayer5Aux evalLayer5Step
+  dsimp only
+  rw [hlki, hnoActive, hcmdFalse, hbfFalse _ (fun src hsrc => by
+    rcases hnoBfStatic src hsrc with hfd | hnoMod
+    · simp [hfd]
+    · simp only [Bool.and_eq_false_iff, Bool.not_eq_false', Array.any_eq_false]
+      right
+      right
+      intro i hi
+      have hsm : staticHasColorMod (g.fastBaseCard g.layerSummary.hasCopy src).staticAbilities[i] = false :=
+        Bool.eq_false_iff.mpr (Array.any_eq_false.mp hnoMod i hi)
+      simp [hsm]), hbase]
   rfl
 
 /-- CR 105.2 / 613.1e: A single active Layer-5 `.colors` continuous effect
@@ -1595,6 +1647,41 @@ theorem evalValueFromObjViews_colorCountAmong_singleton (ops : CharacteristicOps
     cases w <;> cases u <;> cases b <;> cases r <;> cases g <;> rfl
   simp [hunion]
 
+/-- CR 105.2: Top-level public `evalValueWith` on `ValueExpr.colorCountAmong objs`
+evaluates `objs` through `evalObjectsFuel` and returns the `ColorSet.count` of
+the union of all evaluated object colors. -/
+theorem evalValueWith_colorCountAmong (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (objs : ObjectExpr) :
+    evalValueWith ops g env (.colorCountAmong objs) =
+      Int.ofNat ((evalObjectsFuel ops g env objs 4095).foldl
+        (fun acc v => ColorSet.union acc (viewColorsWith ops (boardState g env) v))
+        ColorSet.empty).count := by
+  unfold evalValueWith defaultEvalFuel
+  rw [evalValueFuel.eq_def]
+  change evalValueFromObjViews ops (boardState g env) env
+      (.colorCountAmong objs) (evalObjectsFuel ops g env objs 4095) = _
+  rfl
+
+/-- CR 105.2: Universally for all games, environments, and object expressions,
+top-level `evalValueWith` on `ValueExpr.colorCountAmong` evaluates to an integer
+in `[0, 5]`. -/
+theorem evalValueWith_colorCountAmong_bounds (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (objs : ObjectExpr) :
+    0 ≤ evalValueWith ops g env (.colorCountAmong objs) ∧
+    evalValueWith ops g env (.colorCountAmong objs) ≤ 5 := by
+  rw [evalValueWith_colorCountAmong]
+  exact ⟨Int.natCast_nonneg _, Int.ofNat_le.mpr (ColorSet.count_le_five _)⟩
+
+/-- CR 105.2c: When every object resolved by `objs` is colorless, top-level
+`evalValueWith` on `ValueExpr.colorCountAmong objs` evaluates to `0`. -/
+theorem evalValueWith_colorCountAmong_all_colorless_zero (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (objs : ObjectExpr)
+    (hall : ∀ v ∈ evalObjectsFuel ops g env objs 4095,
+      (viewColorsWith ops (boardState g env) v).isColorless = true) :
+    evalValueWith ops g env (.colorCountAmong objs) = 0 := by
+  rw [evalValueWith_colorCountAmong]
+  exact evalValueFromObjViews_colorCountAmong_all_colorless_zero ops (boardState g env) env objs _ hall
+
 /-- CR 105.2c: Summing `ObjectMetric.colorCount` over colorless objects via
 `ValueExpr.aggregate .sum .colorCount` evaluates to `0`. -/
 theorem evalValueFromObjViews_aggregate_sum_colorCount_colorless_zero (ops : CharacteristicOps)
@@ -2013,156 +2100,155 @@ private theorem viewColorsWith_fullOps_live_eq_oc (st : Game) (o : GameObject) :
 
 /-- Helper: symbolic-fuel evaluation of `colorCount op n` on `.live o`. -/
 private theorem evalObjectPredFuel_colorCount_live_oc (g : Game) (env : EvalEnv) (o : GameObject)
-    (op : CmpOp) (n : Nat) (fuel : Nat) (hnoLb : env.lookBackState? = none) :
+    (op : CmpOp) (n : Nat) (fuel : Nat) :
     EvalExpr.evalObjectPredFuel EvalExpr.fullOps g env (.live o) (.colorCount op n) {} (fuel + 1) =
-      op.eval (Int.ofNat (g.colors o).count) (Int.ofNat n) := by
+      op.eval (Int.ofNat ((EvalExpr.boardState g env).colors o).count) (Int.ofNat n) := by
   rw [EvalExpr.evalObjectPredFuel.eq_def]
   change EvalExpr.evalObjectPredLeaf EvalExpr.fullOps g env (EvalExpr.boardState g env) (.live o) {}
     (.colorCount op n) = _
-  unfold EvalExpr.evalObjectPredLeaf EvalExpr.boardState
-  rw [hnoLb, Option.getD_none, viewColorsWith_fullOps_live_eq_oc]
+  unfold EvalExpr.evalObjectPredLeaf
+  rw [viewColorsWith_fullOps_live_eq_oc]
 
 /-- Helper: symbolic-fuel evaluation of `.all #[.colorCount .eq 0, .not (.hasType .land)]` on `.live o`. -/
 private theorem evalObjectPredFuel_colorlessNonland_live_oc (g : Game) (env : EvalEnv)
-    (o : GameObject) (fuel : Nat) (hnoLb : env.lookBackState? = none) :
+    (o : GameObject) (fuel : Nat) :
     EvalExpr.evalObjectPredFuel EvalExpr.fullOps g env (.live o)
         (.all #[.colorCount .eq 0, .not (.hasType .land)]) {} (fuel + 3) =
-      ((g.colors o).isColorless && !g.isLand o) := by
+      (((EvalExpr.boardState g env).colors o).isColorless && !(EvalExpr.boardState g env).isLand o) := by
   rw [EvalExpr.evalObjectPredFuel.eq_def]
   change ((#[ObjectPred.colorCount .eq 0, .not (.hasType .land)]).all fun p =>
     EvalExpr.evalObjectPredFuel EvalExpr.fullOps g env (.live o) p {} (fuel + 2)) = _
   rw [← Array.all_toList]
   simp only [List.all_cons, List.all_nil, Bool.and_true]
   have h1 : EvalExpr.evalObjectPredFuel EvalExpr.fullOps g env (.live o) (.colorCount .eq 0) {} (fuel + 2) =
-      (g.colors o).isColorless := by
-    rw [evalObjectPredFuel_colorCount_live_oc g env o .eq 0 (fuel + 1) hnoLb]
+      ((EvalExpr.boardState g env).colors o).isColorless := by
+    rw [evalObjectPredFuel_colorCount_live_oc g env o .eq 0 (fuel + 1)]
     unfold CmpOp.eval ColorSet.isColorless
     exact int_ofNat_beq_zero_oc _
   have h2 : EvalExpr.evalObjectPredFuel EvalExpr.fullOps g env (.live o) (.not (.hasType .land)) {} (fuel + 2) =
-      !g.isLand o := by
+      !(EvalExpr.boardState g env).isLand o := by
     rw [EvalExpr.evalObjectPredFuel.eq_def]
     change (!EvalExpr.evalObjectPredFuel EvalExpr.fullOps g env (.live o) (.hasType .land) {} (fuel + 1)) = _
     rw [EvalExpr.evalObjectPredFuel.eq_def]
     change (!EvalExpr.evalObjectPredLeaf EvalExpr.fullOps g env (EvalExpr.boardState g env) (.live o) {}
       (.hasType .land)) = _
-    unfold EvalExpr.evalObjectPredLeaf EvalExpr.viewTypes EvalExpr.boardState isLand hasType
-    rw [hnoLb, Option.getD_none]
+    unfold EvalExpr.evalObjectPredLeaf EvalExpr.viewTypes isLand hasType
+    rfl
   rw [h1, h2]
 
-/-- CR 105.2a–c / 115.1: Any battlefield target returned by
-`legalTargetsForDomainLeaf` for `.object .battlefield (.colorCount op n)`
-is a live battlefield permanent whose Layer-5 colors satisfy `op` against `n`. -/
-theorem legalTargetsForDomainLeaf_battlefield_colorCount_sound (g : Game) (caster : PlayerId)
-    (sourceId selfStackId : Option ObjectId) (env : EvalEnv)
-    (hnoLb : env.lookBackState? = none)
-    (op : CmpOp) (n : Nat) (t : Target)
-    (hmem : t ∈ g.legalTargetsForDomainLeaf caster
-      (.object .battlefield (.colorCount op n)) sourceId selfStackId env) :
-    ∃ o ∈ g.battlefield,
-      t = Target.permanent o.id ∧
-      op.eval (Int.ofNat (g.colors o).count) (Int.ofNat n) = true := by
-  have hfold :
-      g.legalTargetsForDomainLeaf caster
-        (.object .battlefield (.colorCount op n)) sourceId selfStackId env =
-      (g.legalPermanentTargets caster (fun o =>
-        o.isOnBattlefield && true && EvalExpr.evalObjectPred g env (.live o) (.colorCount op n))
-        sourceId).foldl (fun acc x => if acc.contains x then acc else acc.push x) #[] := by
-    unfold legalTargetsForDomainLeaf
-    rfl
-  rw [hfold] at hmem
-  have hmemRaw : t ∈ g.legalPermanentTargets caster (fun o =>
-      o.isOnBattlefield && true && EvalExpr.evalObjectPred g env (.live o) (.colorCount op n))
-      sourceId := by
-    suffices ∀ (xs : List Target) (acc : Array Target),
-        t ∈ xs.foldl (fun a x => if a.contains x then a else a.push x) acc →
-        t ∈ acc ∨ t ∈ xs by
-      rw [← Array.foldl_toList] at hmem
-      rcases this _ #[] hmem with h0 | h1
-      · simp at h0
-      · exact Array.mem_def.mpr h1
-    intro xs
-    induction xs with
-    | nil => intro acc h; exact Or.inl h
-    | cons x rest ih =>
-      intro acc h
-      simp only [List.foldl_cons] at h
-      rcases ih _ h with hacc | hrest
-      · split at hacc
-        · exact Or.inl hacc
-        · rw [Array.mem_push] at hacc
-          rcases hacc with ha | rfl
-          · exact Or.inl ha
-          · exact Or.inr (List.mem_cons_self ..)
-      · exact Or.inr (List.mem_cons_of_mem x hrest)
-  unfold legalPermanentTargets at hmemRaw
-  obtain ⟨o, hoFilt, rfl⟩ := Array.mem_map.mp hmemRaw
-  obtain ⟨hoBf, hpredAll⟩ := Array.mem_filter.mp hoFilt
-  simp only [Bool.and_true, Bool.and_eq_true] at hpredAll
-  have hev : EvalExpr.evalObjectPred g env (.live o) (.colorCount op n) =
-      op.eval (Int.ofNat (g.colors o).count) (Int.ofNat n) :=
-    evalObjectPredFuel_colorCount_live_oc g env o op n 4095 hnoLb
-  rw [hev] at hpredAll
-  exact ⟨o, hoBf, rfl, hpredAll.1.2⟩
+private theorem mem_pushUniqueTarget_oc (acc : Array Target) (x t : Target) :
+    t ∈ pushUniqueTarget acc x ↔ t ∈ acc ∨ t = x := by
+  unfold pushUniqueTarget
+  by_cases h : acc.contains x = true
+  · simp only [h, ↓reduceIte]
+    have hx : x ∈ acc := by
+      have h1 := Array.any_eq_true.mp h
+      rcases h1 with ⟨i, hi, hxy⟩
+      have heq : x = acc[i] := eq_of_beq hxy
+      rw [heq]
+      exact Array.getElem_mem hi
+    exact ⟨Or.inl, fun h' => h'.elim id (fun heq => heq ▸ hx)⟩
+  · simp only [Bool.eq_false_iff.mpr h, Bool.false_eq_true, ↓reduceIte, Array.mem_push]
 
-/-- CR 105.2c / 115.1: Every target returned by `legalTargetsForDomainLeaf` for
-`TargetDomain.colorlessNonland` is a colorless nonland battlefield permanent
-(never monocolored, never multicolored, never a land). -/
-theorem legalTargetsForDomainLeaf_colorlessNonland_sound (g : Game) (caster : PlayerId)
-    (sourceId selfStackId : Option ObjectId) (env : EvalEnv)
-    (hnoLb : env.lookBackState? = none) (t : Target)
-    (hmem : t ∈ g.legalTargetsForDomainLeaf caster TargetDomain.colorlessNonland sourceId selfStackId env) :
-    ∃ o ∈ g.battlefield,
-      t = Target.permanent o.id ∧
-      (g.colors o).isColorless = true ∧
-      (g.colors o).isMonocolored = false ∧
-      (g.colors o).isMulticolored = false ∧
-      g.isLand o = false := by
-  have hfold :
-      g.legalTargetsForDomainLeaf caster TargetDomain.colorlessNonland sourceId selfStackId env =
-      (g.legalPermanentTargets caster (fun o =>
-        o.isOnBattlefield && true &&
-          EvalExpr.evalObjectPred g env (.live o) (.all #[.colorCount .eq 0, .not (.hasType .land)]))
-        sourceId).foldl (fun acc x => if acc.contains x then acc else acc.push x) #[] := by
-    unfold TargetDomain.colorlessNonland legalTargetsForDomainLeaf
-    rfl
-  rw [hfold] at hmem
-  have hmemRaw : t ∈ g.legalPermanentTargets caster (fun o =>
-      o.isOnBattlefield && true &&
-        EvalExpr.evalObjectPred g env (.live o) (.all #[.colorCount .eq 0, .not (.hasType .land)]))
-      sourceId := by
-    suffices ∀ (xs : List Target) (acc : Array Target),
-        t ∈ xs.foldl (fun a x => if a.contains x then a else a.push x) acc →
-        t ∈ acc ∨ t ∈ xs by
-      rw [← Array.foldl_toList] at hmem
-      rcases this _ #[] hmem with h0 | h1
-      · simp at h0
-      · exact Array.mem_def.mpr h1
-    intro xs
-    induction xs with
-    | nil => intro acc h; exact Or.inl h
+private theorem mem_foldl_pushUniqueTarget_oc (xs acc : Array Target) (t : Target) :
+    t ∈ xs.foldl pushUniqueTarget acc ↔ t ∈ acc ∨ t ∈ xs := by
+  rw [← Array.foldl_toList]
+  have hlist : ∀ (l : List Target) (a : Array Target),
+      t ∈ l.foldl pushUniqueTarget a ↔ t ∈ a ∨ t ∈ l := by
+    intro l
+    induction l with
+    | nil => intro a; simp
     | cons x rest ih =>
-      intro acc h
-      simp only [List.foldl_cons] at h
-      rcases ih _ h with hacc | hrest
-      · split at hacc
-        · exact Or.inl hacc
-        · rw [Array.mem_push] at hacc
-          rcases hacc with ha | rfl
-          · exact Or.inl ha
-          · exact Or.inr (List.mem_cons_self ..)
-      · exact Or.inr (List.mem_cons_of_mem x hrest)
-  unfold legalPermanentTargets at hmemRaw
-  obtain ⟨o, hoFilt, rfl⟩ := Array.mem_map.mp hmemRaw
-  obtain ⟨hoBf, hpredAll⟩ := Array.mem_filter.mp hoFilt
-  simp only [Bool.and_true, Bool.and_eq_true] at hpredAll
-  have hboth := hpredAll.1.2
-  have hev : EvalExpr.evalObjectPred g env (.live o) (.all #[.colorCount .eq 0, .not (.hasType .land)]) =
-      ((g.colors o).isColorless && !g.isLand o) :=
-    evalObjectPredFuel_colorlessNonland_live_oc g env o 4093 hnoLb
-  rw [hev, Bool.and_eq_true, Bool.not_eq_true'] at hboth
-  exact ⟨o, hoBf, rfl, hboth.1,
-    ColorSet.isColorless_not_monocolored _ hboth.1,
-    ColorSet.isColorless_not_multicolored _ hboth.1, hboth.2⟩
+      intro a
+      simp only [List.foldl_cons, ih, mem_pushUniqueTarget_oc, List.mem_cons]
+      constructor
+      · rintro ((ha | rfl) | hr)
+        · exact Or.inl ha
+        · exact Or.inr (Or.inl rfl)
+        · exact Or.inr (Or.inr hr)
+      · rintro (ha | rfl | hr)
+        · exact Or.inl (Or.inl ha)
+        · exact Or.inl (Or.inr rfl)
+        · exact Or.inr hr
+  simpa using hlist xs.toList acc
+
+/-- CR 105.2a–c / 115.1: `legalTargetsForDomainLeaf` for a battlefield
+`.colorCount op n` target domain enumerates **exactly** the targetable
+on-battlefield permanents whose evaluated Layer-5 color count satisfies `op`
+against `n` (both soundness and completeness). -/
+theorem legalTargetsForDomainLeaf_battlefield_colorCount_mem (g : Game) (caster : PlayerId)
+    (sourceId selfStackId : Option ObjectId) (env : EvalEnv)
+    (op : CmpOp) (n : Nat) (t : Target) :
+    t ∈ g.legalTargetsForDomainLeaf caster
+        (.object .battlefield (.colorCount op n)) sourceId selfStackId env ↔
+      ∃ o ∈ g.battlefield,
+        o.isOnBattlefield = true ∧
+        op.eval (Int.ofNat ((EvalExpr.boardState g env).colors o).count) (Int.ofNat n) = true ∧
+        g.canBeTargetedBy caster o sourceId = true ∧
+        t = Target.permanent o.id := by
+  unfold legalTargetsForDomainLeaf ZoneSetSpec.battlefield
+  dsimp only
+  change t ∈ (#[ZoneKind.battlefield].foldl _ #[]) ↔ _
+  rw [← Array.foldl_toList]
+  change t ∈ ([ZoneKind.battlefield].foldl _ #[]) ↔ _
+  simp only [List.foldl_cons, List.foldl_nil]
+  rw [mem_foldl_pushUniqueTarget_oc]
+  simp only [Array.not_mem_empty, false_or]
+  unfold legalPermanentTargets
+  simp only [Array.mem_map, Array.mem_filter, Bool.and_eq_true, Bool.and_true]
+  constructor
+  · rintro ⟨o, ⟨hbf, ⟨hon, hpred⟩, hcan⟩, rfl⟩
+    have hev : EvalExpr.evalObjectPred g env (.live o) (.colorCount op n) =
+        op.eval (Int.ofNat ((EvalExpr.boardState g env).colors o).count) (Int.ofNat n) :=
+      evalObjectPredFuel_colorCount_live_oc g env o op n 4095
+    rw [hev] at hpred
+    exact ⟨o, hbf, hon, hpred, hcan, rfl⟩
+  · rintro ⟨o, hbf, hon, hcmp, hcan, rfl⟩
+    refine ⟨o, ⟨hbf, ⟨hon, ?_⟩, hcan⟩, rfl⟩
+    have hev : EvalExpr.evalObjectPred g env (.live o) (.colorCount op n) =
+        op.eval (Int.ofNat ((EvalExpr.boardState g env).colors o).count) (Int.ofNat n) :=
+      evalObjectPredFuel_colorCount_live_oc g env o op n 4095
+    rw [hev]
+    exact hcmp
+
+/-- CR 105.2c / 115.1: `legalTargetsForDomainLeaf` for `TargetDomain.colorlessNonland`
+enumerates **exactly** the targetable on-battlefield colorless nonland permanents
+(both soundness and completeness; never lands, monocolored, or multicolored
+permanents). -/
+theorem legalTargetsForDomainLeaf_colorlessNonland_mem (g : Game) (caster : PlayerId)
+    (sourceId selfStackId : Option ObjectId) (env : EvalEnv) (t : Target) :
+    t ∈ g.legalTargetsForDomainLeaf caster
+        TargetDomain.colorlessNonland sourceId selfStackId env ↔
+      ∃ o ∈ g.battlefield,
+        o.isOnBattlefield = true ∧
+        ((EvalExpr.boardState g env).colors o).isColorless = true ∧
+        (EvalExpr.boardState g env).isLand o = false ∧
+        g.canBeTargetedBy caster o sourceId = true ∧
+        t = Target.permanent o.id := by
+  unfold TargetDomain.colorlessNonland legalTargetsForDomainLeaf ZoneSetSpec.battlefield
+  dsimp only
+  change t ∈ (#[ZoneKind.battlefield].foldl _ #[]) ↔ _
+  rw [← Array.foldl_toList]
+  change t ∈ ([ZoneKind.battlefield].foldl _ #[]) ↔ _
+  simp only [List.foldl_cons, List.foldl_nil]
+  rw [mem_foldl_pushUniqueTarget_oc]
+  simp only [Array.not_mem_empty, false_or]
+  unfold legalPermanentTargets
+  simp only [Array.mem_map, Array.mem_filter, Bool.and_eq_true, Bool.and_true]
+  constructor
+  · rintro ⟨o, ⟨hbf, ⟨hon, hpred⟩, hcan⟩, rfl⟩
+    have hev : EvalExpr.evalObjectPred g env (.live o) (.all #[.colorCount .eq 0, .not (.hasType .land)]) =
+        (((EvalExpr.boardState g env).colors o).isColorless && !(EvalExpr.boardState g env).isLand o) :=
+      evalObjectPredFuel_colorlessNonland_live_oc g env o 4093
+    rw [hev, Bool.and_eq_true, Bool.not_eq_true'] at hpred
+    exact ⟨o, hbf, hon, hpred.1, hpred.2, hcan, rfl⟩
+  · rintro ⟨o, hbf, hon, hcl, hnotLand, hcan, rfl⟩
+    refine ⟨o, ⟨hbf, ⟨hon, ?_⟩, hcan⟩, rfl⟩
+    have hev : EvalExpr.evalObjectPred g env (.live o) (.all #[.colorCount .eq 0, .not (.hasType .land)]) =
+        (((EvalExpr.boardState g env).colors o).isColorless && !(EvalExpr.boardState g env).isLand o) :=
+      evalObjectPredFuel_colorlessNonland_live_oc g env o 4093
+    rw [hev, hcl, hnotLand]
+    rfl
 
 /-- CR 105.2c / 702.16: Protection from colorless matches `src` if and only if
 `(g.colors src).isColorless = true`. -/
@@ -2341,27 +2427,10 @@ theorem satisfies_color_classes_exclusive (c : Color) (types : Array CardType)
     have hf := ColorSet.isMonocolored_not_multicolored (ColorSet.singleton c) (ColorSet.singleton_monocolored c)
     rw [heq, hf] at hmu; cases hmu
 
-/-- CR 105.2a,c / 106.6: `isMonocoloredOfColor c` rejects any colorless spell. -/
-theorem satisfies_isMonocoloredOfColor_rejects_colorless (c : Color) (types : Array CardType)
-    (supertypes : Array Supertype) (subtypes : Array CardSubtype)
-    (isCommander : Bool) (manaValue : Nat)
-    (hasXInManaCost hasFreerunning hasDevoid notOwnedByCaster isFaceDown isMulticolored : Bool)
-    (colors : ColorSet) :
-    (ManaObjectPred.isMonocoloredOfColor c).satisfies types supertypes subtypes isCommander
-      manaValue hasXInManaCost true hasFreerunning hasDevoid notOwnedByCaster isFaceDown
-      isMulticolored colors = false := rfl
-
-/-- CR 105.2a,b / 106.6: `isMonocoloredOfColor c` rejects any multicolored spell
-(even when that multicolored spell contains color `c`). -/
-theorem satisfies_isMonocoloredOfColor_rejects_multicolored (c : Color) (types : Array CardType)
-    (supertypes : Array Supertype) (subtypes : Array CardSubtype)
-    (isCommander : Bool) (manaValue : Nat)
-    (hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown : Bool)
-    (colors : ColorSet) :
-    (ManaObjectPred.isMonocoloredOfColor c).satisfies types supertypes subtypes isCommander
-      manaValue hasXInManaCost isColorless hasFreerunning hasDevoid notOwnedByCaster isFaceDown
-      true colors = false := by
-  unfold satisfies; simp
+-- Note: Rejection of colorless and multicolored spells by `isMonocoloredOfColor c`
+-- is already proved in `Proofs/RulesChooseColor.lean`
+-- (`ManaObjectPred.satisfies_monocoloredOfColor_colorless_false`,
+-- `ManaObjectPred.satisfies_monocoloredOfColor_multicolored_false`).
 
 end ManaObjectPred
 
@@ -2548,11 +2617,6 @@ private def ocMonoRedCreatureCard : CardDef :=
     manaCost := ManaCost.ofColor .red
     types := #[.creature] }
 
-private def ocMonoBlueCreatureCard : CardDef :=
-  { name := "Mono Blue Witness"
-    manaCost := ManaCost.ofColor .blue
-    types := #[.creature] }
-
 private def ocAzoriusCreatureCard : CardDef :=
   { name := "Azorius Witness"
     manaCost := ManaCost.ofColors [.white, .blue]
@@ -2572,6 +2636,12 @@ private def ocLandCard : CardDef :=
   { name := "Wastes Witness"
     manaCost := ManaCost.empty
     types := #[.land] }
+
+private def ocCdaAllColorsCard : CardDef :=
+  { name := "Transguild CDA Witness"
+    manaCost := ManaCost.ofGeneric 4
+    types := #[.creature]
+    staticAbilities := #[.characteristicDefining (.setColors (ColorSet.ofList Color.all))] }
 
 private theorem ocColorlessArtifactCard_colors :
     ocColorlessArtifactCard.colors = ColorSet.empty := by
@@ -2738,11 +2808,106 @@ private theorem ocMkGame_colors_faceDown (objs : Array GameObject) (o : GameObje
       (ocMkGame_battlefield_clean objs hne hnoStatic hnoRooms)
       (by rw [ocMkGame_cmd_empty objs hne hnoCmd]; simp)).1
 
+private theorem forIn_push_live_oc (xs : Array GameObject) (acc : Array ObjectView) :
+    Id.run (ForIn.forIn xs acc (fun o r => pure (ForInStep.yield (r.push (.live o))))) =
+      acc ++ xs.map ObjectView.live := by
+  rw [← Array.forIn_toList]
+  suffices ∀ (l : List GameObject) (a : Array ObjectView),
+      Id.run (ForIn.forIn l a (fun o r => pure (ForInStep.yield (r.push (.live o))))) =
+        a ++ (l.map ObjectView.live).toArray by
+    have h := this xs.toList acc
+    rw [h]
+    apply Array.ext'
+    simp [Array.toList_append, Array.toList_map]
+  intro l
+  induction l with
+  | nil => intro a; simp
+  | cons x rest ih =>
+    intro a
+    rw [forIn_list_cons_id_oc]
+    change Id.run (ForIn.forIn rest (a.push (.live x)) (fun o r => pure (ForInStep.yield (r.push (.live o))))) = _
+    rw [ih (a.push (.live x))]
+    apply Array.ext'
+    simp only [Array.toList_append, Array.toList_push, List.map_cons,
+      List.append_assoc, List.cons_append, List.nil_append]
+
+private theorem evalObjectsFuel_inZones_battlefield_oc (ops : EvalExpr.CharacteristicOps)
+    (g : Game) (env : EvalEnv) (pred : ObjectPred) (fuel : Nat)
+    (hok : ∀ o, ops.ok o = true)
+    (hnoLb : env.lookBackState? = none)
+    (hnoLki : env.lkiObjects = #[])
+    (hnoPh : EvalExpr.predMentionsPhasedOut pred = false)
+    (hnoAtt : EvalExpr.attachedToHostExprs pred = #[])
+    (hnoHoist : EvalExpr.predHasHoistableRefs pred = false) :
+    EvalExpr.evalObjectsFuel ops g env (.inZones .battlefield pred) (fuel + 2) =
+      (g.battlefield.map ObjectView.live).filter (fun v =>
+        EvalExpr.evalObjectPredFuel ops g env v pred {} fuel) := by
+  have hbd : EvalExpr.boardState g env = g := by
+    unfold EvalExpr.boardState; rw [hnoLb]; rfl
+  have hconBf : (#[ZoneKind.battlefield].contains ZoneKind.battlefield) = true := by
+    rw [Array.contains, ← Array.any_toList]; rfl
+  rw [EvalExpr.evalObjectsFuel.eq_def]
+  change EvalExpr.evalInZonesFuel ops g env #[ZoneKind.battlefield] false
+    ((EvalExpr.boardState g env).players.map (·.id)) pred (fun _ => true) (fuel + 1) = _
+  rw [EvalExpr.evalInZonesFuel.eq_def]
+  dsimp only
+  rw [hbd, hnoPh, hnoAtt, hconBf]
+  simp only [Bool.not_false, ↓reduceIte, Array.isEmpty_empty, hnoHoist,
+    Bool.and_false, Bool.and_true]
+  have hcand :
+      EvalExpr.collectInZonesCandidates ops g env #[ZoneKind.battlefield] false
+        (g.players.map (·.id)) false #[] #[] = (g.battlefield.map ObjectView.live, false) := by
+    unfold EvalExpr.collectInZonesCandidates
+    dsimp only
+    rw [hnoLki]
+    simp only [Array.filter_empty, Array.isEmpty_empty, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, Bool.not_false, Bool.true_or, Bool.and_true, Array.any_empty, Array.contains,
+      forIn_array_toArray_id_oc, forIn_list_cons_id_oc, forIn_list_nil_id_oc,
+      Id.run, Pure.pure, Bind.bind]
+    have hloop :
+        Id.run (ForIn.forIn g.battlefield (#[] : Array ObjectView) (fun o r =>
+          if ops.ok o = true then pure (ForInStep.yield (r.push (.live o)))
+          else pure (ForInStep.yield r))) = g.battlefield.map ObjectView.live := by
+      have hfn : (fun (o : GameObject) (r : Array ObjectView) =>
+          if ops.ok o = true then (pure (ForInStep.yield (r.push (.live o))) : Id _)
+          else pure (ForInStep.yield r)) =
+        (fun (o : GameObject) (r : Array ObjectView) => pure (ForInStep.yield (r.push (.live o)))) := by
+        funext o r
+        simp [hok o]
+      rw [hfn, forIn_push_live_oc]
+      simp
+    have hfnBody :
+        (fun (o : GameObject) (r : Array ObjectView) =>
+          if (ops.ok o && !(o.attachedTo.isNone && false)) = true then
+            (pure (ForInStep.yield (r.push (.live o))) : Id _)
+          else pure (ForInStep.yield r)) =
+        (fun (o : GameObject) (r : Array ObjectView) =>
+          if ops.ok o = true then pure (ForInStep.yield (r.push (.live o)))
+          else pure (ForInStep.yield r)) := by
+      funext o r
+      simp
+    change (Id.run (ForIn.forIn g.battlefield (#[] : Array ObjectView) (fun o r =>
+        if (ops.ok o && !(o.attachedTo.isNone && false)) = true then
+          pure (ForInStep.yield (r.push (.live o)))
+        else pure (ForInStep.yield r))), false) = _
+    rw [hfnBody]
+    exact congrArg (·, false) hloop
+  rw [hcand]
+  dsimp only
+  cases hemp : (g.battlefield.map ObjectView.live).isEmpty with
+  | true =>
+    have hnil : g.battlefield.map ObjectView.live = #[] := Array.isEmpty_iff.mp hemp
+    rw [hnil]
+    simp
+  | false =>
+    simp
+
 /-- CR 105.2 / 105.2a–c Concrete Witness 1: End-to-end runtime verification
 across colorless artifact, colorless Devoid creature, face-down creature,
 monocolored creature, 2-color multicolored creature, and 5-color multicolored
-creature checking `Game.colors`, `EvalExpr.evalObjectPred`,
-`EvalExpr.evalValueFromObjViews (.colorCountAmong ...)`, and `Game.snapshot`. -/
+creature checking `Game.colors`, `EvalExpr.evalObjectPred`, top-level public
+`EvalExpr.evalValue (.colorCountAmong (.inZones .battlefield ...))`, and
+`Game.snapshot`. -/
 theorem concrete_cr105_2_classification_and_eval_witness :
     let oArt  := ocMkObj 1 ocColorlessArtifactCard .battlefield
     let oDev  := ocMkObj 2 ocDevoidCreatureCard .battlefield
@@ -2767,15 +2932,9 @@ theorem concrete_cr105_2_classification_and_eval_witness :
     check oMono false true  false 1 = true ∧
     check oDual false false true  2 = true ∧
     check oFive false false true  5 = true ∧
-    EvalExpr.evalValueFromObjViews EvalExpr.fullOps g env
-      (.colorCountAmong (.inZones .battlefield (.colorCount .eq 0)))
-      #[.live oArt, .live oDev, .live oFd] = 0 ∧
-    EvalExpr.evalValueFromObjViews EvalExpr.fullOps g env
-      (.colorCountAmong (.inZones .battlefield (.colorCount .eq 1)))
-      #[.live oMono] = 1 ∧
-    EvalExpr.evalValueFromObjViews EvalExpr.fullOps g env
-      (.colorCountAmong (.inZones .battlefield (.colorCount .ge 2)))
-      #[.live oDual, .live oFive] = 5 := by
+    EvalExpr.evalValue g env (.colorCountAmong (.inZones .battlefield (.colorCount .eq 0))) = 0 ∧
+    EvalExpr.evalValue g env (.colorCountAmong (.inZones .battlefield (.colorCount .eq 1))) = 1 ∧
+    EvalExpr.evalValue g env (.colorCountAmong (.inZones .battlefield (.colorCount .ge 2))) = 5 := by
   intro oArt oDev oFd oMono oDual oFive g env check
   have hne : (#[oArt, oDev, oFd, oMono, oDual, oFive] : Array GameObject).size ≠ 0 := by decide
   have hnoS : ∀ x ∈ #[oArt, oDev, oFd, oMono, oDual, oFive], x.printed.staticAbilities = #[] := by
@@ -2809,6 +2968,69 @@ theorem concrete_cr105_2_classification_and_eval_witness :
   have hcFive : g.colors oFive = ColorSet.ofList Color.all := by
     rw [ocMkGame_colors_clean _ _ hne rfl rfl (by decide) rfl hnoS hnoR hnoC]
     exact ocFiveColorCreatureCard_colors
+  have hbfEq : g.battlefield = #[oArt, oDev, oFd, oMono, oDual, oFive] := by
+    unfold battlefield zoneObjects
+    have hzkBf : (ZoneKind.battlefield == ZoneKind.battlefield) = true := rfl
+    simp [g, ocMkGame, oArt, oDev, oFd, oMono, oDual, oFive, ocMkObj, Zone.kind, hzkBf]
+  have hvalEq : ∀ (op : CmpOp) (n : Nat),
+      EvalExpr.evalValue g env (.colorCountAmong (.inZones .battlefield (.colorCount op n))) =
+        Int.ofNat (((#[oArt, oDev, oFd, oMono, oDual, oFive].map ObjectView.live).filter (fun v =>
+            EvalExpr.evalObjectPredFuel EvalExpr.fullOps g env v (.colorCount op n) {} 4093)).foldl
+          (fun acc v => ColorSet.union acc (EvalExpr.viewColorsWith EvalExpr.fullOps g v))
+          ColorSet.empty).count := by
+    intro op n
+    unfold EvalExpr.evalValue
+    rw [EvalExpr.evalValueWith_colorCountAmong]
+    have hbd0 : EvalExpr.boardState g env = g := rfl
+    rw [hbd0]
+    have hobj := evalObjectsFuel_inZones_battlefield_oc EvalExpr.fullOps g env (.colorCount op n) 4093
+      (fun _ => rfl) rfl rfl
+      (by rw [EvalExpr.predMentionsPhasedOut.eq_def])
+      (by rw [EvalExpr.attachedToHostExprs.eq_def])
+      (by rw [EvalExpr.predHasHoistableRefs.eq_def])
+    rw [hobj, hbfEq]
+  have hval0 :
+      EvalExpr.evalValue g env (.colorCountAmong (.inZones .battlefield (.colorCount .eq 0))) = 0 := by
+    rw [hvalEq, ← Array.foldl_toList, Array.toList_filter, Array.toList_map, List.toList_toArray]
+    simp only [List.map_cons, List.map_nil, List.filter_cons, List.filter_nil,
+      evalObjectPredFuel_colorCount_live_oc g env _ .eq 0 4092,
+      show EvalExpr.boardState g env = g from rfl,
+      hcArt, hcDev, hcFd, hcMono, hcDual, hcFive]
+    have h0 : CmpOp.eq.eval (Int.ofNat ColorSet.empty.count) (Int.ofNat 0) = true := by decide
+    have h1 : CmpOp.eq.eval (Int.ofNat (ColorSet.singleton .red).count) (Int.ofNat 0) = false := by decide
+    have h2 : CmpOp.eq.eval (Int.ofNat (ColorSet.ofList [.white, .blue]).count) (Int.ofNat 0) = false := by decide
+    have h5 : CmpOp.eq.eval (Int.ofNat (ColorSet.ofList Color.all).count) (Int.ofNat 0) = false := by decide
+    simp only [h0, h1, h2, h5, ↓reduceIte, Bool.false_eq_true, List.foldl_cons, List.foldl_nil,
+      viewColorsWith_fullOps_live_eq_oc, hcArt, hcDev, hcFd]
+    decide
+  have hval1 :
+      EvalExpr.evalValue g env (.colorCountAmong (.inZones .battlefield (.colorCount .eq 1))) = 1 := by
+    rw [hvalEq, ← Array.foldl_toList, Array.toList_filter, Array.toList_map, List.toList_toArray]
+    simp only [List.map_cons, List.map_nil, List.filter_cons, List.filter_nil,
+      evalObjectPredFuel_colorCount_live_oc g env _ .eq 1 4092,
+      show EvalExpr.boardState g env = g from rfl,
+      hcArt, hcDev, hcFd, hcMono, hcDual, hcFive]
+    have h0 : CmpOp.eq.eval (Int.ofNat ColorSet.empty.count) (Int.ofNat 1) = false := by decide
+    have h1 : CmpOp.eq.eval (Int.ofNat (ColorSet.singleton .red).count) (Int.ofNat 1) = true := by decide
+    have h2 : CmpOp.eq.eval (Int.ofNat (ColorSet.ofList [.white, .blue]).count) (Int.ofNat 1) = false := by decide
+    have h5 : CmpOp.eq.eval (Int.ofNat (ColorSet.ofList Color.all).count) (Int.ofNat 1) = false := by decide
+    simp only [h0, h1, h2, h5, ↓reduceIte, Bool.false_eq_true, List.foldl_cons, List.foldl_nil,
+      viewColorsWith_fullOps_live_eq_oc, hcMono]
+    decide
+  have hval5 :
+      EvalExpr.evalValue g env (.colorCountAmong (.inZones .battlefield (.colorCount .ge 2))) = 5 := by
+    rw [hvalEq, ← Array.foldl_toList, Array.toList_filter, Array.toList_map, List.toList_toArray]
+    simp only [List.map_cons, List.map_nil, List.filter_cons, List.filter_nil,
+      evalObjectPredFuel_colorCount_live_oc g env _ .ge 2 4092,
+      show EvalExpr.boardState g env = g from rfl,
+      hcArt, hcDev, hcFd, hcMono, hcDual, hcFive]
+    have h0 : CmpOp.ge.eval (Int.ofNat ColorSet.empty.count) (Int.ofNat 2) = false := by decide
+    have h1 : CmpOp.ge.eval (Int.ofNat (ColorSet.singleton .red).count) (Int.ofNat 2) = false := by decide
+    have h2 : CmpOp.ge.eval (Int.ofNat (ColorSet.ofList [.white, .blue]).count) (Int.ofNat 2) = true := by decide
+    have h5 : CmpOp.ge.eval (Int.ofNat (ColorSet.ofList Color.all).count) (Int.ofNat 2) = true := by decide
+    simp only [h0, h1, h2, h5, ↓reduceIte, Bool.false_eq_true, List.foldl_cons, List.foldl_nil,
+      viewColorsWith_fullOps_live_eq_oc, hcDual, hcFive]
+    decide
   have hsnap : ∀ o, (g.snapshot o).colors = g.colors o := fun _ => rfl
   have hbd : EvalExpr.boardState g env = g := rfl
   dsimp only [check]
@@ -2816,20 +3038,19 @@ theorem concrete_cr105_2_classification_and_eval_witness :
     EvalExpr.evalObjectPredWith_colorless_iff,
     EvalExpr.evalObjectPredWith_monocolored_iff,
     EvalExpr.evalObjectPredWith_multicolored_iff,
-    EvalExpr.evalValueFromObjViews_colorCountAmong_eq,
-    ← Array.foldl_toList, List.foldl_cons, List.foldl_nil,
     hbd, viewColorsWith_fullOps_live_eq_oc,
     hcArt, hcDev, hcFd, hcMono, hcDual, hcFive]
-  refine ⟨hfArt, ?_⟩
-  decide
+  refine ⟨hfArt, by decide, by decide, by decide, by decide, by decide, by decide, hval0, hval1, hval5⟩
 
 /-- CR 105.2c / 115.1 Concrete Witness 2: End-to-end verification that two
 colorless permanents (and colorless + colored) fail `Game.satisfiesGroupConstraint`
 for `.shareCharacteristic .color`, a colorless permanent fails `.shares .color`
 even with itself and another colorless permanent, two red-sharing permanents
-(mono-red + Boros) succeed under `satisfiesGroupConstraint` and `.shares .color`,
-and `Game.isColorlessNonland` selects only the colorless nonland permanents
-(excluding lands, monocolored, and multicolored). -/
+(mono-red + Boros) succeed under both `satisfiesGroupConstraint` and runtime
+`EvalExpr.evalObjectPred ... (.shares .color (.inZones .battlefield (.hasColor (.literal .white))))`
+(where only the Boros permanent matches the white filter, so `oRed` cannot pass
+by matching itself), and `Game.isColorlessNonland` selects only the colorless
+nonland permanents (excluding lands, monocolored, and multicolored). -/
 theorem concrete_cr105_2c_shareColor_and_targeting_witness :
     let oCl1  := ocMkObj 1 ocColorlessArtifactCard .battlefield
     let oCl2  := ocMkObj 2 ocDevoidCreatureCard .battlefield
@@ -2842,6 +3063,7 @@ theorem concrete_cr105_2c_shareColor_and_targeting_witness :
     g.satisfiesGroupConstraint ⟨0⟩ none (.shareCharacteristic .color) #[.permanent oCl1.id, .permanent oRed.id] = false ∧
     g.satisfiesGroupConstraint ⟨0⟩ none (.shareCharacteristic .color) #[.permanent oRed.id, .permanent oRW.id] = true ∧
     EvalExpr.evalObjectPred g env (.live oCl1) (.shares .color (.inZones .battlefield .anyObject)) = false ∧
+    EvalExpr.evalObjectPred g env (.live oRed) (.shares .color (.inZones .battlefield (.hasColor (.literal .white)))) = true ∧
     (g.colors oRed).sharesColor (g.colors oRW) = true ∧
     (g.colors oCl1).sharesColor (g.colors oCl2) = false ∧
     g.isColorlessNonland oCl1 = true ∧
@@ -2929,7 +3151,34 @@ theorem concrete_cr105_2c_shareColor_and_targeting_witness :
     rw [Array.contains, ← Array.any_toList]; rfl
   have hLandIsLand : oLand.printed.types.contains .land = true := by
     rw [Array.contains, ← Array.any_toList]; rfl
-  refine ⟨?_, ?_, ?_, ?_, hshRedRW, hshCl12, ?_, ?_, ?_, ?_, ?_⟩
+  have hRedSharesWhite :
+      EvalExpr.evalObjectPred g env (.live oRed)
+        (.shares .color (.inZones .battlefield (.hasColor (.literal .white)))) = true := by
+    unfold EvalExpr.evalObjectPred
+    refine EvalExpr.evalObjectPredWith_shares_color_inZones_true_of_shared_color
+      EvalExpr.fullOps g env (.live oRed) .battlefield (.hasColor (.literal .white)) {}
+      (.live oRW) ?_ ?_
+    · dsimp only
+      have hfullCandNone : EvalExpr.fullOps.candidateView?.isNone = true := rfl
+      rw [hfullCandNone]
+      simp only [↓reduceIte]
+      rw [evalObjectsFuel_inZones_battlefield_oc _ g env (.hasColor (.literal .white)) 4093
+        (fun _ => rfl) rfl rfl
+        (by rw [EvalExpr.predMentionsPhasedOut.eq_def])
+        (by rw [EvalExpr.attachedToHostExprs.eq_def])
+        (by rw [EvalExpr.predHasHoistableRefs.eq_def]), hbfEq]
+      refine Array.mem_filter.mpr ⟨Array.mem_map.mpr ⟨oRW, by simp, rfl⟩, ?_⟩
+      rw [EvalExpr.evalObjectPredFuel.eq_def]
+      change EvalExpr.evalObjectPredLeaf _ g env (EvalExpr.boardState g env) (.live oRW) {}
+        (.hasColor (.literal .white)) = true
+      unfold EvalExpr.evalObjectPredLeaf EvalExpr.viewColorsWith EvalExpr.boardState
+      simp only [EvalExpr.fullOps, oRW, ocMkObj, Bool.false_eq_true, ↓reduceIte]
+      change (g.colors oRW).contains .white = true
+      rw [hcRW]; decide
+    · have hbd0 : EvalExpr.boardState g env = g := rfl
+      rw [hbd0, viewColorsWith_fullOps_live_eq_oc, viewColorsWith_fullOps_live_eq_oc]
+      exact hshRedRW
+  refine ⟨?_, ?_, ?_, ?_, hRedSharesWhite, hshRedRW, hshCl12, ?_, ?_, ?_, ?_, ?_⟩
   · exact satisfiesGroupConstraint_shareColor_pair_colorless_false g ⟨0⟩ none oCl1.id oCl2.id oCl1 hfCl1 hclCl1
   · exact satisfiesGroupConstraint_shareColor_pair_colorless_false g ⟨0⟩ none oCl1.id oRed.id oCl1 hfCl1 hclCl1
   · exact (satisfiesGroupConstraint_shareColor_pair_iff g ⟨0⟩ none oRed.id oRW.id oRed oRW hfRed hfRW).mpr hshRedRW
@@ -2942,17 +3191,20 @@ theorem concrete_cr105_2c_shareColor_and_targeting_witness :
   · exact isColorlessNonland_false_of_multicolored g oRW (by rw [hcRW]; decide)
   · unfold isColorlessNonland; rw [hland oLand (by simp), hLandIsLand]; simp
 
-/-- CR 105.2a–c / 613.1e Concrete Witness 3: Active Layer-5 color-changing
+/-- CR 105.2a–c / 604.3 / 613.1e Concrete Witness 3: Active Layer-5 color-changing
 effects applied via `Game.applyChange (.rules (.continuousEffect (.created ...)))`
 transition battlefield permanents across all three classes: colorless → monocolored
 (`.add .blue`), monocolored → multicolored (`.add .blue` to mono-red),
 multicolored → colorless (`.set ColorSet.empty`), and multicolored → monocolored
-(`.set .green`), verified through runtime `Game.colors`. -/
+(`.set .green`), and a color-defining CDA (`CdaSpec.setColors`) overrides a `{4}`
+mana cost to make the card all five colors (multicolored) in `Game.colors`. -/
 theorem concrete_cr105_2_layer5_transitions_witness :
     let oArt  := ocMkObj 1 ocColorlessArtifactCard .battlefield
     let oMono := ocMkObj 2 ocMonoRedCreatureCard .battlefield
     let oDual := ocMkObj 3 ocAzoriusCreatureCard .battlefield
+    let oCda  := ocMkObj 4 ocCdaAllColorsCard (.hand ⟨0⟩)
     let g0 := ocMkGame #[oArt, oMono, oDual]
+    let gCda := ocMkGame #[oCda]
     let mkEff (eid : EffectId) (spec : ContinuousEffectSpec) : Game :=
       g0.applyChange (.rules (.continuousEffect (.created eid spec))) none
     let g1 := mkEff ⟨1⟩ (.layered (.objects #[oArt.id]) (.colors .add (ColorSet.singleton .blue) ColorSet.empty) .indefinite)
@@ -2967,8 +3219,10 @@ theorem concrete_cr105_2_layer5_transitions_witness :
     cls (g2.colors oMono) = (false, false, true) ∧
     cls (g0.colors oDual) = (false, false, true) ∧
     cls (g3.colors oDual) = (true, false, false) ∧
-    cls (g4.colors oDual) = (false, true, false) := by
-  intro oArt oMono oDual g0 mkEff g1 g2 g3 g4 cls
+    cls (g4.colors oDual) = (false, true, false) ∧
+    gCda.colors oCda = ColorSet.ofList Color.all ∧
+    cls (gCda.colors oCda) = (false, false, true) := by
+  intro oArt oMono oDual oCda g0 gCda mkEff g1 g2 g3 g4 cls
   have hne : (#[oArt, oMono, oDual] : Array GameObject).size ≠ 0 := by decide
   have h03 : (0 == (#[oArt, oMono, oDual] : Array GameObject).size) = false := rfl
   have hnoS : ∀ x ∈ #[oArt, oMono, oDual], x.printed.staticAbilities = #[] := by
@@ -3060,7 +3314,20 @@ theorem concrete_cr105_2_layer5_transitions_witness :
       rfl rfl rfl rfl rfl (hbfClean g4 rfl rfl rfl) (hcmdClean g4 rfl rfl)]
     rw [hbaseClean g4 oDual rfl rfl rfl (by decide) rfl]
     dsimp only [oDual, ocMkObj]; rw [ocAzoriusCreatureCard_colors]
-  rw [hc0Art, hc1Art, hc0Mono, hc2Mono, hc0Dual, hc3Dual, hc4Dual]
+  have hcCda : gCda.colors oCda = ColorSet.ofList Color.all := by
+    have hbfCdaEmpty : gCda.battlefield = #[] := by
+      unfold battlefield zoneObjects
+      have hzkF : (ZoneKind.hand == ZoneKind.battlefield) = false := rfl
+      simp [gCda, ocMkGame, oCda, ocMkObj, Zone.kind, hzkF]
+    have hcmdCdaEmpty : gCda.zoneObjects .command = #[] :=
+      ocMkGame_cmd_empty #[oCda] (by decide) (by intro x hx; simp at hx; subst hx; decide)
+    have hbcCda : gCda.baseCard oCda = ocCdaAllColorsCard :=
+      ocMkGame_baseCard_clean #[oCda] oCda rfl rfl (by decide)
+    exact colors_colorCda_noL5_eq gCda oCda (ColorSet.ofList Color.all)
+      rfl rfl rfl rfl (by rw [hbcCda]; rfl) rfl rfl
+      (by rw [hbfCdaEmpty]; simp)
+      (by rw [hcmdCdaEmpty]; simp)
+  rw [hc0Art, hc1Art, hc0Mono, hc2Mono, hc0Dual, hc3Dual, hc4Dual, hcCda]
   decide
 
 /-- CR 105.2a–c / 106.6 / 702.16 Concrete Witness 4: Runtime verification of
