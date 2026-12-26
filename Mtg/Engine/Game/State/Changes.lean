@@ -86,6 +86,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .worldSupertypeSince v => { o with status := { o.status with worldSupertypeSince := v } }
   | .faceDownCyberman v => { o with status := { o.status with faceDownCyberman := v } }
   | .phasedOutUntilSourceLeaves src? => { o with status := { o.status with phasedOutUntilSourceLeaves := src? } }
+  | .phasedOutUntilPlaneswalk v => { o with status := { o.status with phasedOutUntilPlaneswalk := v } }
   | .addChosenName name =>
     let names :=
       if o.status.chosenNames.contains name then o.status.chosenNames

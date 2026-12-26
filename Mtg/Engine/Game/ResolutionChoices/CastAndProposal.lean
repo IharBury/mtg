@@ -666,13 +666,14 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
           (exileGraveyardSource := exileGySrc)
           (untapSource := untapSrc) then
       return (← gPre.reverseProposedSpell? (resumeContinuation := true))
-    if let .custom (.removeCounters _ none _) := pick then
+    if let .custom (.removeCounters _ none _ _ allowedKinds) := pick then
       g.validateRemoveCountersPick p (some sourceId) pick none ids
         (tapSource := tapSrc) (sacrificeOrExileSource := sacSrc)
         (discardOrExileHandSource := discSrc)
         (exileGraveyardSource := exileGySrc)
         (untapSource := untapSrc)
-      match resolveCostCounterKinds g ids #[] with
+        (allowedKinds := allowedKinds)
+      match resolveCostCounterKinds g ids #[] allowedKinds with
       | .inl (tid, kinds, remIds, acc) =>
         return g.change (.pending (.resolutionChoice p
           (.payProposalCost sourceId (.counterKinds picks paid tid kinds remIds acc))))
@@ -727,8 +728,12 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
     let some o := g.findObject? tid | throw "no such object"
     if o.status.counterCount k ≤ usedK then
       throw s!"{g.name o} doesn't have {k.countersPhrase (usedK + 1)} to remove"
+    let allowedKinds : Array CounterKind :=
+      match pick with
+      | .custom (.removeCounters _ _ _ _ aks) => aks
+      | _ => #[]
     let chosen' := chosen.push (tid, k)
-    match resolveCostCounterKinds g remIds chosen' with
+    match resolveCostCounterKinds g remIds chosen' allowedKinds with
     | .inl (nextTid, nextKinds, nextRemIds, nextAcc) =>
       return g.change (.pending (.resolutionChoice p
         (.payProposalCost sourceId (.counterKinds picks paid nextTid nextKinds nextRemIds nextAcc))))

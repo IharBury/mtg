@@ -729,7 +729,7 @@ private def classifyForAgentInstr (spec : TargetSpec) (instr : Instruction) : Sp
   | .permanent (.modifyCounters (.put .plusOnePlusOne _) _ _) => .pump
   | .permanent (.earthbend _ _) => .pump
   | .permanent (.setTapped _ true _) => .pump
-  | .permanent (.phaseOut _ _ _) => .counter
+  | .permanent (.phaseOut _ _ _ _) => .counter
   | .player (.airbend _) => .destroyCreature
   | .player (.drawCards _ _ _ _) | .player (.scry _ _) | .player (.surveil _ _)
   | .player (.fateseal _ _) | .player (.timeTravel _ _)

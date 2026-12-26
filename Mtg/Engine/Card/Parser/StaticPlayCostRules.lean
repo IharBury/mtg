@@ -690,6 +690,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
         String.intercalate ", " parts
       if let some extraCost := parseCostSpec costPart then
         return some #[.ruleModifying none (.play (.mayPlayFrom .you .graveyard (.sameAs .this) false (extraCost? := some extraCost)))]
+  if selfLow == "you may cast this card from your graveyard, but not from anywhere else" ||
+      selfLow == "you may cast this permanent from your graveyard, but not from anywhere else" then
+    return some #[.ruleModifying none (.play (.castOnlyFromZone .graveyard))]
   if sl.startsWithLow "you may cast this card from your graveyard." ||
       sl.startsWithLow "you may cast this permanent from your graveyard." then
     if selfLow.contains "enters with a finality counter on it" then

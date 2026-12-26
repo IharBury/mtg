@@ -101,6 +101,7 @@ private theorem findEventObjectIdx?_lt (g : Game) (id? : Option ObjectId) (i : N
           phasedOutController := none
           phasedOutEventIdx := none
           phasedOutUntilSourceLeaves := none
+          phasedOutUntilPlaneswalk := false
           bestowed := bestowed' } } hi rfl rfl
     | none => g
   | _ => g

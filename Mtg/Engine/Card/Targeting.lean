@@ -63,6 +63,7 @@ end CountRange
 inductive DivisionKind where
   | damage
   | counters (kind : CounterKind)
+  | preventDamage
 deriving DecidableEq, Inhabited, BEq
 
 /-- Multi-target relational constraint across targets chosen for a single

@@ -242,17 +242,21 @@ def propHasRemainingExtraCosts (g : Game) (prop : ProposedSpell)
     prop.activation.any (fun a =>
       a.isFromGraveyard || a.isFromHand || a.isFromExile || a.cost.removeAnyNumberPlusOne)
 
-def matchingCounterCount (o : GameObject) (kind? : Option CounterKind) : Nat :=
+def matchingCounterCount (o : GameObject) (kind? : Option CounterKind)
+    (allowedKinds : Array CounterKind := #[]) : Nat :=
   match kind? with
   | some k => o.status.counterCount k
-  | none => o.status.toCounterBag.foldl (fun acc (_, n) => acc + n) 0
+  | none =>
+    o.status.toCounterBag.foldl (fun acc (k, n) =>
+      if allowedKinds.isEmpty || allowedKinds.contains k then acc + n else acc) 0
 
 /-- Walk `remIds` in order, auto-resolving any object whose remaining counter
 removal is unambiguous (only one counter kind left, or all remaining counters
 on that object are being removed) and pausing with `.inl` at the first
 ambiguous object so the player can choose which counter kind to remove. -/
 def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
-    (chosen : Array (ObjectId × CounterKind) := #[]) :
+    (chosen : Array (ObjectId × CounterKind) := #[])
+    (allowedKinds : Array CounterKind := #[]) :
     Sum (ObjectId × Array CounterKind × Array ObjectId × Array (ObjectId × CounterKind))
         (Array (ObjectId × CounterKind)) :=
   let rec go (i : Nat) (acc : Array (ObjectId × CounterKind)) :
@@ -263,7 +267,9 @@ def resolveCostCounterKinds (g : Game) (remIds : Array ObjectId)
       let tail := remIds.extract (i + 1) remIds.size
       let bag : Array (CounterKind × Nat) :=
         match g.findObject? tid with
-        | some o => o.status.toCounterBag.filter (fun (k, _) => !g.cantRemoveCounterFrom o k)
+        | some o =>
+          o.status.toCounterBag.filter fun (k, _) =>
+            (allowedKinds.isEmpty || allowedKinds.contains k) && !g.cantRemoveCounterFrom o k
         | none => #[]
       let remBag := bag.filterMap fun (k, n) =>
         let used := (acc.filter (fun (id, ck) => id == tid && ck == k)).size
@@ -323,19 +329,19 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
       (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
       (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
-  | .removeCounters _ kind? .self _ =>
+  | .removeCounters _ kind? .self _ allowedKinds =>
     let remCnt :=
       match kind? with
       | some k => if g.cantRemoveCounterFrom o k then 0 else o.status.counterCount k
       | none => o.status.toCounterBag.foldl (fun acc (k, n) =>
-          if g.cantRemoveCounterFrom o k then acc else acc + n) 0
+          if (!allowedKinds.isEmpty && !allowedKinds.contains k) || g.cantRemoveCounterFrom o k then acc else acc + n) 0
     perm && sourceId == some o.id && remCnt > 0
-  | .removeCounters _ kind? (.filter pred) zones =>
+  | .removeCounters _ kind? (.filter pred) zones allowedKinds =>
     let remCnt :=
       match kind? with
       | some k => if g.cantRemoveCounterFrom o k then 0 else o.status.counterCount k
       | none => o.status.toCounterBag.foldl (fun acc (k, n) =>
-          if g.cantRemoveCounterFrom o k then acc else acc + n) 0
+          if (!allowedKinds.isEmpty && !allowedKinds.contains k) || g.cantRemoveCounterFrom o k then acc else acc + n) 0
     let inZone :=
       (zones.zones.contains .battlefield && perm) ||
       (zones.zones.contains .exile && o.zone == .exile && isDiscardableCard o)

@@ -125,14 +125,15 @@ modify player counters (`g.battlefield = #[]`, `g.activeEffects = #[]`),
 `Game.modifyPlayerCountersToPut` returns the exact input `count` unmodified. -/
 theorem modifyPlayerCountersToPut_unmodified (g : Game) (targetPlayer : PlayerId)
     (kind : CounterKind) (count : Nat) (who : Option PlayerId) (cause : EventCause)
-    (hbf : g.battlefield = #[]) (heff : g.activeEffects = #[]) :
+    (hbf : g.battlefield = #[]) (hcmd : g.zoneObjects .command = #[])
+    (heff : g.activeEffects = #[]) :
     g.modifyPlayerCountersToPut targetPlayer kind count who cause = count := by
   cases count with
   | zero => rfl
   | succ k =>
     unfold modifyPlayerCountersToPut
     have hne : (Nat.succ k == 0) = false := rfl
-    simp [hne, hbf, heff, Id.run, pure]
+    simp [hne, battlefieldAndEmblems, hbf, hcmd, heff, Id.run, pure]
     rfl
 
 /-- CR 120.3g / 122.6 / 614.1a / 702.164c: A single active non-effect-only (`effOnly = false`)
@@ -145,6 +146,7 @@ theorem modifyPlayerCountersToPut_active_nonEffOnly_combat (g : Game) (targetPla
     (k? : Option CounterKind) (add mult : Nat) (scope? : Option ObjectFilter)
     (hpos : count > 0)
     (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[(eid, .replacement spec d)])
     (hdur : g.durationActive d = true)
     (hkind : spec.kind = .modifyCountersPut none k? add mult scope? none false true)
@@ -162,7 +164,7 @@ theorem modifyPlayerCountersToPut_active_nonEffOnly_combat (g : Game) (targetPla
       · exact Or.inl rfl
       · exact Or.inr rfl
     have hmod' : 0 < add ∨ 1 < mult := hmod
-    simp [hne, hbf, heff, hdur, hkind, hmatch', hmod', Id.run, pure]
+    simp [hne, battlefieldAndEmblems, hbf, hcmd, heff, hdur, hkind, hmatch', hmod', Id.run, pure]
     rfl
 
 /-- CR 120.3g / 510.2 / 609.1 / 614.1a / 702.164c: Because dealing combat damage is a turn-based
@@ -175,6 +177,7 @@ theorem modifyPlayerCountersToPut_active_effOnly_combat_unchanged (g : Game)
     (k? : Option CounterKind) (add mult : Nat) (scope? : Option ObjectFilter)
     (byPl? : Option PlayerFilter)
     (hbf : g.battlefield = #[])
+    (hcmd : g.zoneObjects .command = #[])
     (heff : g.activeEffects = #[(eid, .replacement spec d)])
     (hkind : spec.kind = .modifyCountersPut none k? add mult scope? byPl? true true) :
     g.modifyPlayerCountersToPut targetPlayer .poison count who
@@ -184,7 +187,7 @@ theorem modifyPlayerCountersToPut_active_effOnly_combat_unchanged (g : Game)
   | succ n =>
     unfold modifyPlayerCountersToPut
     have hne : (Nat.succ n == 0) = false := rfl
-    simp [hne, hbf, heff, hkind, Id.run, pure]
+    simp [hne, battlefieldAndEmblems, hbf, hcmd, heff, hkind, Id.run, pure]
     rfl
 
 /-! ### 7. CR 702.164c / CR 101.2 / CR 108.4a / CR 119.8 / CR 120.3a,b,g / CR 120.4c / CR 120.8 / CR 122.1f / CR 122.6 / CR 614.1a / CR 615.1 — Combat Damage to a Player -/
@@ -760,6 +763,7 @@ theorem dealCombatStepToPlayerPrevented_no_toxic_poison (g : Game)
     (src : GameObject) (srcEvent : EventObject) (defn : PlayerId) (defnName : String)
     (rep : DamageReplacementResult)
     (hnoBack : rep.dealBackSpecs = #[])
+    (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
     (hnoTok : rep.createTokenSpecs = #[])
     (hnoRefl : rep.reflexivePreventSpecs = #[]) :
     let g1 :=
@@ -776,7 +780,7 @@ theorem dealCombatStepToPlayerPrevented_no_toxic_poison (g : Game)
       else
         g1.logMsg s!"combat damage from {g1.name src} is prevented" := by
   unfold dealCombatStepToPlayerPrevented
-  simp only [Id.run, hnoBack, hnoTok, hnoRefl, queuePreventedDamageReflexive]
+  simp only [Id.run, hnoBack, hnoGain, hnoTok, hnoRefl, queuePreventedDamageReflexive, Array.foldl_empty]
   by_cases hpa : rep.preventedAmount > 0 <;>
     simp only [hpa, ↓reduceIte] <;>
     rfl

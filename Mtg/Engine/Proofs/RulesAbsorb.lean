@@ -1270,7 +1270,7 @@ theorem replaceDamage_unpreventable_ignores_absorb (g : Game) (n : Nat) (hn : 0 
     (hunp : (unpreventable || g.damageCantBePrevented combat src? srcEvent?) = true)
     (hnoShield : o.status.shield = 0)
     (hnoStatO : g.staticAbilities o = #[])
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep := g.replaceDamage (Int.ofNat n) src? srcEvent? (some o) none combat unpreventable #[] cause
     rep.amount = Int.ofNat n ∧
@@ -1285,13 +1285,13 @@ theorem replaceDamage_unpreventable_ignores_absorb (g : Game) (n : Nat) (hn : 0 
       (some (GameEvent.damaged g.turnNumber se (g.snapshot o) (Int.ofNat n).toNat combat
         (cause := pc))).any (!·.watches .wouldDealDamage) = false := fun _ _ => rfl
   simp only [hunp, hnotLe, ↓reduceIte, hwatch, Bool.false_eq_true]
-  rw [initUnpreventableDamageState_clean_perm g (Int.ofNat n) _ o combat _ g.battlefield #[] cause
+  rw [initUnpreventableDamageState_clean_perm g (Int.ofNat n) _ o combat _ g.battlefieldAndEmblems #[] cause
     hnoShield hnoStatO]
   unfold runReplacementLoop runReplacementLoopGo
   dsimp only
   have hcol : ∀ effSrc? srcView? affected ar st curApp,
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat true ar
-          g.battlefield st curApp = (st, #[]) := by
+          g.battlefieldAndEmblems st curApp = (st, #[]) := by
     intro effSrc? srcView? affected ar st curApp
     unfold collectDamageReplacements
     split
@@ -1441,7 +1441,7 @@ private theorem replaceDamage_perm_preventable (g : Game) (n : Nat) (hn : 0 < n)
       g.runReplacementLoop { amount := Int.ofNat n, cause := cause }
         (fun st curApplied _ =>
           g.collectDamageReplacements effSrc? srcView? (some o) none
-            affected combat false false g.battlefield st curApplied)
+            affected combat false false g.battlefieldAndEmblems st curApplied)
         (fun st chosen item =>
           (g.applyDamageReplacementItem effSrc? srcEvent affected false
             false st chosen item, #[], false))
@@ -1473,7 +1473,7 @@ private theorem replaceDamage_player_preventable (g : Game) (n : Nat) (hn : 0 < 
       g.runReplacementLoop { amount := Int.ofNat n, cause := cause }
         (fun st curApplied _ =>
           g.collectDamageReplacements effSrc? srcView? none (some pid)
-            pid combat false false g.battlefield st curApplied)
+            pid combat false false g.battlefieldAndEmblems st curApplied)
         (fun st chosen item =>
           (g.applyDamageReplacementItem effSrc? srcEvent pid false
             false st chosen item, #[], false))
@@ -1505,7 +1505,7 @@ theorem replaceDamage_absorb_zero_noop (g : Game) (n : Nat) (hn : 0 < n)
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep := g.replaceDamage (Int.ofNat n) src? srcEvent? (some o) none combat false #[] cause
     rep.amount = Int.ofNat n ∧
@@ -1530,7 +1530,7 @@ theorem replaceDamage_absorb_zero_noop (g : Game) (n : Nat) (hn : 0 < n)
       (some o) none
       ((((some o).bind g.controllerOf).orElse (fun _ => (some o).map (·.owner))
         |>.orElse (fun _ => src?.bind g.controllerOf)).getD g.activePlayer)
-      combat false false g.battlefield
+      combat false false g.battlefieldAndEmblems
       { amount := Int.ofNat n, cause := cause } #[] =
       ({ amount := Int.ofNat n, cause := cause }, #[]) := by
     unfold collectDamageReplacements
@@ -1565,7 +1565,7 @@ theorem replaceDamage_absorb_single (g : Game) (n a : Nat) (hn : 0 < n) (ha : 0 
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep := g.replaceDamage (Int.ofNat n) src? srcEvent? (some o) none combat false #[] cause
     rep.amount = Int.ofNat (n - min n a) ∧
@@ -1598,7 +1598,7 @@ theorem replaceDamage_absorb_single (g : Game) (n a : Nat) (hn : 0 < n) (ha : 0 
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
       0 < st.amount → st.redirectedTo? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st curApp = (st, #[(cand, item)]) := by
+          g.battlefieldAndEmblems st curApp = (st, #[(cand, item)]) := by
     intro st curApp hstPos hredir
     unfold collectDamageReplacements
     have hnotLe : ¬(st.amount ≤ 0) := by omega
@@ -1651,7 +1651,7 @@ theorem replaceDamage_absorb_single (g : Game) (n a : Nat) (hn : 0 < n) (ha : 0 
   · have hzero : st1.amount ≤ 0 := by
       rw [hst1_fields.1, Nat.min_eq_left hle, Nat.sub_self]; exact Int.le_refl 0
     have hcol2 : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-        g.battlefield st1 #[cand.id] = (st1, #[]) := by
+        g.battlefieldAndEmblems st1 #[cand.id] = (st1, #[]) := by
       unfold collectDamageReplacements; simp [hzero]
     rw [hcol2, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
       selectNextReplacementStep_empty]
@@ -1687,7 +1687,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
     (hnoAbsorb : g.absorbValues o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, b ≠ o → g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, b ≠ o → g.staticAbilities b = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep := g.replaceDamage (Int.ofNat n) src? srcEvent? (some o) none combat false #[] cause
     rep.amount = Int.ofNat (n - min n a) ∧
@@ -1702,7 +1702,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
   have hnoProt' : match effDamageSrc? g src? srcEvent? with
       | some src => g.protectedFrom o src = false
       | none => (g.effectiveKeywords o).contains (.protection .everything) = false := hnoProt
-  have hbfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[] ∨
+  have hbfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[] ∨
       ∃ k, g.staticAbilities b = #[KeywordAbility.absorbStaticAbility k] := by
     intro b hb
     by_cases hbo : b = o
@@ -1728,7 +1728,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
     have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
         0 < st.amount → st.redirectedTo? = none →
         g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-            g.battlefield st curApp = (st, #[(cand, item)]) := by
+            g.battlefieldAndEmblems st curApp = (st, #[(cand, item)]) := by
       intro st curApp hstPos hredir
       unfold collectDamageReplacements
       have hnl : ¬(st.amount ≤ 0) := by omega
@@ -1779,7 +1779,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
     · have hzero : st1.amount ≤ 0 := by
         rw [hst1_fields.1, Nat.min_eq_left hle, Nat.sub_self]; exact Int.le_refl 0
       have hcol2 : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st1 #[cand.id] = (st1, #[]) := by
+          g.battlefieldAndEmblems st1 #[cand.id] = (st1, #[]) := by
         unfold collectDamageReplacements; simp [hzero]
       rw [hcol2, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
         selectNextReplacementStep_empty]
@@ -1797,7 +1797,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
     subst ha0
     have hnotLe : ¬(Int.ofNat n ≤ 0) := by simp only [Int.ofNat_eq_natCast]; omega
     have hcol0 : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-        g.battlefield { amount := Int.ofNat n, cause := cause } #[] =
+        g.battlefieldAndEmblems { amount := Int.ofNat n, cause := cause } #[] =
         ({ amount := Int.ofNat n, cause := cause }, #[]) := by
       unfold collectDamageReplacements
       simp only [hnotLe, ↓reduceIte, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
@@ -1835,7 +1835,7 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ bObj ∈ g.battlefield, g.staticAbilities bObj = #[])
+    (hnoBfStat : ∀ bObj ∈ g.battlefieldAndEmblems, g.staticAbilities bObj = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep := g.replaceDamage (Int.ofNat n) src? srcEvent? (some o) none combat false #[] cause
     rep.amount = Int.ofNat (n - min n (a + b)) ∧
@@ -1878,7 +1878,7 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
       0 < st.amount → st.redirectedTo? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st curApp = (st, #[(c0, item0), (c1, item1)]) := by
+          g.battlefieldAndEmblems st curApp = (st, #[(c0, item0), (c1, item1)]) := by
     intro st curApp hstPos hredir
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
@@ -1915,7 +1915,7 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
     unfold runReplacementLoopGo
     dsimp only
     have hcolStop : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-        g.battlefield st1 #[c0.id] = (st1, #[]) := by
+        g.battlefieldAndEmblems st1 #[c0.id] = (st1, #[]) := by
       unfold collectDamageReplacements; simp [hzero]
     rw [hcolStop, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
       selectNextReplacementStep_empty]
@@ -1981,7 +1981,7 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
     · have hzero2 : st2.amount ≤ 0 := by
         rw [hst2_fields.1, Nat.min_eq_left hleSum, Nat.sub_self]; exact Int.le_refl 0
       have hcol3 : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st2 #[c0.id, c1.id] = (st2, #[]) := by
+          g.battlefieldAndEmblems st2 #[c0.id, c1.id] = (st2, #[]) := by
         unfold collectDamageReplacements; simp [hzero2]
       rw [hcol3, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
         selectNextReplacementStep_empty]
@@ -2029,7 +2029,7 @@ theorem replaceDamage_absorb_per_source_and_per_event (g : Game) (n1 n2 a : Nat)
     (hnoShield : o.status.shield = 0)
     (hnoAlr1 : combat1 = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
     (hnoAlr2 : combat2 = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep1 := g.replaceDamage (Int.ofNat n1) src1? srcEv1? (some o) none combat1 false #[] cause1
     let rep2 := g.replaceDamage (Int.ofNat n2) src2? srcEv2? (some o) none combat2 false #[] cause2
@@ -2058,7 +2058,7 @@ theorem replaceDamage_player_unaffected_by_absorb (g : Game) (n : Nat) (hn : 0 <
             let se := (srcEvent?.orElse (fun _ => src?.map g.snapshotDamageSource)
               |>.orElse (fun _ => g.resolvingDamageSourceEvent?)).getD default
             if se.id.isSome then g.damageSourceObjFromSnapshot? (some se) else none)) = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hnoAct : g.activeEffects = #[]) :
     let rep := g.replaceDamage (Int.ofNat n) src? srcEvent? none (some pid) combat false #[] cause
     rep.amount = Int.ofNat n ∧
@@ -2077,7 +2077,7 @@ theorem replaceDamage_player_unaffected_by_absorb (g : Game) (n : Nat) (hn : 0 <
   have hcol : g.collectDamageReplacements (effDamageSrc? g src? srcEvent?)
       ((effDamageSrc? g src? srcEvent?).map fun src =>
         if src.isLkiSnapshot then .lki (g.snapshot src) else .live src)
-      none (some pid) pid combat false false g.battlefield
+      none (some pid) pid combat false false g.battlefieldAndEmblems
       { amount := Int.ofNat n, cause := cause } #[] =
       ({ amount := Int.ofNat n, cause := cause }, #[]) := by
     unfold collectDamageReplacements
@@ -2114,7 +2114,7 @@ theorem replaceDamage_absorb_with_multiplier_prompts (g : Game) (n a factor : Na
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hact : g.activeEffects = #[(eid, .replacement { spec with kind := .multiplyDamage none factor } dur)])
     (hdur : g.durationActive dur = true)
     (htier : spec.tier = .other)
@@ -2156,7 +2156,7 @@ theorem replaceDamage_absorb_with_multiplier_prompts (g : Game) (n a factor : Na
   unfold runReplacementLoopGo
   dsimp only
   have hcol : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-      g.battlefield { amount := Int.ofNat n, cause := cause } #[] =
+      g.battlefieldAndEmblems { amount := Int.ofNat n, cause := cause } #[] =
       ({ amount := Int.ofNat n, cause := cause }, #[(cAbs, itemAbs), (cMult, itemMult)]) := by
     unfold collectDamageReplacements
     simp only [hnotLe, ↓reduceIte, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
@@ -2206,7 +2206,7 @@ theorem replaceDamage_absorb_zero_with_multiplier_no_prompt (g : Game) (n factor
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hact : g.activeEffects = #[(eid, .replacement { spec with kind := .multiplyDamage none factor } dur)])
     (hdur : g.durationActive dur = true)
     (hspecKind : spec.id.kind = .multiplyDamage) :
@@ -2234,7 +2234,7 @@ theorem replaceDamage_absorb_zero_with_multiplier_no_prompt (g : Game) (n factor
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
       0 < st.amount → st.redirectedTo? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st curApp = (st, #[(cMult, itemMult)]) := by
+          g.battlefieldAndEmblems st curApp = (st, #[(cMult, itemMult)]) := by
     intro st curApp hstPos hredir
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
@@ -2302,7 +2302,7 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hact : g.activeEffects = #[(eid, .replacement { spec with kind := .multiplyDamage none factor } dur)])
     (hdur : g.durationActive dur = true)
     (htier : spec.tier = .other)
@@ -2339,7 +2339,7 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
       0 < st.amount → st.redirectedTo? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st curApp = (st, #[(cAbs, itemAbs), (cMult, itemMult)]) := by
+          g.battlefieldAndEmblems st curApp = (st, #[(cAbs, itemAbs), (cMult, itemMult)]) := by
     intro st curApp hstPos hredir
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
@@ -2395,7 +2395,7 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
     unfold runReplacementLoopGo
     dsimp only
     have hcolStop : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-        g.battlefield st1 #[cAbs.id] = (st1, #[]) := by
+        g.battlefieldAndEmblems st1 #[cAbs.id] = (st1, #[]) := by
       unfold collectDamageReplacements; simp [hzero]
     rw [hcolStop, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
       selectNextReplacementStep_empty]
@@ -2457,7 +2457,7 @@ theorem replaceDamage_absorb_with_multiplier_mult_first (g : Game) (n a factor :
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ b ∈ g.battlefield, g.staticAbilities b = #[])
+    (hnoBfStat : ∀ b ∈ g.battlefieldAndEmblems, g.staticAbilities b = #[])
     (hact : g.activeEffects = #[(eid, .replacement { spec with kind := .multiplyDamage none factor } dur)])
     (hdur : g.durationActive dur = true)
     (htier : spec.tier = .other)
@@ -2494,7 +2494,7 @@ theorem replaceDamage_absorb_with_multiplier_mult_first (g : Game) (n a factor :
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
       0 < st.amount → st.redirectedTo? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st curApp = (st, #[(cAbs, itemAbs), (cMult, itemMult)]) := by
+          g.battlefieldAndEmblems st curApp = (st, #[(cAbs, itemAbs), (cMult, itemMult)]) := by
     intro st curApp hstPos hredir
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
@@ -2578,7 +2578,7 @@ theorem replaceDamage_absorb_with_multiplier_mult_first (g : Game) (n a factor :
   · have hzero : st2.amount ≤ 0 := by
       rw [hst2_fields.1, Nat.min_eq_left hle, Nat.sub_self]; exact Int.le_refl 0
     have hcolStop : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-        g.battlefield st2 #[cMult.id, cAbs.id] = (st2, #[]) := by
+        g.battlefieldAndEmblems st2 #[cMult.id, cAbs.id] = (st2, #[]) := by
       unfold collectDamageReplacements; simp [hzero]
     rw [hcolStop, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
       selectNextReplacementStep_empty]
@@ -2616,7 +2616,7 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
     (hnoStatO : g.staticAbilities o = #[])
     (hnoShield : o.status.shield = 0)
     (hnoAlrShield : combat = false ∨ g.shieldRemovedInCurrentCombatBatch o.id = false)
-    (hnoBfStat : ∀ bObj ∈ g.battlefield, g.staticAbilities bObj = #[])
+    (hnoBfStat : ∀ bObj ∈ g.battlefieldAndEmblems, g.staticAbilities bObj = #[])
     (hact : g.activeEffects = #[(eid, .replacement { spec with kind := .multiplyDamage none factor } dur)])
     (hdur : g.durationActive dur = true)
     (htier : spec.tier = .other)
@@ -2665,7 +2665,7 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
       0 < st.amount → st.redirectedTo? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-          g.battlefield st curApp = (st, #[(c0, item0), (c1, item1), (cM, itemM)]) := by
+          g.battlefieldAndEmblems st curApp = (st, #[(c0, item0), (c1, item1), (cM, itemM)]) := by
     intro st curApp hstPos hredir
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
@@ -2794,7 +2794,7 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
   · have hzero3 : st3.amount ≤ 0 := by
       rw [hst3_fields.1, Nat.min_eq_left hle, Nat.sub_self]; exact Int.le_refl 0
     have hcolStop : g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
-        g.battlefield st3 #[c0.id, cM.id, c1.id] = (st3, #[]) := by
+        g.battlefieldAndEmblems st3 #[c0.id, cM.id, c1.id] = (st3, #[]) := by
       unfold collectDamageReplacements; simp [hzero3]
     rw [hcolStop, show (#[] : Array (ReplacementCandidate × ReplacementOrPrevention)).map Prod.fst = #[] from by simp,
       selectNextReplacementStep_empty]
@@ -2863,6 +2863,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
     (hnoRemCnt : rep.removeCounterCounts = #[])
     (hnoSrcPut : rep.putCountersOnSource = #[])
     (hnoBack : rep.dealBackSpecs = #[])
+    (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
@@ -2884,7 +2885,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
     hredir, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons, hnoConsRedir,
-    hnoSplitRedir, hnoShuf, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack,
+    hnoSplitRedir, hnoShuf, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack, hnoGain,
     Bool.and_true, decide_true]
 
 /-- CR 702.64a / CR 615.6 / CR 120.3c–e,h / CR 702.2b / CR 702.80a / CR 702.90c: When

@@ -739,10 +739,22 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it has any abilities other than keywords", .exists (.filter (.target 0) (.isKind .hasNonKeywordAbility))),
     ("it has an ability that isn't a keyword ability", .exists (.filter (.target 0) (.isKind .hasNonKeywordAbility))),
     ("it shares a mana value with one or more uncrossed digits in the chosen number", .matchesUncrossedDigit .triggerSubject),
-    ("you own a card in exile that has an adventure", .exists (.inZones .exile (.all #[.isKind .card, .ownedBy .you, .hasAdventure])))
+    ("you own a card in exile that has an adventure", .exists (.inZones .exile (.all #[.isKind .card, .ownedBy .you, .hasAdventure]))),
+    ("you were the monarch as the turn began", .turnHistory (.wasMonarchAtTurnStart .you)),
+    ("you planeswalked to this permanent this turn", .turnHistory (.planeswalkedToThisThisTurn .you)),
+    ("you planeswalked to this plane this turn", .turnHistory (.planeswalkedToThisThisTurn .you)),
+    ("you planeswalked to ~ this turn", .turnHistory (.planeswalkedToThisThisTurn .you))
   ]
 
 @[noinline] private def parseGeneralMidCond? (s : String) (sl : LowerSlice) : Option Condition := Id.run do
+  if let some rest := sl.dropPrefixLow? "it had " then
+    if let some ctrStr := dropSuffixCI? rest " on it" then
+      let ws := (splitWords ctrStr).toList.map lower
+      match CounterKind.matchPhrase ws with
+      | some (1, k, consumed) =>
+        if consumed == ws.length then
+          return some (Condition.triggerSubjectMatches (.counterCount (some k) .ge (.const 1)))
+      | _ => pure ()
   if let some rest := sl.dropPrefixLow? "there are " then
     if let some (cntStr, objsStr) := splitFirstCI? rest " or more different kinds of counters among " then
       match parseNatWord? cntStr, parseObjectExpr? objsStr with

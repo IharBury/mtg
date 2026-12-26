@@ -104,7 +104,9 @@ Cards from Wilds of Eldraine: Enchanting Tales (WOT) live in
 `Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales`. Cards from Commander
 Masters (CMM) live in `Mtg.Engine.Catalog.CommanderMasters`. Cards from March of
 the Machine: The Aftermath (MAT) live in
-`Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath`.
+`Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath`. Cards from March of the
+Machine Commander (MOC) live in
+`Mtg.Engine.Catalog.MarchOfTheMachineCommander`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

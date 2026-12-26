@@ -1011,6 +1011,11 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
               if let some eqCtrl := pre.controllerOf eq then
                 let (o', s') := addCand eq eqCtrl pre false out seen
                 out := o'; seen := s'
+      | .rules (.player (.chaosEnsued _ (some onlyPid))) =>
+        if let some po := post.findObject? onlyPid then
+          if po.zone == .command then
+            let (o', s') := addCand po post.planarController post false out seen
+            out := o'; seen := s'
       | _ => pure ()
   return out
 
@@ -1060,9 +1065,16 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
         if !abs.isEmpty then
           let srcBc := srcBoard.baseCard src
           let isEmblem := src.zone == .command && srcBc.types.isEmpty
+          let isSaulviniaChaosPlane :=
+            src.zone == .command && srcBc.types.contains .plane &&
+              batch.any fun ev =>
+                match ev.change with
+                | .rules (.player (.chaosEnsued _ (some pid))) => pid == src.id
+                | _ => false
           let isFaceUpCommandCard :=
-            src.zone == .command && !src.status.faceDown &&
-              (srcBc.types.contains .scheme || srcBc.types.contains .plane || srcBc.types.contains .phenomenon)
+            (src.zone == .command && !src.status.faceDown &&
+              (srcBc.types.contains .scheme || srcBc.types.contains .plane || srcBc.types.contains .phenomenon)) ||
+            isSaulviniaChaosPlane
           let srcZoneKind : ZoneKind := if isEmblem then .battlefield else src.zone.kind
           let mut seenAbCounts : Array (TriggeredAbility × Nat) := #[]
           for (ab, boundEnv, grantorId?) in abs do

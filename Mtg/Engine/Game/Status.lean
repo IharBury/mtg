@@ -73,6 +73,9 @@ structure Status where
   /-- CR 610.3 / 610.4 (Out of Time, The Moment): Source permanent until whose departure
   this phased-out permanent remains phased out (does not phase in during untap steps). -/
   phasedOutUntilSourceLeaves : Option ObjectId := none
+  /-- CR 702.26 / Unyaro: Remains phased out until any player planeswalks (does not phase in
+  during controller's untap step). -/
+  phasedOutUntilPlaneswalk : Bool := false
   /-- The Mind Stone (or similar) has been harnessed. -/
   harnessed : Bool := false
   /-- This permanent is currently showing its back face (MSH modal DFC). -/

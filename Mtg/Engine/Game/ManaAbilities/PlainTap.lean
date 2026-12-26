@@ -419,11 +419,11 @@ private def manaAbilityCostItemModeled : CostItem → Bool
       (pred == .all #[.hasType .creature, .tapped false, .controlledBy .you] ||
         pred == .all #[.otherThan .this, .hasType .creature, .tapped false, .controlledBy .you] ||
         pred == .all #[.hasType .creature, .otherThan .this, .tapped false, .controlledBy .you])
-  | .removeCounters (.count (.const 1)) (some .story) .self => true
-  | .removeCounters (.count (.const 1)) (some .indestructible) .self => true
-  | .removeCounters (.count (.const 1)) (some .charge) .self => true
-  | .removeCounters (.count (.const 1)) (some _) (.filter _) => true
-  | .removeCounters .anyNumber (some .plusOnePlusOne) .self => true
+  | .removeCounters (.count (.const 1)) (some .story) .self _ _ => true
+  | .removeCounters (.count (.const 1)) (some .indestructible) .self _ _ => true
+  | .removeCounters (.count (.const 1)) (some .charge) .self _ _ => true
+  | .removeCounters (.count (.const 1)) (some _) (.filter _) _ _ => true
+  | .removeCounters .anyNumber (some .plusOnePlusOne) .self _ _ => true
   | .putCounters (.const 1) .stun .self => true
   | .putCounters (.const 1) .minusZeroMinusOne .self => true
   | .returnToHand (.count (.const n)) (.filter _) => n > 0
@@ -454,10 +454,10 @@ private def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
       cnt (fun | .tapObjects (.totalPowerAtLeast _) _ => true | _ => false) > 1 ||
       cnt (fun | .tapObjects (.count .chosenX) _ => true | _ => false) > 1 ||
       cnt (fun | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ => true | _ => false) > 1 ||
-      cnt (fun | .removeCounters (.count (.const 1)) (some .story) .self => true | _ => false) > 1 ||
-      cnt (fun | .removeCounters (.count (.const 1)) (some .indestructible) .self => true | _ => false) > 1 ||
-      cnt (fun | .removeCounters (.count (.const 1)) (some .charge) .self => true | _ => false) > 1 ||
-      cnt (fun | .removeCounters .anyNumber (some .plusOnePlusOne) .self => true | _ => false) > 1 ||
+      cnt (fun | .removeCounters (.count (.const 1)) (some .story) .self _ _ => true | _ => false) > 1 ||
+      cnt (fun | .removeCounters (.count (.const 1)) (some .indestructible) .self _ _ => true | _ => false) > 1 ||
+      cnt (fun | .removeCounters (.count (.const 1)) (some .charge) .self _ _ => true | _ => false) > 1 ||
+      cnt (fun | .removeCounters .anyNumber (some .plusOnePlusOne) .self _ _ => true | _ => false) > 1 ||
       cnt (fun | .putCounters (.const 1) .stun .self => true | _ => false) > 1 ||
       cnt (fun | .putCounters (.const 1) .minusZeroMinusOne .self => true | _ => false) > 1 ||
       cnt isSacOtherCreatArt > 1

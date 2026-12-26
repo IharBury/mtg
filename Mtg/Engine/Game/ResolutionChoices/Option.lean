@@ -542,8 +542,12 @@ namespace Game
       let some o := g.findObject? tid | throw "no such object"
       if o.status.counterCount k ≤ usedK then
         throw s!"{g.name o} doesn't have {k.countersPhrase (usedK + 1)} to remove"
+      let allowedKinds : Array CounterKind :=
+        match pick with
+        | .custom (.removeCounters _ _ _ _ aks) => aks
+        | _ => #[]
       let chosen' := chosen.push (tid, k)
-      match resolveCostCounterKinds g remIds chosen' with
+      match resolveCostCounterKinds g remIds chosen' allowedKinds with
       | .inl (nextTid, nextKinds, nextRemIds, nextAcc) =>
         return g.change (.pending (.resolutionChoice p
           (.chooseOption (.counterKind nextTid nextKinds nextRemIds nextAcc pick sourceId? nextInstr? restPicks paidTimes canDecline))))
@@ -3636,6 +3640,58 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
           objects := match toId? with | some id => #[id] | none => #[]
           succeeded := toId?.isSome
         }).getD g2
+        .ok g3.finishResolutionChoice
+  | .ignorePlanarDieRoll rolls remIgnores cause =>
+    let idx? : Option Nat :=
+      match answer with
+      | .mode idx => if idx < rolls.size then some idx else none
+      | .accept => if rolls.size > 0 then some 0 else none
+      | _ => none
+    match idx? with
+    | none => .error s!"Choose a planar die roll index to ignore (mode 0..{rolls.size - 1})"
+    | some idx =>
+      let ignoredVal := rolls[idx]?.getD 0
+      let ignoredNm := if ignoredVal == 1 then "planeswalk" else if ignoredVal == 2 then "chaos" else "blank"
+      let rolls' := rolls.eraseIdxIfInBounds idx
+      let g1 := (g.change (.pending .none)).logMsg s!"{g.playerName p} ignores a planar die roll ({ignoredNm})"
+      if remIgnores > 1 && rolls'.size > 1 then
+        .ok (g1.beginResolutionChoice p
+          (.chooseOption (.ignorePlanarDieRoll rolls' (remIgnores - 1) cause))
+          s!"{g1.playerName p} chooses another planar die roll to ignore")
+      else
+        let g2 := rolls'.foldl (fun acc r => acc.rollPlanarDie p r (cause := some cause)) g1
+        if g2.pending != .none then .ok g2
+        else
+          let g3 := (g2.deliverStepOutcomeToInterp? { succeeded := true }).getD g2
+          .ok g3.finishResolutionChoice
+  | .thePitTokenChoice ctrl tokA tokB curP remPs chosen cause =>
+    let choseA? : Option Bool :=
+      match answer with
+      | .mode 0 | .accept => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match choseA? with
+    | none => .error "Choose option 0 or option 1 for The Pit"
+    | some choseA =>
+      let chosen' := chosen.push (curP, choseA)
+      match remPs[0]? with
+      | some nextP =>
+        let rest := remPs.extract 1 remPs.size
+        .ok (g.beginResolutionChoice nextP
+          (.chooseOption (.thePitTokenChoice ctrl tokA tokB nextP rest chosen' cause))
+          s!"{g.playerName nextP} chooses which token to create")
+      | none =>
+        let g1 := g.change (.pending .none)
+        let cardA? := g1.resolveTokenPrinted? tokA (controller := ctrl)
+        let cardB? := g1.resolveTokenPrinted? tokB (controller := ctrl)
+        let g2 := g1.withBatch (some cause) fun gB =>
+          chosen'.foldl (fun acc (pl, isA) =>
+            if !acc.stillInGame pl then acc
+            else
+              match if isA then cardA? else cardB? with
+              | some tc => (acc.createToken pl tc (cause := some cause)).1
+              | none => acc) gB
+        let g3 := (g2.deliverStepOutcomeToInterp? { succeeded := true }).getD g2
         .ok g3.finishResolutionChoice
   | .secretBinaryChoiceDamage ctrl srcId? optA optB dmgAllA dmgAllB dmgMixedA rem choices cause =>
     let choseA? : Option Bool :=

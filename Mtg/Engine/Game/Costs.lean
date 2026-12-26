@@ -214,7 +214,8 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
     peerObjs.foldl (fun (inc, red, mreds, cmreds, omni) o =>
       let srcCtrl := (g.controllerOf o).getD o.owner
       let inGame := g.stillInGame srcCtrl
-      let isBfOrEmblem := o.isOnBattlefield || (g.baseCard o).types.isEmpty
+      let isCommandActive := o.zone == .command && isCommandActiveCard o (g.baseCard o)
+      let isBfOrEmblem := o.isOnBattlefield || isCommandActive
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).foldl (fun (inc, red, mreds, cmreds, omni) ab =>
         match ab with
@@ -225,7 +226,9 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
             | some z1, none => card.zone.kind == z1
             | none, some z2 => card.zone.kind == z2
             | some z1, some z2 => card.zone.kind == z1 || card.zone.kind == z2
-          if inGame && activeZones.contains o.zone.kind &&
+          let activeZoneOk :=
+            activeZones.contains o.zone.kind || (isCommandActive && activeZones.contains .battlefield)
+          if inGame && activeZoneOk &&
               EvalExpr.matchesPlayerFilter g env casterFilter caster &&
               (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
               notFrom?.all (fun zk => card.zone.kind != zk) &&

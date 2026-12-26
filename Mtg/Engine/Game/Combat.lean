@@ -1220,6 +1220,9 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     if tokAmt > 0 && g.stillInGame tokCtrl then
       let tokCause := EventCause.oneShotEffect none tokSrcId? (some tokCtrl)
       g := g.chainWork (.createToken tokCtrl tokCard false false none false #[] false (some tokCause) tokAmt none none)
+  for (glCtrl, glAmt, glSrcId?) in rep.gainLifeSpecs do
+    if glAmt > 0 && g.stillInGame glCtrl then
+      g := g.gainLife glCtrl glAmt (cause := some (.oneShotEffect none glSrcId? (some glCtrl)))
   g := g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
   if g.playerProtectedFrom defn (some src) then
     return g.logMsg s!"combat damage to {defnName} is prevented"

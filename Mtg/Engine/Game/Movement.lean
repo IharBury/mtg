@@ -3632,8 +3632,8 @@ private def orderedFaceDownPlanarCards (g : Game) : Array GameObject :=
           match (g.events[i]'hi).change with
           | .engine (.object id (.faceDown true)) =>
             if id == pid then return some i
-          | .rules (.player (.planeswalked _ (some id))) =>
-            if id == pid then return some i
+          | .rules (.player (.planeswalked _ toPlane? _ extraTo)) =>
+            if toPlane? == some pid || extraTo.contains pid then return some i
           | .rules (.player (.encounteredPhenomenon _ id)) =>
             if id == pid then return some i
           | _ => pure ()
@@ -3664,6 +3664,51 @@ private def planeswalkLookTopTwoSources (g : Game) (p : PlayerId)
         | _ => false
       if matchesAny then some src.id else none
 
+/-- CR 702.26 / Unyaro: phase in every phased-out battlefield permanent whose
+phasing duration was `"until a player planeswalks"` (together with attachments that
+phased out indirectly with it, CR 702.26g). -/
+def phaseInUntilPlaneswalk (g : Game) (cause : EventCause) : Game :=
+  let toPhaseIn := g.objects.filter fun o =>
+    o.zone == .battlefield && o.status.phasedOut && o.status.phasedOutUntilPlaneswalk
+  if toPhaseIn.isEmpty then g
+  else
+    toPhaseIn.foldl (fun acc po =>
+      match acc.findObject? po.id with
+      | some livePo =>
+        if livePo.zone == .battlefield && livePo.status.phasedOut then
+          let acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo) (cause := cause))
+          let acc := acc.logMsg s!"{acc.name livePo} phases in (CR 702.26)"
+          let indirect := acc.objects.filter fun a =>
+            a.zone == .battlefield && a.status.phasedOut && a.status.phasedWith == some livePo.id
+          indirect.foldl (fun acc2 att =>
+            match acc2.findObject? att.id with
+            | some liveAtt =>
+              if liveAtt.zone == .battlefield && liveAtt.status.phasedOut then
+                acc2.record (GameEvent.phasedIn acc2.turnNumber (acc2.snapshot liveAtt)
+                  (indirectly := true) (cause := cause))
+              else acc2
+            | none => acc2) acc
+        else acc
+      | none => acc) g
+
+/-- Active `.rollPlanarDieExtraIgnore` replacement sources (*Ichor Elixir*, CR 614.1a)
+matching player `p`. -/
+private def rollPlanarDieExtraIgnoreCount (g : Game) (p : PlayerId) : Nat :=
+  g.battlefieldAndEmblems.foldl (fun acc src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    (g.staticAbilities src).foldl (fun n ab =>
+      match ab with
+      | .replacement cond? spec =>
+        if cond?.all (EvalExpr.evalCondition g env) then
+          spec.flatten.foldl (fun k sp =>
+            match sp with
+            | .rollPlanarDieExtraIgnore who =>
+              if EvalExpr.matchesPlayerFilter g env who p then k + 1 else k
+            | _ => k) n
+        else n
+      | _ => n) acc) 0
+
 /-- CR 701.31 / 901.11: Planeswalk under `p`'s control.
 - When `fromPlanarDie := true` and a `.planeswalkBecomesChaos` game rule (*Fixed Point in Time*)
   is active, chaos ensues instead of planeswalking.
@@ -3675,9 +3720,11 @@ private def planeswalkLookTopTwoSources (g : Game) (p : PlayerId)
   before planeswalking (CR 614.1a / 614.5).
 - Otherwise turns any currently face-up Plane/Phenomenon in `.command` face down (moving it
   to the bottom of the planar deck ordering), turns the next face-down Plane/Phenomenon face up,
-  and emits `PlayerEvent.planeswalked` (with `toPlane? := some id` for Planes, or `toPlane? := none`
-  followed by `PlayerEvent.encounteredPhenomenon` for Phenomena per CR 901.11 / 312.5) so
-  planeswalk-to / planeswalk / encounter triggers fire. -/
+  phases in any permanents phased out until a player planeswalks (*Unyaro*), and emits
+  `PlayerEvent.planeswalked` (with `toPlane? := some id` for Planes, `fromPlaneIds` for all
+  departed planar cards, or `toPlane? := none` followed by `PlayerEvent.encounteredPhenomenon`
+  for Phenomena per CR 901.11 / 312.5) so planeswalk-away / planeswalk-to / planeswalk /
+  encounter triggers fire. -/
 def planeswalk (g : Game) (p : PlayerId) (cause : Option EventCause := none)
     (fromPlanarDie : Bool := false) (appliedLookTopTwo : Array ObjectId := #[]) :
     Game × Option ObjectId :=
@@ -3695,6 +3742,7 @@ def planeswalk (g : Game) (p : PlayerId) (cause : Option EventCause := none)
       !o.status.faceDown &&
         let bc := g.baseCard o
         bc.types.contains .plane || bc.types.contains .phenomenon
+    let fromIds := faceUpPlanar.map (·.id)
     let faceDownPlanar := orderedFaceDownPlanarCards g
     if faceUpPlanar.isEmpty && faceDownPlanar.isEmpty then
       (g.logMsg s!"{g.playerName p} attempts to planeswalk, but there is no planar deck (CR 701.31c)", none)
@@ -3712,52 +3760,158 @@ def planeswalk (g : Game) (p : PlayerId) (cause : Option EventCause := none)
           g.withBatchReturn (some effCause) fun g0 =>
             let g1 := faceUpPlanar.foldl (fun acc cur =>
               acc.change (.object cur.id (.faceDown true))) g0
+            let g1 := g1.phaseInUntilPlaneswalk effCause
             let g2 := g1.change (.object c0.id (.faceDown false))
             let bc := g2.baseCard c0
             if bc.types.contains .phenomenon then
-              -- CR 901.11 / 312.5: turning the top planar card face up is planeswalking
-              -- (firing `"When a player planeswalks"` triggers) as well as encountering the phenomenon.
-              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none) (cause := effCause))
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none)
+                (fromPlaneIds := fromIds) (cause := effCause))
               let g4 := g3.record (GameEvent.encounteredPhenomenon g3.turnNumber p c0.id (cause := effCause))
               (g4.logMsg s!"{g4.playerName p} encounters {bc.name}", some c0.id)
             else
-              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some c0.id) (cause := effCause))
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some c0.id)
+                (fromPlaneIds := fromIds) (cause := effCause))
               (g3.logMsg s!"{g3.playerName p} planeswalks to {bc.name}", some c0.id)
       | _, _, _ =>
         g.withBatchReturn (some effCause) fun g0 =>
           let g1 := faceUpPlanar.foldl (fun acc cur =>
             acc.change (.object cur.id (.faceDown true))) g0
+          let g1 := g1.phaseInUntilPlaneswalk effCause
           match faceDownPlanar[0]? with
           | some nextCard =>
             let g2 := g1.change (.object nextCard.id (.faceDown false))
             let bc := g2.baseCard nextCard
             if bc.types.contains .phenomenon then
-              -- CR 901.11 / 312.5: turning the top planar card face up is planeswalking
-              -- (firing `"When a player planeswalks"` triggers) as well as encountering the phenomenon.
-              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none) (cause := effCause))
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := none)
+                (fromPlaneIds := fromIds) (cause := effCause))
               let g4 := g3.record (GameEvent.encounteredPhenomenon g3.turnNumber p nextCard.id (cause := effCause))
               (g4.logMsg s!"{g4.playerName p} encounters {bc.name}", some nextCard.id)
             else
-              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some nextCard.id) (cause := effCause))
+              let g3 := g2.record (GameEvent.planeswalked g2.turnNumber p (toPlane? := some nextCard.id)
+                (fromPlaneIds := fromIds) (cause := effCause))
               (g3.logMsg s!"{g3.playerName p} planeswalks to {bc.name}", some nextCard.id)
           | none =>
-            -- Only a single planar card exists in `.command`; turn it face down and emit planeswalked.
-            let g2 := g1.record (GameEvent.planeswalked g1.turnNumber p (toPlane? := none) (cause := effCause))
+            let g2 := g1.record (GameEvent.planeswalked g1.turnNumber p (toPlane? := none)
+              (fromPlaneIds := fromIds) (cause := effCause))
             (g2.logMsg s!"{g2.playerName p} planeswalks away", none)
 
 /-- CR 901.9: Record a planar die roll (`0` = blank, `1` = planeswalk, `2` = chaos) and execute
-the corresponding Planechase action (respecting `.planeswalkBecomesChaos` on `outcome == 1`). -/
+the corresponding Planechase action (respecting `.planeswalkBecomesChaos` on `outcome == 1` and
+`.blankPlanarDieIsChaos` (*Chaotic Aether*) on `outcome == 0`). -/
 def rollPlanarDie (g : Game) (p : PlayerId) (outcome : Nat)
     (cause : Option EventCause := none) : Game :=
   let effCause := cause.getD (.oneShotEffect none none (some p))
   let g1 := g.record (GameEvent.rolledPlanarDie g.turnNumber p outcome (cause := effCause))
+  let blankIsChaos :=
+    g1.activeEffects.any fun (_, s) =>
+      match s with
+      | .gameRule .blankPlanarDieIsChaos d => g1.durationActive d
+      | _ => false
   if outcome == 1 then
     (g1.planeswalk p (cause := some effCause) (fromPlanarDie := true)).1
   else if outcome == 2 then
     let g2 := g1.record (GameEvent.chaosEnsued g1.turnNumber p (cause := effCause))
     g2.logMsg s!"Chaos ensues! (CR 901.9b / 311.7)"
+  else if blankIsChaos then
+    let g2 := g1.record (GameEvent.chaosEnsued g1.turnNumber p (cause := effCause))
+    g2.logMsg s!"{g2.playerName p} rolls a blank on the planar die; chaos ensues instead (Chaotic Aether)"
   else
     g1.logMsg s!"{g1.playerName p} rolls a blank on the planar die"
+
+/-- CR 901.9 / *Fractured Powerstone* / *Ichor Elixir*: roll the planar die for `p`,
+applying any active `.rollPlanarDieExtraIgnore` replacement effects (rolling `1 + k`
+planar dice and prompting `p` to ignore `k` results before executing the remaining roll).
+Does nothing when no Plane or Phenomenon cards exist in `.command` (non-Planechase game). -/
+def rollPlanarDieWithReplacements (g : Game) (p : PlayerId)
+    (cause : Option EventCause := none) (overrideRolls? : Option (Array Nat) := none) : Game :=
+  let hasPlanarDeck := (g.zoneObjects .command).any fun o =>
+    let bc := g.baseCard o
+    bc.types.contains .plane || bc.types.contains .phenomenon
+  if !hasPlanarDeck && overrideRolls?.isNone then
+    g.logMsg s!"{g.playerName p} attempts to roll the planar die, but there is no planar deck (CR 901.9)"
+  else
+    let effCause := cause.getD (.oneShotEffect none none (some p))
+    let extraIgnores := g.rollPlanarDieExtraIgnoreCount p
+    let totalDice := 1 + extraIgnores
+    let rolls : Array Nat :=
+      match overrideRolls? with
+      | some rs => if rs.size ≥ totalDice then rs.extract 0 totalDice else rs
+      | none =>
+        (Array.range totalDice).map fun i =>
+          let h : UInt64 :=
+            0x9e3779b97f4a7c15 ^^^ (g.events.size.toUInt64 * 0xbf58476d1ce4e5b9) ^^^
+              (g.turnNumber.toUInt64 * 0x94d049bb133111eb) ^^^ (p.idx.toUInt64 * 31) ^^^
+              (i.toUInt64 * 0x517cc1b727220a95)
+          let face := (h % 6).toNat
+          if face == 0 then 1 else if face == 1 then 2 else 0
+    if extraIgnores == 0 || rolls.size ≤ 1 then
+      g.rollPlanarDie p (rolls[0]?.getD 0) (cause := some effCause)
+    else
+      let remIgnores := min extraIgnores (rolls.size - 1)
+      g.beginResolutionChoice p
+        (.chooseOption (.ignorePlanarDieRoll rolls remIgnores effCause))
+        s!"{g.playerName p} rolls {rolls.size} planar dice and chooses {remIgnores} roll(s) to ignore"
+
+/-- Reveal cards from the top of the planar deck until `count` Plane cards are revealed:
+- `chaosOnly := true` (*The Fertile Lands of Saulvinia*): put all revealed cards on the bottom
+  of the planar deck and trigger chaos on each revealed Plane without planeswalking.
+- `keepExisting := true` (*Norn's Seedcore*): turn the revealed Plane(s) face up alongside the
+  existing face-up Plane(s), put skipped cards on the bottom, and planeswalk to the new Plane(s).
+- Otherwise (*Spatial Merging*): turn existing face-up planar cards face down, turn all `count`
+  revealed Planes face up simultaneously, put skipped cards on the bottom, and planeswalk to all
+  of them simultaneously (CR 901.14). -/
+def planeswalkRevealPlanes (g : Game) (p : PlayerId) (count : Nat)
+    (keepExisting chaosOnly : Bool) (cause : Option EventCause := none) : Game :=
+  let effCause := cause.getD (.oneShotEffect none none (some p))
+  let faceUpPlanar := (g.zoneObjects .command).filter fun o =>
+    !o.status.faceDown &&
+      let bc := g.baseCard o
+      bc.types.contains .plane || bc.types.contains .phenomenon
+  let faceDownPlanar := orderedFaceDownPlanarCards g
+  if faceDownPlanar.isEmpty then
+    g.logMsg s!"{g.playerName p} reveals no plane cards from the planar deck"
+  else
+    let (found, skipped) : Array GameObject × Array GameObject := Id.run do
+      let mut f : Array GameObject := #[]
+      let mut s : Array GameObject := #[]
+      for o in faceDownPlanar do
+        if f.size ≥ count then break
+        let bc := g.baseCard o
+        if bc.types.contains .plane then
+          f := f.push o
+        else
+          s := s.push o
+      return (f, s)
+    if found.isEmpty then
+      let g1 := skipped.foldl (fun acc cur => acc.change (.object cur.id (.faceDown true))) g
+      g1.logMsg s!"{g1.playerName p} reveals no plane cards from the planar deck"
+    else
+      g.withBatch (some effCause) fun g0 =>
+        if chaosOnly then
+          let g1 := (skipped ++ found).foldl (fun acc cur =>
+            acc.change (.object cur.id (.faceDown true))) g0
+          found.foldl (fun acc planeObj =>
+            let bc := acc.baseCard planeObj
+            let acc := acc.record (GameEvent.chaosEnsued acc.turnNumber p
+              (onlyPlaneId? := some planeObj.id) (cause := effCause))
+            acc.logMsg s!"Chaos ensues on {bc.name} (The Fertile Lands of Saulvinia)") g1
+        else
+          let (g1, fromIds) : Game × Array ObjectId :=
+            if keepExisting then (g0, #[])
+            else
+              let g1 := faceUpPlanar.foldl (fun acc cur =>
+                acc.change (.object cur.id (.faceDown true))) g0
+              (g1, faceUpPlanar.map (·.id))
+          let g2 := skipped.foldl (fun acc cur => acc.change (.object cur.id (.faceDown true))) g1
+          let g2 := g2.phaseInUntilPlaneswalk effCause
+          let g3 := found.foldl (fun acc cur => acc.change (.object cur.id (.faceDown false))) g2
+          let toPlane? := found[0]?.map (·.id)
+          let extraTo := (found.extract 1 found.size).map (·.id)
+          let names := String.intercalate " and " (found.toList.map fun o => (g3.baseCard o).name)
+          let g4 := g3.record (GameEvent.planeswalked g3.turnNumber p
+            (toPlane? := toPlane?) (fromPlaneIds := fromIds) (extraToPlaneIds := extraTo)
+            (cause := effCause))
+          g4.logMsg s!"{g4.playerName p} planeswalks to {names}"
 
 end Game
 end Mtg.Engine

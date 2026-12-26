@@ -89,7 +89,7 @@ Live `Game` checks in `Part2` exercise official Gatherer LTC rulings across:
 namespace Mtg.Engine.LtcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14458
+#guard uniqueOracleRulingCount == 14747
 #guard uniqueLtcOracleRulingCount == 758
 #guard uniqueLtcOracleRulings.all (fun r => (ltcRuling r.id).id == r.id)
 #guard uniqueLtcOracleRulings.all (fun r => r.sets.any (· == "ltc"))

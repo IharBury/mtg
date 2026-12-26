@@ -879,7 +879,8 @@ def replaceTokenBatchesChoice (g : Game) (initialBatches : Array ProposedTokenBa
   let preBatchPermOk (o : GameObject) : Bool :=
     g.currentBatch.isNone ||
       g.openBatch.objects.any (fun pre => pre.id == o.id && pre.isOnBattlefield)
-  let bfPerms := g.battlefield.filter preBatchPermOk
+  let cmdActive := (g.zoneObjects .command).filter fun o => isCommandActiveCard o (g.baseCard o)
+  let bfPerms := g.battlefield.filter preBatchPermOk ++ cmdActive
   let res :=
     g.runReplacementLoop nonEmpty
       (fun batches curApplied _ =>

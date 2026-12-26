@@ -406,6 +406,18 @@ def execCreate (g : Game) (ctx : InterpCtx) (op : CreateOp) : Game × Array Inte
     let opps := g.apnapOrder.filter (g.isLivingOpponentOf ctx.controller)
     if opps.isEmpty then (g, #[])
     else (g, #[.ext (.benthicAnomalyStep opps 0 #[] false cause none)])
+  | .eachPlayerChoosesToken tokA tokB =>
+    -- The Pit (MOC): starting with active/controller in turn order, each player chooses
+    -- tokA or tokB; once all living players have chosen, all chosen tokens enter simultaneously.
+    let order := g.apnapOrder
+    match order[0]? with
+    | none => (g, #[])
+    | some firstP =>
+      let rest := order.extract 1 order.size
+      let g1 := g.beginResolutionChoice firstP
+        (.chooseOption (.thePitTokenChoice ctx.controller tokA tokB firstP rest #[] cause))
+        s!"{g.playerName firstP} chooses which token to create"
+      (g1, #[])
 
 /-- Scale a `ManaCost` by `n` for CR 702.24a cumulative upkeep, combining generic symbols
 cleanly (`{1}` × 3 → `{3}`) and yielding `{0}` when `n = 0`. -/
@@ -471,7 +483,7 @@ private def scaleCumulativeUpkeepItem (item : CostItem) (n : Nat) : Array CostIt
   | .exile c zs (.filter pred) ce => scaleCountedItem c n (fun c' => .exile c' zs (.filter pred) ce)
   | .exile c zs .self ce => Array.replicate n (.exile c zs .self ce)
   | .exile c zs .grantor ce => Array.replicate n (.exile c zs .grantor ce)
-  | .removeCounters c ck tgt zs => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt zs)
+  | .removeCounters c ck tgt zs ak => scaleCountedItem c n (fun c' => .removeCounters c' ck tgt zs ak)
   | .putIntoGraveyard c zs (.filter pred) => scaleCountedItem c n (fun c' => .putIntoGraveyard c' zs (.filter pred))
   | .putIntoGraveyard c zs .self => Array.replicate n (.putIntoGraveyard c zs .self)
   | .putIntoGraveyard c zs .grantor => Array.replicate n (.putIntoGraveyard c zs .grantor)
@@ -1903,9 +1915,19 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
         (g2, #[.ext (.revealAndMayTurnFaceUp o.id cause)])
       else
         (g1, #[])
-  | .phaseOut objs _ untilSourceLeaves =>
+  | .phaseOut objs _ untilSourceLeaves untilPlaneswalk =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && !o.status.phasedOut)
     if live.isEmpty then (g, #[])
+    else if untilPlaneswalk then
+      let g1 := g.phaseOutPermanents live (cause := some cause)
+      let g2 := live.foldl (fun acc o =>
+        match acc.findObject? o.id with
+        | some cur =>
+          if cur.zone == .battlefield && cur.status.phasedOut then
+            acc.changeObject cur.id (.phasedOutUntilPlaneswalk true)
+          else acc
+        | none => acc) g1
+      (g2, #[])
     else if untilSourceLeaves then
       -- CR 610.4 / Out of Time / The Moment: if source is no longer on the battlefield, nothing phases out.
       match ctx.sourceId with

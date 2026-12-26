@@ -69,6 +69,7 @@ import Mtg.Engine.Catalog.WildsOfEldraineCommander
 import Mtg.Engine.Catalog.WildsOfEldraineEnchantingTales
 import Mtg.Engine.Catalog.CommanderMasters
 import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
+import Mtg.Engine.Catalog.MarchOfTheMachineCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2328,6 +2329,29 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := tranquilFrillback; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := tyvarTheBellicose; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := undercityUpheaval; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
-  (let c := vesuvanDrifter; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+  (let c := vesuvanDrifter; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := angelOfSalvation; c.hasSimpleKeyword .flash && c.hasSimpleKeyword .convoke && c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := chantOfVituGhazi; c.isInstant && c.hasSimpleKeyword .convoke && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := conclaveSledgeCaptain; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := fracturedPowerstone; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := gimbalGremlinProdigy; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := haakonStromgaldScourge; c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ichorElixir; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ionStorm; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := knightsOfTheBlackRose; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := rashmiAndRagavan; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := chaoticAether; c.hasType .phenomenon && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := glimmervoidBasin; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := inysHaen; c.hasType .plane && c.triggeredAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := naktamun; c.hasType .plane && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nornsSeedcore; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := selesnyaLoftGardens; c.hasType .plane && c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := spatialMerging; c.hasType .phenomenon && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := stensia; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := theFertileLandsOfSaulvinia; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := theGreatAerie; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := thePit; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := unyaro; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := valorsReach; c.hasType .plane && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

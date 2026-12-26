@@ -5783,10 +5783,10 @@ private theorem closeBatch_noBf_noRingBearer_cc (g : Game) (pre : GameSnapshot)
       intro pl
       have hst : g.controlsStoried pl.id = false := by
         unfold controlsStoried permanentsOf; rw [hbf]; simp
-      have hasc : g.controlsAscend pl.id = false := by
-        unfold controlsAscend permanentsOf; rw [hbf]; simp
+      have hpc : g.permanentCount pl.id = 0 := by
+        unfold permanentCount permanentsOf; rw [hbf]; rfl
       unfold closeBatchPlayerDesignations
-      simp [hst, hasc]
+      simp [hst, hpc]
     have hfold : ∀ ls : List Player, ls.foldl (closeBatchPlayerDesignations batchId) g = g := by
       intro ls; induction ls with
       | nil => rfl

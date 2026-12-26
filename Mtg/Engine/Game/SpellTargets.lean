@@ -425,7 +425,7 @@ def objectAwaitingTargets (g : Game) : Option GameObject :=
 
 /-- Materialize dynamic `xBound?` and `chosenX` target counts on `spec` for stack
 object `obj` (CR 107.3a / 601.2b–c / 603.3d). -/
-private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpec) : TargetSpec :=
+def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpec) : TargetSpec :=
   let ctrl :=
     ((g.stackEntry? obj.id).map (·.controller)).orElse (fun _ => g.controllerOf obj)
       |>.getD obj.owner
@@ -815,7 +815,7 @@ def abilityCanChooseTarget (g : Game) (p : PlayerId) (ab : ActivatedAbility)
         | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
         | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
         | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
-        | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ => true
+        | .removeCounters (.count .chosenX) _ _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ _ => true
         | .exile (.totalManaValueExact v _) _ _ _ => v.usesChosenX
         | _ => false)
   let resolveModeMonX (m : Effect) : Effect :=

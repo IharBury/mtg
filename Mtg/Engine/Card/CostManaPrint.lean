@@ -197,18 +197,30 @@ partial def renderCostItem (ctx : PrintCtx) (item : CostItem) : String :=
           s!"exile any number of {noun}{fromClause} with {englishNumber n} or more card types among them"
         | _ =>
           s!"exile {renderCountedNoun cnt pred (zones.zones != #[.battlefield]) ctx}{fromClause}"
-    | .removeCounters cnt kind? .self _ =>
-      s!"remove {renderCounterCount cnt kind?} from this"
-    | .removeCounters cnt kind? .grantor _ =>
-      s!"remove {renderCounterCount cnt kind?} from the permanent that granted this ability"
-    | .removeCounters cnt kind? (.filter pred) zones =>
+    | .removeCounters cnt kind? .self _ allowedKinds =>
+      let ctrS :=
+        if kind?.isNone && !allowedKinds.isEmpty then
+          orJoin (allowedKinds.toList.map fun k => renderCounterCount cnt (some k))
+        else renderCounterCount cnt kind?
+      s!"remove {ctrS} from this"
+    | .removeCounters cnt kind? .grantor _ allowedKinds =>
+      let ctrS :=
+        if kind?.isNone && !allowedKinds.isEmpty then
+          orJoin (allowedKinds.toList.map fun k => renderCounterCount cnt (some k))
+        else renderCounterCount cnt kind?
+      s!"remove {ctrS} from the permanent that granted this ability"
+    | .removeCounters cnt kind? (.filter pred) zones allowedKinds =>
       let zoneSfx :=
         if zones == .battlefield then ""
         else if zones.zones == #[.exile] then " in exile"
         else if zones == .yourGraveyard then " in your graveyard"
         else if zones == .anyGraveyard then " in a graveyard"
         else ""
-      s!"remove {renderCounterCount cnt kind?} from {renderCountedNoun (.exact 1) pred (zones.zones != #[.battlefield]) ctx}{zoneSfx}"
+      let ctrS :=
+        if kind?.isNone && !allowedKinds.isEmpty then
+          orJoin (allowedKinds.toList.map fun k => renderCounterCount cnt (some k))
+        else renderCounterCount cnt kind?
+      s!"remove {ctrS} from {renderCountedNoun (.exact 1) pred (zones.zones != #[.battlefield]) ctx}{zoneSfx}"
     | .payPlayerCounters cnt kind =>
       if kind == .energy then
         match cnt with

@@ -1403,6 +1403,13 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"choose: {String.intercalate ", " labels}"
   | .susanPlaneswalkOrder .. =>
     "choose which of the top two planar cards to put on top (mode 0 or mode 1; the other goes on the bottom)"
+  | .ignorePlanarDieRoll rolls remIgnores _ =>
+    let desc := rolls.toList.mapIdx fun i r =>
+      let lbl := if r == 1 then "planeswalk" else if r == 2 then "chaos" else "blank"
+      s!"{i}={lbl}"
+    s!"choose a planar die roll to ignore ({remIgnores} remaining): {String.intercalate ", " desc}"
+  | .thePitTokenChoice .. =>
+    "choose a token to create (mode 0 = first option, mode 1 = second option)"
   | .secretBinaryChoiceDamage _ _ optA optB .. =>
     s!"secretly choose {optA} (mode 0 / accept) or {optB} (mode 1 / decline)"
   | .extraSurveil _ baseN rem chosenExtra =>

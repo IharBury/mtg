@@ -775,7 +775,7 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       if g1 == g2 && l1 == l2 && z1 == z2 then
         return some (.or p1 p2, g1, l1, z1)
 
-  for sep in #[", or a ", ", or an ", ", or another ", " or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or enchanted creature ", " or equipped creature ", " or a ", " or an "] do
+  for sep in #[", or a ", ", or an ", ", or another ", " or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or enchanted creature ", " or equipped creature ", " or another ", " or a ", " or an "] do
     if let some (lhs, rhsTail) := sl.splitFirstLow? sep false then
       let rhs := ((dropPrefixCI? sep ", or ").orElse (fun _ => dropPrefixCI? sep " or ") |>.getD "") ++ " " ++ rhsTail
       if let (some (p1, g1, l1, z1), some (p2, g2, l2, z2)) :=
@@ -896,6 +896,10 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
     let pNorm := cleanClause (replaceCardNameOutsideQuotes pwRest cardName "this permanent")
     if isSelfObjectPhrase pNorm then
       return some (.planeswalkToThis, .perOccurrence, .unlimited, #[.command])
+  if let some pwAwayRest := sl.dropPrefixLow? "you planeswalk away from " then
+    let pNorm := cleanClause (replaceCardNameOutsideQuotes pwAwayRest cardName "this permanent")
+    if isSelfObjectPhrase pNorm then
+      return some (.planeswalkAwayFromThis, .perOccurrence, .unlimited, #[.command])
   if let some encRest := sl.dropPrefixLow? "you encounter " then
     let eNorm := cleanClause (replaceCardNameOutsideQuotes encRest cardName "this permanent")
     if isSelfObjectPhrase eNorm then

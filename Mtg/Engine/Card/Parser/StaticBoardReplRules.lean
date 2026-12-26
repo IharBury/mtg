@@ -1064,6 +1064,8 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     return some #[.replacement none (.planeswalkLookTopTwo .you)]
   if sl.low == "if a player would planeswalk as a result of rolling the planar die, chaos ensues instead" then
     return some #[.replacement none .planeswalkBecomesChaos]
+  if sl.low == "if you would roll one or more planar dice, instead roll that many planar dice plus one and ignore one" then
+    return some #[.replacement none (.rollPlanarDieExtraIgnore .you)]
   -- CR 614.1a / 120.3c (`Deification`): `"if damage dealt to <scope> would result in all loyalty counters on it being removed, instead all but one of those counters are removed"`
   if let some dmgRest := sl.dropPrefixLow? "if damage dealt to " then
     if let some (scStr, tailStr) := splitFirstCI? dmgRest " would result in all loyalty counters on it being removed, " then

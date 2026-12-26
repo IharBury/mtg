@@ -385,7 +385,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .attacksInBand .. => m.hasAttack
   | .paysTax .. => m.hasManaSpent
   | .playLandOrCastSpell _ _ => m.hasPlayLand || m.hasCast
-  | .setSchemeInMotion .. | .planeswalkToThis | .planeswalk | .chaosEnsues
+  | .setSchemeInMotion .. | .planeswalkToThis | .planeswalkAwayFromThis | .planeswalk | .chaosEnsues
   | .encounterThis | .rollPlanarDie .. => m.hasPlayerAction
   | .gainCardAdvantage _ => m.hasStackResolve
   | .enchantedZoneCardMove => m.hasZoneMove
@@ -1584,8 +1584,35 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
     (limit : TriggerLimit := .unlimited)
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload := Id.run do
   match pat with
-  | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? minAmount? equalToToughness sourceOnlySingleTarget? =>
+  | .damageDealt srcPred recFilter combatOnly noncombatOnly duringYourTurn exactAmount? minAmount? equalToToughness sourceOnlySingleTarget? firstTimeEachTurn =>
     if duringYourTurn && !post.isOnActiveTeam srcCtrl then return #[]
+    let (preLo, preHi) := pre.turnEventRange post.turnNumber
+    let sourceAlreadyDealtEarlierThisTurn (sid : ObjectId) : Bool := Id.run do
+      let hi := min preHi pre.events.size
+      for h : i in [preLo:hi] do
+        let ev := pre.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right preHi pre.events.size))
+        if ev.turn == post.turnNumber then
+          if let .rules (.damage (.dealt prevPkts)) := ev.change then
+            for pp in prevPkts do
+              if pp.amount > 0 && pp.source.id == some sid &&
+                  (!combatOnly || pp.combat) && (!noncombatOnly || !pp.combat) then
+                let prevRecOk : Bool :=
+                  match recFilter, pp.recipient with
+                  | .any, _ => true
+                  | .player pf, .player d =>
+                    post.matchTriggerPlayerFilter src srcCtrl pf d (matchCtx? := matchCtx?)
+                  | .object f, .permanent eo | .object f, .battle eo =>
+                    let ro := findTriggerEventObj post eo
+                    post.evalTriggerPred src srcCtrl ro f.pred (matchCtx? := matchCtx?)
+                  | .playerOrObject pf _, .player d =>
+                    post.matchTriggerPlayerFilter src srcCtrl pf d (matchCtx? := matchCtx?)
+                  | .playerOrObject _ f, .permanent eo | .playerOrObject _ f, .battle eo =>
+                    let ro := findTriggerEventObj post eo
+                    post.evalTriggerPred src srcCtrl ro f.pred (matchCtx? := matchCtx?)
+                  | .ownerOfSource, .player d => d == pp.source.owner
+                  | _, _ => false
+                if prevRecOk then return true
+      return false
     let mut matched : Array (Nat × GameObject × Option GameObject × Option PlayerId × DamagePacket) := #[]
     for eIdx in [0:batch.size] do
       let some e := batch[eIdx]? | continue
@@ -1649,7 +1676,8 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
                               post.evalTriggerPred src srcCtrl tObj tgtPred (matchCtx? := matchCtx?)
                         | _ => false
                     | none => false
-              if recOk && eqToughOk && singleTargetOk then
+              let firstTimeOk := !firstTimeEachTurn || !sourceAlreadyDealtEarlierThisTurn dmgSrc.id
+              if recOk && eqToughOk && singleTargetOk && firstTimeOk then
                 matched := matched.push (eIdx, dmgSrc, recObj?, recPl?, pkt)
       | _ => pure ()
     if matched.isEmpty then return #[]
@@ -1954,7 +1982,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             let uniqueTgts : Array Target := spellTgts.foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
             let tgtOk :=
               if onlySingleTarget then
-                uniqueTgts.size == 1 &&
+                (if targets?.isNone then spellTgts.size == 1 else uniqueTgts.size == 1) &&
                   targets?.all fun rf => uniqueTgts.all (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
               else
                 (!requireTargets || !spellTgts.isEmpty) &&
@@ -2708,13 +2736,28 @@ applying `ab.grouping` for families that do not self-aggregate. -/
       let mut out : Array TriggerMatchPayload := #[]
       for h : ei in [0:batch.size] do
         let e := batch[ei]
-        if let .rules (.player (.planeswalked actor (some toPlaneId))) := e.change then
-          if toPlaneId == src.id then
+        if let .rules (.player (.planeswalked actor toPlane? _ extraTo)) := e.change then
+          if toPlane? == some src.id || extraTo.contains src.id then
             out := out.push {
               eventIdx := ei
-              cause := post.findObject? toPlaneId
+              cause := post.findObject? src.id
               causeController := some actor
-              groupSourceId? := some toPlaneId
+              groupSourceId? := some src.id
+            }
+      return out
+    applyBatchGrouping ab.grouping hits
+  | .planeswalkAwayFromThis =>
+    let hits : Array TriggerMatchPayload := Id.run do
+      let mut out : Array TriggerMatchPayload := #[]
+      for h : ei in [0:batch.size] do
+        let e := batch[ei]
+        if let .rules (.player (.planeswalked actor _ fromIds _)) := e.change then
+          if fromIds.contains src.id then
+            out := out.push {
+              eventIdx := ei
+              cause := pre.findObject? src.id
+              causeController := some actor
+              groupSourceId? := some src.id
             }
       return out
     applyBatchGrouping ab.grouping hits
@@ -2723,7 +2766,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
       let mut out : Array TriggerMatchPayload := #[]
       for h : ei in [0:batch.size] do
         let e := batch[ei]
-        if let .rules (.player (.planeswalked actor toPlane?)) := e.change then
+        if let .rules (.player (.planeswalked actor toPlane? _ _)) := e.change then
           out := out.push {
             eventIdx := ei
             cause := toPlane?.bind post.findObject?
@@ -2737,13 +2780,14 @@ applying `ab.grouping` for families that do not self-aggregate. -/
       let mut out : Array TriggerMatchPayload := #[]
       for h : ei in [0:batch.size] do
         let e := batch[ei]
-        if let .rules (.player (.chaosEnsued actor)) := e.change then
-          out := out.push {
-            eventIdx := ei
-            cause := some src
-            causeController := some actor
-            groupPlayer? := some actor
-          }
+        if let .rules (.player (.chaosEnsued actor onlyPlaneId?)) := e.change then
+          if onlyPlaneId?.all (· == src.id) then
+            out := out.push {
+              eventIdx := ei
+              cause := some src
+              causeController := some actor
+              groupPlayer? := some actor
+            }
       return out
     applyBatchGrouping ab.grouping hits
   | .encounterThis =>

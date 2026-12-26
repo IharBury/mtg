@@ -64,6 +64,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
   if isSelfObjectPhrase rLow then
     return some (.sameAs .this, isBatch)
   if rLow == "enchanted creature" || rLow == "enchanted permanent" || rLow == "enchanted land" ||
+      rLow == "enchanted planeswalker" ||
       rLow == "enchanted forest" || rLow == "enchanted island" || rLow == "enchanted swamp" ||
       rLow == "enchanted mountain" || rLow == "enchanted plains" ||
       rLow == "equipped creature" || rLow == "fortified land" then
@@ -676,6 +677,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (fun _ => rSl.dropPrefixLow? "activates a mana ability of ") then
     if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
       return some (.activateAbility who pred .manaAbility, .perOccurrence, .unlimited, #[.battlefield])
+  if let some srcStr := (rSl.dropPrefixLow? "activate a loyalty ability of ").orElse
+      (fun _ => rSl.dropPrefixLow? "activates a loyalty ability of ") then
+    if let some (pred, _) := parseTriggerSubjectPred? srcStr cardName then
+      return some (.activateAbility who pred (.loyalty 0), .perOccurrence, .unlimited, #[.battlefield])
   if let some tgtRest0 := (rSl.dropPrefixLow? "activate an ability that targets ").orElse
       (fun _ => rSl.dropPrefixLow? "activates an ability that targets ") then
     let (tgtRest, onlySingle) : String × Bool :=
@@ -908,6 +913,7 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
           return some (.loseLife .opponent (exactAmount? := some n), .oncePerBatch, .unlimited, #[.battlefield])
   let playerPrefixes : List (String × PlayerFilter) := [
     ("you ", .you),
+    ("your team ", .yourTeam),
     ("an opponent ", .opponent),
     ("any opponent ", .opponent),
     ("another player ", .opponent),
@@ -1215,6 +1221,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       (" deal combat damage to a player", RecipientFilter.player .any, true, false, false),
       (" deals combat damage to one or more players", RecipientFilter.player .any, true, false, true),
       (" deal combat damage to one or more players", RecipientFilter.player .any, true, false, true),
+      (" deals damage to one or more players", RecipientFilter.player .any, false, false, true),
+      (" deal damage to one or more players", RecipientFilter.player .any, false, false, true),
       (" deals damage to an opponent", RecipientFilter.player .opponent, false, false, false),
       (" deal damage to an opponent", RecipientFilter.player .opponent, false, false, false),
       (" deals damage to you", RecipientFilter.player .you, false, false, false),
@@ -1228,6 +1236,9 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     ] do
     if let some subjStr := sNoTurnSl.dropSuffixLow? sfx then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
+        if forceOnceBatch && !isBatch && dmgLim == .onceEachTurn && recip == .player .any then
+          return some (.damageDealt pred recip combatOnly noncombatOnly duringYourTurn none none false none true,
+            .perSourceInBatch, .unlimited, #[.battlefield])
         let grp :=
           if forceOnceBatch then BatchGrouping.oncePerBatch
           else if isBatch then (if recip == .player .you then BatchGrouping.oncePerBatch else .perPlayerInBatch)
@@ -1298,7 +1309,12 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     ] do
     if let some (subjStr, recipStr) := sNoTurnSl.splitFirstLow? mid false then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        if let some pf := parsePlayerFilter? recipStr then
+        let recipLow := lower (cleanClause recipStr)
+        if recipLow == "enchanted planeswalker" || recipLow == "enchanted creature" ||
+            recipLow == "enchanted permanent" || recipLow == "equipped creature" then
+          let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
+          return some (.damageDealt pred (.object { zones := .battlefield, pred := .sameAs .attachedHost }) combatOnly false duringYourTurn, grp, .unlimited, #[.battlefield])
+        else if let some pf := parsePlayerFilter? recipStr then
           let grp := if isBatch then (if pf == .you then BatchGrouping.oncePerBatch else .perPlayerInBatch) else .perOccurrence
           return some (.damageDealt pred (.player pf) combatOnly false duringYourTurn, grp, .unlimited, #[.battlefield])
         else if let some np := parseNounPhrase recipStr then

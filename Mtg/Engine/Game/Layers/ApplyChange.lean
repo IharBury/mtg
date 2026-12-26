@@ -344,7 +344,7 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
               | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
               | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
               | .putIntoGraveyard (.count .chosenX) _ _ | .putIntoGraveyard (.countDistinctNames .chosenX) _ _
-              | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ => true
+              | .removeCounters (.count .chosenX) _ _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ _ => true
               | _ => false)
         if hasOwnX then none else source.monstrosityX
       | none => none

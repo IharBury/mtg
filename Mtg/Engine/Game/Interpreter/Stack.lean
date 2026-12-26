@@ -133,7 +133,7 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
             return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause])
   return (g, #[])
 
-private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
+def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
     (op : StackOp) : Game × Option StepOutcome :=
   match op with
   | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ toHandInstead whileExiledMayCastFree =>
@@ -171,7 +171,7 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
         some { objects := countered, movedCount := countered.size, succeeded := !countered.isEmpty }
       else none
     (g1, ov?)
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? forEachOtherLegalTarget? _allowAbility grantKeywordsToBoth fixedTarget? =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? forEachOtherLegalTarget? _allowAbility grantKeywordsToBoth fixedTarget? radiateAllTargets =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, none)
     else
@@ -189,6 +189,43 @@ private def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause
               if eo.zone == .stack then #[Game.damageSourceObjectFromLki eo] else #[]
             | none => #[]
         let targets := if chooseOne then objs.extract 0 1 else objs
+        if radiateAllTargets then
+          -- Glimmervoid Basin / Radiate: copy the spell for each other permanent or player
+          -- (or other legal target) that the spell could target, each copy targeting a different one.
+          let g1 := targets.foldl (fun g spell =>
+            if spell.zone != .stack then g
+            else
+              let origEntry? := g.lastKnownStackEntryOf? spell.id copier
+              let origTargets := (origEntry?.map (·.targets)).getD #[]
+              let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
+              let spec := g.targetSpecOf spell
+              let allLegal : Array Target :=
+                match spec.slots[0]? with
+                | some slot0 => g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)
+                | none => #[]
+              let otherTargets := allLegal.filter fun t =>
+                !origTargets.contains t &&
+                  match origEntry? with
+                  | some oe =>
+                    match t with
+                    | .permanent tid =>
+                      (g.findObject? tid).any (g.canRetargetSpellToPermanent { oe with controller := copier } spell)
+                    | .player pid => g.playerCanBeTargetedBy copier pid (some spell.id)
+                    | .card _ => true
+                  | none => true
+              otherTargets.foldl (fun g tgt =>
+                let (g, cid?) := g.copyStackSpellWithId spell copier (cause := some cause)
+                  (nonlegendary := nonlegendary) (enterMods? := enterMods?)
+                match cid? with
+                | some cid =>
+                  let copyTgts :=
+                    if origTargets.isEmpty then #[tgt]
+                    else Array.replicate origTargets.size tgt
+                  let g := g.setStackEntryTargets cid copyTgts origDiv
+                  g.logMsg s!"Copy of {g.name spell} targets {g.targetLogName tgt}"
+                | none => g) g) g
+          (g1, none)
+        else
         match forEachOtherLegalTarget?, fixedTarget? with
         | some otherFilter, _ =>
           -- Mirrorwing Dragon / Zada: copy the spell once for each other matching permanent the spell
@@ -704,7 +741,7 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
         acc ++ g1.followMovedAllToZone oid (· == .exile)) #[]
       if exiledCards.isEmpty then (g1, none, #[])
       else (offerResolutionCastOrPlay g1 env ctx exiledCards freeSpec cause, none, #[])
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true nonlegendary enterMods? _ _ grantKeywordsToBoth =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true nonlegendary enterMods? _ _ grantKeywordsToBoth _ _ =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, none, #[])
     else

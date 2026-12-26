@@ -2295,6 +2295,7 @@ theorem replaceCountersPutChoice_fabricate_clean (g : Game) (target : GameObject
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
     (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hnoEff : g.activeEffects = #[]) :
     g.replaceCountersPutChoice target .plusOnePlusOne n
       (putter := putter) (entersWith := false) (applied := applied) (cause := cause)
@@ -2306,7 +2307,7 @@ theorem replaceCountersPutChoice_fabricate_clean (g : Game) (target : GameObject
   have hnone0 : ((none : Option Nat) == some 0) = false := rfl
   simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self]
   rw [runReplacementLoopPure_empty_fab g (n, cause) _ _ applied order 31]
-  simp [hne0, hnoBf, hnoEff]
+  simp [hne0, hnoBf, hnoCmd, hnoEff]
 
 /-- CR 614.16 / CR 118.12 / CR 702.123a: Effect-only counter replacements (`effOnly = true`,
 e.g. *Doubling Season*'s `"If an effect would put one or more counters on a permanent you control"`)
@@ -2321,6 +2322,7 @@ theorem replaceCountersPutChoice_fabricate_cost_effectOnly_skipped (g : Game)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
     (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hdur : g.durationActive dur = true)
     (hspecKind : spec.kind =
       .modifyCountersPut (some target.id) (some .plusOnePlusOne) add mult none none true)
@@ -2337,7 +2339,7 @@ theorem replaceCountersPutChoice_fabricate_cost_effectOnly_skipped (g : Game)
   have hnone0 : ((none : Option Nat) == some 0) = false := rfl
   simp only [hne0, hcan, hhr, hnone0, Bool.or_self, Bool.false_eq_true, ↓reduceIte, ite_self]
   rw [runReplacementLoopPure_empty_fab g (n, cause) _ _ applied order 31]
-  simp [cause, hne0, hnoBf, heffs, hdur, hspecKind]
+  simp [cause, hne0, hnoBf, hnoCmd, heffs, hdur, hspecKind]
 
 /-- CR 614.16 / CR 118.12 / CR 616.1 / CR 702.123a: A non-effect-only counter replacement
 (`effOnly = false`, e.g. *Doc Samson* / *Hardened Scales*) DOES apply directly to Fabricate's
@@ -2352,6 +2354,7 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_applies (g : Game)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
     (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hdur : g.durationActive dur = true)
     (hnotApp : applied.contains spec.id = false)
     (hnotPrompt : (spec.id.kind == .asEntersChooseCreatureTypePrompt ||
@@ -2394,11 +2397,11 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_applies (g : Game)
     rw [hmulEq]
     simp only [hvalPos, ↓reduceIte, htoNat, hcandId]
     exact ⟨trivial, trivial, rfl, trivial, trivial⟩
-  · simp [cause, hne0, hnoBf, heffs, hdur, hspecKind, cand, spec', affected]
+  · simp [cause, hne0, hnoBf, hnoCmd, heffs, hdur, hspecKind, cand, spec', affected]
   · dsimp only
     rw [hmulEq]
     simp only [hvalPos, ↓reduceIte, htoNat]
-    simp [cause, hneRes, hnoBf, heffs, hdur, hspecKind, cand, spec', affected]
+    simp [cause, hneRes, hnoBf, hnoCmd, heffs, hdur, hspecKind, cand, spec', affected]
 
 /-- CR 614.16 / CR 118.12 / CR 616.1 / CR 702.123a: When BOTH a non-effect-only counter
 replacement (`spec1`, `effOnly = false`, e.g. *Doc Samson* with `add1 = 1, mult1 = 1`) and an
@@ -2419,6 +2422,7 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_then_effectOnly (g
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
     (hnoLim : g.maxCountersLimit target .plusOnePlusOne none = none)
     (hnoBf : g.battlefield = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hdur1 : g.durationActive dur1 = true)
     (hdur2 : g.durationActive dur2 = true)
     (hneIds12 : (spec1.id == spec2.id) = false)
@@ -2484,19 +2488,19 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_then_effectOnly (g
     rw [hmul2]
     simp only [hval2, ↓reduceIte, hto2, hcand1Id, hcand2Id]
     exact ⟨trivial, trivial, rfl, trivial, trivial⟩
-  · simp [cause, hne0, hnoBf, heffs, hdur1, hdur2, hspecKind1, hspecKind2, cand1, spec1', affected]
+  · simp [cause, hne0, hnoBf, hnoCmd, heffs, hdur1, hdur2, hspecKind1, hspecKind2, cand1, spec1', affected]
   · dsimp only
     rw [hmul1]
     simp only [hval1, ↓reduceIte, hto1, hcand1Id]
     unfold wrapReplacedCause
-    simp [hne1, hnoBf, heffs, hdur1, hdur2, hspecKind1, hspecKind2, cand1, cand2, spec1', spec2', affected]
+    simp [hne1, hnoBf, hnoCmd, heffs, hdur1, hdur2, hspecKind1, hspecKind2, cand1, cand2, spec1', spec2', affected]
   · dsimp only
     rw [hmul1]
     simp only [hval1, ↓reduceIte, hto1, hcand1Id]
     rw [hmul2]
     simp only [hval2, ↓reduceIte, hto2, hcand2Id]
     unfold wrapReplacedCause
-    simp [hne2, hnoBf, heffs, hdur1, hdur2, hspecKind1, hspecKind2, cand1, cand2, spec1', spec2', affected]
+    simp [hne2, hnoBf, hnoCmd, heffs, hdur1, hdur2, hspecKind1, hspecKind2, cand1, cand2, spec1', spec2', affected]
 
 /-! ### 11. CR 702.123a–b / CR 111.1–111.3, 111.7 / CR 113.7a / CR 603.3a / CR 614.1a / CR 616.1 / CR 704.5d / CR 800.4b — Servo Token Creation Fallback, Replacements & Zone Reducers -/
 

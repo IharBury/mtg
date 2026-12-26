@@ -57,7 +57,7 @@ Live `Game` checks in `Part2` exercise official WOC rulings across:
 namespace Mtg.Engine.WocRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14458
+#guard uniqueOracleRulingCount == 14747
 #guard uniqueWocOracleRulingCount == 319
 #guard uniqueWocOracleRulings.all (fun r => (wocRuling r.id).id == r.id)
 #guard uniqueWocOracleRulings.all (fun r => r.sets.any (· == "woc"))

@@ -568,7 +568,9 @@ def controlsStoried (g : Game) (p : PlayerId) : Bool :=
 
 /-- Whether `p` controls a permanent with ascend in Layer 6 (CR 702.131b). -/
 def controlsAscend (g : Game) (p : PlayerId) : Bool :=
-  (g.permanentsOf p).any (fun o => g.hasAscend o)
+  (g.permanentsOf p).any (fun o => g.hasAscend o) ||
+    (g.zoneObjects .command).any (fun o =>
+      isCommandActiveCard o (g.baseCard o) && g.controllerOf o == some p && g.hasAscend o)
 
 /-- Whether `srcId` has (or last had on the battlefield before leaving or phasing
 out, CR 106.6 / 608.2h / 702.26b / 707.2) Path of Ancestry's mana-spent

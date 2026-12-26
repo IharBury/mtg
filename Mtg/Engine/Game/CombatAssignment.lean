@@ -107,7 +107,7 @@ def combatDamageAmount (g : Game) (source : GameObject) : Int :=
   let pw := g.power source
   let tg := g.toughness source
   let byToughnessStatic :=
-    g.battlefield.any fun o =>
+    g.battlefieldAndEmblems.any fun o =>
       let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
       (g.staticAbilities o).any fun ab =>
         ab.anyRule fun cond? r =>

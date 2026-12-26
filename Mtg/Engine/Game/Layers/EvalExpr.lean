@@ -664,6 +664,50 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       let prev := turn - 1
       let (pLo, pHi) := st.turnEventRange prev
       st.players.any (fun pl => GameEvent.spellsCast st.events prev pl.id pLo pHi ≥ minCount)
+  | .wasMonarchAtTurnStart who =>
+    let pids := evalHistPlayersWith ops g env who
+    let monarchAtStart? : Option PlayerId := Id.run do
+      let mut prev : Option PlayerId := none
+      let mut sawBefore := false
+      let limit := min lo st.events.size
+      for h : i in [0:limit] do
+        let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right lo st.events.size))
+        if e.turn < turn then
+          match e.change with
+          | .rules (.player (.becameMonarch p _)) =>
+            prev := some p
+            sawBefore := true
+          | .rules (.player (.leftGame p)) =>
+            if prev == some p then prev := none
+            sawBefore := true
+          | _ => pure ()
+      if sawBefore then return prev
+      let hi' := min hi st.events.size
+      let mut changedThisTurn := false
+      for h : i in [lo:hi'] do
+        let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+        if e.turn == turn then
+          match e.change with
+          | .rules (.player (.becameMonarch _ prevMon?)) =>
+            return prevMon?
+          | .rules (.player (.leftGame _)) =>
+            changedThisTurn := true
+          | _ => pure ()
+      if changedThisTurn then return none
+      return (st.players.find? (·.isMonarch)).map (·.id)
+    match monarchAtStart? with
+    | some m => pids.contains m
+    | none => false
+  | .planeswalkedToThisThisTurn who =>
+    let pids := evalHistPlayersWith ops g env who
+    match env.sourceId with
+    | none => false
+    | some sid =>
+      GameEvent.anyTurnRange st.events turn (fun e =>
+        match e.change with
+        | .rules (.player (.planeswalked actor toPlane? _ extraTo)) =>
+          pids.contains actor && (toPlane? == some sid || extraTo.contains sid)
+        | _ => false) lo hi
 
 /-- Evaluate a pure `Condition` over `(g, env)` under `ops` (CR 603.4 / 608.2 / 611). -/
 def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
@@ -880,6 +924,7 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     | none => none
   | .indefinite => some .indefinite
   | .perpetual => some .perpetual
+  | .untilPlaneswalkAwayFromPlane => some (.untilPlaneswalkAwayFromPlane g.events.size)
   | .untilControllerPaysToEnd _ => env.sourceId.map EffectDuration.whileSourceOnBattlefield
 
 /-- Evaluate a symbolic `LibraryPosSpec` into a concrete `LibraryPosition` (CR 401). -/

@@ -575,6 +575,9 @@ def promptTriggerTargetsLoop (fuel : Nat) (g : Game) : Game :=
             | some (.damage, n, maxTargets) =>
               (.chooseTargets e.controller,
                 s!"{g.playerName e.controller} must divide {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)")
+            | some (.preventDamage, n, maxTargets) =>
+              (.chooseTargets e.controller,
+                s!"{g.playerName e.controller} must divide preventing the next {n} damage among one to {maxTargets} targets (CR 603.3d / 601.2d)")
             | some (.counters k, n, maxTargets) =>
               (.chooseTargets e.controller,
                 s!"{g.playerName e.controller} must distribute {k.countersPhrase n} among one to {maxTargets} targets (CR 603.3d / 601.2d)")

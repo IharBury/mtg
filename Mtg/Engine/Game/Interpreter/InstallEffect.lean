@@ -1169,6 +1169,9 @@ termination_by p => sizeOf p
         let nm := ((g.findObject? oid).map g.name).getD "permanent"
         (g.createEffect (.gameRule (.cantPhaseIn oid) dur) (cause := some cause)).logMsg
           s!"{nm} can't phase in") g
+    | .blankPlanarDieIsChaos =>
+      (g.createEffect (.gameRule .blankPlanarDieIsChaos dur) (cause := some cause)).logMsg
+        "Whenever a player rolls the planar die and gets a blank roll, treat it as though they rolled chaos"
     | _ => g
   | .costMod target mod nextOnly =>
     match target, mod with
@@ -1379,20 +1382,80 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
     g.createEffect (.gameRule (.shuffleInsteadOfEnteringFromExile ctx.controller scope) dur) (cause := some cause)
   | .planeswalkBecomesChaos =>
     g.createEffect (.gameRule .planeswalkBecomesChaos dur) (cause := some cause)
-  | .preventDamageFrom srcPred combatOnly =>
-    let live := resolveLiveObjects g env (.inZones { zones := #[.battlefield, .stack], owner := .any } srcPred)
-    live.foldl (fun g o =>
+  | .preventDamageFrom srcPred combatOnly gainLifeCtrl =>
+    let isLockedRef : Bool :=
+      match srcPred with
+      | .sameAs (.target _) | .sameAs (.stepVar _) | .sameAs .this => true
+      | _ => false
+    if isLockedRef && !gainLifeCtrl then
+      let live := resolveLiveObjects g env (.inZones { zones := #[.battlefield, .stack], owner := .any } srcPred)
+      live.foldl (fun g o =>
+        let pspec : PreventionSpec := {
+          id := {
+            kind := .preventDamageGrantedBy
+            object := some o.id
+            grantor := ctx.sourceId
+          }
+          source := ctx.sourceId
+          controller := some ctx.controller
+          kind := .preventAllDamageFromSource o.id combatOnly
+        }
+        g.createEffect (.prevention pspec dur) (cause := some cause)) g
+    else
       let pspec : PreventionSpec := {
         id := {
           kind := .preventDamageGrantedBy
-          object := some o.id
           grantor := ctx.sourceId
         }
         source := ctx.sourceId
         controller := some ctx.controller
-        kind := .preventAllDamageFromSource o.id combatOnly
+        kind := .preventAllDamageFromPred srcPred combatOnly ctx.controller gainLifeCtrl
       }
-      g.createEffect (.prevention pspec dur) (cause := some cause)) g
+      g.createEffect (.prevention pspec dur) (cause := some cause)
+  | .preventDividedDamage slotIdx => Id.run do
+    let slotTgts : Array Target :=
+      if h : slotIdx < ctx.targetSlots.size then ctx.targetSlots[slotIdx]
+      else if slotIdx == 0 then ctx.targets else #[]
+    let div := g.resolvingDivision
+    let slotSpec? := ctx.targetSpec.slots[slotIdx]?
+    let stackSelf := g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+    let mut g := g
+    for h : i in [0 : slotTgts.size] do
+      let tgt := slotTgts[i]'h.upper
+      let share := div[i]?.getD 0
+      if share > 0 then
+        let legal : Bool :=
+          match slotSpec? with
+          | some sl => (g.legalTargetsForSlot ctx.controller sl ctx.sourceId stackSelf).contains tgt
+          | none =>
+            match tgt with
+            | .player pid => g.stillInGame pid
+            | .permanent tid => (g.findObject? tid).any (·.isOnBattlefield)
+            | .card _ => false
+        if legal then
+          match tgt with
+          | .permanent tid =>
+            let pspec : PreventionSpec := {
+              id := { kind := .preventAllDamageToPermanent, object := some tid, grantor := ctx.sourceId }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              kind := .preventNextDamageToPermanent tid share
+            }
+            let nm := (g.findObject? tid).map g.name |>.getD "that permanent"
+            g := (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+              s!"Prevent the next {share} damage that would be dealt to {nm}"
+          | .player pid =>
+            let pspec : PreventionSpec := {
+              id := { kind := .preventAllDamageToPlayer, player := some pid, grantor := ctx.sourceId }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              affectedPlayer := pid
+              kind := .preventNextDamageToPlayer pid share
+            }
+            g := (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+              s!"Prevent the next {share} damage that would be dealt to {g.playerName pid}"
+          | .card _ => pure ()
+    return g
   | .preventDamage _ none _ true _ _ _ false _ _ _ | .preventDamageToPlayer _ none true .. => g
   | .preventDamage (.matching filter) none srcPred? false none none true _ _ false _ =>
     let pspec : PreventionSpec := {

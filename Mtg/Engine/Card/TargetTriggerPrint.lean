@@ -821,7 +821,13 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | .any => ""
         | .player pf => s!" {playerClause ctx pf}"
         | .playerOrPlaneswalker pf => s!" {playerClause ctx pf} or a planeswalker they control"
-      s!"you attack with exactly {nWord} {noun}{tgtS}{ftS}"
+      let isYourTeam : Bool :=
+        match att with
+        | .controlledBy pf => pf == .yourTeam
+        | .all ps => ps.contains (.controlledBy .yourTeam)
+        | _ => false
+      if isYourTeam then s!"your team attacks with exactly {nWord} {noun}{tgtS}{ftS}"
+      else s!"you attack with exactly {nWord} {noun}{tgtS}{ftS}"
     | none, some p =>
       if mustIncludeSelf then
         s!"{ctx.selfRef} attacks{ftS}, if you attacked with creatures with total power {p} or greater this combat"
@@ -987,17 +993,18 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       s!"one or more {subjPhrase ctx s (plural := true)} become {tagS}{ftS}"
     else
       s!"{subjPhrase ctx s} becomes {tagS}{ftS}"
-  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? minAmt? eqTough singleTgt? =>
+  | .damageDealt src rec combatOnly noncombatOnly duringYourTurn exactAmt? minAmt? eqTough singleTgt? firstTimeEachTurn =>
     let dmg :=
       if combatOnly then "combat damage"
       else if noncombatOnly then "noncombat damage"
       else "damage"
     let turnS := if duringYourTurn then " during your turn" else ""
+    let ftS := if firstTimeEachTurn then " for the first time each turn" else ""
     let eqToughS := if eqTough then " equal to that creature's toughness" else ""
     if let some tgtP := singleTgt? then
       let s := subjPhrase ctx src
       let tgtS := toOracleStr tgtP { ctx with plural := false, capitalize := false }
-      s!"{s} that targets only a single {tgtS} deals {dmg} to that {tgtS}{turnS}"
+      s!"{s} that targets only a single {tgtS} deals {dmg} to that {tgtS}{turnS}{ftS}"
     else if let (some n, .perSourceInBatch) := (exactAmt?, grouping) then
       let srcS :=
         if src == .controlledBy .you then "a source you control"
@@ -1011,12 +1018,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | none, none => dmg
       match src, rec with
       | .anyObject, .object objFilter =>
-        s!"{subjPhrase ctx objFilter.pred (zone := objFilter.zones)} is dealt {amtS}{turnS}{eqToughS}"
+        s!"{subjPhrase ctx objFilter.pred (zone := objFilter.zones)} is dealt {amtS}{turnS}{eqToughS}{ftS}"
       | .anyObject, .player pf =>
         if grouping == .oncePerBatch then
           let who := if pf == .opponent then "one or more of your opponents" else s!"one or more {playerClause ctx pf}"
-          s!"{who} are dealt {amtS}{turnS}"
-        else s!"{playerClause ctx pf} is dealt {amtS}{turnS}"
+          s!"{who} are dealt {amtS}{turnS}{ftS}"
+        else s!"{playerClause ctx pf} is dealt {amtS}{turnS}{ftS}"
       | _, _ =>
         let batch := grouping == .oncePerBatch || grouping == .perPlayerInBatch
         let s :=
@@ -1027,22 +1034,22 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         let v := if batch then "deal" else "deals"
         match rec with
         | .any =>
-          if exactAmt?.isNone then s!"{s} {v} {amtS}{turnS}{eqToughS}"
-          else s!"{s} {v} {amtS} to a player or permanent{turnS}{eqToughS}"
+          if exactAmt?.isNone then s!"{s} {v} {amtS}{turnS}{eqToughS}{ftS}"
+          else s!"{s} {v} {amtS} to a player or permanent{turnS}{eqToughS}{ftS}"
         | .player pf =>
           let recS :=
-            if grouping == BatchGrouping.oncePerBatch && pf == PlayerFilter.opponent then "your opponents"
-            else if grouping == BatchGrouping.oncePerBatch && pf == PlayerFilter.any then "one or more players"
+            if (grouping == BatchGrouping.oncePerBatch || grouping == BatchGrouping.perSourceInBatch) && pf == PlayerFilter.opponent then "your opponents"
+            else if (grouping == BatchGrouping.oncePerBatch || grouping == BatchGrouping.perSourceInBatch) && pf == PlayerFilter.any then "one or more players"
             else playerClause ctx pf
-          s!"{s} {v} {amtS} to {recS}{turnS}"
+          s!"{s} {v} {amtS} to {recS}{turnS}{ftS}"
         | .object f =>
           let recS := subjPhrase ctx f.pred (zone := f.zones)
-          s!"{s} {v} {amtS} to {recS}{turnS}{eqToughS}"
+          s!"{s} {v} {amtS} to {recS}{turnS}{eqToughS}{ftS}"
         | .playerOrObject pf f =>
           let objS := ToOracle.toOracle { ctx with capitalize := false } f
-          s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}{eqToughS}"
+          s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}{eqToughS}{ftS}"
         | .ownerOfSource =>
-          s!"{s} {v} {amtS} to its owner{turnS}"
+          s!"{s} {v} {amtS} to its owner{turnS}{ftS}"
   | .damagePrevented rec =>
     match rec with
     | .player pf => s!"damage that would be dealt to {playerClause ctx pf} is prevented"
@@ -1312,7 +1319,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         s!"{rawSrcS}{zoneS}"
     match kind with
     | .loyalty minRem =>
-      if minRem == 0 then s!"{w} {v} a loyalty ability{xS}"
+      if minRem == 0 then
+        if src == .anyObject && fromZone?.isNone then s!"{w} {v} a loyalty ability{xS}"
+        else s!"{w} {v} a loyalty ability{xS} of {srcOfS}"
       else s!"{w} {v} a loyalty ability{xS}, if you removed {minRem} or more loyalty counters to activate it"
     | .manaAbility =>
       if act == .any && src == .sameAs .this && fromZone?.isNone && !hasX && !permOnly then
@@ -1537,6 +1546,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     if minRes <= 1 then s!"{w} {v} a die"
     else s!"{w} {v} a {minRes} or higher"
   | .planeswalkToThis => s!"you planeswalk to {ctx.selfRef}"
+  | .planeswalkAwayFromThis => s!"you planeswalk away from {ctx.selfRef}"
   | .planeswalk => "a player planeswalks"
   | .chaosEnsues => "chaos ensues"
   | .encounterThis => s!"you encounter {ctx.selfRef}"
@@ -1582,7 +1592,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) | pat@(.setSchemeInMotion ..)
   | pat@(.hauntedCreatureDies)
   | pat@(.getPlayerCounters ..) | pat@(.rollDie ..)
-  | pat@(.planeswalkToThis) | pat@(.planeswalk) | pat@(.chaosEnsues)
+  | pat@(.planeswalkToThis) | pat@(.planeswalkAwayFromThis) | pat@(.planeswalk) | pat@(.chaosEnsues)
   | pat@(.encounterThis) | pat@(.rollPlanarDie ..) =>
     renderStepAndPlayerClause ctx pat
   | .whenCond inner (.castPred (.teamworkPaid .triggerSubject)) =>

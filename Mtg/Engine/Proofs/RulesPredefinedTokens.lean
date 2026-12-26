@@ -2385,8 +2385,11 @@ theorem replaceTokenBatchesChoice_empty_board (g : Game) (b : ProposedTokenBatch
     simp [hcnt]
   have hbf : g.battlefield = #[] := Game.battlefield_empty g hobj
   have hbfF : ∀ p, g.battlefield.filter p = #[] := fun p => by simp [hbf]
+  have hcmd : g.zoneObjects .command = #[] := Game.zoneObjects_empty g .command hobj
+  have hcmdF : ∀ p, (g.zoneObjects .command).filter p = #[] := fun p => by simp [hcmd]
   have h0 : (#[b] : Array ProposedTokenBatch)[0]? = some b := rfl
-  simp only [Id.run, pure, bind, hfilt, h0, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hbfF, heff]
+  simp only [Id.run, pure, bind, hfilt, h0, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+    hbfF, hcmdF, Array.empty_append, heff]
   rw [runReplacementLoop_empty_predef g #[b] _ _ #[] g.replacementOrder 32 (by decide)]
   · split
     · rfl
@@ -4382,9 +4385,10 @@ private theorem createOneTokenCommit_emptyBoard_clean (gOpen : Game) (ctrl : Pla
       have hnoAtt : gOpen.hasAttachedGainControlAura {} ⟨gOpen.nextObjectId⟩ = false := by
         unfold Game.hasAttachedGainControlAura; simp [hbf]
       have hbfNe : (Zone.battlefield != Zone.battlefield) = false := rfl
+      have hbfNeCmd : (Zone.battlefield == Zone.command) = false := rfl
       unfold Game.controllerOf Game.effectiveController? Game.effectiveControllerWithApplied
         Game.initialControllerOf
-      simp [hls, hnoAtt, hbfNe, baseObj, cleanEnteringTokenObj]
+      simp [hls, hnoAtt, hbfNe, hbfNeCmd, baseObj, cleanEnteringTokenObj]
       exact hnotLeft
     have hsnapCopy : snapshotIsCopy gOpen baseObj = false := by
       unfold snapshotIsCopy

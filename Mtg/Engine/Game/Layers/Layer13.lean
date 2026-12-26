@@ -118,10 +118,27 @@ def layerSummary (g : Game) : LayerSummary :=
       | _ => pure ()
     return ls
 
+/-- CR 901.6: The planar controller is the active player, or the next living player in turn
+order if the active player has left the game. -/
+def planarController (g : Game) : PlayerId :=
+  if g.stillInGame g.activePlayer then g.activePlayer
+  else Id.run do
+    let n := g.players.size
+    if n == 0 then return g.activePlayer
+    for k in [1:n] do
+      let idx := (g.activePlayer.idx + k) % n
+      if h : idx < n then
+        let pl := g.players[idx]'h
+        if !pl.leftTheGame then return pl.id
+    return g.activePlayer
+
 /-- Initial Layer 2 controller of `o` before active `LayerEffect.control` effects,
-used internally by Layer 1 and Layer 2 (CR 110.2 / 613.1a–b / 800.4a). -/
+used internally by Layer 1 and Layer 2 (CR 110.2 / 613.1a–b / 800.4a / 901.6). -/
 def initialControllerOf (g : Game) (o : GameObject) : Option PlayerId :=
-  if o.zone != .battlefield then o.controller
+  if o.zone == .command && !o.status.faceDown &&
+      (o.printed.types.contains .plane || o.printed.types.contains .phenomenon) then
+    some g.planarController
+  else if o.zone != .battlefield then o.controller
   else
     let playerAlive (p : PlayerId) : Bool :=
       if hp : p.idx < g.players.size then !(g.playerOf p hp).leftTheGame

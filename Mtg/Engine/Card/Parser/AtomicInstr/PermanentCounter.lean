@@ -1200,6 +1200,8 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
         ptLow == "until this leaves the battlefield"
       if untilLeaves then
         return some (.permanent (.phaseOut obj none true), true, ctx1)
+      if ptLow == "until a player planeswalks" then
+        return some (.permanent (.phaseOut obj none false true), true, ctx1)
       let untilP? : Option PlayerExpr :=
         match dropPrefixCI? ptTrim "until " with
         | some r =>

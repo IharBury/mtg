@@ -421,7 +421,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
               | .ownerOfSource, .player d =>
                 (post.stillInGame d && d == pkt.source.owner, none, some d)
               | _, _ => (false, none, none)
-            if (recVal.1 && true && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
+            if (recVal.1 && true && true && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
             else pure (ForInStep.yield matched)
           else pure (ForInStep.yield matched)
         else pure (ForInStep.yield matched)) =
@@ -479,7 +479,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
                       | .ownerOfSource, .player d =>
                         (post.stillInGame d && d == pkt.source.owner, none, some d)
                       | _, _ => (false, none, none)
-                    if (recVal.1 && true && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
+                    if (recVal.1 && true && true && true) = true then pure (ForInStep.yield (matched.push (eIdx, dmgSrc, recVal.2.1, recVal.2.2, pkt)))
                     else pure (ForInStep.yield matched)
                   else pure (ForInStep.yield matched)
                 else pure (ForInStep.yield matched)
@@ -550,7 +550,7 @@ private theorem matchDamageAndLifePattern_ingest_eq_spec (pre : GameSnapshot) (p
           rcases x with ⟨eIdx0, ds0, a, b, c⟩
           rfl
   unfold matchDamageAndLifePattern
-  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  simp only [Bool.false_and, Bool.false_eq_true, Bool.not_false, Bool.true_or, ↓reduceIte]
   rw [Std.Legacy.Range.forIn_eq_forIn_range']
   have hrange0 : List.range' [:batch.size].start [:batch.size].size [:batch.size].step =
       List.range' 0 batch.size 1 := by

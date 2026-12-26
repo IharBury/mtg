@@ -302,7 +302,7 @@ namespace Game
           { liveOnBattlefield := #[sid] } (useAfterCost := true)
       else fallbackNo
     | none => fallbackNo
-  | [.removeCounters cnt (some .plusOnePlusOne) .self] =>
+  | [.removeCounters cnt (some .plusOnePlusOne) .self _ _] =>
     match ctx.sourceId.bind g.findObject? with
     | some src =>
       let need : Nat :=

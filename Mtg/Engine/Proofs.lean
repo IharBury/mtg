@@ -149,6 +149,8 @@ import Mtg.Engine.Proofs.RulesManaTypes
 import Mtg.Engine.Proofs.RulesMeleeLayer6
 import Mtg.Engine.Proofs.RulesMelee
 import Mtg.Engine.Proofs.RulesMenace
+import Mtg.Engine.Proofs.RulesModalRetarget
+import Mtg.Engine.Proofs.RulesNoSelfTarget
 import Mtg.Engine.Proofs.RulesOutlawCore
 import Mtg.Engine.Proofs.RulesOutlaw
 import Mtg.Engine.Proofs.RulesOwnerZone
