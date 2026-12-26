@@ -80,6 +80,7 @@ import Mtg.Engine.Proofs.RulesConvert
 import Mtg.Engine.Proofs.RulesCounterLimit
 import Mtg.Engine.Proofs.RulesDeathtouchLayer6
 import Mtg.Engine.Proofs.RulesDeathtouch
+import Mtg.Engine.Proofs.RulesDeckSize
 import Mtg.Engine.Proofs.RulesDefender
 import Mtg.Engine.Proofs.RulesDescended
 import Mtg.Engine.Proofs.RulesDetain
