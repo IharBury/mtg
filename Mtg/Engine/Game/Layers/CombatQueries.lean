@@ -1057,6 +1057,7 @@ def cantBeBeamedUp (g : Game) (o : GameObject) : Bool :=
 /-- Whether permanent `o` can't phase in (CR 702.26). -/
 def cantPhaseIn (g : Game) (o : GameObject) : Bool :=
   o.status.phasedOutUntilSourceLeaves.isSome ||
+  o.status.phasedOutUntilPlaneswalk ||
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .gameRule (.cantPhaseIn oid) d => oid == o.id && g.durationActive d
@@ -1223,10 +1224,33 @@ def cantPlayCardFromZoneByRule (g : Game) (p : PlayerId) (card : GameObject) : B
         (cardPred == .anyObject || g.evalStaticPredFull evalCard p evalCard cardPred)
     | _ => false
 
-/-- Whether `p` is prevented by a continuous `PlayerRule` (`cantCastOutsideZone` or
-`cantPlayFromZone`) or battlefield static `StaticPlayerRule.cantPlayFromZone` from casting
-`card` from its current zone (CR 101.2 / 601.2). -/
+/-- If `card` has an active self-restriction `StaticPlayRule.castOnlyFromZone z`
+(e.g. *Haakon, Stromgald Scourge*: `"You may cast Haakon from your graveyard, but not
+from anywhere else."`), returns `some z` (CR 101.2 / 113.6c). -/
+def cardCastOnlyFromZone? (g : Game) (card : GameObject) : Option ZoneKind :=
+  let evalCard := unmaskExiledForPlay card
+  let bc := g.baseCard evalCard
+  (g.staticAbilities evalCard ++ bc.staticAbilities).findSome? fun ab =>
+    match ab with
+    | .ruleModifying cond? rm =>
+      if cond?.all (fun c => g.evalStaticCondFull evalCard evalCard.owner c) then
+        rm.flatten.findSome? fun
+          | .play (.castOnlyFromZone z) => some z
+          | _ => none
+      else none
+    | _ => none
+
+/-- Whether `p` is prevented by a card's own `castOnlyFromZone` restriction (CR 101.2 /
+113.6c, e.g. *Haakon, Stromgald Scourge*), a continuous `PlayerRule` (`cantCastOutsideZone`
+or `cantPlayFromZone`), or a battlefield static `StaticPlayerRule.cantPlayFromZone` from
+casting `card` from its current zone (CR 101.2 / 601.2). -/
 def cantCastCardFromZone (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
+  (match g.cardCastOnlyFromZone? card with
+   | some .graveyard => !(card.zone == .graveyard p && card.owner == p)
+   | some .hand => card.zone != .hand p
+   | some .exile => card.zone != .exile
+   | some z => card.zone.kind != z
+   | none => false) ||
   g.cantCastFromZoneByRule p card.zone.kind ||
     g.cantPlayCardFromZoneByRule p card ||
     g.cantPlayCardFromZoneStatic p card

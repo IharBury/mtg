@@ -325,7 +325,7 @@ private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome 
     else (g, none)
 
 @[noinline] private def execDamageFight (g : Game) (env : EvalEnv)
-    (aExpr bExpr : ObjectExpr) (oneWay : Bool) (cause : EventCause) :
+    (aExpr bExpr : ObjectExpr) (oneWay useToughness : Bool) (cause : EventCause) :
     Game × Option StepOutcome :=
   match (resolveLiveObjects g env aExpr)[0]?, (resolveLiveObjects g env bExpr)[0]? with
   | some a, some b =>
@@ -333,12 +333,34 @@ private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome 
       let lethalB := g.lethalDamageThreshold b (deathtouch := g.hasDeathtouch a)
       let pIdx := g.events.size
       if oneWay then
-        let pw := (g.power a).toNat
-        if pw == 0 then (g, none)
+        let amt := if useToughness then (g.toughness a).toNat else (g.power a).toNat
+        if amt == 0 then (g, none)
         else
-          let g' := g.dealDamageFrom (g.name a) b (Int.ofNat pw) (source := some a) (cause := some cause)
+          let g' := g.dealDamageFrom (g.name a) b (Int.ofNat amt) (source := some a) (cause := some cause)
           let dealt := g'.damageDealtToPermanentSince b.id pIdx
           (g', some { excessDamage := dealt - lethalB, succeeded := true })
+      else if useToughness then
+        -- The Great Aerie: each creature deals damage equal to its toughness to the other
+        -- simultaneously; if either is no longer a creature on the battlefield, neither deals damage.
+        let g' := g.withBatch (some cause) fun g0 =>
+          if a.id == b.id then
+            let selfAmt := 2 * (g0.toughness a).toNat
+            g0.dealFightDamage a a (cause := some cause) (amount := some selfAmt)
+          else
+            let aAmt := (g0.toughness a).toNat
+            let bAmt := (g0.toughness b).toNat
+            let g1 := g0.dealFightDamage a b (cause := some cause) (amount := some aAmt)
+            if g1.sbaPaused then
+              g1.chainWork (.dealFightDamage b.id a.id (some cause) (some bAmt))
+            else
+              match g1.findObject? b.id, g1.findObject? a.id with
+              | some b', some a' =>
+                if b'.isOnBattlefield && a'.isOnBattlefield && g1.isCreature b' && g1.isCreature a' then
+                  g1.dealFightDamage b' a' (cause := some cause) (amount := some bAmt)
+                else g1
+              | _, _ => g1
+        let dealt := g'.damageDealtToPermanentSince b.id pIdx
+        (g', some { excessDamage := dealt - lethalB, succeeded := true })
       else
         let g' := g.fightCreatures a b (cause := some cause)
         let dealt := g'.damageDealtToPermanentSince b.id pIdx
@@ -648,8 +670,8 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
         let g := g.withBatch (some batchCause) fun g =>
           (dealDamageBatchStep g ctx items srcName srcSnap? startIdx batchCause).1
         (g, damagedPermOutcome g startIdx)
-  | .fight aExpr bExpr oneWay =>
-    execDamageFight g env aExpr bExpr oneWay cause
+  | .fight aExpr bExpr oneWay useToughness =>
+    execDamageFight g env aExpr bExpr oneWay useToughness cause
   | .pairFights aExpr bExpr =>
     execDamagePairFights g env aExpr bExpr cause
 

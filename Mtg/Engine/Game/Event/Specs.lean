@@ -65,6 +65,7 @@ inductive ObjectChange where
   | worldSupertypeSince (v : Option (Nat × Nat))
   | faceDownCyberman (v : Bool)
   | phasedOutUntilSourceLeaves (src? : Option ObjectId)
+  | phasedOutUntilPlaneswalk (v : Bool)
   | addChosenName (name : String)
 deriving Inhabited, BEq
 
@@ -561,6 +562,11 @@ inductive PreventionKind where
   | preventHalfDamage (source : ObjectId) (recipient : RecipientFilter := .any) (roundUp : Bool := true)
   /-- CR 615 (Weeping Angel): Prevent combat damage from `source` to creature `target` and shuffle `target` into its owner's library. -/
   | preventCombatDamageToCreatureShuffle (source : ObjectId) (target : ObjectId)
+  /-- CR 615 (Chant of Vitu-Ghazi): Prevent all damage (or combat damage when `combatOnly`) that
+  would be dealt by sources matching `sourcePred`; when `gainLifeController := true`, `controller`
+  gains life equal to the damage prevented this way. -/
+  | preventAllDamageFromPred (sourcePred : ObjectPred) (combatOnly : Bool := false)
+      (controller : PlayerId) (gainLifeController : Bool := false)
 deriving Inhabited, BEq
 
 /-- A prevention effect specification (CR 615). -/
@@ -634,6 +640,8 @@ inductive EffectDuration where
   | whileTapped (src : ObjectId)
   /-- Lasts for as long as `src` remains face up (CR 611.2b / The Doctor's Childhood Barn). -/
   | whileFaceUp (src : ObjectId)
+  /-- Lasts until a player planeswalks away from a Plane card (not a Phenomenon; CR 901.11 / Chaotic Aether). -/
+  | untilPlaneswalkAwayFromPlane (createdEventIdx : Nat)
   /-- Lasts until `src` leaves the battlefield (CR 611.2a / 702.26d). Unlike
   `.whileSourceOnBattlefield`, phasing `src` out does not end or suppress it. -/
   | untilSourceLeaves (src : ObjectId)
@@ -663,7 +671,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilEndOfTurn | .untilEndOfCombat | .duringNextCombat _ _ | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
   | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilControllersNextUntap _ | .untilEndOfNextTurnOf _
   | .duringNextTurnOf _ _
-  | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
+  | .untilSourceLeaves _ | .untilAnotherExiledWith _ | .untilPlaneswalkAwayFromPlane _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _
   | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .whileEncoded _ _ | .whileFaceUp _ | .indefinite | .perpetual => false
@@ -931,6 +939,8 @@ inductive GameRule where
   | mustBeBlockedByMatching (object : ObjectId) (controller : PlayerId) (blockerPred : ObjectPred)
   /-- CR 901 / Fixed Point in Time: if a player would planeswalk from rolling the planar die, chaos ensues instead. -/
   | planeswalkBecomesChaos
+  /-- CR 901.9 / Chaotic Aether: each blank roll of the planar die is a `{CHAOS}` roll. -/
+  | blankPlanarDieIsChaos
   /-- CR 614.1c / Don't Blink: permanents matching `scope` entering from exile or cast from exile are shuffled into owners' libraries instead. -/
   | shuffleInsteadOfEnteringFromExile (controller : PlayerId) (scope : ObjectFilter)
   /-- CR 508.1d (Gideon Jura +2): creatures matching `(controller, scope)` attack planeswalker/battle

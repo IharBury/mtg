@@ -165,6 +165,7 @@ def resolveObjectAnaphor? (ctx : DiscourseCtx) (phrase : String) : Option Object
   if isSelfPhrase l then
     some .this
   else if l == "enchanted creature" || l == "enchanted permanent" || l == "equipped creature" ||
+      l == "enchanted planeswalker" ||
       l == "enchanted artifact" || l == "enchanted land" || l == "fortified land" ||
       l == "enchanted forest" || l == "enchanted island" || l == "enchanted swamp" ||
       l == "enchanted mountain" || l == "enchanted plains" ||

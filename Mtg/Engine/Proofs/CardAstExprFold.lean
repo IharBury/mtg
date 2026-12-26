@@ -431,7 +431,8 @@ theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   unfold foldEventHistoryPred
   apply step_if h.trans (h.onEventHistoryPred hp acc)
   cases hp with
-  | scriedThisTurn who | surveilledThisTurn who => exact foldPlayerFilter_rel h _ who
+  | scriedThisTurn who | surveilledThisTurn who | wasMonarchAtTurnStart who | planeswalkedToThisThisTurn who =>
+    exact foldPlayerFilter_rel h _ who
   | eventOccurredThisTurn who pat | eventOccurredLastTurn who pat =>
     exact step_if h.trans (foldPlayerFilter_rel h _ who) (foldEventPattern_rel h _ pat)
   | nthResolutionThisTurn _ | optionalOnceUnusedThisTurn | playerAttackedYouLastTurn | thisAbilityAddedManaThisTurn
@@ -480,7 +481,8 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   cases d with
   | untilEndOfTurn | untilEndOfCombat | duringNextCombat | untilEndOfStepOrPhase _
   | untilStepOrPhase _ | untilYourNextStep _ | untilControllersNextUntap
-  | indefinite | perpetual | untilControllerPaysToEnd _ => exact h.refl acc
+  | indefinite | perpetual | untilControllerPaysToEnd _
+  | untilPlaneswalkAwayFromPlane => exact h.refl acc
   | untilNextTurnOf w | untilEndOfNextTurnOf w | duringNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ | whilePlayerIsMonarch w =>
     exact foldPlayerExpr_rel h acc w
   | whileControlledBy o w =>

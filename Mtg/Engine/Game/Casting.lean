@@ -841,8 +841,8 @@ def canPayStaticAltCostNonMana (g : Game) (p : PlayerId) (spellId : ObjectId) (c
       | .exile (.countDistinctNames .chosenX) _ (.filter _) _ | .exile (.countDistinctNames (.const 0)) _ (.filter _) _
       | .putIntoGraveyard (.count .chosenX) _ (.filter _) | .putIntoGraveyard (.count (.const 0)) _ (.filter _)
       | .putIntoGraveyard (.countDistinctNames .chosenX) _ (.filter _) | .putIntoGraveyard (.countDistinctNames (.const 0)) _ (.filter _)
-      | .removeCounters (.count .chosenX) _ (.filter _) _ | .removeCounters (.count (.const 0)) _ (.filter _) _
-      | .removeCounters (.countDistinctNames .chosenX) _ (.filter _) _ | .removeCounters (.countDistinctNames (.const 0)) _ (.filter _) _
+      | .removeCounters (.count .chosenX) _ (.filter _) _ _ | .removeCounters (.count (.const 0)) _ (.filter _) _ _
+      | .removeCounters (.countDistinctNames .chosenX) _ (.filter _) _ _ | .removeCounters (.countDistinctNames (.const 0)) _ (.filter _) _ _
       | .tapObjects (.count .chosenX) _ | .tapObjects (.count (.const 0)) _
       | .tapObjects (.countDistinctNames .chosenX) _ | .tapObjects (.countDistinctNames (.const 0)) _
       | .untapObjects (.count .chosenX) _ | .untapObjects (.count (.const 0)) _

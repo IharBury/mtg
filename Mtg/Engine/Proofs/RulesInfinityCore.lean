@@ -798,6 +798,14 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
                   else some (o.id, protKs)
                 else acc.keepProtSrc?
               { acc with addKw := KeywordAbility.merge acc.addKw effKs, keepProtSrc? := keep? }
+        | .grantEmbalmEqualManaCost =>
+          if !trackKw then acc
+          else
+            let mc := (g.copiableValues o).manaCost
+            if mc.symbols.isEmpty then acc
+            else
+              let kw := KeywordAbility.embalm (CostSpec.ofMana mc)
+              { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
         | .grantScavengeEqualManaCost =>
           if !trackKw then acc
           else

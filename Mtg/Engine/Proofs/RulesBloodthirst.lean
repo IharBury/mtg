@@ -1072,6 +1072,7 @@ theorem replaceCountersPutChoice_bloodthirst_clean (g : Game) (target : GameObje
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
     (hnoLim : g.maxCountersLimit target .plusOnePlusOne entering = none)
     (hnoBf : g.battlefield = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hnoEff : g.activeEffects = #[]) :
     g.replaceCountersPutChoice target .plusOnePlusOne n
       (putter := putter) (entersWith := true) (entering := entering)
@@ -1088,11 +1089,11 @@ theorem replaceCountersPutChoice_bloodthirst_clean (g : Game) (target : GameObje
   rw [runReplacementLoopPure_empty_bt g (n, cause) _ _ applied order 31]
   cases entering with
   | none =>
-    simp [hne0, hnotLoy, hnoBf, hnoEff]
+    simp [hne0, hnotLoy, hnoBf, hnoCmd, hnoEff]
   | some ent =>
     cases hfd : ent.status.faceDown with
-    | true => simp [hne0, hnotLoy, hnoBf, hnoEff, hfd]
-    | false => simp [hne0, hnotLoy, hnoBf, hnoEff, hfd]
+    | true => simp [hne0, hnotLoy, hnoBf, hnoCmd, hnoEff, hfd]
+    | false => simp [hne0, hnotLoy, hnoBf, hnoCmd, hnoEff, hfd]
 
 /-- CR 616.1g / CR 702.54a–c: When a single active unapplied non-prompt `.modifyCountersPut`
 replacement effect applies to `target`'s entering `.plusOnePlusOne` counters (e.g. *Hardened
@@ -1110,6 +1111,7 @@ theorem replaceCountersPutChoice_bloodthirst_single_active_modifier (g : Game)
     (hcan : g.cantHaveCountersPutOn target .plusOnePlusOne = false)
     (hnoLim : g.maxCountersLimit target .plusOnePlusOne entering = none)
     (hnoBf : g.battlefield = #[])
+    (hnoCmd : g.zoneObjects .command = #[])
     (hdur : g.durationActive dur = true)
     (hnotApp : applied.contains spec.id = false)
     (hnotPrompt : (spec.id.kind == .asEntersChooseCreatureTypePrompt ||
@@ -1154,18 +1156,18 @@ theorem replaceCountersPutChoice_bloodthirst_single_active_modifier (g : Game)
     simp only [hvalPos, ↓reduceIte, htoNat, hcandId]
     exact ⟨trivial, trivial, trivial, trivial, trivial⟩
   · cases entering with
-    | none => simp [hne0, hnotLoy, hnoBf, heffs, hdur, hspecKind, cand, spec', affected]
+    | none => simp [hne0, hnotLoy, hnoBf, hnoCmd, heffs, hdur, hspecKind, cand, spec', affected]
     | some ent =>
       cases hfd : ent.status.faceDown <;>
-        simp [hne0, hnotLoy, hnoBf, heffs, hdur, hspecKind, hfd, cand, spec', affected]
+        simp [hne0, hnotLoy, hnoBf, hnoCmd, heffs, hdur, hspecKind, hfd, cand, spec', affected]
   · dsimp only
     rw [hmulEq]
     simp only [hvalPos, ↓reduceIte, htoNat]
     cases entering with
-    | none => simp [hneRes, hnotLoy, hnoBf, heffs, hdur, hspecKind, cand, spec', affected]
+    | none => simp [hneRes, hnotLoy, hnoBf, hnoCmd, heffs, hdur, hspecKind, cand, spec', affected]
     | some ent =>
       cases hfd : ent.status.faceDown <;>
-        simp [hneRes, hnotLoy, hnoBf, heffs, hdur, hspecKind, hfd, cand, spec', affected]
+        simp [hneRes, hnotLoy, hnoBf, hnoCmd, heffs, hdur, hspecKind, hfd, cand, spec', affected]
 
 /-! ### 6. CR 613.4c–d / CR 704.5f / CR 514.2 — Layer 7c–7d P/T, `0/0` Survival, & Cleanup Persistence -/
 

@@ -557,6 +557,11 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return some (.moveZone (.inZones { zones := #[.graveyard], owner := .any } (.isKind .card)) .exile .exile
       { exileUntilSourceLeaves := untilLeaves, exileUntilOpponentBecomesMonarch := untilOppMonarch,
         enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx)
+  if oSl.low == "all opponents' graveyards" || oSl.low == "all opponents graveyards" ||
+      oSl.low == "all your opponents' graveyards" || oSl.low == "all cards from all opponents' graveyards" then
+    return some (.moveZone (.inZones .opponentGraveyard (.isKind .card)) .exile .exile
+      { exileUntilSourceLeaves := untilLeaves, exileUntilOpponentBecomesMonarch := untilOppMonarch,
+        enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx)
   if oSl.low == "all creatures and graveyards" || oSl.low == "all creatures and all graveyards" then
     return some (.seq #[
       .moveZone (.inZones .battlefield (.hasType .creature)) .exile .exile {},
@@ -786,6 +791,9 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   if let some objsRest := (rSl.dropPrefixLow? "to the battlefield ").orElse (fun _ => rSl.dropPrefixLow? "onto the battlefield ") then
     if let some (obj, ctx1) := parseObjWithCtx ctx objsRest then
       return some (.moveZone obj (.battlefield .owner) .put {}, true, ctx1)
+  if let some objsRest := rSl.dropPrefixLow? "to your hand " then
+    if let some (obj, ctx1) := parseObjWithCtx ctx objsRest then
+      return some (.moveZone obj (.hand .controller) .returnToHand {}, true, ctx1)
   -- Compound `"return <obj1> to <dest1> and <obj2> to <dest2>"` (`Avatar Destiny`)
   if let some (lhsPart, rhsPart) := rSl.splitFirstLow? " and " then
     let lhsLow := lower lhsPart

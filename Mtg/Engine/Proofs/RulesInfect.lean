@@ -817,6 +817,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     (hnoRemCnt : rep.removeCounterCounts = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoBack : rep.dealBackSpecs = #[])
+    (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
     (hnoShuffle : rep.shuffleCreatureTargets = #[]) :
     g.markDamageOn o n msg deathtouch combat false (source := some srcSnap)
         (sourceObj := srcObj?) (replaced := some rep) (consumeOrder := false) (cause := cause)
@@ -837,7 +838,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
     Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
-    hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
+    hnoGain, hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
 
 /-- CR 122.1c / 702.90c: When preventable damage (`n > 0`, `!unpreventable`) is prevented by a
 shield counter (`rep.shieldRemoved = true`), `Game.markDamageOn` removes one shield counter and
@@ -1134,6 +1135,7 @@ theorem dealCombatStepToPlayerPrevented_no_poison (g : Game)
     (src : GameObject) (srcEvent : EventObject) (defn : PlayerId) (defnName : String)
     (rep : DamageReplacementResult)
     (hnoBack : rep.dealBackSpecs = #[])
+    (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
     (hnoTok : rep.createTokenSpecs = #[])
     (hnoRefl : rep.reflexivePreventSpecs = #[]) :
     let g1 :=
@@ -1150,7 +1152,7 @@ theorem dealCombatStepToPlayerPrevented_no_poison (g : Game)
       else
         g1.logMsg s!"combat damage from {g1.name src} is prevented" := by
   unfold dealCombatStepToPlayerPrevented
-  simp only [Id.run, hnoBack, hnoTok, hnoRefl, queuePreventedDamageReflexive]
+  simp only [Id.run, hnoBack, hnoGain, hnoTok, hnoRefl, queuePreventedDamageReflexive, Array.foldl_empty]
   by_cases hpa : rep.preventedAmount > 0 <;>
     simp only [hpa, ↓reduceIte] <;>
     rfl
@@ -1450,6 +1452,7 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
     (hnoMill : rep.millEachOpponentSpecs = #[])
     (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoBack : rep.dealBackSpecs = #[])
+    (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
     (hnoTok : rep.createTokenSpecs = #[])
     (hnoRefl : rep.reflexivePreventSpecs = #[])
     (hnoProtAll : g.protectionFromEverything pid = false)
@@ -1470,7 +1473,7 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
     consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter,
     hnoPutSrc, hnoMill, hnoDrawHalf, applyDrawHalfSpecs_empty, Array.foldl_empty, hnoProtAll, hnoProtSt,
     hnoProtRule, hprev, Bool.true_or, Option.isSome_some, Bool.and_false, Bool.false_and,
-    Bool.false_or, hnoBack, hnoTok, hnoRefl, queuePreventedDamageReflexive, Option.getD_some,
+    Bool.false_or, hnoBack, hnoGain, hnoTok, hnoRefl, queuePreventedDamageReflexive, Option.getD_some,
     Option.bind_some]
   rfl
 

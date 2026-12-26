@@ -239,7 +239,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
     (untapSource : Bool := false) : Except String Game :=
   g.withProposalActionM .costAction fun g =>
   g.withFreshTaskScopeM fun g => do
-  if let .custom (.removeCounters _ kind? _) := pick then
+  if let .custom (.removeCounters _ kind? _ _ allowedKinds) := pick then
     g.validateRemoveCountersPick p sourceId pick kind? ids
       (tapSource := tapSource)
       (sacrificeOrExileSource := sacrificeOrExileSource)
@@ -247,6 +247,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
       (exileGraveyardSource := exileGraveyardSource)
       (counterKinds := counterKinds)
       (untapSource := untapSource)
+      (allowedKinds := allowedKinds)
   else if let .custom .forage := pick then
     if ids.toList.eraseDups.length != ids.size then
       throw "Choose distinct cards to forage (CR 701.61a)"

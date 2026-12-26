@@ -380,6 +380,7 @@ inductive TriggerPattern where
       (duringYourTurn : Bool := false) (exactAmount? : Option Nat := none)
       (minAmount? : Option Nat := none) (equalToToughness : Bool := false)
       (sourceOnlySingleTarget? : Option ObjectPred := none)
+      (firstTimeEachTurn : Bool := false)
   /-- Excess damage (CR 120.10, `excess > 0`) is dealt from `source` to `recipient`
   (e.g. Magmatic Galleon). -/
   | excessDamageDealt (source : ObjectPred := .anyObject) (recipient : RecipientFilter := .any)
@@ -474,6 +475,8 @@ inductive TriggerPattern where
   | hauntedCreatureDies
   /-- CR 701.31 / 901.11: When a player planeswalks to this plane. -/
   | planeswalkToThis
+  /-- CR 701.31 / 901.14: When a player planeswalks away from this plane (e.g. Inys Haen). -/
+  | planeswalkAwayFromThis
   /-- CR 701.31 / 901.11: When a player planeswalks. -/
   | planeswalk
   /-- CR 311.7 / 901.9b: Whenever chaos ensues. -/
@@ -531,6 +534,7 @@ def usesLookBack : TriggerPattern → Bool
   | .spellCountered _ => true
   | .playerAction _ .losesGame _ _ => true
   | .hauntedCreatureDies => true
+  | .planeswalkAwayFromThis => true
   | .exiledWhileActivating _ fromZ _ => fromZ.isBattlefieldOnly || fromZ.isGraveyardOnly
   | .whenCond inner _ => inner.usesLookBack
   | .or a b => a.usesLookBack || b.usesLookBack
@@ -606,6 +610,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .setSchemeInMotion true _
   | .hauntedCreatureDies
   | .planeswalkToThis
+  | .planeswalkAwayFromThis
   | .planeswalk
   | .encounterThis
   | .exiledWhileActivating (.sameAs .this) _ _
@@ -694,10 +699,10 @@ def label : TriggerPattern → String
   | .attackersUnblocked _ _ => "attackers-unblocked trigger"
   | .blocks _ | .blocksCreature _ _ => "blocks trigger"
   | .becomesBlocked _ _ | .becomesBlockedBy _ _ => "becomes-blocked trigger"
-  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ _ _ => "noncombat-damage trigger"
-  | .damageDealt _ (.object _) _ _ _ _ _ _ _ => "dealt-damage trigger"
-  | .damageDealt _ _ true _ _ _ _ _ _ => "combat-damage trigger"
-  | .damageDealt _ _ _ _ _ _ _ _ _ => "damage trigger"
+  | .damageDealt _ (.object { pred := .sameAs .this, .. }) false true _ _ _ _ _ _ => "noncombat-damage trigger"
+  | .damageDealt _ (.object _) _ _ _ _ _ _ _ _ => "dealt-damage trigger"
+  | .damageDealt _ _ true _ _ _ _ _ _ _ => "combat-damage trigger"
+  | .damageDealt _ _ _ _ _ _ _ _ _ _ => "damage trigger"
   | .excessDamageDealt _ _ _ => "excess-damage trigger"
   | .exiledWhileActivating _ _ .craft => "craft-exile trigger"
   | .exiledWhileActivating _ _ _ => "cost-exile trigger"
@@ -757,6 +762,7 @@ def label : TriggerPattern → String
   | .setSchemeInMotion _ _ => "scheme trigger"
   | .hauntedCreatureDies => "haunt trigger"
   | .planeswalkToThis => "planeswalk-to trigger"
+  | .planeswalkAwayFromThis => "planeswalk-away trigger"
   | .planeswalk => "planeswalk trigger"
   | .chaosEnsues => "chaos trigger"
   | .encounterThis => "encounter trigger"

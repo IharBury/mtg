@@ -485,15 +485,41 @@ theorem currentKeywords_defender_count (g : Game) (o : GameObject)
 
 /-! ### 5. CR 702.3b, CR 609.4, CR 506.3 & CR 508.1a/c — Attacking Restriction & Override (`Game.canAttack`) -/
 
-/-- CR 609.4 / 702.3b: When the battlefield is empty, no static `.attackDespiteDefender` rule is
-active in `Game.mayAttackDespiteDefender`, so it returns `false`. -/
+private theorem mem_battlefieldAndEmblems_of_mem_battlefield_def (g : Game) (src : GameObject)
+    (hbf : src ∈ g.battlefield) : src ∈ g.battlefieldAndEmblems := by
+  unfold Game.battlefieldAndEmblems
+  by_cases hemp : (g.zoneObjects .command).isEmpty = true
+  · simp [hemp, hbf]
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+    rw [← Array.foldl_toList]
+    suffices ∀ (xs : List GameObject) (acc : Array GameObject),
+        src ∈ acc →
+        src ∈ xs.foldl (fun acc o => if Game.isCommandActiveCard o (g.baseCard o) then acc.push o else acc) acc from
+      this (g.zoneObjects .command).toList g.battlefield hbf
+    intro xs
+    induction xs with
+    | nil => intro _ h; exact h
+    | cons x rest ih =>
+      intro acc hacc
+      simp only [List.foldl_cons]
+      apply ih
+      split
+      · exact Array.mem_push.mpr (Or.inl hacc)
+      · exact hacc
+
+/-- CR 609.4 / 702.3b: When the battlefield and active command zone are empty, no static
+`.attackDespiteDefender` rule is active in `Game.mayAttackDespiteDefender`, so it returns `false`. -/
 theorem mayAttackDespiteDefender_false_of_empty_battlefield (g : Game) (o : GameObject)
-    (hemp : g.battlefield.isEmpty = true) :
+    (hemp : g.battlefield.isEmpty = true)
+    (hcmd : (g.zoneObjects .command).isEmpty = true) :
     g.mayAttackDespiteDefender o = false := by
   have hsz : g.battlefield.size = 0 := by simpa [Array.isEmpty] using hemp
   have hnil : g.battlefield = #[] := Array.eq_empty_of_size_eq_zero hsz
+  have hbe : g.battlefieldAndEmblems = #[] := by
+    unfold battlefieldAndEmblems
+    simp [hcmd, hnil]
   unfold mayAttackDespiteDefender anyBattlefieldStaticRule
-  rw [hnil]
+  rw [hbe]
   simp
 
 /-- CR 609.4 / 702.3b: If battlefield permanent `src` with `o.id = src.id` has an active
@@ -511,7 +537,7 @@ theorem mayAttackDespiteDefender_of_self_static (g : Game) (o src : GameObject)
     g.mayAttackDespiteDefender o = true := by
   unfold mayAttackDespiteDefender anyBattlefieldStaticRule
   rw [← Array.any_toList, List.any_eq_true]
-  refine ⟨src, Array.mem_toList_iff.mpr hbf, ?_⟩
+  refine ⟨src, Array.mem_toList_iff.mpr (mem_battlefieldAndEmblems_of_mem_battlefield_def g src hbf), ?_⟩
   rw [← Array.any_toList, List.any_eq_true]
   refine ⟨StaticAbility.ruleModifying cond? (.combat (.attackDespiteDefender .self)),
     Array.mem_toList_iff.mpr hab, ?_⟩
@@ -539,7 +565,7 @@ theorem mayAttackDespiteDefender_of_matching_static (g : Game) (o src : GameObje
     g.mayAttackDespiteDefender o = true := by
   unfold mayAttackDespiteDefender anyBattlefieldStaticRule
   rw [← Array.any_toList, List.any_eq_true]
-  refine ⟨src, Array.mem_toList_iff.mpr hbf, ?_⟩
+  refine ⟨src, Array.mem_toList_iff.mpr (mem_battlefieldAndEmblems_of_mem_battlefield_def g src hbf), ?_⟩
   rw [← Array.any_toList, List.any_eq_true]
   refine ⟨StaticAbility.ruleModifying cond? (.combat (.attackDespiteDefender (.matching sc))),
     Array.mem_toList_iff.mpr hab, ?_⟩

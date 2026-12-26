@@ -27,7 +27,7 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
   let zoneCards (ids : Array ObjectId) := ids.filterMap g.findObject?
   let needsExile :=
     match pick with
-    | .custom (.putIntoGraveyard _ zones _) | .custom (.removeCounters _ _ _ zones)
+    | .custom (.putIntoGraveyard _ zones _) | .custom (.removeCounters _ _ _ zones _)
     | .custom (.exile _ zones _ _) | .custom (.putOnLibrary _ zones _ _) =>
       zones.zones.contains .exile
     | _ => false
@@ -250,10 +250,10 @@ def costPickStepCands (g : Game) (p : PlayerId) (picks : Array CostPick)
           !(isNonBfPick && cfg.nonBfReservedIds.contains cid &&
             (g.findObject? cid).any (!·.isOnBattlefield))
   match pick with
-  | .custom (.removeCounters _ kind? _ _) =>
+  | .custom (.removeCounters _ kind? _ _ allowedKinds) =>
     baseCands.foldl (fun acc cid =>
       match g.findObject? cid with
-      | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
+      | some o => acc ++ Array.replicate (matchingCounterCount o kind? allowedKinds) cid
       | none => acc) #[]
   | _ => baseCands
 
@@ -704,7 +704,7 @@ def splitResolutionNonManaCost (cost : CostSpec) :
     match item with
     | .mana _ => pure ()
     | .tapSelf | .untapSelf | .payLife _ | .payPlayerCounters (.count _) _
-      | .removeCounters _ (some _) .self | .putCounters _ _ .self | .putCounters _ _ .payer
+      | .removeCounters _ (some _) .self _ _ | .putCounters _ _ .self | .putCounters _ _ .payer
       | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _
       | .returnToHand (.count (.const 1)) .self =>
       direct := direct.push item
@@ -775,7 +775,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             playerCtrNeeds := match playerCtrNeeds.findIdx? (fun (k, _) => k == ck) with
               | some i => playerCtrNeeds.modify i (fun (k, cur) => (k, cur + n))
               | none => playerCtrNeeds.push (ck, n)
-          | .removeCounters cnt (some ck) .self =>
+          | .removeCounters cnt (some ck) .self _ _ =>
             let n : Nat :=
               (match cnt with
                | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat

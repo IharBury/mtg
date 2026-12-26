@@ -241,8 +241,8 @@ def count : CostPick → Nat
     | .putOnLibrary (.countDistinctNames (.const n)) _ _ _
     | .putIntoGraveyard (.count (.const n)) _ _
     | .putIntoGraveyard (.countDistinctNames (.const n)) _ _
-    | .removeCounters (.count (.const n)) _ _ _
-    | .removeCounters (.countDistinctNames (.const n)) _ _ _
+    | .removeCounters (.count (.const n)) _ _ _ _
+    | .removeCounters (.countDistinctNames (.const n)) _ _ _ _
     | .tapObjects (.count (.const n)) _
     | .tapObjects (.countDistinctNames (.const n)) _
     | .untapObjects (.count (.const n)) _
@@ -253,18 +253,18 @@ def count : CostPick → Nat
     | .unattach (.countDistinctNames (.const n)) _ _ => if n > 0 then n.toNat else 1
     | .sacrifice (.atLeast n) _ | .discard (.atLeast n) _ | .exile (.atLeast n) _ _ _
     | .putOnLibrary (.atLeast n) _ _ _ | .putIntoGraveyard (.atLeast n) _ _
-    | .removeCounters (.atLeast n) _ _ _ | .tapObjects (.atLeast n) _ | .untapObjects (.atLeast n) _
+    | .removeCounters (.atLeast n) _ _ _ _ | .tapObjects (.atLeast n) _ | .untapObjects (.atLeast n) _
     | .returnToHand (.atLeast n) _ | .unattach (.atLeast n) _ _ => max 1 n
     | .sacrifice (.countSharingCardType n) _ | .discard (.countSharingCardType n) _
     | .exile (.countSharingCardType n) _ _ _ | .putOnLibrary (.countSharingCardType n) _ _ _
     | .putIntoGraveyard (.countSharingCardType n) _ _
-    | .removeCounters (.countSharingCardType n) _ _ _ | .tapObjects (.countSharingCardType n) _
+    | .removeCounters (.countSharingCardType n) _ _ _ _ | .tapObjects (.countSharingCardType n) _
     | .untapObjects (.countSharingCardType n) _ | .returnToHand (.countSharingCardType n) _
     | .unattach (.countSharingCardType n) _ _ => max 1 n
     | .sacrifice (.oneOfEach preds) _ | .discard (.oneOfEach preds) _
     | .exile (.oneOfEach preds) _ _ _ | .putOnLibrary (.oneOfEach preds) _ _ _
     | .putIntoGraveyard (.oneOfEach preds) _ _
-    | .removeCounters (.oneOfEach preds) _ _ _ | .tapObjects (.oneOfEach preds) _
+    | .removeCounters (.oneOfEach preds) _ _ _ _ | .tapObjects (.oneOfEach preds) _
     | .untapObjects (.oneOfEach preds) _ | .returnToHand (.oneOfEach preds) _
     | .unattach (.oneOfEach preds) _ _ => max 1 preds.size
     | _ => 1
@@ -277,7 +277,7 @@ def requiresDistinctNames : CostPick → Bool
     | .sacrifice (.countDistinctNames _) _ | .discard (.countDistinctNames _) _
     | .exile (.countDistinctNames _) _ _ _ | .putOnLibrary (.countDistinctNames _) _ _ _
     | .putIntoGraveyard (.countDistinctNames _) _ _
-    | .removeCounters (.countDistinctNames _) _ _ _ | .tapObjects (.countDistinctNames _) _
+    | .removeCounters (.countDistinctNames _) _ _ _ _ | .tapObjects (.countDistinctNames _) _
     | .untapObjects (.countDistinctNames _) _
     | .returnToHand (.countDistinctNames _) _ | .unattach (.countDistinctNames _) _ _ => true
     | _ => false
@@ -289,7 +289,7 @@ def isOneOrMore : CostPick → Bool
     | .sacrifice .oneOrMore _ | .discard .oneOrMore _
     | .exile .oneOrMore _ _ _ | .putOnLibrary .oneOrMore _ _ _
     | .putIntoGraveyard .oneOrMore _ _
-    | .removeCounters .oneOrMore _ _ _ | .tapObjects .oneOrMore _ | .untapObjects .oneOrMore _
+    | .removeCounters .oneOrMore _ _ _ _ | .tapObjects .oneOrMore _ | .untapObjects .oneOrMore _
     | .returnToHand .oneOrMore _ | .unattach .oneOrMore _ _ => true
     | _ => false
 
@@ -327,7 +327,7 @@ def atLeastMin? : CostPick → Option Nat
     match item with
     | .sacrifice (.atLeast n) _ | .discard (.atLeast n) _ | .exile (.atLeast n) _ _ _
     | .putOnLibrary (.atLeast n) _ _ _ | .putIntoGraveyard (.atLeast n) _ _
-    | .removeCounters (.atLeast n) _ _ _ | .tapObjects (.atLeast n) _ | .untapObjects (.atLeast n) _
+    | .removeCounters (.atLeast n) _ _ _ _ | .tapObjects (.atLeast n) _ | .untapObjects (.atLeast n) _
     | .returnToHand (.atLeast n) _ | .unattach (.atLeast n) _ _ => some n
     | _ => none
 
@@ -338,7 +338,7 @@ def requiresSharedCardType : CostPick → Bool
     | .sacrifice (.countSharingCardType _) _ | .discard (.countSharingCardType _) _
     | .exile (.countSharingCardType _) _ _ _ | .putOnLibrary (.countSharingCardType _) _ _ _
     | .putIntoGraveyard (.countSharingCardType _) _ _
-    | .removeCounters (.countSharingCardType _) _ _ _ | .tapObjects (.countSharingCardType _) _
+    | .removeCounters (.countSharingCardType _) _ _ _ _ | .tapObjects (.countSharingCardType _) _
     | .untapObjects (.countSharingCardType _) _ | .returnToHand (.countSharingCardType _) _
     | .unattach (.countSharingCardType _) _ _ => true
     | _ => false
@@ -386,12 +386,12 @@ def instantiateCostItemX (x : Nat) : CostItem → CostItem
   | .discard (.countDistinctNames v) tgt =>
     if v.usesChosenX then .discard (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) tgt
     else .discard (.countDistinctNames v) tgt
-  | .removeCounters (.count v) ck tgt zs =>
-    if v.usesChosenX then .removeCounters (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs
-    else .removeCounters (.count v) ck tgt zs
-  | .removeCounters (.countDistinctNames v) ck tgt zs =>
-    if v.usesChosenX then .removeCounters (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs
-    else .removeCounters (.countDistinctNames v) ck tgt zs
+  | .removeCounters (.count v) ck tgt zs ak =>
+    if v.usesChosenX then .removeCounters (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs ak
+    else .removeCounters (.count v) ck tgt zs ak
+  | .removeCounters (.countDistinctNames v) ck tgt zs ak =>
+    if v.usesChosenX then .removeCounters (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs ak
+    else .removeCounters (.countDistinctNames v) ck tgt zs ak
   | .putIntoGraveyard (.count v) zs tgt =>
     if v.usesChosenX then .putIntoGraveyard (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) zs tgt
     else .putIntoGraveyard (.count v) zs tgt
@@ -435,7 +435,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _
   | .exile (.count .chosenX) _ _ _ | .exile (.countDistinctNames .chosenX) _ _ _
   | .exile (.totalManaValueExact .chosenX _) _ _ _
-  | .removeCounters (.count .chosenX) _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _
+  | .removeCounters (.count .chosenX) _ _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ _
   | .tapObjects (.count .chosenX) _ | .tapObjects (.countDistinctNames .chosenX) _
   | .untapObjects (.count .chosenX) _ | .untapObjects (.countDistinctNames .chosenX) _
   | .returnToHand (.count .chosenX) _ | .returnToHand (.countDistinctNames .chosenX) _
@@ -447,7 +447,7 @@ def costPickOfItem? : CostItem → Option CostPick
   | .sacrifice (.count (.const 0)) _ | .sacrifice (.countDistinctNames (.const 0)) _
   | .discard (.count (.const 0)) _ | .discard (.countDistinctNames (.const 0)) _
   | .exile (.count (.const 0)) _ _ _ | .exile (.countDistinctNames (.const 0)) _ _ _
-  | .removeCounters (.count (.const 0)) _ _ _ | .removeCounters (.countDistinctNames (.const 0)) _ _ _
+  | .removeCounters (.count (.const 0)) _ _ _ _ | .removeCounters (.countDistinctNames (.const 0)) _ _ _ _
   | .tapObjects (.count (.const 0)) _ | .tapObjects (.countDistinctNames (.const 0)) _
   | .untapObjects (.count (.const 0)) _ | .untapObjects (.countDistinctNames (.const 0)) _
   | .returnToHand (.count (.const 0)) _ | .returnToHand (.countDistinctNames (.const 0)) _
@@ -462,9 +462,9 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.exile _ _ (.filter _) _)
   | item@(.putOnLibrary _ _ (.filter _) _)
   | item@(.putIntoGraveyard _ _ (.filter _))
-  | item@(.removeCounters (.count _) _ (.filter _) _)
-  | item@(.removeCounters (.countDistinctNames _) _ (.filter _) _)
-  | item@(.removeCounters (.count _) none .self _)
+  | item@(.removeCounters (.count _) _ (.filter _) _ _)
+  | item@(.removeCounters (.countDistinctNames _) _ (.filter _) _ _)
+  | item@(.removeCounters (.count _) none .self _ _)
   | item@(.tapObjects (.count _) _)
   | item@(.tapObjects (.countDistinctNames _) _)
   | item@(.untapObjects (.count _) _)
@@ -1240,6 +1240,15 @@ inductive OptionChoiceKind where
   bottom of the planar deck, then planeswalk (with `appliedSources` already applied per CR 614.5). -/
   | susanPlaneswalkOrder (top0 : ObjectId) (top1 : ObjectId) (cause : EventCause)
       (fromPlanarDie : Bool := false) (appliedSources : Array ObjectId := #[])
+  /-- CR 901.9 / Ichor Elixir: player rolled `rolls` planar dice (`0` = blank, `1` = planeswalk,
+  `2` = chaos) and chooses which index (`0 .. rolls.size - 1`) to ignore, repeating until
+  `remainingIgnores == 0`, then executing the remaining roll(s). -/
+  | ignorePlanarDieRoll (rolls : Array Nat) (remainingIgnores : Nat) (cause : EventCause)
+  /-- The Pit: starting with `controller` in turn order, each player chooses `tokA` (mode 0) or
+  `tokB` (mode 1); once all living players have chosen, all chosen tokens enter simultaneously. -/
+  | thePitTokenChoice (controller : PlayerId) (tokA tokB : TokenSpec)
+      (currentPlayer : PlayerId) (remainingPlayers : Array PlayerId)
+      (chosen : Array (PlayerId × Bool)) (cause : EventCause)
   /-- Secret binary choice by each opponent (e.g. silence vs. snitch): reveal all choices simultaneously
   and deal `dmgAllA` (all A), `dmgAllB` (all B), or `dmgMixedA` (to A choosers in mixed case). -/
   | secretBinaryChoiceDamage (controller : PlayerId) (sourceId? : Option ObjectId)

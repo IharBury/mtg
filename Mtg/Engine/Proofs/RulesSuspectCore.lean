@@ -2704,6 +2704,28 @@ theorem evalLayer6_loseAll_before_suspected (g : Game) (o : GameObject)
 
 /-! #### Combat Enforcement: `"This creature can't block"` & Menace (CR 701.60c / CR 509.1b / CR 702.111b) -/
 
+private theorem mem_battlefieldAndEmblems_of_mem_battlefield_sus (g : Game) (src : GameObject)
+    (hbf : src ∈ g.battlefield) : src ∈ g.battlefieldAndEmblems := by
+  unfold Game.battlefieldAndEmblems
+  by_cases hemp : (g.zoneObjects .command).isEmpty = true
+  · simp [hemp, hbf]
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
+    rw [← Array.foldl_toList]
+    suffices ∀ (xs : List GameObject) (acc : Array GameObject),
+        src ∈ acc →
+        src ∈ xs.foldl (fun acc o => if Game.isCommandActiveCard o (g.baseCard o) then acc.push o else acc) acc from
+      this (g.zoneObjects .command).toList g.battlefield hbf
+    intro xs
+    induction xs with
+    | nil => intro _ h; exact h
+    | cons x rest ih =>
+      intro acc hacc
+      simp only [List.foldl_cons]
+      apply ih
+      split
+      · exact Array.mem_push.mpr (Or.inl hacc)
+      · exact hacc
+
 /-- CR 701.60c / CR 509.1b: Whenever a battlefield permanent `o ∈ g.battlefield` has
 `suspectedCantBlockStatic` in `g.staticAbilities o`, `Game.mayDeclareAsBlocker g o = false`. -/
 theorem mayDeclareAsBlocker_false_of_cantBlock_self (g : Game) (o : GameObject)
@@ -2712,8 +2734,9 @@ theorem mayDeclareAsBlocker_false_of_cantBlock_self (g : Game) (o : GameObject)
     g.mayDeclareAsBlocker o = false := by
   unfold mayDeclareAsBlocker anyBattlefieldStaticRule
   dsimp only
+  have hmemBE : o ∈ g.battlefieldAndEmblems := mem_battlefieldAndEmblems_of_mem_battlefield_sus g o hmem
   have hany :
-      (g.battlefield.any fun src =>
+      (g.battlefieldAndEmblems.any fun src =>
         let srcCtrl := g.controllerOf src |>.getD src.owner
         (g.staticAbilities src).any fun ab =>
           ab.anyRuleWithScope fun cond? outerScope? r =>
@@ -2724,7 +2747,7 @@ theorem mayDeclareAsBlocker_false_of_cantBlock_self (g : Game) (o : GameObject)
                 g.ruleScopeMatches src srcCtrl o outerScope? rs && !(g.evalStaticCondFull src srcCtrl u)
               | _ => false) = true := by
     rw [Array.any_eq_true]
-    rcases Array.mem_iff_getElem.mp hmem with ⟨i, hi, rfl⟩
+    rcases Array.mem_iff_getElem.mp hmemBE with ⟨i, hi, rfl⟩
     refine ⟨i, hi, ?_⟩
     rw [Array.any_eq_true]
     rcases Array.mem_iff_getElem.mp hab with ⟨j, hj, hjeq⟩
@@ -2868,6 +2891,9 @@ theorem suspected_before_loseAll_mayDeclareAsBlocker (g : Game) (o : GameObject)
       hlki hbfOn hsus hnoWard hostat hnotRoom hcnts hblitz hdash hbf hcmd hgy heff hdur hph hts with ⟨hmen, hst⟩
   refine ⟨hmen, ?_⟩
   unfold mayDeclareAsBlocker anyBattlefieldStaticRule
+  have hbe : g.battlefieldAndEmblems = g.battlefield := by
+    unfold battlefieldAndEmblems; simp [hcmd]
+  rw [hbe]
   dsimp only
   have hany :
       (g.battlefield.any fun src =>

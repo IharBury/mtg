@@ -680,17 +680,18 @@ theorem CostPick.not_tap_and_removal (pk : CostPick) (h : pk.isTapPick = true) :
     | _ => simp [CostPick.isTapPick] at h
 
 private theorem mem_foldl_removeCounters (g : Game) (kind? : Option CounterKind)
+    (allowedKinds : Array CounterKind)
     (baseCands : Array ObjectId) (init : Array ObjectId) (y : ObjectId)
     (hy : y ∈ baseCands.foldl (fun acc cid =>
       match g.findObject? cid with
-      | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
+      | some o => acc ++ Array.replicate (matchingCounterCount o kind? allowedKinds) cid
       | none => acc) init) :
     y ∈ init ∨ y ∈ baseCands := by
   rw [← Array.foldl_toList] at hy
   suffices h : ∀ (l : List ObjectId) (acc : Array ObjectId),
       y ∈ l.foldl (fun a cid =>
         match g.findObject? cid with
-        | some o => a ++ Array.replicate (matchingCounterCount o kind?) cid
+        | some o => a ++ Array.replicate (matchingCounterCount o kind? allowedKinds) cid
         | none => a) acc →
       y ∈ acc ∨ y ∈ l by
     rcases h baseCands.toList init hy with h1 | h2
@@ -741,15 +742,15 @@ private theorem costPickStepCands_disjoint (g : Game) (p : PlayerId)
             (g.findObject? cid).any (!·.isOnBattlefield))
   have hInBase : cid ∈ baseCands := by
     change cid ∈ match picks[idx]'hidx with
-      | .custom (.removeCounters _ kind? _ _) =>
+      | .custom (.removeCounters _ kind? _ _ allowedKinds) =>
         baseCands.foldl (fun acc cid =>
           match g.findObject? cid with
-          | some o => acc ++ Array.replicate (matchingCounterCount o kind?) cid
+          | some o => acc ++ Array.replicate (matchingCounterCount o kind? allowedKinds) cid
           | none => acc) #[]
       | _ => baseCands at hcid
     split at hcid
-    · rename_i _ kind? _ _ _
-      rcases mem_foldl_removeCounters g kind? baseCands #[] cid hcid with hnil | hmem
+    · rename_i _ kind? _ _ allowedKinds _
+      rcases mem_foldl_removeCounters g kind? allowedKinds baseCands #[] cid hcid with hnil | hmem
       · simp at hnil
       · exact hmem
     · exact hcid

@@ -110,6 +110,8 @@ structure DamageReplacementResult where
   dealBackSpecs : Array (Option ObjectId × Option PlayerId × Nat × Bool) := #[]
   /-- Inkshield prevent-and-create-tokens specs: `(controller, tokenCard, tokenCount, sourceId?)`. -/
   createTokenSpecs : Array (PlayerId × CardDef × Nat × Option ObjectId) := #[]
+  /-- Chant of Vitu-Ghazi prevent-and-gain-life specs: `(controller, preventedAmount, sourceId?)`. -/
+  gainLifeSpecs : Array (PlayerId × Nat × Option ObjectId) := #[]
   /-- Judgment of Alexander prevent-and-reflexive-trigger specs:
   `(controller, grantorSourceId?, reflexiveEffect, preventedAmount, damageSourceId?)`. -/
   reflexivePreventSpecs : Array (PlayerId × Option ObjectId × Effect × Nat × Option ObjectId) := #[]
@@ -689,6 +691,13 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             (!combatOnly || combat) && curPerm?.any (·.id == tid)
           | .preventAllDamageFromSource sid combatOnly =>
             (!combatOnly || combat) && effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
+          | .preventAllDamageFromPred srcPred combatOnly ctrl _ =>
+            (!combatOnly || combat) &&
+              match srcView? with
+              | some sv =>
+                let pEnv : EvalEnv := { controller := ctrl, sourceId := spec.source }
+                EvalExpr.evalObjectPred g pEnv sv srcPred
+              | none => false
           | .protectionPreventDamage tid sid =>
             curPerm?.any (·.id == tid) &&
               effSrc?.any (fun s => s.id != noSourceSentinelId && s.id == sid)
@@ -989,6 +998,17 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
         preventedByPermanentAll := true
         dealBackSpecs := dealBacks'
         cause := curCause }
+    | .preventAllDamageFromPred _ _ ctrl gainLifeCtrl =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let gainSpecs' :=
+        if gainLifeCtrl && prevAmt > 0 then st.gainLifeSpecs.push (ctrl, prevAmt, pspec.source)
+        else st.gainLifeSpecs
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        gainLifeSpecs := gainSpecs'
+        cause := curCause }
     | .preventDamageToPlayerCreateTokens _ _ ctrl tok =>
       let prevAmt := if st.amount > 0 then st.amount.toNat else 0
       let tokSpecs' :=
@@ -1273,7 +1293,7 @@ def replaceDamage (g : Game) (n : Int)
   let srcView? : Option ObjectView :=
     effSrc?.map fun src =>
       if src.isLkiSnapshot then .lki (g.snapshot src) else .live src
-  let bf := g.battlefield
+  let bf := g.battlefieldAndEmblems
   let (init, initApplied) :=
     if unpreventable then
       g.initUnpreventableDamageState n srcView? recipientPerm? recipientPlayer?
@@ -1645,6 +1665,118 @@ def dealtDamageAmountSince (g : Game) (startIdx : Nat) (combat : Bool)
             total := total + pkt.amount
   return total
 
+/-- Increase `p`'s life total (CR 119.3), running the CR 616.1 replacement loop
+for any active `.modifyLifeGain` replacement effects. Gaining 0 life does
+nothing (CR 119.9). -/
+def gainLife (g : Game) (p : PlayerId) (n : Nat)
+    (cause : Option EventCause := none) : Game :=
+  if g.sbaPaused then
+    g.chainWork (.gainLife p n cause)
+  else if !g.stillInGame p then g
+  else
+  let propCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+  let proposed := GameEvent.life g.turnNumber p n true (cause := propCause)
+  if n == 0 || !proposed.watches .wouldGainLife then g
+  else if g.playerLifeTotalCantChange p then
+    g.logMsg s!"{g.playerName p}'s life total can't change"
+  else if g.playerCantGainLife p then
+    g.logMsg s!"{g.playerName p} can't gain life"
+  else
+  match g.findPlayer? p with
+  | none => g
+  | some pl =>
+      let loop :=
+        g.runReplacementLoopPure (α := Nat × Option EventCause) (β := Nat × Nat)
+          (init := (n, cause))
+          (maxSteps := 32)
+          (collectCandidates := fun (curN, _) =>
+            if curN == 0 then #[]
+            else Id.run do
+              let mut specs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
+              for o in g.battlefield do
+                let srcCtrl := (g.controllerOf o).getD o.owner
+                if g.stillInGame srcCtrl then
+                  let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                  for ab in g.staticAbilities o do
+                    match ab with
+                    | .replacement cond? rspec =>
+                      if cond?.all (EvalExpr.evalCondition g env) then
+                        for sp in rspec.flatten do
+                          match sp with
+                          | .modifyLifeGain who add mult =>
+                            if EvalExpr.matchesPlayerFilter g env who p then
+                              let rid : ReplacementId :=
+                                { kind := if mult > 1 then .multiplyLifeGain else .addLifeGain
+                                  object := some o.id }
+                              let spec : ReplacementSpec :=
+                                { id := rid
+                                  source := some o.id
+                                  controller := some srcCtrl
+                                  affectedPlayer := p
+                                  kind := .modifyLifeGain p add mult }
+                              specs := specs.push
+                                ((ReplacementOrPrevention.replacement spec).toCandidate, (add, mult))
+                          | _ => pure ()
+                    | _ => pure ()
+              for (_, eff) in g.activeEffects do
+                match eff with
+                | .replacement spec d =>
+                  if g.durationActive d then
+                    match spec.kind with
+                    | .modifyLifeGain who add mult =>
+                      if who == p then
+                        specs := specs.push
+                          ((ReplacementOrPrevention.replacement { spec with affectedPlayer := p }).toCandidate,
+                           (add, mult))
+                    | _ => pure ()
+                | _ => pure ()
+              return specs)
+          (applyChosen := fun (curN, curCause) chosen (add, mult) =>
+            (curN * mult + add, g.wrapReplacedCause chosen.id curCause (some p)))
+      let (finalN, cause') := loop.state
+      match loop.choice? with
+      | some (chooser, choices) =>
+        g.promptChooseReplacement chooser choices (.gainLife p n cause)
+      | none =>
+        let g := g.consumeReplacementOrder loop.applied
+        -- Enforce `maxLifeTotal` (MB2 *You Compleat Me*): life total can't exceed active cap.
+        let maxLifeCap? : Option Int := Id.run do
+          let mut cap? : Option Int := none
+          for (_, eff) in g.activeEffects do
+            if let .playerRule q (.maxLifeTotal lim) d := eff then
+              if q == p && g.durationActive d then
+                let c := Int.ofNat lim
+                cap? := some (match cap? with | some prev => min prev c | none => c)
+          for o in g.battlefieldAndEmblems do
+            let srcCtrl := (g.controllerOf o).getD o.owner
+            if g.stillInGame srcCtrl then
+              let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+              for ab in g.staticAbilities o do
+                if ab.anyRule (fun cond? r =>
+                    match r with
+                    | .player (.maxLifeTotal who _) =>
+                      cond?.all (EvalExpr.evalCondition g env) && EvalExpr.matchesPlayerFilter g env who p
+                    | _ => false) then
+                  for r in (match ab with | .ruleModifying _ rl => rl.flatten | _ => #[]) do
+                    if let .player (.maxLifeTotal who lim) := r then
+                      if EvalExpr.matchesPlayerFilter g env who p then
+                        let c := Int.ofNat lim
+                        cap? := some (match cap? with | some prev => min prev c | none => c)
+          return cap?
+        let effN : Nat :=
+          match maxLifeCap? with
+          | none => finalN
+          | some cap =>
+            if pl.life ≥ cap then 0
+            else min finalN (cap - pl.life).toNat
+        if effN == 0 then g
+        else
+          let before := pl.life
+          let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := some p)
+          let happened := GameEvent.life g.turnNumber p effN true (cause := finalCause)
+          (g.record happened).logMsg
+            s!"{pl.name} gains {effN} life ({before + (effN : Int)} life)"
+
 /-- Synchronously apply partial damage redirects (`splitRedirectSpecs`, e.g. Carom)
 within the active damage batch so redirected damage shares the same batch, triggers
 combat-damage accounting, and contributes to lifelink (CR 614.5 / 614.9 / 702.15). -/
@@ -1739,6 +1871,10 @@ private def applySplitRedirectsAux : Nat → Game → Array (ObjectId × Nat) �
                           g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false #[(backSrcId?, sc)])
                         else g
                       | none => g) g
+                let g := rep2.gainLifeSpecs.foldl (fun g (glCtrl, glAmt, glSrcId?) =>
+                  if glAmt > 0 && g.stillInGame glCtrl then
+                    g.gainLife glCtrl glAmt (cause := some (.oneShotEffect none glSrcId? (some glCtrl)))
+                  else g) g
                 g.logMsg s!"Damage that would be dealt to {g.name finalObj} is prevented"
               else
                 let g := rep2.putCounters.foldl (fun g (k, cnt) =>
@@ -1926,6 +2062,10 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
               g.chainWork (.dealDamageToPlayer sc backAmt backSnap? false (some backCause) false #[(backSrcId?, sc)])
             else g
           | none => g) g
+    let g := rep.gainLifeSpecs.foldl (fun g (glCtrl, glAmt, glSrcId?) =>
+      if glAmt > 0 && g.stillInGame glCtrl then
+        g.gainLife glCtrl glAmt (cause := some (.oneShotEffect none glSrcId? (some glCtrl)))
+      else g) g
     let g := g.logMsg s!"Damage that would be dealt to {g.name o} is prevented"
     let g := rep.shuffleCreatureTargets.foldl (fun g (tid, srcId?) =>
       match g.findObject? tid with
@@ -2029,118 +2169,6 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
   else
     g.applySplitRedirects rep.splitRedirectSpecs deathtouch combat unpreventable
       srcSnap src? rep.cause rep.applied
-
-/-- Increase `p`'s life total (CR 119.3), running the CR 616.1 replacement loop
-for any active `.modifyLifeGain` replacement effects. Gaining 0 life does
-nothing (CR 119.9). -/
-def gainLife (g : Game) (p : PlayerId) (n : Nat)
-    (cause : Option EventCause := none) : Game :=
-  if g.sbaPaused then
-    g.chainWork (.gainLife p n cause)
-  else if !g.stillInGame p then g
-  else
-  let propCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
-  let proposed := GameEvent.life g.turnNumber p n true (cause := propCause)
-  if n == 0 || !proposed.watches .wouldGainLife then g
-  else if g.playerLifeTotalCantChange p then
-    g.logMsg s!"{g.playerName p}'s life total can't change"
-  else if g.playerCantGainLife p then
-    g.logMsg s!"{g.playerName p} can't gain life"
-  else
-  match g.findPlayer? p with
-  | none => g
-  | some pl =>
-      let loop :=
-        g.runReplacementLoopPure (α := Nat × Option EventCause) (β := Nat × Nat)
-          (init := (n, cause))
-          (maxSteps := 32)
-          (collectCandidates := fun (curN, _) =>
-            if curN == 0 then #[]
-            else Id.run do
-              let mut specs : Array (ReplacementCandidate × (Nat × Nat)) := #[]
-              for o in g.battlefield do
-                let srcCtrl := (g.controllerOf o).getD o.owner
-                if g.stillInGame srcCtrl then
-                  let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-                  for ab in g.staticAbilities o do
-                    match ab with
-                    | .replacement cond? rspec =>
-                      if cond?.all (EvalExpr.evalCondition g env) then
-                        for sp in rspec.flatten do
-                          match sp with
-                          | .modifyLifeGain who add mult =>
-                            if EvalExpr.matchesPlayerFilter g env who p then
-                              let rid : ReplacementId :=
-                                { kind := if mult > 1 then .multiplyLifeGain else .addLifeGain
-                                  object := some o.id }
-                              let spec : ReplacementSpec :=
-                                { id := rid
-                                  source := some o.id
-                                  controller := some srcCtrl
-                                  affectedPlayer := p
-                                  kind := .modifyLifeGain p add mult }
-                              specs := specs.push
-                                ((ReplacementOrPrevention.replacement spec).toCandidate, (add, mult))
-                          | _ => pure ()
-                    | _ => pure ()
-              for (_, eff) in g.activeEffects do
-                match eff with
-                | .replacement spec d =>
-                  if g.durationActive d then
-                    match spec.kind with
-                    | .modifyLifeGain who add mult =>
-                      if who == p then
-                        specs := specs.push
-                          ((ReplacementOrPrevention.replacement { spec with affectedPlayer := p }).toCandidate,
-                           (add, mult))
-                    | _ => pure ()
-                | _ => pure ()
-              return specs)
-          (applyChosen := fun (curN, curCause) chosen (add, mult) =>
-            (curN * mult + add, g.wrapReplacedCause chosen.id curCause (some p)))
-      let (finalN, cause') := loop.state
-      match loop.choice? with
-      | some (chooser, choices) =>
-        g.promptChooseReplacement chooser choices (.gainLife p n cause)
-      | none =>
-        let g := g.consumeReplacementOrder loop.applied
-        -- Enforce `maxLifeTotal` (MB2 *You Compleat Me*): life total can't exceed active cap.
-        let maxLifeCap? : Option Int := Id.run do
-          let mut cap? : Option Int := none
-          for (_, eff) in g.activeEffects do
-            if let .playerRule q (.maxLifeTotal lim) d := eff then
-              if q == p && g.durationActive d then
-                let c := Int.ofNat lim
-                cap? := some (match cap? with | some prev => min prev c | none => c)
-          for o in g.battlefieldAndEmblems do
-            let srcCtrl := (g.controllerOf o).getD o.owner
-            if g.stillInGame srcCtrl then
-              let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
-              for ab in g.staticAbilities o do
-                if ab.anyRule (fun cond? r =>
-                    match r with
-                    | .player (.maxLifeTotal who _) =>
-                      cond?.all (EvalExpr.evalCondition g env) && EvalExpr.matchesPlayerFilter g env who p
-                    | _ => false) then
-                  for r in (match ab with | .ruleModifying _ rl => rl.flatten | _ => #[]) do
-                    if let .player (.maxLifeTotal who lim) := r then
-                      if EvalExpr.matchesPlayerFilter g env who p then
-                        let c := Int.ofNat lim
-                        cap? := some (match cap? with | some prev => min prev c | none => c)
-          return cap?
-        let effN : Nat :=
-          match maxLifeCap? with
-          | none => finalN
-          | some cap =>
-            if pl.life ≥ cap then 0
-            else min finalN (cap - pl.life).toNat
-        if effN == 0 then g
-        else
-          let before := pl.life
-          let finalCause := g.resolveOptionalCause cause' (fallbackCtrl := some p)
-          let happened := GameEvent.life g.turnNumber p effN true (cause := finalCause)
-          (g.record happened).logMsg
-            s!"{pl.name} gains {effN} life ({before + (effN : Int)} life)"
 
 /-- Apply any active `.modifyLifeLoss` replacement effects (e.g. Selenia's Curse:
 "If enchanted player would lose life, they lose twice that much life instead",
@@ -2623,6 +2651,10 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       if tokAmt > 0 && g.stillInGame tokCtrl then
         let tokCause := EventCause.oneShotEffect none tokSrcId? (some tokCtrl)
         g.chainWork (.createToken tokCtrl tokCard false false none false #[] false (some tokCause) tokAmt none none)
+      else g) g
+    let g := rep.gainLifeSpecs.foldl (fun g (glCtrl, glAmt, glSrcId?) =>
+      if glAmt > 0 && g.stillInGame glCtrl then
+        g.gainLife glCtrl glAmt (cause := some (.oneShotEffect none glSrcId? (some glCtrl)))
       else g) g
     let g := g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
     if rep.splitRedirectSpecs.isEmpty then g

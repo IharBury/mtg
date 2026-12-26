@@ -699,6 +699,9 @@ theorem id_mapCreateOp (op : CreateOp) : ({} : AstTransform).mapCreateOp op = op
       have := Array.sizeOf_lt_of_mem hs; simp only [CreateOp.multiTokens.sizeOf_spec]; omega
     exact id_mapTokenSpec s
   | .benthicAnomalyCopy => unfold mapCreateOp; rfl
+  | .eachPlayerChoosesToken tokA tokB =>
+    unfold mapCreateOp
+    rw [id_mapTokenSpec tokA, id_mapTokenSpec tokB]
 termination_by sizeOf op
 
 theorem id_mapDelayedTriggerSpec (d : DelayedTriggerSpec) :

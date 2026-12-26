@@ -1770,6 +1770,34 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         !(g.findObject? top1).any (·.zone == .command) then
       (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
+  | .ignorePlanarDieRoll .. =>
+    if q == p then (clearPendingAndLocal g clearProp, .none)
+    else (g, pending)
+  | .thePitTokenChoice ctrl tokA tokB cur rem choices cause =>
+    let rem' := rem.filter fun o => o != p && g.stillInGame o
+    let choices' := choices.filter fun (pl, _) => pl != p && g.stillInGame pl
+    if q == p || cur == p then
+      let g := if clearProp.isEmpty then g else g.changes clearProp
+      match rem'[0]? with
+      | some nxt =>
+        let rest := rem'.extract 1 rem'.size
+        (g, .resolutionChoice nxt (.chooseOption (.thePitTokenChoice ctrl tokA tokB nxt rest choices' cause)))
+      | none =>
+        let cardA? := g.resolveTokenPrinted? tokA (controller := ctrl)
+        let cardB? := g.resolveTokenPrinted? tokB (controller := ctrl)
+        let g1 := g.withBatch (some cause) fun gB =>
+          choices'.foldl (fun acc (pl, isA) =>
+            if !acc.stillInGame pl then acc
+            else
+              match if isA then cardA? else cardB? with
+              | some tc => (acc.createToken pl tc (cause := some cause)).1
+              | none => acc) gB
+        let g2 := (clearPendingLocal g1).withFreshScope fun g =>
+          (g.deliverStepOutcomeToInterp? { createdCount := choices'.size, succeeded := !choices'.isEmpty }).getD g
+        (g2, g2.pending)
+    else if rem' != rem || choices' != choices then
+      (g, .resolutionChoice q (.chooseOption (.thePitTokenChoice ctrl tokA tokB cur rem' choices' cause)))
+    else (g, pending)
   | .secretBinaryChoiceDamage ctrl srcId? oA oB dA dB dM rem choices cause =>
     let rem' := rem.filter fun o => o != p && g.stillInGame o
     let choices' := choices.filter fun (opp, _) => opp != p && g.stillInGame opp
@@ -1835,6 +1863,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .secretChooseOpponent .. | .secretCouncilVoteOtherPlayer .. | .secretCouncilVotePlayer ..
   | .seventhDoctorGuess .. | .toymakerChooseNumber .. | .toymakerChooseOpponent .. | .toymakerOppGuess ..
   | .chooseNamedAnchor .. | .susanPlaneswalkOrder ..
+  | .ignorePlanarDieRoll .. | .thePitTokenChoice ..
   | .secretBinaryChoiceDamage .. | .extraSurveil .. | .chooseCommanderColor ..
   | .gollumChooseKind .. | .gollumChooseOpponent .. | .gollumOppGuess .. | .equipFreeAlt .. =>
     redirectChooseOptionDemoAuraAndCost g p q pending abortedProp clearProp kind

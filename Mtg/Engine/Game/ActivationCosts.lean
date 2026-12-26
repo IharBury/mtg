@@ -121,14 +121,15 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
       | none => false
     let counterKindsPayable : Bool :=
       match pick with
-      | .custom (.removeCounters _ none _ _) =>
+      | .custom (.removeCounters _ none _ _ allowedKinds) =>
         counterKinds.isEmpty ||
           (counterKinds.size == ids.size &&
             let pairs := ids.zip counterKinds
             pairs.all fun (id, k) =>
-              let neededK := pairs.foldl (fun acc (id', k') =>
-                if id' == id && k' == k then acc + 1 else acc) 0
-              (g.findObject? id).any (fun o => o.status.counterCount k >= neededK))
+              (allowedKinds.isEmpty || allowedKinds.contains k) &&
+                let neededK := pairs.foldl (fun acc (id', k') =>
+                  if id' == id && k' == k then acc + 1 else acc) 0
+                (g.findObject? id).any (fun o => o.status.counterCount k >= neededK))
       | _ => true
     if g.over || !g.stillInGame p || !ids.all (itemPayable g) || !counterKindsPayable then
       (abortOrNoop g, false)
@@ -238,14 +239,17 @@ def payCostPickItemsCheckedCore (g : Game) (p : PlayerId) (abilityId sourceId : 
               let owner := o.owner
               g := (g.move id (.graveyard owner) none (cause := some (.costPayment .putIntoGraveyard p forObj))).1
               g := g.logMsg s!"{name} puts {oName} into {g.playerName owner}'s graveyard"
-            | .custom (.removeCounters _ kind? _ _) =>
+            | .custom (.removeCounters _ kind? _ _ allowedKinds) =>
               let chosenKind? : Option CounterKind :=
                 match kind? with
                 | some k => if o.status.counterCount k > 0 then some k else none
                 | none =>
                   match counterKinds[i]? with
-                  | some k => if o.status.counterCount k > 0 then some k else none
-                  | none => (o.status.toCounterBag.find? (fun (_, n) => n > 0)).map Prod.fst
+                  | some k =>
+                    if (allowedKinds.isEmpty || allowedKinds.contains k) && o.status.counterCount k > 0 then some k else none
+                  | none =>
+                    (o.status.toCounterBag.find? (fun (k, n) =>
+                      (allowedKinds.isEmpty || allowedKinds.contains k) && n > 0)).map Prod.fst
               match chosenKind? with
               | some k =>
                 let oName := g.name o
@@ -401,7 +405,7 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
     removePlusOnes? :=
       let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
         match item with
-        | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
+        | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ _ => acc + n.toNat
         | _ => acc) 0
       if (a.cost.removeAnyNumberPlusOne || fixedPlusOnes > 0) &&
           !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
@@ -441,7 +445,7 @@ def validateSourceBattlefieldCounters (g : Game) (p : PlayerId) (src : GameObjec
       throw s!"{g.name src} doesn't have {k.countersPhrase n} to remove"
   let fixedPlusOnes : Nat := a.cost.items.foldl (fun acc item =>
     match item with
-    | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self => acc + n.toNat
+    | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ _ => acc + n.toNat
     | _ => acc) 0
   if (a.cost.removeAnyNumberPlusOne || fixedPlusOnes > 0) &&
       !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
@@ -706,7 +710,8 @@ def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option Obje
     (discardOrExileHandSource : Bool := false)
     (exileGraveyardSource : Bool := false)
     (counterKinds : Array CounterKind := #[])
-    (untapSource : Bool := false) : Except String Unit := do
+    (untapSource : Bool := false)
+    (allowedKinds : Array CounterKind := #[]) : Except String Unit := do
   if ids.size != pick.count then
     throw s!"Choose {pick.count} to {pick.phrase}"
   for id in ids do
@@ -721,13 +726,15 @@ def validateRemoveCountersPick (g : Game) (p : PlayerId) (sourceId : Option Obje
   for id in ids.toList.eraseDups do
     let needed := (ids.filter (· == id)).size
     let some o := g.findObject? id | throw "no such object"
-    if matchingCounterCount o kind? < needed then
+    if matchingCounterCount o kind? allowedKinds < needed then
       throw s!"{g.name o} doesn't have {needed} counter(s) to remove"
   if kind?.isNone && !counterKinds.isEmpty then
     if counterKinds.size != ids.size then
       throw "Choose a counter kind to remove"
     let pairs := ids.zip counterKinds
     for (id, k) in pairs do
+      if !allowedKinds.isEmpty && !allowedKinds.contains k then
+        throw s!"Can't remove {k.countersPhrase 1} to {pick.phrase}"
       let neededK := pairs.foldl (fun acc (id', k') =>
         if id' == id && k' == k then acc + 1 else acc) 0
       let some o := g.findObject? id | throw "no such object"

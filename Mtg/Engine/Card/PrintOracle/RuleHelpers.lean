@@ -152,7 +152,7 @@ private def renderDefaultEventPrefix (word : TriggerWord) (grouping : BatchGroup
       some "When this creature enters and whenever it attacks while saddled"
     else none
   | .becomesTapped p false false none none,
-    .damageDealt .anyObject (.object { pred := p', .. }) false false false none none false none =>
+    .damageDealt .anyObject (.object { pred := p', .. }) false false false none none false none false =>
     if p == p' then
       some s!"{w} {renderPredSubj p} becomes tapped or is dealt damage"
     else none
@@ -1231,6 +1231,10 @@ def activationTagWord : ActivationMechanicTag → String
           else
             if p == .anyObject then (if lands then "cards" else "spells")
             else if !lands && p == .hasType .creature then "creature spells"
+            else if !lands && (match p with | .hasSubtype (.literal _) => true | _ => false) then
+              match p with
+              | .hasSubtype (.literal sub) => s!"{sub.englishName} spells"
+              | _ => toOracleStr p { ctx with plural := true, capitalize := false }
             else if !lands && p == .all #[.hasType .creature, .hasSubtype .chosenOnSource] then "creature spells of the chosen type"
             else if !lands && p == .any #[.hasType .artifact, .colorCount .eq 0] then "artifact spells and colorless spells"
             else if !lands && (match p with | .any #[.hasSubtype (.literal _), .not (.hasType .creature)] => true | _ => false) then
@@ -1400,7 +1404,7 @@ def activationTagWord : ActivationMechanicTag → String
       else kwS0
     let whoCastS :=
       if who == .you then "you cast"
-      else if who == .any then ""
+      else if who == .any then "players cast"
       else
         let pS := ruleModPlayerRef ctx targets anaphor0 who
         s!"{pS} casts"
@@ -1657,6 +1661,9 @@ def activationTagWord : ActivationMechanicTag → String
   | .activateEquipAsInstant w =>
     if w == .you then fin "you may activate equip abilities any time you could cast an instant"
     else fin s!"{ruleModPlayerRef ctx targets anaphor0 w} may activate equip abilities any time they could cast an instant"
+  | .castOnlyFromZone z =>
+    let zS := match z with | .graveyard => "your graveyard" | .exile => "exile" | .hand => "your hand" | _ => z.englishName
+    fin s!"you may cast this card from {zS}, but not from anywhere else"
   | .mayRevealOpeningHandUpkeepLook lookCount keepTopCount =>
     let keepS := if keepTopCount == 1 then "one" else englishNumber keepTopCount
     fin s!"you may reveal this card from your opening hand. If you do, at the beginning of your first upkeep, look at the top {englishNumber lookCount} cards of your library. You may put {keepS} of those cards back on top of your library. Exile the rest"
@@ -2215,6 +2222,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .lethalDamageByPower sc =>
     let (subj, _) := renderScopeSubject ctx sc
     fin s!"lethal damage dealt to {subj} is determined by their power rather than their toughness"
+  | .blankPlanarDieIsChaos =>
+    fin "each blank roll of the planar die is a {CHAOS} roll"
 
 @[noinline] private def printCostRuleMod (ctx : PrintCtx) (dur? : Option DurationExpr)
     (isStatic : Bool) (appliesTo : CostTargetSpec) (mod : CostModification) (nextOnly : Bool) :
@@ -2757,7 +2766,9 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | none, none, .all #[.otherThan .this, .hasSubtype (.literal s)] =>
       (s!"Other {s} spells {whoS}{fromZS}", false)
     | none, none, .hasSubtype (.literal s) => (s!"{s} spells {whoS}{fromZS}", false)
-    | none, none, .hasType t => (s!"{t} spells {whoS}{fromZS}", false)
+    | none, none, .hasType t =>
+      if caster == PlayerFilter.any && fromZ?.isNone then (s!"{t} spells", false)
+      else (s!"{t} spells {whoS}{fromZS}", false)
     | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
     | none, none, .hasColor (.literal c) => (s!"{c.englishName} spells {whoS}{fromZS}", false)
     | none, none, .colorCount .eq 0 => (s!"Colorless spells {whoS}{fromZS}", false)

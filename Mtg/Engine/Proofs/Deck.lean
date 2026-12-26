@@ -484,6 +484,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player .selectiveObliteration
       | .player (.eachMayDiscardHandAndDraw ..)
       | .player (.limDulsVault ..) | .player .planeswalk
+      | .player .rollPlanarDie | .player (.planeswalkRevealPlanes ..)
       | .player (.mergeTopTwoIntoMdfcToHand ..) | .player (.chooseRandomDigits ..)
       | .player (.crossOutDigitAndCheckWin ..) | .player .passTheBall
       | .player (.temptingOfferSearch ..) | .player (.eachPlayerMayDrawThenGainLife ..)

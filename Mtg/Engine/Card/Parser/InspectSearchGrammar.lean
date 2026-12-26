@@ -788,7 +788,8 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
                   (fun _ => pSplitFirstCI? s1b " and the other ")))))) with
     | some (a, b) => (a, parseRestPlacement? ("put the rest " ++ b))
     | none =>
-      match pSplitFirstCI? s1b ", then shuffle the rest" with
+      match (pSplitFirstCI? s1b ", then shuffle the rest").orElse
+          (fun _ => pSplitFirstCI? s1b ", then shuffle all other cards") with
       | some (a, _) => (a, some .shuffleIntoLibrary)
       | none =>
         match pDropSuffixCI? s1b ", then shuffle" with

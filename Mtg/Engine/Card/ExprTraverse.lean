@@ -380,7 +380,8 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
   if f.shortCircuit acc then acc
   else
     match hp with
-    | .scriedThisTurn who | .surveilledThisTurn who => f.foldPlayerFilter acc who
+    | .scriedThisTurn who | .surveilledThisTurn who
+    | .wasMonarchAtTurnStart who | .planeswalkedToThisThisTurn who => f.foldPlayerFilter acc who
     | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
       let acc := f.foldPlayerFilter acc who
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
@@ -419,7 +420,8 @@ termination_by sizeOf c
 def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr → α
   | .untilEndOfTurn | .untilEndOfCombat | .untilEndOfStepOrPhase _
   | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap
-  | .untilControllerPaysToEnd _ | .duringNextCombat | .indefinite | .perpetual => acc
+  | .untilControllerPaysToEnd _ | .duringNextCombat | .untilPlaneswalkAwayFromPlane
+  | .indefinite | .perpetual => acc
   | .untilNextTurnOf w | .duringNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _
   | .whilePlayerHasCounter w _ | .whilePlayerIsMonarch w =>
     f.foldPlayerExpr acc w
@@ -783,6 +785,8 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
   | .noSpellsCastLastTurn => .noSpellsCastLastTurn
   | .anyPlayerCastMinSpellsLastTurn n => .anyPlayerCastMinSpellsLastTurn n
   | .thisAbilityActivatedAtLeastThisTurn n => .thisAbilityActivatedAtLeastThisTurn n
+  | .wasMonarchAtTurnStart who => .wasMonarchAtTurnStart (tr.mapPlayerFilter who)
+  | .planeswalkedToThisThisTurn who => .planeswalkedToThisThisTurn (tr.mapPlayerFilter who)
 
 def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)
@@ -833,6 +837,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .whileAttached att host => .whileAttached (tr.mapObjectExpr att) (tr.mapObjectExpr host)
   | .untilControllerPaysToEnd cost => .untilControllerPaysToEnd cost
   | .duringNextCombat => .duringNextCombat
+  | .untilPlaneswalkAwayFromPlane => .untilPlaneswalkAwayFromPlane
   | .indefinite => .indefinite
   | .perpetual => .perpetual
 
