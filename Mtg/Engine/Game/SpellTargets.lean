@@ -425,7 +425,7 @@ def objectAwaitingTargets (g : Game) : Option GameObject :=
 
 /-- Materialize dynamic `xBound?` and `chosenX` target counts on `spec` for stack
 object `obj` (CR 107.3a / 601.2b–c / 603.3d). -/
-private def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpec) : TargetSpec :=
+def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpec) : TargetSpec :=
   let ctrl :=
     ((g.stackEntry? obj.id).map (·.controller)).orElse (fun _ => g.controllerOf obj)
       |>.getD obj.owner
