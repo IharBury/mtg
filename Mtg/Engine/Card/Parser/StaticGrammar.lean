@@ -2186,6 +2186,50 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           return some #[.replacement none (.asEntersExileTwoCopyAndCounters cardFlt)]
   return none
 
+/-- Map every `PredefinedToken` (CR 111.10a–x plus `questingRole`) to the
+`ObjectPred` matching tokens of that kind in token-creation replacement rules. -/
+private def predefinedTokenObjectPred : PredefinedToken → ObjectPred
+  | .treasure => .hasSubtype (.literal .treasure)
+  | .food => .hasSubtype (.literal .food)
+  | .gold => .hasSubtype (.literal .gold)
+  | .walker => .all #[.named (.literal "Walker"), .hasSubtype (.literal .zombie)]
+  | .shard => .hasSubtype (.literal .shard)
+  | .clue => .hasSubtype (.literal .clue)
+  | .blood => .hasSubtype (.literal .blood)
+  | .powerstone => .hasSubtype (.literal .powerstone)
+  | .incubator => .hasSubtype (.literal .incubator)
+  | .cursedRole => .all #[.named (.literal "Cursed"), .hasSubtype (.literal .role)]
+  | .monsterRole => .all #[.named (.literal "Monster"), .hasSubtype (.literal .role)]
+  | .royalRole => .all #[.named (.literal "Royal"), .hasSubtype (.literal .role)]
+  | .sorcererRole => .all #[.named (.literal "Sorcerer"), .hasSubtype (.literal .role)]
+  | .virtuousRole => .all #[.named (.literal "Virtuous"), .hasSubtype (.literal .role)]
+  | .wickedRole => .all #[.named (.literal "Wicked"), .hasSubtype (.literal .role)]
+  | .youngHeroRole => .all #[.named (.literal "Young Hero"), .hasSubtype (.literal .role)]
+  | .questingRole => .all #[.named (.literal "Questing"), .hasSubtype (.literal .role)]
+  | .map => .hasSubtype (.literal .map)
+  | .junk => .hasSubtype (.literal .junk)
+  | .lander => .hasSubtype (.literal .lander)
+  | .mutagen => .hasSubtype (.literal .mutagen)
+  | .vibranium => .hasSubtype (.literal .vibranium)
+  | .heartwood => .hasSubtype (.literal .heartwood)
+
+/-- Parse a token-kind filter phrase in a token-creation replacement rule
+(e.g. `"Food"`, `"Walker"`, `"Cursed Role"`, `"artifact"`, `"a Treasure token"`)
+into an `ObjectPred`, returning `none` when unrecognized. -/
+private def parseTokenReplFromPred? (raw : String) (tryBareSubtype : Bool := false) :
+    Option ObjectPred :=
+  let s0 := ((dropPrefixCI? raw "an ").orElse fun _ => dropPrefixCI? raw "a ") |>.getD raw
+  let head := ((dropSuffixCI? s0 " tokens").orElse fun _ => dropSuffixCI? s0 " token") |>.getD s0
+  match parsePredefinedTokenWord? head with
+  | some pt => some (predefinedTokenObjectPred pt)
+  | none =>
+    if tryBareSubtype then
+      if let some sub := CardSubtype.ofOracle? head then
+        some (.hasSubtype (.literal sub))
+      else ((parseNounPhrase head).orElse fun _ => parseNounPhrase ("a " ++ head)).map (·.filter.pred)
+    else
+      ((parseNounPhrase head).orElse fun _ => parseNounPhrase ("a " ++ head)).map (·.filter.pred)
+
 @[noinline] private def parseExtendedDieAndTokenRepl? (qp : QuotedAbilityParsers)
     (cond? : Option Condition) (normSl b1Sl : LowerSlice) (cardName : String) :
     Option (Array StaticAbility) := Id.run do
@@ -2214,18 +2258,18 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           return some #[.replacement cond? (.extraTokenWith .you .anyObject tok 1 (perEvent := false))]
     if let some (fromStr, afterPlus) := splitFirstUnquotedCI? ifRest " tokens would be created under your control, those tokens plus an additional " then
       if let some tokStr := dropSuffixCI? afterPlus " are created instead" then
-        if let some np := parseNounPhrase fromStr then
+        if let some fromP := parseTokenReplFromPred? fromStr then
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } tokStr parseObjWithCtx then
-            return some #[.replacement cond? (.extraTokenWith .you np.filter.pred tok 1 (perEvent := true))]
+            return some #[.replacement cond? (.extraTokenWith .you fromP tok 1 (perEvent := true))]
     if let some afterCtrl := dropPrefixCI? ifRest "tokens would be created under your control, that many " then
       if let some replStr := dropSuffixCI? afterCtrl " are created instead" then
         if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
           return some #[.replacement none (.replaceTokens .you .anyObject tok)]
     if let some (fromStr, afterCtrl) := splitFirstUnquotedCI? ifRest " tokens would be created under your control, that many " then
       if let some replStr := dropSuffixCI? afterCtrl " are created instead" then
-        if let some np := parseNounPhrase fromStr then
+        if let some fromP := parseTokenReplFromPred? fromStr then
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
-            return some #[.replacement none (.replaceTokens .you np.filter.pred tok)]
+            return some #[.replacement none (.replaceTokens .you fromP tok)]
   if let some ftRest := (normSl.dropPrefixLow? "the first time you would create one or more ").orElse
       (fun _ => (b1Sl.dropPrefixLow? "the first time you would create one or more ")) then
     if let some afterTok := ftRest.splitOn "tokens each turn, you may instead create that many " |> fun
@@ -2234,7 +2278,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       let (fromStr, replStr) := afterTok
       let fromPred? : Option ObjectPred :=
         if fromStr.isEmpty then some .anyObject
-        else (parseNounPhrase fromStr).map (·.filter.pred)
+        else parseTokenReplFromPred? fromStr
       let replTok? : Option TokenSpec :=
         if lower replStr == "tokens that are copies of equipped creature" then
           some (.copyOf .attachedHost #[])
@@ -2248,18 +2292,18 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
           return some #[.replacement cond? (.replaceTokens .you .anyObject tok true)]
     if let some (fromStr, afterTok) := splitFirstUnquotedCI? ifRest " tokens, you may create that many " then
       if let some replStr := dropSuffixCI? afterTok " instead" then
-        if let some np := parseNounPhrase fromStr then
+        if let some fromP := parseTokenReplFromPred? fromStr then
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } replStr parseObjWithCtx then
-            return some #[.replacement cond? (.replaceTokens .you np.filter.pred tok true)]
+            return some #[.replacement cond? (.replaceTokens .you fromP tok true)]
   if let some ifRest := normSl.dropPrefixLow? "if you would create " then
     if let some afterPlus := dropPrefixCI? ifRest "one or more tokens, instead create those tokens plus an additional " then
       if let some (tok, _, _) := parseTokenDesc? qp { cardName } afterPlus parseObjWithCtx then
         return some #[.replacement cond? (.extraTokenWith .you .anyObject tok 1 (perEvent := true))]
     if let some oneOrMoreRest := dropPrefixCI? ifRest "one or more " then
       if let some (fromStr, afterPlus) := splitFirstUnquotedCI? oneOrMoreRest " tokens, instead create those tokens plus an additional " then
-        if let some np := (parseNounPhrase fromStr).orElse fun _ => parseNounPhrase ("a " ++ fromStr) then
+        if let some fromP := parseTokenReplFromPred? fromStr then
           if let some (tok, _, _) := parseTokenDesc? qp { cardName } afterPlus parseObjWithCtx then
-            return some #[.replacement cond? (.extraTokenWith .you np.filter.pred tok 1 (perEvent := true))]
+            return some #[.replacement cond? (.extraTokenWith .you fromP tok 1 (perEvent := true))]
     -- `Academy Manufactor`: `"If you would create a Clue, Food, or Treasure token, instead create one of each."`
     if let some listStr0 := dropSuffixCI? ifRest " token, instead create one of each" then
       let listStr := ((dropPrefixCI? listStr0 "an ").orElse fun _ => dropPrefixCI? listStr0 "a ") |>.getD listStr0
@@ -2273,26 +2317,7 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
         match parsePredefinedTokenWord? item with
         | some pt =>
           toks := toks.push (.predefined pt #[])
-          let p? : Option ObjectPred := match pt with
-            | .clue => some (.hasSubtype (.literal .clue))
-            | .food => some (.hasSubtype (.literal .food))
-            | .treasure => some (.hasSubtype (.literal .treasure))
-            | .gold => some (.hasSubtype (.literal .gold))
-            | .walker => some (.all #[.named (.literal "Walker"), .hasSubtype (.literal .zombie)])
-            | .shard => some (.hasSubtype (.literal .shard))
-            | .blood => some (.hasSubtype (.literal .blood))
-            | .powerstone => some (.hasSubtype (.literal .powerstone))
-            | .incubator => some (.hasSubtype (.literal .incubator))
-            | .map => some (.hasSubtype (.literal .map))
-            | .junk => some (.hasSubtype (.literal .junk))
-            | .lander => some (.hasSubtype (.literal .lander))
-            | .mutagen => some (.hasSubtype (.literal .mutagen))
-            | .vibranium => some (.hasSubtype (.literal .vibranium))
-            | .heartwood => some (.hasSubtype (.literal .heartwood))
-            | _ => none
-          match p? with
-          | some p => preds := preds.push p
-          | none => allPredef := false
+          preds := preds.push (predefinedTokenObjectPred pt)
         | none => allPredef := false
       if allPredef && !toks.isEmpty then
         return some #[.replacement cond? (.replaceTokensWithSet .you (.any preds) toks)]
@@ -2301,28 +2326,19 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       if let some replStr0 := dropSuffixCI? afterCreate " instead" then
         let fClean0 := ((dropPrefixCI? fromStr0 "an ").orElse fun _ => dropPrefixCI? fromStr0 "a ") |>.getD fromStr0
         if let some fHead := dropSuffixCI? fClean0 " token" then
-          let fromPred? : Option ObjectPred :=
-            if let some sub := CardSubtype.ofOracle? fHead then
-              some (.hasSubtype (.literal sub))
-            else (parseNounPhrase fHead).map (·.filter.pred)
+          let fromPred? := parseTokenReplFromPred? fHead (tryBareSubtype := true)
           let replStr := ((dropPrefixCI? replStr0 "an ").orElse fun _ => dropPrefixCI? replStr0 "a ") |>.getD replStr0
           if let (some fromP, some (tok, _, _)) := (fromPred?, parseTokenDesc? qp { cardName } replStr parseObjWithCtx) then
             return some #[.replacement cond? (.replaceTokens .you fromP tok)]
     if let some (fromStr, afterCreate) := splitFirstUnquotedCI? ifRest ", create " then
       if let some tokPart := dropSuffixCI? afterCreate " in addition" then
-        let fClean := ((dropPrefixCI? fromStr "a ").orElse fun _ => dropPrefixCI? fromStr "an ") |>.getD fromStr
-        let fPred :=
-          match parsePredefinedTokenWord? ((dropSuffixCI? fClean " token").getD fClean) with
-          | some .food => ObjectPred.hasSubtype (.literal .food)
-          | some .treasure => ObjectPred.hasSubtype (.literal .treasure)
-          | some .clue => ObjectPred.hasSubtype (.literal .clue)
-          | _ => (parseNounPhrase fClean).map (·.filter.pred) |>.getD .anyObject
-        let tws := splitWordsRaw tokPart
-        if htws : tws.size >= 2 then
-          let cnt := (parseNatWord? tws[0]).getD 1
-          let desc := String.intercalate " " (tws.extract 1 tws.size).toList
-          if let some (tok, _, _) := parseTokenDesc? qp { cardName } desc parseObjWithCtx then
-            return some #[.replacement none (.extraTokenWith .you fPred tok cnt)]
+        if let some fPred := parseTokenReplFromPred? fromStr then
+          let tws := splitWordsRaw tokPart
+          if htws : tws.size >= 2 then
+            let cnt := (parseNatWord? tws[0]).getD 1
+            let desc := String.intercalate " " (tws.extract 1 tws.size).toList
+            if let some (tok, _, _) := parseTokenDesc? qp { cardName } desc parseObjWithCtx then
+              return some #[.replacement cond? (.extraTokenWith .you fPred tok cnt)]
   return none
 
 /-- Section 3f: Extended replacements (damage mods, exert, as-enters copy, die-exile, token replacements). -/

@@ -180,11 +180,79 @@ def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : Stri
     (supParts ++ ptParts ++ colorParts ++ subtypeParts ++ typeParts ++
       ["token"] ++ ptSuffix ++ kwSuffix ++ nameSuffix ++ abilitySuffix)
 
+/-- Collect inline-expressible CR 111.10 sentence-3 modifications on a predefined
+token (prefix supertypes, P/T, colors; suffix `named <Name>`, `with <kws>`,
+`with "<abilities>"`), returning `none` if any modification requires the
+trailing `, except …` form or duplicates an inline slot. -/
+def collectPredefinedInline (h : PrintOracleHooks)
+    (sups pt cols nm kws abs : List String) :
+    List CopyModification →
+    Option (List String × List String × List String × List String × List String × List String)
+  | [] => some (sups, pt, cols, nm, kws, abs)
+  | m :: rest =>
+    match m with
+    | .addSupertypes ss =>
+      if ss.isEmpty || !sups.isEmpty then none
+      else collectPredefinedInline h (ss.toList.map Supertype.oracleWord) pt cols nm kws abs rest
+    | .setBasePT p t =>
+      if !pt.isEmpty then none
+      else collectPredefinedInline h sups [s!"{p}/{t}"] cols nm kws abs rest
+    | .setColors cs =>
+      if !cols.isEmpty then none
+      else
+        let cPart :=
+          if cs.isColorless then ["colorless"]
+          else [String.intercalate " and " (cs.toList.map Color.englishName)]
+        collectPredefinedInline h sups pt cPart nm kws abs rest
+    | .setName n =>
+      if !nm.isEmpty then none
+      else collectPredefinedInline h sups pt cols [s!"named {n}"] kws abs rest
+    | .addKeywords ks =>
+      if ks.isEmpty || !kws.isEmpty then none
+      else
+        let kParts := ks.toList.map (KeywordAbility.toOracleStr { capitalize := false })
+        collectPredefinedInline h sups pt cols nm kParts abs rest
+    | .addAbilities gas =>
+      if gas.isEmpty || !abs.isEmpty then none
+      else
+        let extraKws := gas.toList.filterMap fun
+          | .keyword k => some (k.toOracleStr { capitalize := false })
+          | _ => none
+        let nonKwAbs := gas.toList.filter fun | .keyword _ => false | _ => true
+        let quotes := nonKwAbs.filterMap (printGrantedAbilityQuoteCore? h)
+        if quotes.length != nonKwAbs.length then none
+        else if !extraKws.isEmpty && !kws.isEmpty then none
+        else
+          let kws' := if extraKws.isEmpty then kws else extraKws
+          collectPredefinedInline h sups pt cols nm kws' quotes rest
+    | _ => none
+
+/-- Render a modified predefined token using inline Oracle syntax when every
+modification fits an inline prefix/suffix slot (matching `printCustomTokenNounCore`),
+or `none` to fall back to the trailing `, except …` form. -/
+def printPredefinedInlineCore? (h : PrintOracleHooks) (p : PredefinedToken)
+    (mods : Array CopyModification) (plural : Bool) : Option String :=
+  match collectPredefinedInline h [] [] [] [] [] [] mods.toList with
+  | none => none
+  | some (sups, pt, cols, nm, kws, abs) =>
+    let baseNoun := if plural then s!"{p.name} tokens" else p.oracleNoun
+    let kwSuffix :=
+      if kws.isEmpty then []
+      else ["with " ++ String.intercalate " and " kws]
+    let abSuffix :=
+      if abs.isEmpty then []
+      else ["with " ++ String.intercalate " and " (abs.map fun q => s!"\"{q.replace "\"" "'"}\"")]
+    some (String.intercalate " " (sups ++ pt ++ cols ++ [baseNoun] ++ nm ++ kwSuffix ++ abSuffix))
+
 def printTokenNounCore (h : PrintOracleHooks) : TokenSpec → String
   | .predefined p mods =>
-    let modParts := mods.toList.filterMap (printCopyModPhraseCore? h)
-    if modParts.isEmpty then p.oracleNoun
-    else s!"{p.oracleNoun}, except {String.intercalate ", " modParts}"
+    if mods.isEmpty then p.oracleNoun
+    else match printPredefinedInlineCore? h p mods false with
+      | some s => s
+      | none =>
+        let modParts := mods.toList.filterMap (printCopyModPhraseCore? h)
+        if modParts.isEmpty then p.oracleNoun
+        else s!"{p.oracleNoun}, except {String.intercalate ", " modParts}"
   | .namedCard c => c.oracleNoun
   | .custom s => printCustomTokenNounCore h s
   | .copyOf ref mods =>
@@ -197,9 +265,13 @@ def printTokenPluralNounCore (h : PrintOracleHooks) (t : TokenSpec) : String :=
   match t with
   | .copyOf .attachedHost #[] => "tokens that are copies of equipped creature"
   | .predefined p mods =>
-    let modParts := mods.toList.filterMap (printCopyModPhraseCore? h)
-    if modParts.isEmpty then s!"{p.name} tokens"
-    else s!"{p.name} tokens, except {String.intercalate ", " modParts}"
+    if mods.isEmpty then s!"{p.name} tokens"
+    else match printPredefinedInlineCore? h p mods true with
+      | some s => s
+      | none =>
+        let modParts := mods.toList.filterMap (printCopyModPhraseCore? h)
+        if modParts.isEmpty then s!"{p.name} tokens"
+        else s!"{p.name} tokens, except {String.intercalate ", " modParts}"
   | _ =>
     let s := printTokenNounCore h t
     match s.splitOn "\"" with

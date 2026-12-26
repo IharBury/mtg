@@ -894,4 +894,159 @@ private def customSculptureTreasureSpell : CardDef :=
     | none => false
   ffaDepartedOk && twoHgOk && ptReplayOk gFfa2 && ptReplayOk g2hg1
 
+-- 5d. Name-first modified predefined tokens with self-referencing quoted abilities,
+-- plural `that are ...` / `, except they're ...` with `their`, and multi-token /
+-- dynamic-count / plural inline printing round-trips.
+#guard
+  let nameFirstRick : List String := [
+    "Rick Self Ref", "{2}{B}", "Sorcery",
+    "Create Rick, a legendary Walker token with \"Whenever Rick attacks, draw a card.\""
+  ]
+  let nameFirstGoldberry : List String := [
+    "Goldberry Self Ref", "{2}{U}", "Sorcery",
+    "Create Goldberry, a legendary Treasure token with \"{T}, Sacrifice Goldberry: Draw a card.\""
+  ]
+  let pluralTreasThatAre : List String := [
+    "Plural Red Treasures", "{3}{R}", "Sorcery",
+    "Create two Treasure tokens that are 1/1 red creatures in addition to their other types."
+  ]
+  let pluralWalkersThatAre : List String := [
+    "Plural Artifact Walkers", "{3}{B}", "Sorcery",
+    "Create two Walker tokens that are artifacts in addition to their other types."
+  ]
+  let pluralWalkersExcept : List String := [
+    "Plural Except Walkers", "{3}{B}", "Sorcery",
+    "Create two Walker tokens, except they're artifacts in addition to their other types."
+  ]
+  let multiLegWalkerTreas : List String := [
+    "Multi Legendary Walker", "{3}{B}", "Sorcery",
+    "Create a legendary Walker token and a Treasure token."
+  ]
+  let multiTreasWalkerMenace : List String := [
+    "Multi Menace Walker", "{3}{B}", "Sorcery",
+    "Create a Treasure token and a Walker token with menace."
+  ]
+  let multiRedTreasFoodClue : List String := [
+    "Multi Red Trio", "{3}{R}", "Sorcery",
+    "Create a red Treasure token, a Food token, and a Clue token."
+  ]
+  let dynRedTreas : List String := [
+    "Dynamic Red Treasures", "{3}{R}", "Sorcery",
+    "Create a number of red Treasure tokens equal to the number of creatures you control."
+  ]
+  let pluralMenaceWalkers : List String := [
+    "Plural Menace Walkers", "{3}{B}", "Sorcery",
+    "Create two Walker tokens with menace."
+  ]
+  let allRoundTrips :=
+    [nameFirstRick, nameFirstGoldberry, pluralTreasThatAre, pluralWalkersThatAre,
+     pluralWalkersExcept, multiLegWalkerTreas, multiTreasWalkerMenace,
+     multiRedTreasFoodClue, dynRedTreas, pluralMenaceWalkers].all ptRoundTripOk
+  -- Verify inline rendered text has no stray `, except` in multi-token / dynamic / plural forms.
+  let cMulti1 := fromOracle multiLegWalkerTreas
+  let cMulti2 := fromOracle multiTreasWalkerMenace
+  let cMulti3 := fromOracle multiRedTreasFoodClue
+  let cDyn := fromOracle dynRedTreas
+  let cPlMen := fromOracle pluralMenaceWalkers
+  let inlineRenderedOk :=
+    !(renderFullOracle cMulti1).contains ", except" &&
+    !(renderFullOracle cMulti2).contains ", except" &&
+    !(renderFullOracle cMulti3).contains ", except" &&
+    !(renderFullOracle cDyn).contains ", except" &&
+    !(renderFullOracle cPlMen).contains ", except"
+  -- Verify runtime execution of name-first self-referencing Rick & Goldberry and plural `their`.
+  let cRick := fromOracle nameFirstRick
+  let gR0 := withBlackMana ptMain ⟨0⟩ 3
+  let gR1 := ptCastUntargeted gR0 ⟨0⟩ cRick
+  let rickRuntimeOk :=
+    match gR1.battlefield.find? (fun o => gR1.name o == "Rick") with
+    | some o =>
+      gR1.isLegendary o && gR1.isCreature o && gR1.hasSubtype o .zombie &&
+      o.printed.triggeredAbilities.size == 1 && ptReplayOk gR1
+    | none => false
+  let cGb := fromOracle nameFirstGoldberry
+  let gG0 := withBlueMana ptMain ⟨0⟩ 3
+  let gG1 := ptCastUntargeted gG0 ⟨0⟩ cGb
+  let gbRuntimeOk :=
+    match gG1.battlefield.find? (fun o => gG1.name o == "Goldberry") with
+    | some o =>
+      gG1.isLegendary o && gG1.isArtifact o && gG1.hasSubtype o .treasure &&
+      o.printed.activatedAbilities.size == 2 && ptReplayOk gG1
+    | none => false
+  let cPlT := fromOracle pluralTreasThatAre
+  let gT0 := withRedMana ptMain ⟨0⟩ 4
+  let gT1 := ptCastUntargeted gT0 ⟨0⟩ cPlT
+  let plTreasOk :=
+    let ts := gT1.battlefield.filter (fun o =>
+      gT1.hasSubtype o .treasure && gT1.isArtifact o && gT1.isCreature o &&
+      gT1.colors o == ColorSet.singleton .red && gT1.power o == 1 && gT1.toughness o == 1)
+    ts.size == 2 && ptReplayOk gT1
+  allRoundTrips && inlineRenderedOk && rickRuntimeOk && gbRuntimeOk && plTreasOk
+
+-- 5e. Token-creation replacement rules for Walker, Role tokens, and unrecognized-word rejection:
+-- Walker `in addition` triggers on Walker tokens but NOT on Bear tokens; Walker `instead`,
+-- `one or more Walker tokens`, Role `in addition`, and Role `one of each` parse cleanly;
+-- unrecognized token words return parse error rather than falling back to `.anyObject`.
+#guard
+  let walkerAdd : CardDef := fromOracle [
+    "Walker Treasure Doubler", "{2}{B}", "Enchantment",
+    "If you would create a Walker token, create a Treasure token in addition."
+  ]
+  let walkerInstead : CardDef := fromOracle [
+    "Walker Treasure Swap", "{2}{B}", "Enchantment",
+    "If you would create a Walker token, create a Treasure token instead."
+  ]
+  let walkerOneOrMore : CardDef := fromOracle [
+    "Walker Batch Bonus", "{2}{B}", "Enchantment",
+    "If you would create one or more Walker tokens, instead create those tokens plus an additional Treasure token."
+  ]
+  let roleAdd : CardDef := fromOracle [
+    "Role Treasure Bonus", "{2}{W}", "Enchantment",
+    "If you would create a Cursed Role token, create a Treasure token in addition."
+  ]
+  let roleSet : CardDef := fromOracle [
+    "Role Walker Manufactor", "{3}", "Artifact Creature — Assembly-Worker", "1/3",
+    "If you would create a Cursed Role, Monster Role, or Walker token, instead create one of each."
+  ]
+  let unknownRejected : Bool :=
+    match parseOracleCard (String.intercalate "\n" [
+      "Bad Repl", "{2}", "Enchantment",
+      "If you would create a Blorgxyz token, create a Treasure token in addition."
+    ]) with
+    | .error _ => true
+    | .ok _ => false
+  let bearSpec : TokenSpec := .custom {
+    types := #[.creature], subtypes := #[.bear], colors := ColorSet.singleton .green,
+    power? := some (.const 2), toughness? := some (.const 2)
+  }
+  -- With `walkerAdd` on the battlefield: Bear creates 0 Treasures; Walker creates 1 Treasure.
+  let gA0 := addPermanent ptMain walkerAdd ⟨0⟩ ⟨0⟩
+  let gA1 := (gA0.createKindTokens ⟨0⟩ bearSpec 1).receivePriority ⟨0⟩
+  let bearNoTreas := (gA1.battlefield.filter (fun o => gA1.hasSubtype o .treasure)).isEmpty
+  let gA2 := (gA1.createKindTokens ⟨0⟩ .walker 1).receivePriority ⟨0⟩
+  let walkerGotTreas := (gA2.battlefield.filter (fun o => gA2.hasSubtype o .treasure)).size == 1
+  -- With `walkerInstead` on the battlefield: Bear stays Bear (0 Treasures); Walker becomes Treasure.
+  let gI0 := addPermanent ptMain walkerInstead ⟨0⟩ ⟨0⟩
+  let gI1 := (gI0.createKindTokens ⟨0⟩ bearSpec 1).receivePriority ⟨0⟩
+  let gI2 := (gI1.createKindTokens ⟨0⟩ .walker 1).receivePriority ⟨0⟩
+  let insteadOk :=
+    (gI1.battlefield.filter (fun o => gI1.hasSubtype o .treasure)).isEmpty &&
+    (gI2.battlefield.filter (fun o => gI2.hasSubtype o .treasure)).size == 1 &&
+    (gI2.battlefield.filter (fun o => gI2.name o == "Walker")).isEmpty
+  -- With `walkerOneOrMore` on the battlefield: Bear creates 0 Treasures; 2 Walkers add 1 Treasure.
+  let gM0 := addPermanent ptMain walkerOneOrMore ⟨0⟩ ⟨0⟩
+  let gM1 := (gM0.createKindTokens ⟨0⟩ bearSpec 1).receivePriority ⟨0⟩
+  let gM2 := (gM1.createKindTokens ⟨0⟩ .walker 2).receivePriority ⟨0⟩
+  let oneOrMoreOk :=
+    (gM1.battlefield.filter (fun o => gM1.hasSubtype o .treasure)).isEmpty &&
+    (gM2.battlefield.filter (fun o => gM2.hasSubtype o .treasure)).size == 1 &&
+    (gM2.battlefield.filter (fun o => gM2.name o == "Walker")).size == 2
+  -- With `roleAdd` on the battlefield: Bear creates 0 Treasures.
+  let gR0 := addPermanent ptMain roleAdd ⟨0⟩ ⟨0⟩
+  let gR1 := (gR0.createKindTokens ⟨0⟩ bearSpec 1).receivePriority ⟨0⟩
+  let roleNoBear := (gR1.battlefield.filter (fun o => gR1.hasSubtype o .treasure)).isEmpty
+  let roleSetParsed := !roleSet.staticAbilities.isEmpty
+  unknownRejected && bearNoTreas && walkerGotTreas && insteadOk && oneOrMoreOk &&
+    roleNoBear && roleSetParsed && ptReplayOk gA2 && ptReplayOk gI2 && ptReplayOk gM2
+
 end Mtg.Engine.Tests.PredefinedTokens

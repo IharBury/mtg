@@ -248,19 +248,22 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if let some n := parseNatWord? loyStr then
         mods := mods.push (.setStartingLoyalty n)
         continue
-    -- `"its/his/her name is <Name>"`
+    -- `"its/his/her/their name is <Name>"`
     if let some nameStr := (sl.dropPrefixLow? "its name is ").orElse
         (fun _ => (sl.dropPrefixLow? "his name is ").orElse
           (fun _ => (sl.dropPrefixLow? "her name is ").orElse
-            (fun _ => sl.dropPrefixLow? "it's named "))) then
+            (fun _ => (sl.dropPrefixLow? "their name is ").orElse
+              (fun _ => (sl.dropPrefixLow? "it's named ").orElse
+                (fun _ => sl.dropPrefixLow? "they're named "))))) then
       let rawN := nameStr.trimAscii.copy
       let fixedName :=
         if !cardName.isEmpty && (lower rawN).startsWith "this permanent" then cardName
         else rawN
       mods := mods.push (.setName fixedName)
       continue
-    -- `"its creature types are <Subtypes>"` / `"its subtypes are <Subtypes>"`
-    if let some subStr := sl.dropPrefixLow? "its subtypes are " then
+    -- `"its/their creature types are <Subtypes>"` / `"its/their subtypes are <Subtypes>"`
+    if let some subStr := (sl.dropPrefixLow? "its subtypes are ").orElse
+        (fun _ => sl.dropPrefixLow? "their subtypes are ") then
       let mut subs : Array CardSubtype := #[]
       for w in splitWordsRaw subStr do
         let some sub := CardSubtype.ofOracle? w | return none
@@ -268,7 +271,8 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if subs.isEmpty then return none
       mods := mods.push (.setSubtypes subs)
       continue
-    if let some subStr := sl.dropPrefixLow? "its creature types are " then
+    if let some subStr := (sl.dropPrefixLow? "its creature types are ").orElse
+        (fun _ => sl.dropPrefixLow? "their creature types are ") then
       let mut subs : Array CardSubtype := #[]
       for w in splitWordsRaw subStr do
         let some sub := CardSubtype.ofOracle? w | return none
@@ -356,12 +360,17 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       let (losesOtherTypes, isRest) :=
         match (dropSuffixCI? isRest " and it loses all other card types").orElse
             (fun _ => (dropSuffixCI? isRest " and loses all other card types").orElse
-              (fun _ => dropSuffixCI? isRest ", and it loses all other card types")) with
+              (fun _ => (dropSuffixCI? isRest ", and it loses all other card types").orElse
+                (fun _ => (dropSuffixCI? isRest " and they lose all other card types").orElse
+                  (fun _ => (dropSuffixCI? isRest " and lose all other card types").orElse
+                    (fun _ => dropSuffixCI? isRest ", and they lose all other card types"))))) with
         | some c => (true, c)
         | none => (false, isRest)
       let (inAddBoth, core0) :=
         match (dropSuffixCI? isRest " in addition to its other colors and types").orElse
-            (fun _ => dropSuffixCI? isRest " in addition to its other types and colors") with
+            (fun _ => (dropSuffixCI? isRest " in addition to its other types and colors").orElse
+              (fun _ => (dropSuffixCI? isRest " in addition to their other colors and types").orElse
+                (fun _ => dropSuffixCI? isRest " in addition to their other types and colors"))) with
         | some c => (true, c)
         | none => (false, isRest)
       let (inAddTypes, core1) :=
@@ -370,16 +379,20 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
           match (dropSuffixCI? core0 " in addition to its other creature types").orElse
               (fun _ => (dropSuffixCI? core0 " in addition to his other creature types").orElse
                 (fun _ => (dropSuffixCI? core0 " in addition to her other creature types").orElse
-                  (fun _ => (dropSuffixCI? core0 " in addition to its other types").orElse
-                    (fun _ => (dropSuffixCI? core0 " in addition to his other types").orElse
-                      (fun _ => dropSuffixCI? core0 " in addition to her other types"))))) with
+                  (fun _ => (dropSuffixCI? core0 " in addition to their other creature types").orElse
+                    (fun _ => (dropSuffixCI? core0 " in addition to its other types").orElse
+                      (fun _ => (dropSuffixCI? core0 " in addition to his other types").orElse
+                        (fun _ => (dropSuffixCI? core0 " in addition to her other types").orElse
+                          (fun _ => dropSuffixCI? core0 " in addition to their other types"))))))) with
           | some c => (true, c)
           | none => (false, core0)
       let (inAddColors, core2) :=
         if inAddBoth then (true, core1)
         else
           match (dropSuffixCI? core1 " in addition to its other colors").orElse
-              (fun _ => dropSuffixCI? core1 " in addition to his other colors") with
+              (fun _ => (dropSuffixCI? core1 " in addition to his other colors").orElse
+                (fun _ => (dropSuffixCI? core1 " in addition to her other colors").orElse
+                  (fun _ => dropSuffixCI? core1 " in addition to their other colors"))) with
           | some c => (true, c)
           | none => (false, core1)
       let core3 :=
@@ -887,8 +900,6 @@ its predefined characteristics (e.g. `"a Walker token with menace"`,
       return none
 
   let mut cmods : Array CopyModification := #[]
-  if let some nm := leadingName? then
-    cmods := cmods.push (.setName nm)
   if !sups.isEmpty then
     cmods := cmods.push (.addSupertypes sups)
   if let some (p, t) := pt? then
@@ -899,12 +910,17 @@ its predefined characteristics (e.g. `"a Walker token with menace"`,
     cmods := cmods.push (.setColors ColorSet.empty)
 
   let tailTrim := tailPart.trimAscii.copy
-  if !tailTrim.isEmpty then
+  if tailTrim.isEmpty then
+    if let some nm := leadingName? then
+      cmods := cmods.push (.setName nm)
+  else
     let excRest? :=
       (dropPrefixCI? tailTrim ", except ").orElse fun _ =>
       dropPrefixCI? tailTrim "except "
     if let some ex := excRest? then
-      let some parsed := parseCopyModifications? qp ex cardName | return none
+      if let some nm := leadingName? then
+        cmods := cmods.push (.setName nm)
+      let some parsed := parseCopyModifications? qp ex (leadingName?.getD cardName) | return none
       cmods := cmods ++ parsed
     else
       let thatRest? :=
@@ -912,10 +928,12 @@ its predefined characteristics (e.g. `"a Walker token with menace"`,
         (dropPrefixCI? tailTrim "that is ").orElse fun _ =>
         dropPrefixCI? tailTrim "that are "
       if let some tr := thatRest? then
-        let some parsed := parseCopyModifications? qp ("it's " ++ tr) cardName | return none
+        if let some nm := leadingName? then
+          cmods := cmods.push (.setName nm)
+        let some parsed := parseCopyModifications? qp ("it's " ++ tr) (leadingName?.getD cardName) | return none
         cmods := cmods ++ parsed
       else
-        let some (kws, abs, tailName?) := parseTokenTailWithNamed qp tailTrim none | return none
+        let some (kws, abs, tailName?) := parseTokenTailWithNamed qp tailTrim leadingName? | return none
         if let some nm := tailName? then
           cmods := cmods.push (.setName nm)
         let mut allKws := kws

@@ -1231,8 +1231,8 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
     let tapS := if foldCopyTapAtk then "tapped and attacking " else if mods.tapped then "tapped " else ""
     let modsForSuffix := if foldCopyTapAtk then { mods with attacking := false } else mods
     let phrase :=
-      match spec with
-      | .copyOf ref copyMods =>
+      match spec, foldCopyTapAtk with
+      | .copyOf ref copyMods, _ =>
         let refS :=
           if mods.chooseOneCopySource then
             if ref == ObjectExpr.triggerSubject then "one of them"
@@ -1246,35 +1246,16 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
         | some 1 => s!"create a {tapS}token that's a copy of {refS}{exceptS}"
         | some n => s!"create {englishNumber n} {tapS}tokens that are copies of {refS}{exceptS}"
         | none => s!"create {printVal ctx count} {tapS}tokens that are copies of {refS}{exceptS}"
-      | .predefined p cmods =>
-        if foldCopyTapAtk then
-          match n? with
-          | some 1 => s!"create a {tapS}{h.printTokenNoun (.predefined p cmods)}"
-          | some n => s!"create {englishNumber n} {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
-          | none =>
-            if count == ValueExpr.chosenX then
-              s!"create X {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
-            else
-              s!"create {printVal ctx count} {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
-        else
-          match n? with
-          | some n => h.printTokenCreatePhrase spec n mods.tapped
-          | none =>
-            if count == ValueExpr.chosenX then
-              s!"create X {tapS}{h.printTokenPluralNoun spec}"
-            else if mods.attacking then
-              s!"create {printVal ctx count} {tapS}{h.printTokenPluralNoun spec}"
-            else
-              let rawCnt := printVal ctx count
-              let cntS :=
-                if !anaphor0.contains 0 then
-                  match targets.slots[0]?.map TargetSlot.domain with
-                  | some (.player .opponent) => rawCnt.replace "that player" "target opponent"
-                  | some (.player _) => rawCnt.replace "that player" "target player"
-                  | _ => rawCnt
-                else rawCnt
-              s!"create a number of {tapS}{h.printTokenPluralNoun spec} equal to {cntS}"
-      | _ =>
+      | .predefined p cmods, true =>
+        match n? with
+        | some 1 => s!"create a {tapS}{h.printTokenNoun (.predefined p cmods)}"
+        | some n => s!"create {englishNumber n} {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
+        | none =>
+          if count == ValueExpr.chosenX then
+            s!"create X {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
+          else
+            s!"create {printVal ctx count} {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
+      | _, _ =>
         match n? with
         | some n => h.printTokenCreatePhrase spec n mods.tapped
         | none =>

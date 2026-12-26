@@ -108,7 +108,7 @@ predefined characteristics."*
      `AstFold.foldTokenSpec_predefined_empty`,
      `ColorSet.applyTextChanges_replaceColorWord_red_blue`,
      `TextChange.applySubtype_replaceCreatureType_goblin_elf`.
-6. **End-to-End Runtime `createKindTokens` Creation Proofs, Guards & Concrete Layer 1–7 Witnesses**:
+6. **End-to-End Runtime `createKindTokens` Creation Proofs, Guards & Concrete Battlefield Witnesses**:
    - `Game.createKindTokens_predefined_prohibited_objects_size`,
      `Game.createKindTokens_predefined_zero_objects_size`,
      `Game.createKindTokens_predefined_departed_objects_size`,
@@ -624,7 +624,7 @@ theorem parsePredefinedTokenWord?_unknown_none :
 
 end Parser
 
-/-! ### 1b. Canonical `ToOracle` Printing & `Parser.parseTokenDesc?` Round-Trips (CR 111.10) -/
+/-! ### 1b. Canonical `ToOracle` Printing & `Parser.parsePredefinedTokenWord?` / `PredefinedToken.ofOracle?` Round-Trips (CR 111.10) -/
 
 namespace TokenSpec
 
@@ -693,10 +693,23 @@ theorem printTokenNounCore_predefined_modified_treasure (h : PrintOracle.PrintOr
   have hcrea : CardType.creature.oracleWord = "creature" :=
     str_map_toLower_eq "Creature" "creature" (by decide)
   have hne : (#[CardType.creature]).isEmpty = false := rfl
-  simp only [PrintOracle.printTokenNounCore, List.filterMap, PrintOracle.printCopyModPhraseCore?,
+  have hneMods :
+      (#[CopyModification.setBasePT 1 1, .setColors (ColorSet.singleton .red),
+          .addTypes #[.creature]]).isEmpty = false := rfl
+  have hcoll :
+      PrintOracle.collectPredefinedInline h [] [] [] [] [] []
+        (#[CopyModification.setBasePT 1 1, .setColors (ColorSet.singleton .red),
+          .addTypes #[.creature]]).toList = none := by
+    change PrintOracle.collectPredefinedInline h [] [] [] [] [] []
+      [.setBasePT 1 1, .setColors (ColorSet.singleton .red), .addTypes #[.creature]] = none
+    simp [PrintOracle.collectPredefinedInline]
+  unfold PrintOracle.printTokenNounCore PrintOracle.printPredefinedInlineCore?
+  dsimp only
+  rw [hneMods, hcoll]
+  simp only [Bool.false_eq_true, ↓reduceIte, List.filterMap, PrintOracle.printCopyModPhraseCore?,
     h1, hcol, hcrea, hne, List.map, Color.englishName, String.intercalate,
     PredefinedToken.oracleNoun, PredefinedToken.name, List.isEmpty]
-  clear h
+  clear h hcoll
   decide
 
 /-- Canonical `ToOracle` rendering of a CR 111.10 sentence-3 modified Treasure token
@@ -711,32 +724,45 @@ theorem toOracleStr_predefined_modified_treasure :
 
 /-- Canonical `printTokenNounCore` & `printTokenPluralNounCore` rendering of a
 CR 111.10 sentence-3 modified Walker token (legendary 3/3 colorless named Rick
-with menace), for any `h`. -/
+with menace), using inline Oracle syntax, for any `h`. -/
 theorem printTokenNounCore_predefined_modified_walker (h : PrintOracle.PrintOracleHooks) :
     let mods : Array CopyModification :=
       #[.addSupertypes #[.legendary], .setBasePT 3 3, .setColors ColorSet.empty,
         .setName "Rick", .addKeywords #[Keyword.menace]]
     PrintOracle.printTokenNounCore h (.predefined .walker mods) =
-      "Walker token, except it's legendary, it's 3/3, it's colorless, its name is Rick, it has menace" ∧
+      "legendary 3/3 colorless Walker token named Rick with menace" ∧
     PrintOracle.printTokenPluralNounCore h (.predefined .walker mods) =
-      "Walker tokens, except it's legendary, it's 3/3, it's colorless, its name is Rick, it has menace" := by
+      "legendary 3/3 colorless Walker tokens named Rick with menace" := by
+  intro mods
   have h3 : toString (3 : Int) = "3" := by decide
-  have hcol : ColorSet.empty.toList = [] := by decide
   have hleg : Supertype.legendary.oracleWord = "legendary" :=
     str_map_toLower_eq "Legendary" "legendary" (by decide)
+  have hkw : Keyword.menace.toOracleStr { capitalize := false } = "menace" := rfl
+  have hneMods : mods.isEmpty = false := rfl
   have hneSup : (#[Supertype.legendary]).isEmpty = false := rfl
   have hneKw : (#[Keyword.menace]).isEmpty = false := rfl
-  have hkw : KeywordAbility.joinedAnd #[Keyword.menace] = "menace" := rfl
+  have hcl : ColorSet.empty.isColorless = true := rfl
+  have hcoll :
+      PrintOracle.collectPredefinedInline h [] [] [] [] [] [] mods.toList =
+        some (["legendary"], ["3/3"], ["colorless"], ["named Rick"], ["menace"], []) := by
+    change PrintOracle.collectPredefinedInline h [] [] [] [] [] []
+      [.addSupertypes #[.legendary], .setBasePT 3 3, .setColors ColorSet.empty,
+        .setName "Rick", .addKeywords #[Keyword.menace]] = _
+    simp only [PrintOracle.collectPredefinedInline, hneSup, hneKw, hcl,
+      h3, hleg, hkw, Bool.false_or, ↓reduceIte, List.isEmpty, List.map]
+    rfl
   constructor
-  · simp only [PrintOracle.printTokenNounCore, List.filterMap, PrintOracle.printCopyModPhraseCore?,
-      h3, hcol, hleg, hneSup, hneKw, hkw, List.map, String.intercalate,
-      PredefinedToken.oracleNoun, PredefinedToken.name, List.isEmpty]
-    clear h
+  · unfold PrintOracle.printTokenNounCore PrintOracle.printPredefinedInlineCore?
+    dsimp only
+    rw [hneMods, hcoll]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    clear h hcoll
     decide
-  · simp only [PrintOracle.printTokenPluralNounCore, List.filterMap, PrintOracle.printCopyModPhraseCore?,
-      h3, hcol, hleg, hneSup, hneKw, hkw, List.map, String.intercalate,
-      PredefinedToken.name, List.isEmpty]
-    clear h
+  · unfold PrintOracle.printTokenPluralNounCore PrintOracle.printPredefinedInlineCore?
+    dsimp only
+    rw [hneMods, hcoll]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    clear h hcoll
     decide
 
 /-- Canonical `ToOracle` rendering of a CR 111.10 sentence-3 modified Walker token
@@ -746,10 +772,10 @@ theorem toOracleStr_predefined_modified_walker :
       #[.addSupertypes #[.legendary], .setBasePT 3 3, .setColors ColorSet.empty,
         .setName "Rick", .addKeywords #[Keyword.menace]]
     toOracleStr (TokenSpec.predefined .walker mods) { capitalize := false } =
-      "Walker token, except it's legendary, it's 3/3, it's colorless, its name is Rick, it has menace" ∧
+      "legendary 3/3 colorless Walker token named Rick with menace" ∧
     toOracleStr (TokenSpec.predefined .walker mods) { capitalize := false, plural := true } =
-      "Walker tokens, except it's legendary, it's 3/3, it's colorless, its name is Rick, it has menace" :=
-  printTokenNounCore_predefined_modified_walker _
+      "legendary 3/3 colorless Walker tokens named Rick with menace" :=
+  printTokenNounCore_predefined_modified_walker default
 
 /-- Strip a trailing `" token"` / `" tokens"` suffix from a canonical predefined
 token noun phrase, returning the token name when present. -/
@@ -1843,25 +1869,27 @@ theorem finalizePredefinedTokenPrinted_addSubtypes :
   exact ⟨c, hc, rfl, rfl, rfl⟩
 
 /-- CR 111.10 sentence 3: Replacing subtypes via `.setSubtypes` sets the exact
-subtypes while preserving `isToken = true` and predefined abilities. -/
+subtypes while preserving `isToken = true` and predefined abilities (demonstrated
+on Treasure, which retains its mana ability). -/
 theorem finalizePredefinedTokenPrinted_setSubtypes :
-    ∃ c, finalizePredefinedTokenPrinted .walker #[.setSubtypes #[.skeleton]] = some c ∧
-      c.subtypes = #[.skeleton] ∧
-      c.types = #[.creature] ∧
+    ∃ c, finalizePredefinedTokenPrinted .treasure #[.setSubtypes #[.clue]] = some c ∧
+      c.subtypes = #[.clue] ∧
+      c.types = #[.artifact] ∧
+      c.activatedAbilities = #[ActivatedAbility.manaTapSacrificeAnyColor] ∧
       c.isToken = true := by
-  let c : CardDef := { walkerToken with subtypes := #[.skeleton], isToken := true }
+  let c : CardDef := { treasureToken with subtypes := #[.clue], isToken := true }
   have hnot : cardFaceIsInstantOrSorcery c = false := by
     unfold cardFaceIsInstantOrSorcery CardDef.isInstantOrSorcery CardDef.splitFaces
-    simp [c, walkerToken, creatureToken, CardType.isInstantOrSorcery]
-  have hc : finalizePredefinedTokenPrinted .walker #[.setSubtypes #[.skeleton]] = some c := by
+    simp [c, treasureToken, CardType.isInstantOrSorcery]
+  have hc : finalizePredefinedTokenPrinted .treasure #[.setSubtypes #[.clue]] = some c := by
     unfold finalizePredefinedTokenPrinted
-    have hne : (#[CopyModification.setSubtypes #[.skeleton]]).isEmpty = false := rfl
+    have hne : (#[CopyModification.setSubtypes #[.clue]]).isEmpty = false := rfl
     simp only [hne, Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,
-      List.foldl_cons, List.foldl_nil, predefinedTokenPrinted, walkerToken, creatureToken,
+      List.foldl_cons, List.foldl_nil, predefinedTokenPrinted, treasureToken,
       CardDef.powerValue, CardDef.toughnessValue, applyCopyModification]
     change (if cardFaceIsInstantOrSorcery c = true then none else some c) = some c
     simp [hnot]
-  exact ⟨c, hc, rfl, rfl, rfl⟩
+  exact ⟨c, hc, rfl, rfl, rfl, rfl⟩
 
 /-- CR 111.10 sentence 3: Adding a triggered or static ability to a predefined
 token appends it while preserving all predefined characteristics. -/
@@ -1943,7 +1971,7 @@ theorem TextChange.applySubtype_replaceCreatureType_goblin_elf :
     TextChange.applySubtype #[.replaceCreatureType .goblin .elf] .goblin = .elf :=
   TextChange.applySubtype_replaceCreatureType_hit .goblin .elf
 
-/-! ### 6. Runtime `createKindTokens` Guards & Concrete Battlefield / Layer 1–7 Witnesses -/
+/-! ### 6. Runtime `createKindTokens` Creation Proofs, Guards & Concrete Battlefield Witnesses -/
 
 namespace Game
 
@@ -5157,8 +5185,9 @@ theorem concrete_cr111_10_all_nonRole_createKindTokens_witness (p : PredefinedTo
   exact ⟨tok, hbf, hnm, hown, hctrl, hpr, histok⟩
 
 /-- Concrete end-to-end witness (CR 111.10d): calling `Game.createKindTokens`
-directly for a Walker token creates a battlefield token that evaluates across
-Layers 1–5 as a 2/2 black Zombie creature token named `"Walker"` with MV 0. -/
+directly for a Walker token creates a battlefield token with evaluated name
+`"Walker"`, evaluated color black, evaluated MV 0, and printed 2/2 Zombie
+creature token characteristics. -/
 theorem concrete_cr111_10d_walker_createKindTokens_witness :
     let g' := cr111_10EmptyGame.createKindTokens ⟨0⟩ (.predefined .walker #[]) 1
     ∃ o ∈ g'.battlefield,
@@ -5208,8 +5237,9 @@ theorem concrete_cr111_10d_walker_createKindTokens_witness :
     hcol, by rw [hpr]; rfl, by rw [hpr]; rfl, by rw [hpr]; rfl, by rw [hpr]; rfl, hmv⟩
 
 /-- Concrete end-to-end witness (CR 111.10x): calling `Game.createKindTokens`
-directly for a Heartwood token creates a battlefield token that evaluates across
-Layers 1–5 as a red and green Heartwood artifact token with MV 0 and its mana ability. -/
+directly for a Heartwood token creates a battlefield token with evaluated name
+`"Heartwood"`, evaluated red and green colors, evaluated MV 0, and printed
+Heartwood artifact token characteristics (including its mana ability). -/
 theorem concrete_cr111_10x_heartwood_createKindTokens_witness :
     let g' := cr111_10EmptyGame.createKindTokens ⟨0⟩ (.predefined .heartwood #[]) 1
     ∃ o ∈ g'.battlefield,
@@ -5259,9 +5289,9 @@ theorem concrete_cr111_10x_heartwood_createKindTokens_witness :
 
 /-- Concrete end-to-end witness (CR 111.10 sentence 3 + CR 111.10a): calling
 `Game.createKindTokens` directly for a Treasure token modified into a 1/1 red
-creature in addition to its other types creates a battlefield token that evaluates
-across Layers 1–5 as a 1/1 red Artifact Creature — Treasure retaining Treasure's
-mana ability. -/
+creature in addition to its other types creates a battlefield token with
+evaluated name `"Treasure"`, evaluated red color, and printed 1/1 Artifact
+Creature — Treasure characteristics retaining Treasure's mana ability. -/
 theorem concrete_cr111_10_modified_treasure_createKindTokens_witness :
     let mods : Array CopyModification :=
       #[.setBasePT 1 1, .setColors (ColorSet.singleton .red), .addTypes #[.creature]]
@@ -5329,8 +5359,9 @@ theorem concrete_cr111_10_modified_treasure_createKindTokens_witness :
 
 /-- Concrete end-to-end witness (CR 111.10 sentence 3 + CR 111.10d): calling
 `Game.createKindTokens` directly for a legendary colorless 3/3 Walker named
-`"Rick"` with menace creates a battlefield token evaluating across Layers 1–5
-with every modification applied while retaining `Zombie`. -/
+`"Rick"` with menace creates a battlefield token with evaluated name `"Rick"`,
+evaluated colorless color set, and printed legendary 3/3 Zombie creature token
+characteristics with menace. -/
 theorem concrete_cr111_10_modified_walker_createKindTokens_witness :
     let mods : Array CopyModification :=
       #[.addSupertypes #[.legendary], .setBasePT 3 3, .setColors ColorSet.empty,
