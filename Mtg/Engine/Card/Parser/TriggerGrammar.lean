@@ -144,7 +144,7 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           if let some (pred, isBatch) := parseTriggerSubjectPred? lhsSubj cardName then
             return some (.attacksWithGreaterPower pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
-  -- Battalion (`<self> and at least N other creatures attack`)
+  -- Battalion (`<self> and at least N other creatures attack`) and filtered partner (`<self> and at least one other <pred> attack`, e.g. Valor's Reach Tag Team)
   if let some (lhsSelf, restAtLeast) := sl.splitFirstLow? " and at least " false then
     if isSelfObjectPhrase lhsSelf then
       if let some nStr := (dropSuffixCI? restAtLeast " other creatures attack").orElse
@@ -152,6 +152,11 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         if let some n := parseNatWord? nStr then
           return some (.attacks (.all #[.hasType .creature, .controlledBy .you]) .any false (n + 1) none true none,
             .oncePerBatch, .unlimited, #[.battlefield])
+      if let some afterOneOther := dropPrefixCI? restAtLeast "one other " then
+        if let some predStr := dropSuffixCI? afterOneOther " attack" then
+          if let some np := parseNounPhrase predStr then
+            return some (.attacks (.sameAs .this) .any false 1 none false none false (some np.filter.pred),
+              .perOccurrence, .unlimited, #[.battlefield])
 
   -- Unblocked attackers (`<subj> attack[s] [<tgt>] and aren't/isn't blocked`)
   for (unbSfx, mkUnb) in [
@@ -261,6 +266,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" attack an opponent", fun p n => TriggerPattern.attacks p (.player .opponent) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks a player", fun p n => TriggerPattern.attacks p (.player .any) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attack a player", fun p n => TriggerPattern.attacks p (.player .any) (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attacks a battle", fun p n => TriggerPattern.attacks p .battle (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
+      (" attack a battle", fun p n => TriggerPattern.attacks p .battle (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attacks", fun p n => TriggerPattern.attacks p (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" attack", fun p n => TriggerPattern.attacks p (minAttackers := n) (firstTimeEachTurn := isFirstTimeAtk)),
       (" blocks", fun p _ => TriggerPattern.blocks p),
@@ -326,6 +333,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" become the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility),
       (" becomes the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility),
       (" become the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility),
+      (" becomes the target of a backup ability", PlayerFilter.any, TargetingSourceKind.backupAbility),
+      (" become the target of a backup ability", PlayerFilter.any, TargetingSourceKind.backupAbility),
       (" becomes the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability),
       (" become the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability),
       (" becomes the target of a spell you control", PlayerFilter.you, TargetingSourceKind.spell),
@@ -363,6 +372,23 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         | some np => (none, some np.filter.pred)
         | none => (some cleaned, none)
       else (some cleaned, none)
+  -- Combined transform or enter transformed trigger (`Corruption of Towashi`)
+  if let some (lhsTr, rhsEnt) := sl.splitFirstLow? " transforms or " false then
+    if let some (pred1, _) := parseTriggerSubjectPred? lhsTr cardName then
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters transformed").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield transformed") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          let pred2Full :=
+            match pred2 with
+            | .all ps => ObjectPred.andAll (rankObjectPreds (#[.isKind .transformed] ++ ps))
+            | other => ObjectPred.andAll (rankObjectPreds #[.isKind .transformed, other])
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2Full),
+            .perOccurrence, .unlimited, #[.battlefield])
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2),
+            .perOccurrence, .unlimited, #[.battlefield])
   for sep in #[
       " enters or transforms or converts into ", " enter or transform or convert into ",
       " enters or transforms into ", " enter or transform into ",
@@ -373,6 +399,23 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           let (fn?, ip?) := parseIntoTarget intoRest
           let grp := if isBatch then BatchGrouping.oncePerBatch else .perOccurrence
           return some (.or (.permanentEnters pred) (.transformsInto pred fn? ip?), grp, .unlimited, #[.battlefield])
+  -- Combined transform or enter transformed trigger (`Corruption of Towashi`)
+  if let some (lhsTr, rhsEnt) := sl.splitFirstLow? " transforms or " false then
+    if let some (pred1, _) := parseTriggerSubjectPred? lhsTr cardName then
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters transformed").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield transformed") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          let pred2Full :=
+            match pred2 with
+            | .all ps => ObjectPred.andAll (rankObjectPreds (#[.isKind .transformed] ++ ps))
+            | other => ObjectPred.andAll (rankObjectPreds #[.isKind .transformed, other])
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2Full),
+            .perOccurrence, .unlimited, #[.battlefield])
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2),
+            .perOccurrence, .unlimited, #[.battlefield])
   for sep in #[
       " transforms or converts into ", " transform or convert into ",
       " converts or transforms into ", " convert or transform into ",
@@ -790,6 +833,23 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       if g1 == g2 && l1 == l2 && z1 == z2 then
         return some (.or p1 p2, g1, l1, z1)
 
+  -- Combined transform or enter transformed trigger (`Corruption of Towashi`)
+  if let some (lhsTr, rhsEnt) := sl.splitFirstLow? " transforms or " false then
+    if let some (pred1, _) := parseTriggerSubjectPred? lhsTr cardName then
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters transformed").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield transformed") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          let pred2Full :=
+            match pred2 with
+            | .all ps => ObjectPred.andAll (rankObjectPreds (#[.isKind .transformed] ++ ps))
+            | other => ObjectPred.andAll (rankObjectPreds #[.isKind .transformed, other])
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2Full),
+            .perOccurrence, .unlimited, #[.battlefield])
+      if let some entSubj := (dropSuffixCI? rhsEnt " enters").orElse
+          (fun _ => dropSuffixCI? rhsEnt " enters the battlefield") then
+        if let some (pred2, _) := parseTriggerSubjectPred? entSubj cardName then
+          return some (.or (.transformsInto pred1 none none) (.permanentEnters pred2),
+            .perOccurrence, .unlimited, #[.battlefield])
   for sep in #[", or a ", ", or an ", ", or another ", " or an opponent ", " or you ", " or your ", " or a player ", " or this permanent ", " or this creature ", " or this artifact ", " or this spacecraft ", " or enchanted creature ", " or equipped creature ", " or another ", " or a ", " or an "] do
     if let some (lhs, rhsTail) := sl.splitFirstLow? sep false then
       let rhs := ((dropPrefixCI? sep ", or ").orElse (fun _ => dropPrefixCI? sep " or ") |>.getD "") ++ " " ++ rhsTail

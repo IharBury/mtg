@@ -54,7 +54,7 @@ Live `Game` checks in `Part2` exercise official WOT rulings across:
 namespace Mtg.Engine.WotRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14853
+#guard uniqueOracleRulingCount == 15115
 #guard uniqueWotOracleRulingCount == 151
 #guard uniqueWotOracleRulings.all (fun r => (wotRuling r.id).id == r.id)
 #guard uniqueWotOracleRulings.all (fun r => r.sets.any (· == "wot"))

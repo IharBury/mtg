@@ -103,17 +103,17 @@ private def isEmptyEnterModsFab (mods : EnterMods) : Bool :=
 def fabricateTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .when,
     .zoneChange (.sameAs .this) (.notIn .battlefield) (.inZones tz) none none none,
     .perOccurrence, none, [.battlefield], .unlimited, [], [],
     .optional .you (some cost) .noop
-      (.create (.tokens .you (.const (Int.ofNat m)) spec mods)) 1 =>
+      (.create (.tokens .you (.const (Int.ofNat m)) spec mods)) 1, false =>
     match tz.zones.toList, tz.owner, cost.items.toList, cost.bindVar? with
     | [.battlefield], .any, [.putCounters (.const (Int.ofNat n)) .plusOnePlusOne .self], none =>
       if n == m && isFabricateServoSpec spec && isEmptyEnterModsFab mods then some n else none
     | _, _, _, _ => none
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -378,7 +378,7 @@ theorem fabricateTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     fabricateTriggerVal? tr = some n ↔ tr = fabricateTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold fabricateTriggerVal? at h
     dsimp only at h
     split at h

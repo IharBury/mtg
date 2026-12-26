@@ -368,6 +368,7 @@ def backupTriggersFor (bc : CardDef) (oTcs : Array TextChange)
     counts.map fun n => {
       word := .when
       pattern := .thisEnters
+      isBackup := true
       effect := {
         targets := TargetSpec.single { domain := .object .battlefield (.hasType .creature) }
         body := .seq #[

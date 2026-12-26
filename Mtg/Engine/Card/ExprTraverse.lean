@@ -280,7 +280,7 @@ def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : 
       | .not p | .unlessBracketRemoved _ p => foldObjectPred f acc p
       | .stat _ _ rhs _ | .counterCount _ _ rhs => foldValueExpr f acc rhs
       | .combatRole r => foldCombatRolePred f acc r
-      | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
+      | .controlledBy pf | .ownedBy pf | .protectedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
       | .attachedTo host _ | .shares _ host => foldObjectExpr f acc host
       | .hasAttachment flt => foldObjectFilter f acc flt
       | .targets tgt => foldObjectOrPlayerExpr f acc tgt
@@ -330,7 +330,7 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
     | none =>
       match ve with
       | .playerMetric _ who => foldPlayerExpr f acc who
-      | .manaSpent o _ _ fs? =>
+      | .manaSpent o _ _ fs? _ =>
         let acc := foldObjectExpr f acc o
         if f.shortCircuit acc then acc else f.foldOption f.foldSubtypeRef acc fs?
       | .maxControlled pf pred =>
@@ -368,7 +368,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .sacrificedPermanent p
   | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ _ | .castOrCopySpell p
   | .playedLand p _
-  | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p
+  | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p _
   | .turnedFaceUp p | .permanentDealtDamage p | .permanentEnteredOrLeft p => f.foldObjectPred acc p
   | .dealtDamage _ _ _ sp? _ => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
@@ -381,7 +381,8 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
   else
     match hp with
     | .scriedThisTurn who | .surveilledThisTurn who
-    | .wasMonarchAtTurnStart who | .planeswalkedToThisThisTurn who => f.foldPlayerFilter acc who
+    | .wasMonarchAtTurnStart who | .planeswalkedToThisThisTurn who
+    | .dealtCombatDamageSinceLastTurn who => f.foldPlayerFilter acc who
     | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
       let acc := f.foldPlayerFilter acc who
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
@@ -665,6 +666,7 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .counterCount k? cmp rhs => .counterCount k? cmp (mapValueExpr tr rhs)
     | .controlledBy pf => .controlledBy (mapPlayerFilter tr pf)
     | .ownedBy pf => .ownedBy (mapPlayerFilter tr pf)
+    | .protectedBy pf => .protectedBy (mapPlayerFilter tr pf)
     | .attachedTo host wasLki => .attachedTo (mapObjectExpr tr host) wasLki
     | .attachedToPlayer pf => .attachedToPlayer (mapPlayerFilter tr pf)
     | .hasAttachment flt => .hasAttachment (mapObjectFilter tr flt)
@@ -710,8 +712,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
     | none =>
       match ve with
       | .playerMetric m who => .playerMetric m (mapPlayerExpr tr who)
-      | .manaSpent o dc fa fs? =>
-        .manaSpent (mapObjectExpr tr o) dc fa (fs?.map tr.mapSubtypeRef)
+      | .manaSpent o dc fa fs? fc =>
+        .manaSpent (mapObjectExpr tr o) dc fa (fs?.map tr.mapSubtypeRef) fc
       | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
       | .countSacrificedThisTurn who pred excl =>
         .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
@@ -762,7 +764,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .exerted p => .exerted (tr.mapObjectPred p)
   | .cardExiled p => .cardExiled (tr.mapObjectPred p)
   | .cardLeftGraveyard p n => .cardLeftGraveyard (tr.mapObjectPred p) n
-  | .putCounter p => .putCounter (tr.mapObjectPred p)
+  | .putCounter p k? => .putCounter (tr.mapObjectPred p) k?
   | .bent k => .bent k
   | .turnedFaceUp p => .turnedFaceUp (tr.mapObjectPred p)
   | .descended n => .descended n
@@ -787,6 +789,7 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
   | .thisAbilityActivatedAtLeastThisTurn n => .thisAbilityActivatedAtLeastThisTurn n
   | .wasMonarchAtTurnStart who => .wasMonarchAtTurnStart (tr.mapPlayerFilter who)
   | .planeswalkedToThisThisTurn who => .planeswalkedToThisThisTurn (tr.mapPlayerFilter who)
+  | .dealtCombatDamageSinceLastTurn who => .dealtCombatDamageSinceLastTurn (tr.mapPlayerFilter who)
 
 def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)

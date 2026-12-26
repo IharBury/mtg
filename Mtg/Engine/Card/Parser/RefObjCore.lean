@@ -183,7 +183,8 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
     return some (.attackingPlayer, ctx)
   if l == "that attacking player" ||
       l == "the controller of those creatures" || l == "the controller of that creature" ||
-      l == "the controller of those permanents" || l == "the controller of that permanent" then
+      l == "the controller of those permanents" || l == "the controller of that permanent" ||
+      l == "that source's controller" then
     return some (.controllerOf .triggerSubject, ctx)
   if l == "the exiled card's owner" || l == "a card exiled with this permanent's owner" ||
       l == "cards exiled with this permanent's owner" then
@@ -1030,6 +1031,8 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
     return some (.both (.inZones .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])) .opponents, ctx)
   if l == "each opponent and each planeswalker they control" then
     return some (.both (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .opponent])) .opponents, ctx)
+  if l == "each opponent and each battle they protect" then
+    return some (.both (.inZones .battlefield (.all #[.hasType .battle, .protectedBy .opponent])) .opponents, ctx)
   if l == "each opponent and each creature they control" then
     return some (.both (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .opponent])) .opponents, ctx)
   if l == "the player or planeswalker it's attacking" ||

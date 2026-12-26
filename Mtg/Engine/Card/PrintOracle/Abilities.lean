@@ -951,7 +951,9 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       if cm.useChosenColorOnSource then "the chosen color"
       else
         let names := Color.all.filter cm.colors.contains |>.map Color.englishName
-        if names.isEmpty then "colorless" else String.intercalate " and " names
+        if names.isEmpty then "colorless"
+        else if names.length == 5 then "all colors"
+        else String.intercalate " and " names
     let inAdd :=
       if cm.mode == .add || cm.mode == .addDedup then
         if isPl then " in addition to their other colors" else " in addition to its other colors"

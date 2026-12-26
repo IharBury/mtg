@@ -94,13 +94,13 @@ private theorem isRampageBeyondFirstExpr_eq_true_iff (e : ValueExpr) :
 def rampageTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .whenever, .becomesBlocked (.sameAs .this) 1, .perOccurrence, none, [.battlefield],
     .unlimited, [], [],
     .installEffect (.applyContinuous .untilEndOfTurn .this
-      (.modifyPT (.binary .mul (.const (Int.ofNat n)) bf1) (.binary .mul (.const (Int.ofNat m)) bf2))) =>
+      (.modifyPT (.binary .mul (.const (Int.ofNat n)) bf1) (.binary .mul (.const (Int.ofNat m)) bf2))), false =>
     if n == m && isRampageBeyondFirstExpr bf1 && isRampageBeyondFirstExpr bf2 then some n else none
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -248,7 +248,7 @@ theorem rampageTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     rampageTriggerVal? tr = some n ↔ tr = rampageTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold rampageTriggerVal? at h
     dsimp only at h
     split at h

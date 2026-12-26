@@ -38,7 +38,9 @@ private def parseModalHeader? (header : String) (modeCount : Nat := 1) : Option 
         }
   if let some (_, afterIf) := sl.splitFirstLow? "if " then
     if let some (condStr0, _) := (splitFirstUnquotedCI? afterIf ", you may choose both instead").orElse
-        (fun _ => splitFirstUnquotedCI? afterIf ", you may choose two instead") then
+        (fun _ => (splitFirstUnquotedCI? afterIf ", you may choose two instead").orElse
+        (fun _ => (splitFirstUnquotedCI? afterIf ", you may choose both").orElse
+        (fun _ => splitFirstUnquotedCI? afterIf ", you may choose two"))) then
       let condStr := (dropSuffixCI? condStr0 " as you cast this spell").getD condStr0
       if let some cond := parseCondition condStr then
         return some {

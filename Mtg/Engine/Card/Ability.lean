@@ -559,6 +559,8 @@ structure TriggeredAbility where
   activeZones : Array ZoneKind := #[.battlefield]
   limit : TriggerLimit := .unlimited
   effect : Effect
+  /-- CR 702.165a: True on the ETB triggered ability synthesized by `Backup N` (e.g. Mirror-Shield Hoplite). -/
+  isBackup : Bool := false
 
 /-- Compositional Layer 1–7d continuous modification (CR 611.3 / 613; 18 constructors). -/
 inductive ContinuousModification where

@@ -271,7 +271,7 @@ def foldZoneEndpointSpec {α : Type} (f : AstFold α) (acc : α) : ZoneEndpointS
   | .inZones zs => f.expr.foldZoneSetSpec acc zs
 
 def foldAttackTargetFilter {α : Type} (f : AstFold α) (acc : α) : AttackTargetFilter → α
-  | .any => acc
+  | .any | .battle => acc
   | .player pf | .playerOrPlaneswalker pf => f.expr.foldPlayerFilter acc pf
 
 def foldTargetSubjectFilter {α : Type} (f : AstFold α) (acc : α) : TargetSubjectFilter → α
@@ -343,7 +343,11 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     if f.sc acc then acc else f.expr.foldObjectPred acc subj
   | .damagePrevented rec => f.expr.foldRecipientFilter acc rec
   | .getPlayerCounters who _ | .rollDie who _ => f.expr.foldPlayerFilter acc who
-  | .attacks att tgt _ _ _ _ _ _ | .attackersUnblocked att tgt =>
+  | .attacks att tgt _ _ _ _ _ _ otherPred? =>
+    let acc := f.expr.foldObjectPred acc att
+    let acc := if f.sc acc then acc else f.foldAttackTargetFilter acc tgt
+    f.foldOption f.expr.foldObjectPred acc otherPred?
+  | .attackersUnblocked att tgt =>
     let acc := f.expr.foldObjectPred acc att
     if f.sc acc then acc else f.foldAttackTargetFilter acc tgt
   | .damageDealt src rec _ _ _ _ _ _ singleTgt? _ =>
@@ -1536,7 +1540,7 @@ def foldTriggeredAbility {α : Type} (f : AstFold α) (acc : α)
   if f.skipTriggered ab then acc
   else
     match ab with
-    | ⟨_, pattern, _, interveningIf?, _, _, effect⟩ =>
+    | ⟨_, pattern, _, interveningIf?, _, _, effect, _⟩ =>
       let acc := f.foldTriggerPattern acc pattern
       let acc := f.foldOption f.expr.foldCondition acc interveningIf?
       if f.sc acc then acc else foldEffect f acc effect

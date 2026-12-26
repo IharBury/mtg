@@ -59,7 +59,7 @@ Live `Game` checks in `Part2` exercise official WOE rulings across:
 namespace Mtg.Engine.WoeRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14853
+#guard uniqueOracleRulingCount == 15115
 #guard uniqueWoeOracleRulingCount == 290
 #guard uniqueWoeOracleRulings.all (fun r => (woeRuling r.id).id == r.id)
 #guard uniqueWoeOracleRulings.all (fun r => r.sets.any (· == "woe"))

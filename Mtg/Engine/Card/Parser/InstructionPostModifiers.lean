@@ -1050,10 +1050,12 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj ex fc bf? ia af true we)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`, `Whip of Erebos`)
+  -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`, `Whip of Erebos`, `Realmbreaker, the Invasion Tree`)
   if sLow == "if that creature would leave the battlefield, exile it instead of putting it anywhere else" ||
       sLow == "if that permanent would leave the battlefield, exile it instead of putting it anywhere else" ||
-      sLow == "if it would leave the battlefield, exile it instead of putting it anywhere else" then
+      sLow == "if it would leave the battlefield, exile it instead of putting it anywhere else" ||
+      sLow == "it gains \"if this land would leave the battlefield, exile it instead of putting it anywhere else.\"" ||
+      sLow == "it gains \"if this land would leave the battlefield, exile it instead of putting it anywhere else\"" then
     for k in [0 : steps.size] do
       let j := steps.size - 1 - k
       if hj : j < steps.size then
@@ -1494,6 +1496,12 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
               let allPrev := flattenInstrSeq (steps.map Prod.snd)
               let stepBody : Instruction := .bind vLoop allPrev (.ifCond cond extraInstr .noop)
               return some { ctx := ctx2, steps := #[(none, .repeatWhile cond vLoop stepBody false)], idx := idx + 1 }
+    -- `"If <cond>, repeat this process once."` (`Zimone and Dina`)
+    if let some ifRest := sl.dropPrefixLow? "if " then
+      if let some condStr := dropSuffixCI? ifRest ", repeat this process once" then
+        if let some cond := parseInstrCondition? condStr cardName (some ctx) then
+          let allBody := assembleBoundSteps steps
+          return some { ctx, steps := #[(none, .seq #[allBody, .ifCond cond allBody .noop])], idx := idx + 1 }
     -- `"If <cond>, repeat this process."` (`Sphinx's Tutelage`, `Hoarder's Greed`)
     if let some ifRest := sl.dropPrefixLow? "if " then
       if let some condStr := dropSuffixCI? ifRest ", repeat this process" then

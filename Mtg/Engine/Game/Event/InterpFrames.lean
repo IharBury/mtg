@@ -478,6 +478,11 @@ inductive InterpObjectsAction where
   then destroy all unchosen creatures in `allPoolIds` simultaneously. -/
   | onePerPlayerKeepDestroyRest (chooser : PlayerId) (remainingPlayers : Array PlayerId)
       (allPoolIds : Array ObjectId) (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause)
+  /-- Breach the Multiverse: for each player in `remainingPlayers`, choose 1 matching card from that player's
+  slice of `allPoolIds`, then move all chosen cards simultaneously to `dest`. -/
+  | onePerPlayerChooseAndMove (chooser : PlayerId) (remainingPlayers : Array PlayerId)
+      (allPoolIds : Array ObjectId) (picked : Array ObjectId) (dest : DestZoneSpec) (verb : ZoneVerb)
+      (mods : MoveMods) (cause : EventCause)
   /-- CR 702.65a–b (Aura swap): controller optionally picked an Aura card in hand to exchange with `srcId`. -/
   | auraSwapPick (srcId : ObjectId) (cause : EventCause)
   /-- CR 702.65a / 303.4f (Aura swap on unattached permanent): controller chose a permanent host for `handCardId`. -/

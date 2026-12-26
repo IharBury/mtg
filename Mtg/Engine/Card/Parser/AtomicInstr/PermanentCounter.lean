@@ -355,7 +355,7 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
         let cntR := (parseExprCountRange? (chS ++ " card")).map Prod.fst |>.getD (.exact (.const 1))
         (some { chooser := .controller, count := cntR }, poolS)
       | none =>
-        match dropPrefixCI? onTarget0 "one of " with
+        match (dropPrefixCI? onTarget0 "one of ").orElse (fun _ => dropPrefixCI? onTarget0 "either of ") with
         | some poolS => (some { chooser := .controller, count := .exact (.const 1) }, poolS)
         | none =>
           if !(lower onTarget0).contains "target " && (lower onTarget0).startsWith "up to " then
@@ -386,7 +386,8 @@ def parsePutCounters? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx) (_norm : S
             some { chooser := .controller, count := .exact (.const 1) }
           else none
       let lastSubj' :=
-        if ch?.isSome then none
+        if ch?.isSome then
+          match obj with | .target _ => some obj | _ => none
         else match obj with
         | .this | .target _ | .attachedHost | .inZones _ _ => some obj
         | _ => ctxOut.lastSubject?
@@ -929,14 +930,18 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             let (idx, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k isUpTo, amt) }
             let obj : ObjectExpr := if idx > 0 then .target idx else .allTargets
             return some (.permanent (.modifyCounters (.distribute k amt isUpTo) obj), true, ctx1)
-          let (poolRaw, hasAnyNum) :=
+          let (poolRaw, distCh?) : String × Option MoveChoiceSpec :=
             match dropPrefixCI? amongPart "any number of " with
-            | some rest => (rest, true)
-            | none => (amongPart, false)
+            | some rest => (rest, some { chooser := .player .you, count := .anyNumber })
+            | none =>
+              match dropPrefixCI? amongPart "one, two, or three " with
+              | some rest => (rest, some { chooser := .player .you, count := .between (.const 1) (.const 3) })
+              | none =>
+                match dropPrefixCI? amongPart "one or two " with
+                | some rest => (rest, some { chooser := .player .you, count := .between (.const 1) (.const 2) })
+                | none => (amongPart, none)
           if let some (poolObj, ctx1) := parseObjWithCtx ctx poolRaw then
-            let ch? : Option MoveChoiceSpec :=
-              if hasAnyNum then some { chooser := .player .you, count := .anyNumber } else none
-            return some (.permanent (.modifyCounters (.distribute k amt isUpTo) poolObj ch?), true, ctx1)
+            return some (.permanent (.modifyCounters (.distribute k amt isUpTo) poolObj distCh?), true, ctx1)
     return none
   | "double" =>
     if let some rest := sl.dropPrefixLow? "double the number of " then

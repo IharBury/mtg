@@ -856,7 +856,7 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
               addMana := acc.addMana ++ mAdd
               addLantern := acc.addLantern || lAdd }
         | .copyActivatedFrom filter includeTriggered loyaltyOnly excludeMana =>
-          let usePeerLayered := loyaltyOnly || (excludeMana && !includeTriggered)
+          let usePeerLayered := loyaltyOnly || (!includeTriggered && (excludeMana || filter.zones == .battlefield))
           if (skipLoyaltyCopy && usePeerLayered) || (usePeerLayered && !isFull) ||
               !o.isOnBattlefield || (!isFull && !trackKw) then acc
           else
@@ -869,12 +869,30 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
                     | some peerFn => (peerFn card).filter (·.isLoyaltyAbility)
                     | none => (g.baseCard card).allActivatedAbilities.filter (·.isLoyaltyAbility)
                   (aAct ++ acts, aMana, aTrig, aKw)
-                else if excludeMana && !includeTriggered then
-                  let acts :=
+                else if !includeTriggered && (excludeMana || filter.zones == .battlefield) then
+                  let rawActs :=
                     match (if card.isOnBattlefield then peerLoyaltyActsOf? else none) with
-                    | some peerFn => (peerFn card).filter (!·.isManaAbility)
-                    | none => (g.baseCard card).allActivatedAbilities.filter (!·.isManaAbility)
-                  (aAct ++ acts, aMana, aTrig, aKw)
+                    | some peerFn => peerFn card
+                    | none => (g.baseCard card).allActivatedAbilities
+                  let acts := if excludeMana then rawActs.filter (!·.isManaAbility) else rawActs
+                  let aMana' :=
+                    if !isFull || excludeMana then aMana
+                    else
+                      acts.foldl (fun ms act =>
+                        if act.cost.items != #[.tapSelf] then ms
+                        else
+                          match act.manaProduction? with
+                          | some mp =>
+                            match mp.spec with
+                            | .oneOf .anyColor (.const 1) => ms ++ anyColorMana
+                            | .oneOf (.explicit ts) (.const 1) => ms ++ ts
+                            | .sequence items =>
+                              let fixedTs := items.filterMap fun (t, v) =>
+                                match v with | .const 1 => some t | _ => none
+                              ms ++ fixedTs
+                            | _ => ms
+                          | none => ms) aMana
+                  (aAct ++ acts, aMana', aTrig, aKw)
                 else
                   let bc := g.baseCard card
                   let baseActs0 := bc.allActivatedAbilities

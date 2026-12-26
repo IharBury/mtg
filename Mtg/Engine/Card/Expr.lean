@@ -140,6 +140,8 @@ inductive CombatRolePred where
   | attacking
   | attackingPlayer (who : PlayerExpr)
   | attackingPlayerOrPlaneswalker (who : PlayerExpr)
+  /-- Attacking a battle (CR 310.8 / 508.1b, e.g. Rampaging Geoderm). -/
+  | attackingBattle
   | attackingAlone
   | blocking
   | blockingAlone
@@ -179,14 +181,17 @@ structure ZoneSetSpec where
 inductive ObjectHistoryPred where
   | enteredThisTurn
   | attackedThisTurn
+  /-- This creature was declared as an attacker attacking a battle this turn (CR 310.8 / 508.1b, e.g. War Historian). -/
+  | attackedBattleThisTurn
   | dealtDamageThisTurn (combatOnly : Bool := false) (recipient? : Option RecipientFilter)
       (thisTurnOnly : Bool := true)
   | wasDealtDamageThisTurn
   | wasDealtDamageByThisThisTurn
   | receivedCounterThisTurn (kind? : Option CounterKind) (byPlayer? : Option PlayerFilter)
-  /-- True when counters have been put on this object at most once this turn (the current
-  counter-placement event is the first time counters were put on it this turn; e.g. Stalwart Successor). -/
-  | firstCounterPutThisTurn
+  /-- True when counters (of `kind?`, or any kind when `none`) have been put on this object at most
+  once this turn (the current counter-placement event is the first time such counters were put on it
+  this turn; e.g. Stalwart Successor, Botanical Brawler). -/
+  | firstCounterPutThisTurn (kind? : Option CounterKind := none)
   | putIntoGraveyardFromBattlefieldThisTurn
   | putIntoGraveyardFromAnywhereThisTurn
   | putIntoGraveyardFromLibraryThisTurn
@@ -278,6 +283,9 @@ inductive ObjectPred where
   | otherThan (ref : ObjectRef)
   | controlledBy (filter : PlayerFilter)
   | ownedBy (filter : PlayerFilter)
+  /-- Battle protected by a player matching `filter` (CR 310.8, e.g. Etched Host Doombringer,
+  Portent Tracker, Joyful Stormsculptor, Rampaging Raptor). -/
+  | protectedBy (filter : PlayerFilter)
   | attachedTo (host : ObjectExpr) (wasAttachedToLki : Bool := false)
   | attachedToPlayer (who : PlayerFilter)
   | hasAttachment (filter : ObjectFilter)
@@ -380,7 +388,7 @@ inductive ValueExpr where
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
   | manaSymbols (colors : ColorSet) (objs : ObjectExpr) (fromStepColor? : Option VarId := none)
   | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false) (fromArtifactOnly : Bool := false)
-      (fromSubtype? : Option SubtypeRef := none)
+      (fromSubtype? : Option SubtypeRef := none) (fromCreatureOnly : Bool := false)
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
@@ -501,7 +509,7 @@ inductive EventPattern where
   | exerted (pred : ObjectPred)
   | cardExiled (pred : ObjectPred := .isKind .card)
   | cardLeftGraveyard (pred : ObjectPred := .isKind .card) (minCount : Nat := 1)
-  | putCounter (pred : ObjectPred := .hasType .creature)
+  | putCounter (pred : ObjectPred := .hasType .creature) (kind? : Option CounterKind := none)
   | bent (kind : BendingKind)
   /-- A permanent matching `pred` was turned face up this turn (CR 708.8, e.g. Oblivious Bookworm). -/
   | turnedFaceUp (pred : ObjectPred := .all #[])
@@ -544,6 +552,9 @@ inductive EventHistoryPred where
   /-- True when a player matching `who` planeswalked to this plane during the current turn
   (CR 701.31 / 901.11, e.g. Unyaro). -/
   | planeswalkedToThisThisTurn (who : PlayerFilter := { relation := .you, pred := .any })
+  /-- True when a player matching `who` was dealt combat damage since their last turn ended
+  (e.g. Marchesa, Resolute Monarch). -/
+  | dealtCombatDamageSinceLastTurn (who : PlayerFilter := { relation := .you, pred := .any })
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/

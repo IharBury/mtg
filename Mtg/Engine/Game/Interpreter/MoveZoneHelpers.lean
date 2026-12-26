@@ -1437,5 +1437,64 @@ def stepOnePerPlayerKeepDestroyRest (g : Game) (env : EvalEnv) (_ctx : InterpCtx
       (preBattlefield := some preBf) (cause := some cause)
   return (g1, #[])
 
+/-- Breach the Multiverse: iterate `remainingPlayers` in APNAP order; for each player who has
+matching cards in `allPoolIds` (grouped by owner for graveyard/hand/exile, or controller for
+battlefield), choose one card (auto-picking when 1 matches, prompting `chooser` when ≥2 match);
+then move all chosen cards simultaneously in a single batch. -/
+def stepOnePerPlayerChooseAndMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (chooser : PlayerId) (remainingPlayers : Array PlayerId) (allPoolIds : Array ObjectId)
+    (picked : Array ObjectId) (dest : DestZoneSpec) (verb : ZoneVerb)
+    (mods : MoveMods) (cause : EventCause) : Game × Array InterpCont := Id.run do
+  if !g.stillInGame chooser then
+    return (g, #[])
+  let mut picked := picked
+  for h : i in [0:remainingPlayers.size] do
+    let pl := remainingPlayers[i]'h.upper
+    if g.stillInGame pl then
+      let eligible : Array ObjectId := allPoolIds.filter fun oid =>
+        !picked.contains oid &&
+          (g.findObject? oid).any fun o =>
+            match o.zone with
+            | .battlefield => g.controlledBy o pl
+            | .graveyard owner | .hand owner | .library owner =>
+              owner == pl && isDiscardableCard o
+            | _ => o.owner == pl && isDiscardableCard o
+      if eligible.size == 1 then
+        if let some onlyId := eligible[0]? then
+          picked := picked.push onlyId
+      else if eligible.size > 1 then
+        let restPlayers := remainingPlayers.extract (i + 1) remainingPlayers.size
+        let liveObjs := eligible.filterMap g.findObject?
+        let lz? : Option ZoneKind :=
+          match liveObjs[0]? with
+          | none => none
+          | some o0 =>
+            let z0 := o0.zone.kind
+            if liveObjs.all (·.zone.kind == z0) then some z0 else none
+        let g1 := g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := eligible
+            prompt := s!"choose a card from {g.playerName pl}'s graveyard"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := lz?
+          })
+          s!"{g.playerName chooser} chooses a card from {g.playerName pl}'s graveyard"
+        return (g1, #[.onObjectsChoice (.onePerPlayerChooseAndMove chooser restPlayers allPoolIds picked dest verb { mods with choice? := none } cause)])
+  if picked.isEmpty then
+    return (g, #[])
+  else if dest == .battlefield .controller && !moveModsHasExtraEnterMods mods then
+    let preBf := g.battlefield
+    let g1 := g.withBatch (some cause) fun g =>
+      g.enterBattlefieldBatch chooser picked (tapped := mods.tapped)
+        (entryLog := .playerPuts chooser) (cause := some cause)
+        (preBattlefield := some preBf) (pauseOnAnyPending := true)
+    return (g1, #[])
+  else
+    let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+      execMoveLoopStep g env ctx picked dest verb { mods with choice? := none } cause
+    return (g1, cs)
+
 end Game
 end Mtg.Engine

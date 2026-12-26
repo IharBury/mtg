@@ -785,6 +785,14 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
 
 @[noinline] private partial def parseReturnLead? (ctx : DiscourseCtx) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  if let some preEoc := sl.dropSuffixLow? " at end of combat" then
+    if let some (inner, _, ctx1) := parseReturnLead? ctx (LowerSlice.of preEoc) then
+      return some (.installEffect (.createDelayedTrigger {
+        pattern := .stepBegins .endOfCombat (.player .any)
+        duration := .untilEndOfTurn
+        oneShot := true
+        effect := { targets := .none, body := inner }
+      }), false, ctx1)
   let some rest := sl.dropPrefixLow? "return " | return none
   let rSl := LowerSlice.of rest
   -- Leading destination (`"return to the battlefield <objs>"`, `Gerrard, Weatherlight Hero`)
@@ -977,6 +985,8 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             if opL == "one of them" || opL == "one of those creatures" || opL == "one of those cards" then
               let srcObj := ctx.lastSubject?.getD (if ctx.isTrigger then .triggerSubject else .this)
               some (srcObj, some { chooser := .controller, count := .exact (.const 1), atRandom := retAtRandom }, ctx)
+            else if ctx.isTrigger && opL.startsWith "one of those " && !opL.contains "target " then
+              some (.triggerSubject, some { chooser := .controller, count := .exact (.const 1), atRandom := retAtRandom }, ctx)
             else if !opL.contains "target " && opL.startsWith "up to " then
               match parseExprCountRange? objPart with
               | some (cntR, restObj) =>
@@ -1307,6 +1317,10 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some rest := sl.dropPrefixLow? "shuffle " then
       if let some (objStr, intoTail) := splitFirstUnquotedCI? rest " into " then
         let itLow := lower (cleanClause intoTail)
+        if itLow == "your library from your graveyard" ||
+            itLow == "its owner's library from its owner's graveyard" then
+          if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+            return some (.moveZone (.filter obj (.inZone .graveyard)) (.library .owner .shuffledIn false) .shuffleIntoLibrary {}, true, ctx1)
         if itLow == "your library" || itLow == "their library" || itLow == "their libraries" ||
             itLow == "its owner's library" || itLow == "their owners' libraries" then
           if let some (zs, ctxZ) := parseZoneSetWithCtx ctx objStr then

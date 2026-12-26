@@ -48,13 +48,13 @@ def poisonousCount (ks : Array KeywordAbility) : Nat :=
 def poisonousTriggerVal? (tr : TriggeredAbility) : Option Nat :=
   match tr.word, tr.pattern, tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
       tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
-      tr.effect.body with
+      tr.effect.body, tr.isBackup with
   | .whenever,
     .damageDealt (.sameAs .this) (.player ⟨.anyPlayer, .any⟩) true false false none none,
     .perPlayerInBatch, none, [.battlefield], .unlimited, [], [],
-    .player (.giveCounters (.triggerPlayer .damagedPlayer) .poison (.const (Int.ofNat n))) =>
+    .player (.giveCounters (.triggerPlayer .damagedPlayer) .poison (.const (Int.ofNat n))), false =>
     some n
-  | _, _, _, _, _, _, _, _, _ => none
+  | _, _, _, _, _, _, _, _, _, _ => none
 
 end KeywordAbility
 
@@ -200,7 +200,7 @@ theorem poisonousTriggerVal?_eq_some_iff (tr : TriggeredAbility) (n : Nat) :
     poisonousTriggerVal? tr = some n ↔ tr = poisonousTrigger n := by
   constructor
   · intro h
-    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩⟩
+    rcases tr with ⟨word, pat, grp, intIf, zones, lim, ⟨⟨slots, cross⟩, body⟩, isBak⟩
     unfold poisonousTriggerVal? at h
     dsimp only at h
     split at h

@@ -1036,6 +1036,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
       selfLow == "you may spend mana as though it were mana of any type to pay the activation costs of this permanent's abilities" ||
       selfLow == "you may spend mana as though it were mana of any type to pay the activation costs of this creature's abilities" then
     return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none true none true))]
+  if selfLow == "you may spend mana as though it were mana of any color to pay the activation costs of this permanent's abilities" ||
+      selfLow == "you may spend mana as though it were mana of any color to pay the activation costs of this creature's abilities" then
+    return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none true))]
   if selfLow == "you may spend mana as though it were mana of any color" then
     return some #[.ruleModifying none (.player (.spendManaAsAnyColor .you none false))]
   if let some spTail := (sl.dropPrefixLow? "you can spend mana of any type to cast ").orElse

@@ -564,7 +564,14 @@ def nounCtrlSuffixes : Array (String × Array ObjectPred) := #[
   (" the chosen player owns", #[.ownedBy { relation := .anyPlayer, pred := .isChosenPlayer }]),
   (" that player owns", #[.ownedBy .thatPlayer]),
   (" that opponent owns", #[.ownedBy .thatPlayer]),
-  (" they own", #[.ownedBy .thatPlayer])
+  (" they own", #[.ownedBy .thatPlayer]),
+  (" you protect", #[.protectedBy .you]),
+  (" an opponent protects", #[.protectedBy .opponent]),
+  (" opponents protect", #[.protectedBy .opponent]),
+  (" your opponents protect", #[.protectedBy .opponent]),
+  (" that player protects", #[.protectedBy .thatPlayer]),
+  (" that opponent protects", #[.protectedBy .thatPlayer]),
+  (" they protect", #[.protectedBy .thatPlayer])
 ]
 
 /-- `O(1)` exact-token modifier lookup table for `parseNounPhrase`.
@@ -611,6 +618,7 @@ def nounModifierMap : Std.HashMap String (ObjectPred × Bool) :=
     ("historic", (ObjectPred.historic, false)),
     ("storied", (ObjectPred.storied, false)),
     ("warped", (.isKind .warpedInExile, false)),
+    ("transformed", (.isKind .transformed, false)),
     ("double-faced", (.isKind .doubleFaced, false)),
     ("suspended", (.isKind .suspended, false)),
     ("foretold", (.isKind .foretold, false)),
@@ -640,6 +648,7 @@ private def predRank (p : ObjectPred) : Nat :=
     | .hasDesignation .renowned | .not (.hasDesignation .renowned)
     | .not (.isKind .outlaw)
     | .isKind .warpedInExile
+    | .isKind .transformed
     | .isKind .doubleFaced
     | .isKind .suspended
     | .isKind .foretold => 2

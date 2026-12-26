@@ -58,7 +58,7 @@ def isProvokeTrigger (tr : TriggeredAbility) : Bool :=
   match tr.word with
   | .whenever =>
     match tr.pattern with
-    | .attacks (.sameAs .this) .any false 1 none false none =>
+    | .attacks (.sameAs .this) .any false 1 none false none false none =>
       match tr.grouping, tr.interveningIf?, tr.activeZones.toList, tr.limit,
           tr.effect.targets.slots.toList, tr.effect.targets.crossSlotConstraints.toList,
           tr.effect.body with

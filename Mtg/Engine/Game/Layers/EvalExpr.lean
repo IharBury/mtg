@@ -565,10 +565,10 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
               | _ => pure ()
           return n
         cnt >= need
-    | .putCounter pred =>
+    | .putCounter pred kind? =>
       anyEventOnTurn fun i e =>
-        e.countersPutInEvent.any fun (obj, _, n, actor) =>
-          n > 0 && (anyPlayer || matchesOwnerOrCtrl actor) &&
+        e.countersPutInEvent.any fun (obj, k, n, actor) =>
+          n > 0 && kind?.all (· == k) && (anyPlayer || matchesOwnerOrCtrl actor) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki obj) pred
     | .bent kind =>
       anyEventOnTurn fun _ e =>
@@ -708,6 +708,22 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         | .rules (.player (.planeswalked actor toPlane? _ extraTo)) =>
           pids.contains actor && (toPlane? == some sid || extraTo.contains sid)
         | _ => false) lo hi
+  | .dealtCombatDamageSinceLastTurn who =>
+    let pids := evalHistPlayersWith ops g env who
+    pids.any fun p => Id.run do
+      let mut lastTurnOfP : Nat :=
+        if (p == st.startingPlayer || st.areTeammates p st.startingPlayer) && turn > 1 then 1 else 0
+      for e in st.events do
+        if e.turn < turn then
+          if let .rules (.turn (.turnBegan q _)) := e.change then
+            if q == p || st.areTeammates q p then
+              lastTurnOfP := max lastTurnOfP e.turn
+      for e in st.events do
+        if e.turn > lastTurnOfP then
+          if let .rules (.damage (.dealt pkts)) := e.change then
+            if pkts.any (fun pkt => pkt.combat && pkt.amount > 0 && pkt.recipient == .player p) then
+              return true
+      return false
 
 /-- Evaluate a pure `Condition` over `(g, env)` under `ops` (CR 603.4 / 608.2 / 611). -/
 def evalConditionWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)

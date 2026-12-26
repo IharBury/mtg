@@ -811,7 +811,7 @@ termination_by sizeOf ab
 theorem id_mapTriggeredAbility (ab : TriggeredAbility) :
     ({} : AstTransform).mapTriggeredAbility ab = ab := by
   match ab with
-  | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect⟩ =>
+  | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect, isBackup⟩ =>
     unfold mapTriggeredAbility; dsimp only [id]
     rw [id_mapTriggerPattern pattern, option_map_id_of ExprTransform.id_mapCondition, id_mapEffect effect]
 termination_by sizeOf ab

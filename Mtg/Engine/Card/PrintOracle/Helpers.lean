@@ -975,7 +975,11 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
   match destOwner with
   | .owner =>
     match mods.choice? with
-    | some ch => s!"return {printMoveChoice ctx targets ch} from {subj} to its owner's hand{sfx}"
+    | some ch =>
+      if objs == .triggerSubject && ch.chooser == .controller && ch.count == .exact (.const 1) && !ch.atRandom then
+        s!"return one of those permanents to its owner's hand{sfx}"
+      else
+        s!"return {printMoveChoice ctx targets ch} from {subj} to its owner's hand{sfx}"
     | none => s!"return {subj} to its owner's hand{sfx}"
   | .controller =>
     let altDom? : Option (Condition × TargetDomain) :=
@@ -1075,8 +1079,14 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
           match printCountInt v with
           | some n => cardPhrase n
           | none => s!"{printVal ctx v} cards"
-        | .anyNumber, some p => s!"any number of {toOracleStr p { ctx with capitalize := false }} cards"
-        | _, some p => s!"{printExprCount ctx ch.count} {toOracleStr p { ctx with capitalize := false }} card"
+        | .anyNumber, some p =>
+          let pS := toOracleStr p { ctx with capitalize := false }
+          if pS.endsWith " card" then s!"any number of {pS}s"
+          else s!"any number of {pS} cards"
+        | _, some p =>
+          let pS := toOracleStr p { ctx with capitalize := false }
+          if pS.endsWith " card" then s!"{printExprCount ctx ch.count} {pS}"
+          else s!"{printExprCount ctx ch.count} {pS} card"
         | _, none => s!"{printExprCount ctx ch.count} cards"
       let randS := if ch.atRandom then " at random" else ""
       let revS := if ch.revealFirst then " (reveal hand)" else ""
@@ -1137,6 +1147,13 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
         match mods.choice?, objs with
         | some { chooser := .controller, count := .exact (.const 1), atRandom := true, .. }, .linkedExile src =>
           s!"choose a card at random exiled with {printObjRef ctx targets src anaphor0} and put that card {destS}{sfx}"
+        | some ch, .inZones zs pred =>
+          if ch.onePerPlayer && !ch.invertSelection && zs == .anyGraveyard then
+            let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
+            let cardS := if pS.endsWith " card" then s!"{indefinite pS} {pS}" else s!"{indefinite pS} {pS} card"
+            s!"for each player, choose {cardS} in that player's graveyard. Put those cards {destS}{sfx}"
+          else
+            s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
         | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
         | none, _ =>
           if mods.onlyEnchantCreatures && under == .controller then
@@ -1256,6 +1273,8 @@ def printMoveZone (ctx : PrintCtx) (targets : TargetSpec)
     | .put, _ => printMoveZonePut ctx targets objs dest mods subj sfx anaphor0
     | .shuffleIntoLibrary, _ =>
       match objs with
+      | .filter .this (.inZone .graveyard) =>
+        s!"shuffle {ctx.selfRef} into its owner's library from its owner's graveyard{sfx}"
       | .inZones { zones := #[.hand], owner := .ofPlayer w } .anyObject =>
         s!"{printPlayerRef ctx targets w anaphor0} shuffles their hand into their library{sfx}"
       | .inZones { zones := #[.graveyard], owner := .ofPlayer w } .anyObject =>

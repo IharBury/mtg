@@ -944,6 +944,8 @@ private def pickRandomFromLegal (ops : CharacteristicOps) (st : Game) (env : Eva
         (st.battlefield.filter (fun x => !x.status.blocking.isEmpty)).size == 1
     | .blocked => isAtk && o.status.blocked
     | .unblocked => isAtk && !o.status.blocked
+    | .attackingBattle =>
+      isAtk && match o.status.attackingTarget with | some (.battle _) => true | _ => false
     | _ => false
   | .lki eo =>
     match role with
@@ -955,6 +957,8 @@ private def pickRandomFromLegal (ops : CharacteristicOps) (st : Game) (env : Eva
         (st.battlefield.filter (fun x => !x.status.blocking.isEmpty && some x.id != eo.id)).isEmpty
     | .blocked => eo.attacking && eo.blocked
     | .unblocked => eo.attacking && !eo.blocked
+    | .attackingBattle =>
+      eo.attacking && match eo.attackingTarget with | some (.battle _) => true | _ => false
     | _ => false
 
 private def viewAttackingPlayerTarget? : ObjectView → Option PlayerId
@@ -1008,6 +1012,10 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     match v with
     | .live o => o.zone == .exile && o.status.warpedTurn.isSome
     | .lki eo => eo.zone == .exile && eo.warpedTurn.isSome
+  | .transformed =>
+    match v with
+    | .live o => o.status.transformed && !o.printed.isModalDfc && o.meldCards.isNone
+    | .lki eo => eo.transformed && !eo.printed.any (·.isModalDfc)
   | .suspended =>
     let hasSusp := viewHasKeywordWith ops st v (.param .suspend)
     match v with
@@ -1806,7 +1814,8 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
 /-- Whether counters have been put on `v` at most once this turn (Stalwart Successor).
 Counts distinct counter-put events on `oid` during the current turn (treating `<= 1` as
 first-time when evaluated right after the triggering counter placement). -/
-@[noinline] private def evalFirstCounterPutThisTurnCore (st : Game) (v : ObjectView) : Bool :=
+@[noinline] private def evalFirstCounterPutThisTurnCore (st : Game) (v : ObjectView)
+    (kind? : Option CounterKind := none) : Bool :=
   match v.id? with
   | none => false
   | some oid =>
@@ -1817,7 +1826,8 @@ first-time when evaluated right after the triggering counter placement). -/
       for h : i in [lo:hi'] do
         let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
         if e.turn == st.turnNumber then
-          if e.countersPutInEvent.any (fun (eo, _, n, _) => eo.id == some oid && n > 0) then
+          if e.countersPutInEvent.any (fun (eo, k, n, _) =>
+              eo.id == some oid && n > 0 && kind?.all (· == k)) then
             cnt := cnt + 1
             if cnt > 1 then return false
       return cnt == 1
@@ -1861,19 +1871,19 @@ first-time when evaluated right after the triggering counter placement). -/
     match spellId? with
     | none => #[]
     | some sid =>
-      let tappedIds : Array ObjectId := st.events.foldl (fun acc e =>
+      let tappedPairs : Array (ObjectId × EventObject) := st.events.foldl (fun acc e =>
         match e.change, e.cause? with
         | .rules (.permanent (.tapped tappedObj _ _)), some (.costPayment .convoke _ forObj) =>
           if forObj == some sid then
             match tappedObj.id with
-            | some oid => pushUnique acc oid
+            | some oid => if acc.any (·.1 == oid) then acc else acc.push (oid, tappedObj)
             | none => acc
           else acc
         | _, _ => acc) #[]
-      tappedIds.filterMap fun oid =>
+      tappedPairs.map fun (oid, tappedSnap) =>
         match st.findObject? oid with
-        | some o => if o.isOnBattlefield then some (.live o) else none
-        | none => none
+        | some o => if o.isOnBattlefield then .live o else .lki tappedSnap
+        | none => .lki tappedSnap
   | .candidate =>
     match ops.candidateView? with
     | some cv => #[cv]
@@ -2189,7 +2199,8 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
 
 @[noinline] private def evalManaSpentViews (ops : CharacteristicOps) (g st : Game) (env : EvalEnv)
     (views : Array ObjectView) (objsExpr : ObjectExpr) (distinctColors : Bool)
-    (fromArtifactOnly : Bool := false) (fromSubtype? : Option SubtypeRef := none) : Int :=
+    (fromArtifactOnly : Bool := false) (fromSubtype? : Option SubtypeRef := none)
+    (fromCreatureOnly : Bool := false) : Int :=
   let oids0 := views.filterMap ObjectView.id?
   let oids : Array ObjectId :=
     if !oids0.isEmpty then oids0
@@ -2212,7 +2223,8 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
       | none => #[]
     else
       oids.foldl (fun acc oid => acc ++ manaUnitsSpentOn st.events oid) #[]
-  let units1 := if fromArtifactOnly then units0.filter (·.fromArtifact) else units0
+  let units0b := if fromCreatureOnly then units0.filter (·.fromCreature) else units0
+  let units1 := if fromArtifactOnly then units0b.filter (·.fromArtifact) else units0b
   let units : Array ManaUnit :=
     match fromSubtype? with
     | none => units1
@@ -2326,7 +2338,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .cardTypeCount e | .permanentTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
   | .chosenColorsMatchingCount e
   | .distinctExactTwoColorPairs e
-  | .manaSymbols _ e _ | .manaSpent e _ _ _ | .castCount _ e | .spellChosenX e
+  | .manaSymbols _ e _ | .manaSpent e _ _ _ _ | .castCount _ e | .spellChosenX e
   | .targetCountOf e => some e
   | _ => none
 
@@ -2438,8 +2450,8 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
       | some c => ColorSet.singleton c
       | none => cols
     evalManaSymbols st effCols views
-  | .manaSpent objsExpr distinctColors fromArtifactOnly fromSubtype? =>
-    evalManaSpentViews ops st st env views objsExpr distinctColors fromArtifactOnly fromSubtype?
+  | .manaSpent objsExpr distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
+    evalManaSpentViews ops st st env views objsExpr distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly
   | .castCount kind objsExpr => evalCastCountViews st env views objsExpr kind
   | .spellChosenX _ =>
     match (views[0]? : Option ObjectView) with
@@ -2741,8 +2753,24 @@ def buildHoistedPredCtxFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         | none => none
         | some pf => some (fun p => matchesPlayerFilterFuel ops g env pf p false fuel)
       evalReceivedCounterThisTurnCore st v kind? playerMatches?
-    | .firstCounterPutThisTurn =>
-      evalFirstCounterPutThisTurnCore st v
+    | .firstCounterPutThisTurn kind? =>
+      evalFirstCounterPutThisTurnCore st v kind?
+    | .attackedBattleThisTurn =>
+      match v.id? with
+      | none => false
+      | some oid =>
+        let (lo, hi) := st.turnEventRange st.turnNumber
+        let hi' := min hi st.events.size
+        Id.run do
+          for h : i in [lo:hi'] do
+            let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+            if e.turn == st.turnNumber then
+              match e.change with
+              | .rules (.combat (.attackersDeclared _ decls)) =>
+                if decls.any (fun (eo, tgt) => eo.id == some oid && match tgt with | .battle _ => true | _ => false) then
+                  return true
+              | _ => pure ()
+          return false
     | .crewedThisTurn vehicleExpr =>
       match v.id? with
       | none => false
@@ -2940,6 +2968,14 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           | none => false)
     | .attachedToPlayer pf =>
       match viewAttachedToPlayer? v with
+      | some p => matchesPlayerFilterFuel ops g env pf p false fuel
+      | none => false
+    | .protectedBy pf =>
+      let prot? : Option PlayerId :=
+        match v with
+        | .live o => o.status.protector
+        | .lki eo => eo.protector
+      match prot? with
       | some p => matchesPlayerFilterFuel ops g env pf p false fuel
       | none => false
     | .hasAttachment f => evalHasAttachmentPredFuel ops g env st v f fuel

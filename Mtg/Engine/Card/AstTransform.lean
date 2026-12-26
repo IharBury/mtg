@@ -356,6 +356,7 @@ def mapZoneEndpointSpec (tr : AstTransform) : ZoneEndpointSpec → ZoneEndpointS
 
 def mapAttackTargetFilter (tr : AstTransform) : AttackTargetFilter → AttackTargetFilter
   | .any => .any
+  | .battle => .battle
   | .player pf => .player (tr.expr.mapPlayerFilter pf)
   | .playerOrPlaneswalker pf => .playerOrPlaneswalker (tr.expr.mapPlayerFilter pf)
 
@@ -395,8 +396,9 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .lastCounterRemoved k subj => .lastCounterRemoved k (tr.expr.mapObjectPred subj)
   | .championed subj byObj =>
     .championed (tr.expr.mapObjectPred subj) (tr.expr.mapObjectPred byObj)
-  | .attacks att tgt al ma mp mis ea ftet =>
+  | .attacks att tgt al ma mp mis ea ftet otherPred? =>
     .attacks (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt) al ma mp mis ea ftet
+      (otherPred?.map tr.expr.mapObjectPred)
   | .attacksWithGreaterPower s => .attacksWithGreaterPower (tr.expr.mapObjectPred s)
   | .attackersUnblocked att tgt =>
     .attackersUnblocked (tr.expr.mapObjectPred att) (tr.mapAttackTargetFilter tgt)
@@ -1621,13 +1623,14 @@ def mapTriggeredAbility (tr : AstTransform) (ab : TriggeredAbility) : TriggeredA
   | some custom => custom
   | none =>
     match ab with
-    | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect⟩ =>
+    | ⟨word, pattern, grouping, interveningIf?, activeZones, limit, effect, isBackup⟩ =>
       ⟨word,
        tr.mapTriggerPattern pattern,
        grouping,
        interveningIf?.map tr.expr.mapCondition,
        activeZones, limit,
-       mapEffect tr effect⟩
+       mapEffect tr effect,
+       isBackup⟩
 termination_by sizeOf ab
 
 def mapContinuousModification (tr : AstTransform) (cm : ContinuousModification) :
