@@ -744,6 +744,19 @@ partial def parseTriggeredAbilityComp (raw : String) (cardName : String := "")
         expr := { onValueExpr := fun | .eventAmount => sacV | other => other }
       }
       eff := { eff with body := tr.mapInstruction eff.body }
+    -- On `"if one or more <pred> died this turn, ... that much / that many"` (`Feast of the Victorious Dead`),
+    -- resolve `.eventAmount` to `.countTurnEvents .died who pred`.
+    let findIntervDiedVal? : Condition → Option ValueExpr
+      | .turnHistory (.eventOccurredThisTurn who (.permanentDied pred _)) => some (.countTurnEvents .died who pred)
+      | .all cs => cs.findSome? fun
+          | .turnHistory (.eventOccurredThisTurn who (.permanentDied pred _)) => some (.countTurnEvents .died who pred)
+          | _ => none
+      | _ => none
+    if let some diedV := interv?.bind findIntervDiedVal? then
+      let tr : AstTransform := {
+        expr := { onValueExpr := fun | .eventAmount => diedV | other => other }
+      }
+      eff := { eff with body := tr.mapInstruction eff.body }
     -- On `"if ... and you control a prime number of <lands>, ... put that many +1/+1 counters"` (`Zimone, All-Questioning`),
     -- `"that many"` refers to the prime-checked count expression from the intervening-if condition.
     let findPrimeVal? : Condition → Option ValueExpr

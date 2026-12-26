@@ -112,6 +112,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .asEntersChooseTwoColors oid c1 c2 => .asEntersChooseTwoColors (ro oid) c1 c2
   | .asEntersBuddyList oid sub => .asEntersBuddyList (ro oid) sub
   | .asEntersChooseCreatureType oid s => .asEntersChooseCreatureType (ro oid) s
+  | .asEntersChoosePlaneswalkerType oid s => .asEntersChoosePlaneswalkerType (ro oid) s
   | .asEntersChooseOdd oid o => .asEntersChooseOdd (ro oid) o
   | .asEntersChooseCardName oid n => .asEntersChooseCardName (ro oid) n
   | .asEntersChooseCardType oid t => .asEntersChooseCardType (ro oid) t

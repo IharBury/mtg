@@ -31,8 +31,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     (causedByAttack : Bool := false)
     (causeAttachmentId? : Option ObjectId := none)
     (matchedDamagePackets : Array DamagePacket := #[])
-    (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
-    Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
+    (w : Array WaitingTrigger) (fs : Array (ObjectId × Option ObjectId × TriggeredAbility)) :
+    Array WaitingTrigger × Array (ObjectId × Option ObjectId × TriggeredAbility) :=
   if !post.stillInGame controller then (w, fs)
   else if ab.isManaAbility &&
       (match matchedPat with
@@ -44,11 +44,11 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
   else if !board.triggerConditionHolds controller ab cause (some source)
       (causeController := causeController) then (w, fs)
   else if ab.onceEachTurn &&
-      (post.loggedTriggeredThisTurn source.id ab ||
-        fs.any (fun (sid, a) => sid == source.id && a == ab)) then (w, fs)
+      (post.loggedTriggeredThisTurn source.id ab grantorId? ||
+        fs.any (fun (sid, gid?, a) => sid == source.id && gid? == grantorId? && a == ab)) then (w, fs)
   else if ab.onceEver &&
-      (post.loggedTriggeredEver source.id ab ||
-        fs.any (fun (sid, a) => sid == source.id && a == ab)) then (w, fs)
+      (post.loggedTriggeredEver source.id ab grantorId? ||
+        fs.any (fun (sid, gid?, a) => sid == source.id && gid? == grantorId? && a == ab)) then (w, fs)
   else if ab.optionalOnceEachTurn && post.optionalOnceUsedThisTurn source.id then (w, fs)
   else
     let turnLimitMax? : Option Nat :=
@@ -58,8 +58,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     let usedThisTurn :=
       match turnLimitMax? with
       | some _ =>
-        post.loggedTriggeredCountThisTurn source.id ab +
-          (fs.filter (fun (sid, a) => sid == source.id && a == ab)).size
+        post.loggedTriggeredCountThisTurn source.id ab grantorId? +
+          (fs.filter (fun (sid, gid?, a) => sid == source.id && gid? == grantorId? && a == ab)).size
       | none => 0
     if turnLimitMax?.any (fun lim => usedThisTurn ≥ lim) then (w, fs)
     else
@@ -72,8 +72,8 @@ CR 603.2d `extraTriggerCopies`, and Windcrag Siege Mardu attack doubling. -/
     if copies == 0 then (w, fs)
     else
     let fs :=
-      if ab.onceEachTurn || ab.onceEver then fs.push (source.id, ab)
-      else if turnLimitMax?.isSome then fs ++ Array.replicate copies (source.id, ab)
+      if ab.onceEachTurn || ab.onceEver then fs.push (source.id, grantorId?, ab)
+      else if turnLimitMax?.isSome then fs ++ Array.replicate copies (source.id, grantorId?, ab)
       else fs
     let curSource :=
       if source.isLkiSnapshot || board.findObject? source.id == some source then source
@@ -153,13 +153,13 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
 @[noinline] private def matchBuiltinAndDelayedTriggers (pre : GameSnapshot) (post : Game)
     (batch : Array GameEvent) (mask : BatchEventMask)
     (controlLostList : Array (GameObject × PlayerId))
-    (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
-    Array WaitingTrigger × Array (ObjectId × TriggeredAbility) := Id.run do
+    (w : Array WaitingTrigger) (fs : Array (ObjectId × Option ObjectId × TriggeredAbility)) :
+    Array WaitingTrigger × Array (ObjectId × Option ObjectId × TriggeredAbility) := Id.run do
   let mut waiting := w
   let mut firedSources := fs
   let queueWardsFor (actor : PlayerId) (stackObj : GameObject) (perms : Array GameObject)
-      (w : Array WaitingTrigger) (fs : Array (ObjectId × TriggeredAbility)) :
-      Array WaitingTrigger × Array (ObjectId × TriggeredAbility) :=
+      (w : Array WaitingTrigger) (fs : Array (ObjectId × Option ObjectId × TriggeredAbility)) :
+      Array WaitingTrigger × Array (ObjectId × Option ObjectId × TriggeredAbility) :=
     perms.foldl (fun (w, fs) o =>
       match post.controllerOf o with
       | some c =>
@@ -1036,13 +1036,13 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
         | none => none
     let mask := BatchEventMask.ofBatch batch (!controlLostList.isEmpty)
     let mut waiting : Array WaitingTrigger := #[]
-    let mut firedSources : Array (ObjectId × TriggeredAbility) := #[]
+    let mut firedSources : Array (ObjectId × Option ObjectId × TriggeredAbility) := #[]
     let mut dedupStates : Array ((ObjectId × Nat × TriggeredAbility) × TriggerDedupState) := #[]
     let runPass (lookBackPass : Bool)
         (w0 : Array WaitingTrigger)
-        (fs0 : Array (ObjectId × TriggeredAbility))
+        (fs0 : Array (ObjectId × Option ObjectId × TriggeredAbility))
         (ds0 : Array ((ObjectId × Nat × TriggeredAbility) × TriggerDedupState)) :
-        Array WaitingTrigger × Array (ObjectId × TriggeredAbility) ×
+        Array WaitingTrigger × Array (ObjectId × Option ObjectId × TriggeredAbility) ×
           Array ((ObjectId × Nat × TriggeredAbility) × TriggerDedupState) := Id.run do
       let mut w := w0
       let mut fs := fs0

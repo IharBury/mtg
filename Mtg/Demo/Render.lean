@@ -836,6 +836,7 @@ private def describeReplacementChoice (g : Game) (choices : Array ReplacementId)
   | .asEntersChooseTwoColors c1 c2 => s!"{c1.englishName.toLower} and {c2.englishName.toLower}"
   | .asEntersBuddyList sub => sub.englishName
   | .asEntersChooseCreatureType sub => sub.englishName
+  | .asEntersChoosePlaneswalkerType sub => sub.englishName
   | .asEntersChooseCardType ct => ct.oracleWord
   | .asEntersChooseBasicLandType sub => sub.englishName
   | .asEntersChooseAnchor anch => anch
@@ -994,6 +995,12 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
           "  name <type>"
       else if choices.any (fun c => match c.kind with | .asEntersChooseCreatureType _ => true | _ => false) then
         some <| s!"{who} chooses a creature type as {subject} enters:\n{replacementModeLines g choices}"
+      else if choices.any (fun c => c.kind == .asEntersChoosePlaneswalkerTypePrompt) then
+        some <|
+          s!"{who} chooses a planeswalker type as {subject} enters:\n" ++
+          "  name <type>"
+      else if choices.any (fun c => match c.kind with | .asEntersChoosePlaneswalkerType _ => true | _ => false) then
+        some <| s!"{who} chooses a planeswalker type as {subject} enters:\n{replacementModeLines g choices}"
       else if choices.any (fun c => c.kind == .asEntersChooseCardNamePrompt) then
         some <|
           s!"{who} names a nonland card as {subject} enters:\n" ++
@@ -1690,6 +1697,14 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .asEntersChooseCreatureType sub => some s!"mode {i.val + 1} {sub.englishName}"
       | _ => none
     s!" [choose a creature type as it enters: {String.intercalate ", " opts} ({who})]"
+  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChoosePlaneswalkerTypePrompt) then
+    s!" [choose a planeswalker type as it enters: name <type> ({who})]"
+  else if choices.any (fun c => match c.kind with | .asEntersChoosePlaneswalkerType _ => true | _ => false) then
+    let opts := (List.finRange choices.size).filterMap fun i =>
+      match choices[i.val].kind with
+      | .asEntersChoosePlaneswalkerType sub => some s!"mode {i.val + 1} {sub.englishName}"
+      | _ => none
+    s!" [choose a planeswalker type as it enters: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .devourDone _ => true | _ => false) then
     s!" [sacrifice a creature to devour (choose <id>), or decline to finish ({who})]"
   else if choices.any (fun (c : ReplacementId) => match c.kind with | .unleashDecline _ => true | _ => false) then

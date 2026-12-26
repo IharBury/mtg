@@ -899,6 +899,7 @@ private theorem selectNextReplacementStep_singleton (g : Game) (c : ReplacementC
     (applied order : Array ReplacementId)
     (hnotApp : applied.contains c.id = false)
     (hnotOpen : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
       c.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
     ∃ rem, g.selectNextReplacementStep #[c] applied order = .chosen c rem := by
@@ -948,11 +949,12 @@ private theorem selectNextReplacementStep_singleton (g : Game) (c : ReplacementC
     subst hc0
     exact ⟨_, rfl⟩
   | none =>
-    have ⟨⟨h1, h2⟩, h3⟩ : ((c.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+    have ⟨⟨⟨h1, h1p⟩, h2⟩, h3⟩ : (((c.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+        (c.id.kind == .asEntersChoosePlaneswalkerTypePrompt) = false) ∧
         (c.id.kind == .asEntersChooseCardNamePrompt) = false) ∧
         (c.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
       simpa [Bool.or_eq_false_iff] using hnotOpen
-    simp [h1, h2, h3]
+    simp [h1, h1p, h2, h3]
 
 private theorem selectNextReplacementStep_pair_commuting (g : Game)
     (c1 c2 : ReplacementCandidate) (applied : Array ReplacementId)
@@ -961,9 +963,11 @@ private theorem selectNextReplacementStep_pair_commuting (g : Game)
     (haff : c1.affectedPlayer = c2.affectedPlayer)
     (hcomm : replacementPairCommutes c1.spec c2.spec = true)
     (hnotOpen1 : (c1.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c1.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c1.id.kind == .asEntersChooseCardNamePrompt ||
       c1.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
     (hnotOpen2 : (c2.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c2.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c2.id.kind == .asEntersChooseCardNamePrompt ||
       c2.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
     g.selectNextReplacementStep #[c1, c2] applied #[] = .chosen c1 #[] := by
@@ -1009,15 +1013,17 @@ private theorem selectNextReplacementStep_pair_commuting (g : Game)
   rcases selectNextReplacementStep_eq_of_pool g #[c1, c2] applied #[] hne #[c1, c2] hpool with ⟨chooser, _, hstep⟩
   rw [hstep]
   unfold selectReplacementFromPool
-  have ⟨⟨h1a, h1b⟩, h1c⟩ : ((c1.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+  have ⟨⟨⟨h1a, h1ap⟩, h1b⟩, h1c⟩ : (((c1.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+      (c1.id.kind == .asEntersChoosePlaneswalkerTypePrompt) = false) ∧
       (c1.id.kind == .asEntersChooseCardNamePrompt) = false) ∧
       (c1.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     simpa [Bool.or_eq_false_iff] using hnotOpen1
-  have ⟨⟨h2a, h2b⟩, h2c⟩ : ((c2.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+  have ⟨⟨⟨h2a, h2ap⟩, h2b⟩, h2c⟩ : (((c2.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+      (c2.id.kind == .asEntersChoosePlaneswalkerTypePrompt) = false) ∧
       (c2.id.kind == .asEntersChooseCardNamePrompt) = false) ∧
       (c2.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     simpa [Bool.or_eq_false_iff] using hnotOpen2
-  simp [h1a, h1b, h1c, h2a, h2b, h2c, hcomm]
+  simp [h1a, h1ap, h1b, h1c, h2a, h2ap, h2b, h2c, hcomm]
 
 private theorem selectNextReplacementStep_pair_noncommuting_prompts (g : Game)
     (c1 c2 : ReplacementCandidate) (applied : Array ReplacementId)
@@ -1029,9 +1035,11 @@ private theorem selectNextReplacementStep_pair_noncommuting_prompts (g : Game)
     (hnoncomm12 : replacementPairCommutes c1.spec c2.spec = false)
     (hnoncomm21 : replacementPairCommutes c2.spec c1.spec = false)
     (hnotOpen1 : (c1.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c1.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c1.id.kind == .asEntersChooseCardNamePrompt ||
       c1.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
     (hnotOpen2 : (c2.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c2.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c2.id.kind == .asEntersChooseCardNamePrompt ||
       c2.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
     g.selectNextReplacementStep #[c1, c2] applied #[] =
@@ -1106,17 +1114,19 @@ private theorem selectNextReplacementStep_pair_noncommuting_prompts (g : Game)
       simpa using heq.symm
   rw [hstep, hchooser]
   unfold selectReplacementFromPool
-  have ⟨⟨h1a, h1b⟩, h1c⟩ : ((c1.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+  have ⟨⟨⟨h1a, h1ap⟩, h1b⟩, h1c⟩ : (((c1.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+      (c1.id.kind == .asEntersChoosePlaneswalkerTypePrompt) = false) ∧
       (c1.id.kind == .asEntersChooseCardNamePrompt) = false) ∧
       (c1.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     simpa [Bool.or_eq_false_iff] using hnotOpen1
-  have ⟨⟨h2a, h2b⟩, h2c⟩ : ((c2.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+  have ⟨⟨⟨h2a, h2ap⟩, h2b⟩, h2c⟩ : (((c2.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+      (c2.id.kind == .asEntersChoosePlaneswalkerTypePrompt) = false) ∧
       (c2.id.kind == .asEntersChooseCardNamePrompt) = false) ∧
       (c2.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     simpa [Bool.or_eq_false_iff] using hnotOpen2
   have hpac : poolAllCommute #[c1, c2] = false := by
     rw [poolAllCommute_pair, hnoncomm12]
-  simp [h1a, h1b, h1c, h2a, h2b, h2c, hneq12, hneq21, hnoncomm12, hnoncomm21, hpac]
+  simp [h1a, h1ap, h1b, h1c, h2a, h2ap, h2b, h2c, hneq12, hneq21, hnoncomm12, hnoncomm21, hpac]
 
 private theorem selectNextReplacementStep_ordered_first (g : Game)
     (cs : Array ReplacementCandidate) (c : ReplacementCandidate)
@@ -1370,6 +1380,7 @@ private theorem selectNextReplacementStep_singleton_empty_order (g : Game)
     (c : ReplacementCandidate) (applied : Array ReplacementId)
     (hnotApp : applied.contains c.id = false)
     (hnotOpen : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
       c.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
     g.selectNextReplacementStep #[c] applied #[] = .chosen c #[] := by
@@ -1407,11 +1418,12 @@ private theorem selectNextReplacementStep_singleton_empty_order (g : Game)
   rcases selectNextReplacementStep_eq_of_pool g #[c] applied #[] hne #[c] hpool with ⟨chooser, _, hstep⟩
   rw [hstep]
   unfold selectReplacementFromPool
-  have ⟨⟨h1, h2⟩, h3⟩ : ((c.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+  have ⟨⟨⟨h1, h1p⟩, h2⟩, h3⟩ : (((c.id.kind == .asEntersChooseCreatureTypePrompt) = false ∧
+      (c.id.kind == .asEntersChoosePlaneswalkerTypePrompt) = false) ∧
       (c.id.kind == .asEntersChooseCardNamePrompt) = false) ∧
       (c.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     simpa [Bool.or_eq_false_iff] using hnotOpen
-  simp [h1, h2, h3]
+  simp [h1, h1p, h2, h3]
 
 private theorem replaceDamage_perm_preventable (g : Game) (n : Nat) (hn : 0 < n)
     (src? : Option GameObject) (srcEvent? : Option EventObject) (o : GameObject)
@@ -2162,9 +2174,11 @@ theorem replaceDamage_absorb_with_multiplier_prompts (g : Game) (n a factor : Na
   have hnc12 : replacementPairCommutes cAbs.spec cMult.spec = false := rfl
   have hnc21 : replacementPairCommutes cMult.spec cAbs.spec = false := rfl
   have hnotOpenMult : (cMult.id.kind == .asEntersChooseCreatureTypePrompt ||
+      cMult.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       cMult.id.kind == .asEntersChooseCardNamePrompt ||
       cMult.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     change (spec.id.kind == .asEntersChooseCreatureTypePrompt ||
+      spec.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       spec.id.kind == .asEntersChooseCardNamePrompt ||
       spec.id.kind == .asEntersChooseAnyCardNamePrompt) = false
     rw [hspecKind]; rfl
@@ -2238,9 +2252,11 @@ theorem replaceDamage_absorb_zero_with_multiplier_no_prompt (g : Game) (n factor
   have hmap1 : (#[(cMult, itemMult)]).map Prod.fst = #[cMult] := by simp
   rw [hmap1]
   have hnotOpenMult : (cMult.id.kind == .asEntersChooseCreatureTypePrompt ||
+      cMult.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       cMult.id.kind == .asEntersChooseCardNamePrompt ||
       cMult.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     change (spec.id.kind == .asEntersChooseCreatureTypePrompt ||
+      spec.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       spec.id.kind == .asEntersChooseCardNamePrompt ||
       spec.id.kind == .asEntersChooseAnyCardNamePrompt) = false
     rw [hspecKind]; rfl
@@ -2339,9 +2355,11 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
   have hneqAM : (cAbs.id == cMult.id) = false := hneq.1
   have hneqMA : (cMult.id == cAbs.id) = false := hneq.2
   have hnotOpenMult : (cMult.id.kind == .asEntersChooseCreatureTypePrompt ||
+      cMult.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       cMult.id.kind == .asEntersChooseCardNamePrompt ||
       cMult.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     change (spec.id.kind == .asEntersChooseCreatureTypePrompt ||
+      spec.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       spec.id.kind == .asEntersChooseCardNamePrompt ||
       spec.id.kind == .asEntersChooseAnyCardNamePrompt) = false
     rw [hspecKind]; rfl

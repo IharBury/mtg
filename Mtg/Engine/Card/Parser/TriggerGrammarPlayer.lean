@@ -902,6 +902,10 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     let rSl := LowerSlice.of rest
     if rSl.low == "lose life" then
       return some (.loseLife .opponent, .oncePerBatch, .unlimited, #[.battlefield])
+    if let some nRest := (rSl.dropPrefixLow? "each lose exactly ").orElse (fun _ => rSl.dropPrefixLow? "lose exactly ") then
+      if let some nStr := dropSuffixCI? nRest " life" then
+        if let some n := parseNatWord? nStr then
+          return some (.loseLife .opponent (exactAmount? := some n), .oncePerBatch, .unlimited, #[.battlefield])
   let playerPrefixes : List (String × PlayerFilter) := [
     ("you ", .you),
     ("an opponent ", .opponent),
@@ -918,6 +922,14 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
       let rSl := LowerSlice.of rest
       if let some res := parsePlayerLedExactTrigger? who rSl.low then
         return some res
+      if let some (lhsV, rhsV) := (rSl.splitFirstLow? " or casts " false).orElse
+          (fun _ => rSl.splitFirstLow? " or cast " false) then
+        match recParse (pfx ++ lhsV) cardName,
+              recParse (pfx ++ "casts " ++ rhsV) cardName with
+        | some (p1, g1, l1, z1), some (p2, g2, l2, z2) =>
+          if g1 == g2 && l1 == l2 && z1 == z2 then
+            return some (.or p1 p2, g1, l1, z1)
+        | _, _ => pure ()
       if let some (lhsV, rhsV) := (rSl.splitFirstLow? " or activates " false).orElse
           (fun _ => rSl.splitFirstLow? " or activate " false) then
         match recParse (pfx ++ lhsV) cardName,

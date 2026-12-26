@@ -1107,6 +1107,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
   | .isKind .lastChosenBySource => { acc with thatClauses := acc.thatClauses ++ [s!"last chosen with {ctx.selfRef}"] }
   | .isKind .warpedInExile => { acc with preMods := acc.preMods ++ ["warped"] }
   | .isKind .hasNonManaActivatedAbility => { acc with withClauses := acc.withClauses ++ ["an activated ability that isn't a mana ability"] }
+  | .isKind .hasAnotherActivatedAbility => { acc with withClauses := acc.withClauses ++ ["another activated ability"] }
   | .isKind .hasNonKeywordAbility => { acc with withClauses := acc.withClauses ++ ["an ability that isn't a keyword ability"] }
   | .isKind .hasSacrificeAddColorless => { acc with withClauses := acc.withClauses ++ ["\"Sacrifice this permanent: Add {C}.\""] }
   | .isKind .familiar =>
@@ -2121,6 +2122,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{printObjectExpr { ctx with capitalize := false } obj} shares a color with the mana that land produced"
   | .all #[.exists .this, .forAll .this (.history .attackedThisTurn)] =>
     s!"{ctx.selfRef} attacked this turn"
+  | .all #[.exists .triggerSubject, .forAll .triggerSubject (.history .enteredThisTurn)] =>
+    "that creature entered this turn"
+  | .all #[.exists .this, .forAll .this (.isKind .hasAnotherActivatedAbility)] =>
+    s!"{ctx.selfRef} has another activated ability"
   | .all #[.exists (.target i), .forAll (.target j) (.history .attackedThisTurn)] =>
     if i == j then "it attacked this turn"
     else String.intercalate " and " ([Condition.exists (.target i), .forAll (.target j) (.history .attackedThisTurn)].map (printCondition { ctx with capitalize := false }))

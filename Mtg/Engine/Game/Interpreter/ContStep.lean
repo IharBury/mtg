@@ -347,10 +347,32 @@ namespace Game
   | .moveObjects dest verb mods linkedExileSrcIds cause discardChooser? =>
     if !ids.isEmpty then
       let env := interpEnv g ctx
+      let (effMods, upkeepBatchRet?) : MoveMods × Option (TurnOwnerSpec × Bool × DestOwnerSpec) :=
+        match dest, mods.delayedReturn? with
+        | .exile, some (.atNextUpkeep whose tapped under) =>
+          if ids.size > 1 then ({ mods with delayedReturn? := none }, some (whose, tapped, under))
+          else (mods, none)
+        | _, _ => (mods, none)
       let (g1, (cs, paused)) := g.withBatchReturn (some cause) fun g =>
-        let (g', cs) := execMoveLoopStep g env ctx ids dest verb mods cause discardChooser?
+        let (g', cs) := execMoveLoopStep g env ctx ids dest verb effMods cause discardChooser?
         (g', (cs, g'.sbaPaused))
       g := g1
+      if let some (whose, tapped, under) := upkeepBatchRet? then
+        let movedIds := ids.foldl (fun acc oid =>
+          acc ++ (g.followMovedAllToZone oid (· == .exile)).map (·.id)) #[]
+        if !movedIds.isEmpty then
+          let retBody : Instruction :=
+            .moveZone (.stepObjects ⟨0⟩) (.battlefield under) .put
+              { tapped := tapped, enterTransformed := mods.enterTransformed }
+          let dt : DelayedTrigger := {
+            controller := ctx.controller
+            source := ctx.sourceId.bind g.findObject?
+            kind := .generic (.stepBegins .upkeep whose) .perOccurrence none { body := retBody } true .indefinite
+            cause
+            stepEnv := #[(⟨0⟩, { objects := movedIds, movedCount := movedIds.size, succeeded := true })]
+          }
+          g := (g.registerDelayedTrigger dt).logMsg
+            s!"{movedIds.size} exiled card(s) will return at the beginning of the next upkeep"
       if !linkedExileSrcIds.isEmpty then
         if paused || !cs.isEmpty then
           stack := stack.push (.unlinkExileAfterMove linkedExileSrcIds ids)

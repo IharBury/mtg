@@ -536,6 +536,13 @@ theorem applyMarkedDamage_infect_creature_planeswalker_removes_loyalty (g : Game
         (byPlayer := putter) (cause := some dmgCause)
       g2.isPlaneswalker cur = true)
     (hloyPos : min amt (cur.status.counterCount .loyalty) > 0)
+    (hnoKeepOne :
+      let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
+        (excess := damageExcessInf g o srcEvent amt))
+      let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      let g2 := g1.recordPutCounters o.id .minusOneMinusOne amt
+        (byPlayer := putter) (cause := some dmgCause)
+      g2.keepOneLoyaltyOnFatalDamage cur = false)
     (hnotBattle :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
         (excess := damageExcessInf g o srcEvent amt))
@@ -562,7 +569,7 @@ theorem applyMarkedDamage_infect_creature_planeswalker_removes_loyalty (g : Game
       (hnoHeal ab hab))]
   simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
   rw [damageExcessInf_eq]
-  simp only [hcr, ↓reduceIte, hf2, hcurBf, hcurPw, Bool.and_self, hloyPos]
+  simp only [hcr, ↓reduceIte, hf2, hcurBf, hcurPw, hnoKeepOne, Bool.and_false, Bool.false_eq_true, Bool.and_self, hloyPos]
   cases hf3 : (((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
       (excess := damageExcessInf g o srcEvent amt))).recordPutCounters
       o.id .minusOneMinusOne amt

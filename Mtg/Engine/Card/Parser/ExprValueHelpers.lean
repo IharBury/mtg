@@ -111,6 +111,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each player who has lost the game", .playersWhoLostCount),
     ("the number of players who have lost the game", .playersWhoLostCount),
     ("the amount of mana they paid", .eventAmount),
+    ("the amount of mana this creature produced", .eventAmount),
+    ("the amount of mana this permanent produced", .eventAmount),
     ("that amount", .eventAmount),
     ("the number of creatures in that band", .aggregate .count .one .triggerBand),
     ("for each creature in that band", .aggregate .count .one .triggerBand),

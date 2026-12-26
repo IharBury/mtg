@@ -350,7 +350,8 @@ theorem id_mapGrantPlayPermSpec (g : GrantPlayPermSpec) :
 theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :
     ({} : AstTransform).mapDelayedReturnSpec d = d := by
   cases d <;> simp [mapDelayedReturnSpec, id_mapDestOwnerSpec, id_mapDestZoneSpec, id_mapCostSpec,
-    ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapObjectPred,
+    id_mapTurnOwnerSpec, ExprTransform.id_mapObjectPred,
+    option_map_id_of ExprTransform.id_mapObjectPred,
     array_map_id_of (f := fun (p : CounterKind × ValueExpr) => (p.1, ({} : ExprTransform).mapValueExpr p.2))
       (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapValueExpr]),
     array_map_id_of (f := fun (p : ObjectPred × CounterKind × ValueExpr) =>

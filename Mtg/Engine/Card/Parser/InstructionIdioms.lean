@@ -9505,12 +9505,245 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
 
   return none
 
+/-- MAT-era multi-sentence idioms (`Rebuild the City`, `Cosmic Rebirth`, `Vesuvan Drifter`,
+`Arni Metalbrow`, `Kiora, Sovereign of the Deep`). -/
+@[noinline] private def tryParseMatMultiSentenceIdiom?
+    (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let sLow := sl.low
+
+  -- 1. `Rebuild the City`: `"Choose target land. Create three tokens that are copies of it, except they're 3/3 creatures in addition to their other types and they have vigilance and menace."`
+  if sLow == "choose target land" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "create three tokens that are copies of it, except they're 3/3 creatures in addition to their other types and they have vigilance and menace" then
+        let (slot0, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.hasType .land)
+        }
+        let tokI : Instruction := .create (.tokens .you (.const 3)
+          (.copyOf (.target slot0) #[
+            .setBasePT 3 3,
+            .addTypes #[.creature],
+            .addKeywords #[.simple .vigilance, .simple .menace]
+          ]) {})
+        return some {
+          ctx := { ctx1 with lastSubject? := some (.target slot0) }
+          steps := steps.push (none, tokI)
+          idx := idx + 2
+        }
+
+  -- 2. `Cosmic Rebirth`: `"Choose target permanent card in your graveyard. If it has mana value 3 or less, you may put it onto the battlefield. If you don't put it onto the battlefield, put it into your hand."`
+  if sLow == "choose target permanent card in your graveyard" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1 == "if it has mana value 3 or less, you may put it onto the battlefield" &&
+          (s2 == "if you don't put it onto the battlefield, put it into your hand" ||
+           s2 == "if you don't, put it into your hand") then
+        let (slot0, ctx1) := ctx.pushTargetSlot {
+          domain := .object .yourGraveyard (.isKind .permanentCard)
+        }
+        let (vPut, ctx2) := ctx1.allocVar
+        let putBfI : Instruction := .ifCond
+          (.all #[.exists (.target slot0), .forAll (.target slot0) (.stat .manaValue .le (.const 3))])
+          (.optional .you none (.moveZone (.target slot0) (.battlefield .controller) .put {}) .noop)
+          .noop
+        let handI : Instruction := .ifCond (.not (.stepSucceeded vPut))
+          (.moveZone (.target slot0) (.hand .controller) .put {})
+          .noop
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target slot0) }
+          steps := steps.push (some vPut, putBfI) |>.push (none, handI)
+          idx := idx + 3
+        }
+  if sLow == "if all target permanent card in your graveyard match mana value 3 or less, you may put target permanent card in your graveyard onto the battlefield under your control" ||
+      sLow == "if there is target permanent card in your graveyard and all target permanent card in your graveyard match mana value 3 or less, you may put target permanent card in your graveyard onto the battlefield under your control" ||
+      sLow == "if there is target permanent card in your graveyard and all target permanent card in your graveyard match mana value 3 or less, you may put it onto the battlefield under your control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if not (you do), put it into your hand" ||
+          s1 == "if not (you do), put target permanent card in your graveyard into your hand" then
+        let (slot0, ctx1) := ctx.pushTargetSlot {
+          domain := .object .yourGraveyard (.isKind .permanentCard)
+        }
+        let (vPut, ctx2) := ctx1.allocVar
+        let putBfI : Instruction := .ifCond
+          (.all #[.exists (.target slot0), .forAll (.target slot0) (.stat .manaValue .le (.const 3))])
+          (.optional .you none (.moveZone (.target slot0) (.battlefield .controller) .put {}) .noop)
+          .noop
+        let handI : Instruction := .ifCond (.not (.stepSucceeded vPut))
+          (.moveZone (.target slot0) (.hand .controller) .put {})
+          .noop
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target slot0) }
+          steps := steps.push (some vPut, putBfI) |>.push (none, handI)
+          idx := idx + 2
+        }
+
+  -- 3. `Vesuvan Drifter`: `"you may reveal the top card of your library. If you reveal a creature card this way, this creature becomes a copy of that card until end of turn, except it has flying."`
+  if sLow == "you may reveal the top card of your library" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "if you reveal a creature card this way, this creature becomes a copy of that card until end of turn, except it has flying" ||
+          s1 == "if you reveal a creature card this way, this permanent becomes a copy of that card until end of turn, except it has flying" then
+        let (vRev, ctx1) := ctx.allocVar
+        let revI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you (.const 1) true
+          action := .none
+          rest := .leaveInPlace
+        })
+        let copyI : Instruction := .ifCond
+          (.exists (.filter (.stepObjects vRev) (.hasType .creature)))
+          (.installEffect (.applyContinuous .untilEndOfTurn .this
+            (.becomeCopyOf (.stepObjects vRev) #[.addKeywords #[.simple .flying]])))
+          .noop
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .optional .you none (.bind vRev revI copyI) .noop)
+          idx := idx + 2
+        }
+  if sLow == "you may reveal the top card of your library, if there is those objects matching creature, until end of turn, this permanent becomes a copy of those objects, except it has flying" ||
+      sLow == "you may reveal the top card of your library, if there is those cards matching creature, until end of turn, this permanent becomes a copy of those cards, except it has flying" then
+    let (vRev, ctx1) := ctx.allocVar
+    let revI : Instruction := .player (.inspectLibrary {
+      source := .topCards .you (.const 1) true
+      action := .none
+      rest := .leaveInPlace
+    })
+    let copyI : Instruction := .ifCond
+      (.exists (.filter (.stepObjects vRev) (.hasType .creature)))
+      (.installEffect (.applyContinuous .untilEndOfTurn .this
+        (.becomeCopyOf (.stepObjects vRev) #[.addKeywords #[.simple .flying]])))
+      .noop
+    return some {
+      ctx := ctx1
+      steps := steps.push (none, .optional .you none (.bind vRev revI copyI) .noop)
+      idx := idx + 1
+    }
+
+  -- 4. `Arni Metalbrow`: `"you may pay {1}{R}. If you do, you may put a creature card with mana value less than that creature's mana value from your hand onto the battlefield tapped and attacking."`
+  if let some payCostStr := sl.dropPrefixLow? "you may pay " then
+    if let some payCost := parseCostSpec payCostStr then
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        if s1 == "if you do, you may put a creature card with mana value less than that creature's mana value from your hand onto the battlefield tapped and attacking" ||
+            s1 == "if you do, you may put a creature card with mana value less than that object's mana value from your hand onto the battlefield tapped and attacking" ||
+            s1 == "if you do, you may put a creature card with mana value less than that permanent's mana value from your hand onto the battlefield tapped and attacking" then
+          let putI : Instruction := .optional .you none
+            (.moveZone
+              (.inZones .yourHand (.all #[.hasType .creature, .isKind .card,
+                .stat .manaValue .lt (.objectStat .manaValue .triggerSubject) false]))
+              (.battlefield .controller) .put {
+                tapped := true
+                attacking := true
+                choice? := some { chooser := .controller, count := .exact (.const 1) }
+              })
+            .noop
+          return some {
+            ctx
+            steps := steps.push (none, .optional .you (some payCost) putI .noop)
+            idx := idx + 2
+          }
+
+  -- 5. `Kiora, Sovereign of the Deep`: `"look at the top X cards of your library, where X is that spell's mana value. You may cast a spell with mana value less than X from among them without paying its mana cost. Put the rest on the bottom of your library in a random order."`
+  if sLow == "look at the top x cards of your library, where x is that spell's mana value" ||
+      sLow == "look at the top x cards of your library, where x is that object's mana value" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1 == "you may cast a spell with mana value less than x from among them without paying its mana cost" &&
+          s2 == "put the rest on the bottom of your library in a random order" then
+        let (vInsp, ctx1) := ctx.allocVar
+        let xVal : ValueExpr := .objectStat .manaValue .triggerSubject
+        let inspI : Instruction := .player (.inspectLibrary {
+          source := .topCards .you xVal false
+          action := .none
+          rest := .leaveInPlace
+        })
+        let castI : Instruction := .stack (.mayCastOrPlay (.stepObjects vInsp) {
+          duration := .untilEndOfTurn
+          landsAllowed := false
+          freeCast := true
+          castNow := true
+          maxCasts? := some 1
+          filter? := some (.all #[.isKind .spell, .stat .manaValue .lt xVal false])
+        })
+        let restI : Instruction := .moveZone
+          (.filter (.stepObjects vInsp) (.inZone .library))
+          (.library .owner .bottomRandom false) .put {}
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .bind vInsp inspI (.seq #[castI, restI]))
+          idx := idx + 3
+        }
+
+  -- 6. `Narset, Enlightened Exile` & `Nashi, Moon's Legacy`:
+  -- `"exile [up to one ]target <card> from [a/your] graveyard and copy it. You may cast the copy[ without paying its mana cost]."`
+  -- (and canonical round-trip `"exile <target>. Copy those cards. You may cast up to 1 of those cards now[ without paying their mana costs]."`)
+  let nextIsIfYouDo (nextIdx : Nat) : Bool :=
+    match sents[nextIdx]? with
+    | some sN => (lower (cleanClause sN)).startsWith "if you do"
+    | none => false
+  if let some exRest := sl.dropPrefixLow? "exile " then
+    if let some targStr := dropSuffixCI? exRest " and copy it" then
+      if h1 : idx + 1 < sents.size then
+        let s1 := lower (cleanClause sents[idx + 1])
+        let free? : Option Bool :=
+          if s1 == "you may cast the copy without paying its mana cost" then some true
+          else if s1 == "you may cast the copy" then some false
+          else none
+        if let some isFree := free? then
+          if !nextIsIfYouDo (idx + 2) then
+            if let some (obj@(.target _), ctx1) := parseObjWithCtx ctx targStr then
+              let gp : GrantPlayPermSpec := {
+                duration := .untilEndOfTurn
+                landsAllowed := false
+                freeCast := isFree
+                copyAndCast := true
+                castNow := true
+                maxCasts? := some 1
+              }
+              return some {
+                ctx := { ctx1 with lastSubject? := some obj }
+                steps := steps.push (none, .moveZone obj .exile .exile { grantPlayPerm? := some gp })
+                idx := idx + 2
+              }
+    else if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1 == "copy those cards" then
+        let free? : Option Bool :=
+          if s2 == "you may cast up to 1 of those cards now without paying their mana costs" then some true
+          else if s2 == "you may cast up to 1 of those cards now" then some false
+          else none
+        if let some isFree := free? then
+          if !nextIsIfYouDo (idx + 3) then
+            if let some (obj@(.target _), ctx1) := parseObjWithCtx ctx exRest then
+              let gp : GrantPlayPermSpec := {
+                duration := .untilEndOfTurn
+                landsAllowed := false
+                freeCast := isFree
+                copyAndCast := true
+                castNow := true
+                maxCasts? := some 1
+              }
+              return some {
+                ctx := { ctx1 with lastSubject? := some obj }
+                steps := steps.push (none, .moveZone obj .exile .exile { grantPlayPerm? := some gp })
+                idx := idx + 3
+              }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseMatMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseCmmMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseWocMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseWoeMultiSentenceIdiom? sents sl st then return some r

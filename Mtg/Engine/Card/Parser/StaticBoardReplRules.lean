@@ -1064,6 +1064,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     return some #[.replacement none (.planeswalkLookTopTwo .you)]
   if sl.low == "if a player would planeswalk as a result of rolling the planar die, chaos ensues instead" then
     return some #[.replacement none .planeswalkBecomesChaos]
+  -- CR 614.1a / 120.3c (`Deification`): `"if damage dealt to <scope> would result in all loyalty counters on it being removed, instead all but one of those counters are removed"`
+  if let some dmgRest := sl.dropPrefixLow? "if damage dealt to " then
+    if let some (scStr, tailStr) := splitFirstCI? dmgRest " would result in all loyalty counters on it being removed, " then
+      let tLow := lower (cleanClause tailStr)
+      if tLow == "instead all but one of those counters are removed" || tLow == "all but one of those counters are removed instead" then
+        if let some np := parseNounPhrase scStr then
+          return some #[.replacement none (.keepOneLoyaltyOnFatalDamage np.filter)]
   if sl.startsWithLow "if " && selfLow.contains " would deal combat damage to a creature, prevent that damage and that creature's owner shuffles it into their library" then
     if let some rest := sl.dropPrefixLow? "if " then
       if let some (subjStr, _) := splitFirstCI? rest " would deal combat damage to a creature" then
@@ -2164,6 +2171,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
         return some #[.replacement none (.asEntersChoose (.cardTypeExcept ct false))]
     if sl.endsWithLow "choose a basic land type" then
       return some #[.replacement none (.asEntersChoose .basicLandType)]
+    if sl.endsWithLow "choose a planeswalker type" then
+      return some #[.replacement none (.asEntersChoose .planeswalkerType)]
     if sl.endsWithLow "choose a creature type" then
       return some #[StaticAbility.asEntersChooseCreatureType]
     if sl.endsWithLow "choose odd or even" then

@@ -912,8 +912,15 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     return none
   | "distribute" =>
     if let some rest := sl.dropPrefixLow? "distribute " then
-      if let some (ctrPart, amongPart) := splitFirstUnquotedCI? rest " among " then
-        if let some (k, amt) := parseCounterSpec? ctrPart then
+      if let some (ctrPart, amongRaw) := splitFirstUnquotedCI? rest " among " then
+        let (amongPart, whereX?) : String × Option ValueExpr :=
+          match splitFirstUnquotedCI? amongRaw ", where x is " with
+          | some (a, wRaw) =>
+            let wClean := (dropSuffixCI? (cleanClause wRaw) " as you cast this spell").getD (cleanClause wRaw)
+            (a, parseValueWithCtx ctx wClean)
+          | none => (amongRaw, none)
+        if let some (k, amt0) := parseCounterSpec? ctrPart then
+          let amt := match whereX? with | some xv => substValueX xv amt0 | none => amt0
           if let some slot := parseTargetSlot amongPart then
             let (idx, ctx1) := ctx.pushTargetSlot { slot with division? := some (.counters k, amt) }
             let obj : ObjectExpr := if idx > 0 then .target idx else .allTargets

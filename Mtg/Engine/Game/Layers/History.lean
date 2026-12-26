@@ -1307,18 +1307,21 @@ def loggedResolutions (g : Game) (p : PlayerId)
   GameEvent.resolutions g.events g.turnNumber p sourceId ability lo hi
 
 /-- `ab` on `sourceId` has triggered this turn (CR 603.2h). -/
-def loggedTriggeredThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
+def loggedTriggeredThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
+    (grantorId? : Option ObjectId := none) : Bool :=
   let (lo, hi) := g.turnEventRange g.turnNumber
-  GameEvent.abilityTriggeredThisTurn g.events g.turnNumber sourceId ab lo hi
+  GameEvent.abilityTriggeredThisTurn g.events g.turnNumber sourceId ab lo hi grantorId?
 
 /-- Number of times `ab` on `sourceId` has triggered this turn (CR 603.2i, e.g. Nadu). -/
-def loggedTriggeredCountThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Nat :=
+def loggedTriggeredCountThisTurn (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
+    (grantorId? : Option ObjectId := none) : Nat :=
   let (lo, hi) := g.turnEventRange g.turnNumber
-  GameEvent.abilityTriggeredCountThisTurn g.events g.turnNumber sourceId ab lo hi
+  GameEvent.abilityTriggeredCountThisTurn g.events g.turnNumber sourceId ab lo hi grantorId?
 
 /-- `ab` on `sourceId` has triggered at any time during this game (CR 603.2h / 400.7). -/
-def loggedTriggeredEver (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility) : Bool :=
-  GameEvent.abilityTriggeredEver g.events sourceId ab
+def loggedTriggeredEver (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
+    (grantorId? : Option ObjectId := none) : Bool :=
+  GameEvent.abilityTriggeredEver g.events sourceId ab grantorId?
 
 /-- An ability on `sourceId` has triggered this turn (CR 603.2h). -/
 def loggedSourceTriggeredThisTurn (g : Game) (sourceId : ObjectId) : Bool :=

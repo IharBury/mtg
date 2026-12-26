@@ -51,6 +51,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .castTimeControlledSubtypes v => { o with castTimeControlledSubtypes := v }
   | .chosenName v => { o with status := { o.status with chosenName := v } }
   | .chosenCreatureType v => { o with status := { o.status with chosenCreatureType := v } }
+  | .chosenPlaneswalkerType v => { o with status := { o.status with chosenPlaneswalkerType := v } }
   | .secretChooser v => { o with status := { o.status with secretChooser := v } }
   | .spellCopyEnterMods v => { o with spellCopyEnterMods? := v }
   | .bestowed v => { o with status := { o.status with bestowed := v } }

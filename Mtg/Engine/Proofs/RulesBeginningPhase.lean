@@ -905,8 +905,9 @@ private theorem applyRulesEvent_beginningFields_of_safe (g : Game) (r : RulesEve
   | _ => simp [isBeginningSafeRulesEvent] at hr
 
 private theorem recordTriggeredWithOrigin_beginningFields (g : Game) (src : EventObject)
-    (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId) :
-    beginningFields (g.recordTriggeredWithOrigin src ctrl ab origin) = beginningFields g := by
+    (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId)
+    (grantorId? : Option ObjectId := none) :
+    beginningFields (g.recordTriggeredWithOrigin src ctrl ab origin grantorId?) = beginningFields g := by
   unfold recordTriggeredWithOrigin GameEvent.triggered GameEvent.withBatch
   dsimp only [GameEvent.change]
   rw [applyChange_rules_beginningFields]
@@ -1031,10 +1032,8 @@ private theorem closeBatch_beginningFields (g : Game) (pre : GameSnapshot)
     intro st
     apply array_foldl_beginningFields
     intro acc o
-    unfold closeBatchNonCreatureCombat
-    split
-    · exact pushInBatch_beginningFields_of_safe batchId acc _ rfl
-    · rfl
+    exact closeBatchNonCreatureCombat_proj beginningFields pre batchId acc o (fun s _ =>
+      pushInBatch_beginningFields_of_safe batchId s _ rfl)
   have h3 : ∀ (xs : Array (PlayerId × DelayedTriggerKind × EventCause)) (st : Game),
       beginningFields (xs.foldl (closeBatchConsumeDelayed batchId) st) = beginningFields st := by
     intro xs st
@@ -1069,7 +1068,7 @@ private theorem closeBatch_beginningFields (g : Game) (pre : GameSnapshot)
         · split
           · rfl
           · exact pushInBatch_beginningFields_of_safe batchId s _ rfl
-        · exact recordTriggeredWithOrigin_beginningFields s _ _ _ batchId
+        · exact recordTriggeredWithOrigin_beginningFields s _ _ _ batchId wt.grantorId?
     exact hloop wts.toList (st, q, coal)
   have henq : ∀ (st : Game) (q : Array WaitingTrigger),
       beginningFields (st.enqueueWaitingTriggers q) = beginningFields st := by

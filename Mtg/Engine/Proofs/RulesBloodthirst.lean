@@ -946,6 +946,7 @@ private theorem runReplacementLoopPure_empty_bt {α β : Type} (g : Game) (init 
 private theorem selectReplacementFromPool_singleton_bt (c : ReplacementCandidate)
     (chooser : PlayerId)
     (hnotPrompt : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
       c.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
     Game.selectReplacementFromPool #[c] chooser #[] = .chosen c #[] := by
@@ -957,6 +958,7 @@ private theorem selectNextReplacementStep_singleton_unapplied_bt (g : Game)
     (c : ReplacementCandidate) (applied : Array ReplacementId)
     (hnotApp : applied.contains c.id = false)
     (hnotPrompt : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
       c.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
     g.selectNextReplacementStep #[c] applied #[] = .chosen c #[] := by
@@ -1006,6 +1008,7 @@ private theorem runReplacementLoopPure_singleton_bt {α β : Type} (g : Game) (i
     (c : ReplacementCandidate) (payload : β)
     (hnotApp : applied.contains c.id = false)
     (hnotPrompt : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
+      c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
       c.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
     (hstep0 : collect init = #[(c, payload)])
@@ -1110,6 +1113,7 @@ theorem replaceCountersPutChoice_bloodthirst_single_active_modifier (g : Game)
     (hdur : g.durationActive dur = true)
     (hnotApp : applied.contains spec.id = false)
     (hnotPrompt : (spec.id.kind == .asEntersChooseCreatureTypePrompt ||
+      spec.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       spec.id.kind == .asEntersChooseCardNamePrompt ||
       spec.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
     (hspecKind : spec.kind =

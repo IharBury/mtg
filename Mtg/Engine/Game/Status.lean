@@ -81,6 +81,8 @@ structure Status where
   chosenOdd : Option Bool := none
   /-- Creature type chosen as this permanent entered (Unexpected Party) or secretly chosen (A Killer Among Us). -/
   chosenCreatureType : Option CardSubtype := none
+  /-- Planeswalker type chosen as this permanent entered (Deification, CR 205.3j / 614.12). -/
+  chosenPlaneswalkerType : Option CardSubtype := none
   /-- Player who secretly chose `chosenCreatureType` (A Killer Among Us, CR 701 / MKM). -/
   secretChooser : Option PlayerId := none
   /-- Color chosen as this permanent entered (Room of Refuge). -/

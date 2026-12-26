@@ -1221,8 +1221,8 @@ theorem enqueueWaitingTriggers_appends_waitingTriggers (g : Game)
 
 private theorem recordTriggeredWithOrigin_untapCoreFields (g : Game)
     (source : EventObject) (controller : PlayerId) (ability : TriggeredAbility)
-    (origin : BatchId) :
-    untapCoreFields (g.recordTriggeredWithOrigin source controller ability origin) =
+    (origin : BatchId) (grantorId? : Option ObjectId := none) :
+    untapCoreFields (g.recordTriggeredWithOrigin source controller ability origin grantorId?) =
       untapCoreFields g := by
   unfold recordTriggeredWithOrigin
   dsimp only [GameEvent.change, GameEvent.withBatch, GameEvent.triggered]
@@ -1232,8 +1232,8 @@ private theorem recordTriggeredWithOrigin_untapCoreFields (g : Game)
 
 private theorem recordTriggeredWithOrigin_players (g : Game)
     (source : EventObject) (controller : PlayerId) (ability : TriggeredAbility)
-    (origin : BatchId) :
-    (g.recordTriggeredWithOrigin source controller ability origin).players = g.players := by
+    (origin : BatchId) (grantorId? : Option ObjectId := none) :
+    (g.recordTriggeredWithOrigin source controller ability origin grantorId?).players = g.players := by
   unfold recordTriggeredWithOrigin
   dsimp only [GameEvent.change, GameEvent.withBatch, GameEvent.triggered]
   rw [applyChange_rules_players]
@@ -1319,15 +1319,13 @@ private theorem closeBatchRingBearer_untapCoreFields (batchId : BatchId)
 
 private theorem closeBatchNonCreatureCombat_untapCoreFields (pre : GameSnapshot)
     (batchId : BatchId) (acc : Game) (o : GameObject) :
-    untapCoreFields (closeBatchNonCreatureCombat pre batchId acc o) = untapCoreFields acc := by
-  unfold closeBatchNonCreatureCombat
-  split
-  · unfold pushInBatch
+    untapCoreFields (closeBatchNonCreatureCombat pre batchId acc o) = untapCoreFields acc :=
+  closeBatchNonCreatureCombat_proj untapCoreFields pre batchId acc o (fun st snap => by
+    unfold pushInBatch
     dsimp only [GameEvent.removedFromCombat, GameEvent.withBatch, GameEvent.change]
     rw [applyChange_rules_untapCoreFields]
     dsimp only [applyRulesEvent, applyCombatEvent]
-    split <;> rfl
-  · rfl
+    split <;> rfl)
 
 private theorem closeBatchConsumeDelayed_untapCoreFields (batchId : BatchId)
     (acc : Game) (item : PlayerId × DelayedTriggerKind × EventCause) :
@@ -1462,13 +1460,13 @@ private theorem closeBatchEnqueueStep_preserves (batchId : BatchId)
       have hwt : (pushInBatch batchId acc _).waitingTriggers = acc.waitingTriggers.map _ :=
         congrArg UntapCoreFields.waitingTriggers hpush
       rw [hwt, Array.size_map]
-  · refine ⟨untapCoreFields_stack (recordTriggeredWithOrigin_untapCoreFields ..),
-            untapCoreFields_tasks (recordTriggeredWithOrigin_untapCoreFields ..),
-            untapCoreFields_step (recordTriggeredWithOrigin_untapCoreFields ..),
-            untapCoreFields_pending (recordTriggeredWithOrigin_untapCoreFields ..),
-            untapCoreFields_priority (recordTriggeredWithOrigin_untapCoreFields ..),
-            recordTriggeredWithOrigin_players ..,
-            congrArg Array.size (untapCoreFields_waitingTriggers (recordTriggeredWithOrigin_untapCoreFields ..)),
+  · refine ⟨untapCoreFields_stack (recordTriggeredWithOrigin_untapCoreFields acc _ wt.controller wt.ability batchId wt.grantorId?),
+            untapCoreFields_tasks (recordTriggeredWithOrigin_untapCoreFields acc _ wt.controller wt.ability batchId wt.grantorId?),
+            untapCoreFields_step (recordTriggeredWithOrigin_untapCoreFields acc _ wt.controller wt.ability batchId wt.grantorId?),
+            untapCoreFields_pending (recordTriggeredWithOrigin_untapCoreFields acc _ wt.controller wt.ability batchId wt.grantorId?),
+            untapCoreFields_priority (recordTriggeredWithOrigin_untapCoreFields acc _ wt.controller wt.ability batchId wt.grantorId?),
+            recordTriggeredWithOrigin_players acc _ wt.controller wt.ability batchId wt.grantorId?,
+            congrArg Array.size (untapCoreFields_waitingTriggers (recordTriggeredWithOrigin_untapCoreFields acc _ wt.controller wt.ability batchId wt.grantorId?)),
             fun x hx => Array.mem_push.mpr (Or.inl hx)⟩
 
 private theorem closeBatchEnqueueStep_mem_of_nonDamage (batchId : BatchId)

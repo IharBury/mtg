@@ -198,7 +198,8 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (peerKwOf? : Option (GameObject → Array KeywordAbility) := none)
     (peerHasKwExtra? : Option (GameObject → KeywordTag → Bool) := none)
     (peerLoyaltyActsOf? : Option (GameObject → Array ActivatedAbility) := none)
-    (skipLoyaltyCopy : Bool := false) : Option Layer6Delta :=
+    (skipLoyaltyCopy : Bool := false)
+    (forceScopeMatch : Bool := false) : Option Layer6Delta :=
   match ab with
   | .continuous cond? sc mod =>
     let isFastScope :=
@@ -206,7 +207,8 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
         StaticAbility.isScopeFortifiedLand sc ||
         StaticAbility.isScopeEnchantedCreature sc || StaticAbility.isScopeEnchantedPermanent sc
     let scopeMayMatch : Option Bool :=
-      if isFastScope then
+      if forceScopeMatch then some true
+      else if isFastScope then
         some (g.matchesStaticScopeL5 src srcCtrl target sc none peerKwOf? peerHasKwExtra?)
       else if !(sc.zones.zones.contains target.zone.kind &&
           (target.zone != .battlefield || !target.status.phasedOut || EvalExpr.predMentionsPhasedOut sc.pred)) then

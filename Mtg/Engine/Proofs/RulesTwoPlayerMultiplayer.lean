@@ -1011,8 +1011,9 @@ private theorem pushInBatch_players_size (batchId : BatchId) (g : Game) (ev : Ga
     exact applyChange_players_size_of_ne_addPlayer _ (.engine c) hne _
 
 private theorem recordTriggeredWithOrigin_players_size (g : Game) (source : EventObject)
-    (controller : PlayerId) (ability : TriggeredAbility) (origin : BatchId) :
-    (g.recordTriggeredWithOrigin source controller ability origin).players.size = g.players.size := by
+    (controller : PlayerId) (ability : TriggeredAbility) (origin : BatchId)
+    (grantorId? : Option ObjectId := none) :
+    (g.recordTriggeredWithOrigin source controller ability origin grantorId?).players.size = g.players.size := by
   unfold recordTriggeredWithOrigin
   exact applyChange_rules_players_size _ _ _
 
@@ -1061,7 +1062,7 @@ private theorem closeBatch_players_size (g : Game) (pre : GameSnapshot) (batchId
       · split
         · rfl
         · exact pushInBatch_players_size batchId init.1 _ (fun _ h => by cases h)
-      · exact recordTriggeredWithOrigin_players_size init.1 _ _ _ _
+      · exact recordTriggeredWithOrigin_players_size init.1 _ _ _ _ wt.grantorId?
   have hdel : ∀ (ys : Array (PlayerId × DelayedTriggerKind × EventCause)) (s : Game),
       (ys.foldl (closeBatchConsumeDelayed batchId) s).players.size = s.players.size := by
     intro ys s
@@ -1074,11 +1075,9 @@ private theorem closeBatch_players_size (g : Game) (pre : GameSnapshot) (batchId
   have hnc : ∀ (st : Game),
       (st.battlefield.foldl (closeBatchNonCreatureCombat pre batchId) st).players.size = st.players.size := by
     intro st
-    exact foldl_preserves_players_size st.battlefield _ (fun acc o => by
-      unfold closeBatchNonCreatureCombat
-      split
-      · exact pushInBatch_players_size batchId acc _ (fun _ h => by cases h)
-      · rfl) st
+    exact foldl_preserves_players_size st.battlefield _ (fun acc o =>
+      closeBatchNonCreatureCombat_proj (·.players.size) pre batchId acc o (fun s _ =>
+        pushInBatch_players_size batchId s _ (fun _ h => by cases h))) st
   have hrb : ∀ (st : Game),
       (st.players.foldl (closeBatchRingBearer batchId) st).players.size = st.players.size := by
     intro st

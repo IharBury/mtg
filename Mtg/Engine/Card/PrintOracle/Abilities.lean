@@ -1106,6 +1106,17 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
            tm.subtypes == #[.construct] && p == 5 && t == 5
          | _ => false) then
       "Enchanted permanent is a Construct creature with base power and toughness 5/5 in addition to its other types."
+    -- Spark Rupture: lose all abilities + set types + dynamic base P/T from counter count on candidate
+    else if let [.loseAllAbilities, .modifyTypes tm, .setBasePT (some (.counterCount (some k) .candidate)) (some (.counterCount (some k') .candidate))] := flat.toList then
+      if tm.mode == .set && k == k' && !tm.types.isEmpty then
+        let typStr := String.intercalate " " (tm.types.toList.map CardType.oracleWord)
+        let singSubj :=
+          if isPl then s!"each {toOracleStr sc.pred { ctx with plural := false, capitalize := false }}"
+          else subj
+        s!"{capitalizeAscii singSubj} loses all abilities and is {indefinite typStr} {typStr} with power and toughness each equal to the number of {k.oracleName} counters on it."
+      else
+        let joined := s!"{String.intercalate ", " clauses.dropLast}, and {clauses.getLastD ""}"
+        if joined.endsWith "\"" || joined.endsWith "." then s!"{capitalizeAscii subj} {joined}" else s!"{capitalizeAscii subj} {joined}."
     -- Darksteel Mutation: set types keeping correlated noncreature + base P/T + lose all abilities + grant keywords
     else if let [.modifyTypes tm, .setBasePT (some (.const p)) (some (.const t)), .loseAllAbilities, .grantKeywords ks false] := flat.toList then
       if tm.mode == .setKeepCorrelatedNoncreature && !ks.isEmpty then

@@ -57,7 +57,7 @@ Live `Game` checks in `Part2` exercise official Gatherer ACR rulings across:
 namespace Mtg.Engine.AcrRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 14365
+#guard uniqueOracleRulingCount == 14458
 #guard uniqueAcrOracleRulingCount == 189
 #guard uniqueAcrOracleRulings.all (fun r => (acrRuling r.id).id == r.id)
 #guard uniqueAcrOracleRulings.all (fun r => r.sets.any (· == "acr"))

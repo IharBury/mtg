@@ -904,6 +904,25 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
           | _ => some (resolveDestPlayer g env o under)
         (g.exileUntilNextEndStepUnlessPays ctx.controller o cost (cause := some cause)
           (tapped := tapped) (underController := under?), none)
+      | some (.atNextUpkeep whose tapped under) =>
+        let (g, _) := g.move o.id .exile none (cause := some cause)
+        let movedIds := (g.followMovedAllToZone o.id (· == .exile)).map (·.id)
+        let g :=
+          if movedIds.isEmpty then g
+          else
+            let retBody : Instruction :=
+              .moveZone (.stepObjects ⟨0⟩) (.battlefield under) .put
+                { tapped := tapped, enterTransformed := mods.enterTransformed }
+            let dt : DelayedTrigger := {
+              controller := ctx.controller
+              source := ctx.sourceId.bind g.findObject?
+              kind := .generic (.stepBegins .upkeep whose) .perOccurrence none { body := retBody } true .indefinite
+              cause
+              stepEnv := #[(⟨0⟩, { objects := movedIds, movedCount := movedIds.size, succeeded := true })]
+            }
+            (g.registerDelayedTrigger dt).logMsg
+              s!"{g.name o} is exiled until the beginning of the next upkeep"
+        (g, none)
       | some (.atOwnersNextDeclareAttackers tapped attacking cantBeBlocked) =>
         let (g, _) := g.move o.id .exile none (cause := some cause)
         let g := (g.followMovedAllToZone o.id (· == .exile)).foldl (fun g moved =>

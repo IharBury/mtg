@@ -2096,6 +2096,7 @@ theorem selectNextReplacementStep_colorFor_no_order_needChoice (g : Game)
   have hnonPrompts :
       (asEntersColorCandidatesFor cols oid ctrl).filter (fun c =>
         !(c.id.kind == .asEntersChooseCreatureTypePrompt ||
+          c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
           c.id.kind == .asEntersChooseCardNamePrompt ||
           c.id.kind == .asEntersChooseAnyCardNamePrompt)) =
       asEntersColorCandidatesFor cols oid ctrl := by
@@ -2107,6 +2108,7 @@ theorem selectNextReplacementStep_colorFor_no_order_needChoice (g : Game)
   have hnotOpen :
       (asEntersColorCandidatesFor cols oid ctrl).any (fun c =>
         c.id.kind == .asEntersChooseCreatureTypePrompt ||
+        c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
         c.id.kind == .asEntersChooseCardNamePrompt ||
         c.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     rw [← Array.any_toList, htoList, List.any_map, List.any_eq_false]
@@ -2118,6 +2120,7 @@ theorem selectNextReplacementStep_colorFor_no_order_needChoice (g : Game)
         (asEntersColorCandidatesFor cols oid ctrl).all (fun e =>
           d.id == e.id ||
           (!(e.id.kind == .asEntersChooseCreatureTypePrompt ||
+             e.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
              e.id.kind == .asEntersChooseCardNamePrompt ||
              e.id.kind == .asEntersChooseAnyCardNamePrompt) &&
            replacementPairCommutes d.spec e.spec))) = none := by
@@ -2607,6 +2610,15 @@ theorem resolveReplacementChoiceId_colorFor_not_offered_error (g : Game) (cols :
     apply asEntersColorChoicesFor_any_false_cc
     intro c _
     exact replId_beq_color_false_of_ne_kind_cc _ o g0 p ck e ai c oid q rfl
+  have hnoPrompt1p : ∀ o g0 p ck e ai,
+      (asEntersColorChoicesFor cols oid q).contains
+        { kind := .asEntersChoosePlaneswalkerTypePrompt, object := o, grantor := g0, player := p,
+          counterKind := ck, effectId := e, abilityIdx := ai } = false := by
+    intro o g0 p ck e ai
+    rw [array_contains_eq_any_cc]
+    apply asEntersColorChoicesFor_any_false_cc
+    intro c _
+    exact replId_beq_color_false_of_ne_kind_cc _ o g0 p ck e ai c oid q rfl
   have hnoFind :
       (asEntersColorChoicesFor cols oid q).find? (fun c => { c with counterKind := none } == badId) = none := by
     rw [Array.find?_eq_none]
@@ -2625,11 +2637,15 @@ theorem resolveReplacementChoiceId_colorFor_not_offered_error (g : Game) (cols :
     simpa [hsymm] using hnotCol
   unfold resolveReplacementChoiceId
   cases hk : badId.kind with
-  | asEntersChooseCreatureTypePrompt | asEntersChooseCardNamePrompt | asEntersChooseAnyCardNamePrompt =>
+  | asEntersChooseCreatureTypePrompt | asEntersChoosePlaneswalkerTypePrompt | asEntersChooseCardNamePrompt | asEntersChooseAnyCardNamePrompt =>
     simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
   | asEntersChooseCreatureType sub =>
     cases hct : sub.isCreatureType <;>
       simp [hct, hnoPrompt1, hnot, hnoFind, bind, Except.bind, pure, Except.pure,
+        throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+  | asEntersChoosePlaneswalkerType sub =>
+    cases hpt : sub.isPlaneswalkerType <;>
+      simp [hpt, hnoPrompt1p, hnot, hnoFind, bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
   | asEntersChooseCardName nm =>
     cases hcn : g.isNonlandCardName nm <;>
@@ -5713,20 +5729,21 @@ private theorem pushInBatch_waitingTriggers_cc (batchId : BatchId) (st : Game)
 
 private theorem recordTriggeredWithOrigin_cc (st : Game) (src : EventObject)
     (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId)
+    (grantorId? : Option ObjectId := none)
     (eid : EffectId) (idx : Nat) (cause : EventCause) :
-    let st' := st.recordTriggeredWithOrigin src ctrl ab origin
+    let st' := st.recordTriggeredWithOrigin src ctrl ab origin grantorId?
     SameGameView st st' ∧
     (LatestEffectCreated st eid idx cause → LatestEffectCreated st' eid idx cause) := by
   dsimp only
   unfold recordTriggeredWithOrigin
   dsimp only [GameEvent.change, GameEvent.triggered, GameEvent.withBatch]
-  let ev := (GameEvent.triggered st.turnNumber src ctrl ab origin).withBatch origin
+  let ev := (GameEvent.triggered st.turnNumber src ctrl ab origin (grantorId? := grantorId?)).withBatch origin
   let gPre : Game := { st.pushEvent ev with nextBatchId := max st.nextBatchId (origin.raw + 1) }
   have hscs := applyChange_sameCoreState_step_cc gPre
-    (.rules (.triggerQueue (.triggered src ctrl ab origin))) (some st.events.size)
+    (.rules (.triggerQueue (.triggered src ctrl ab origin false grantorId?))) (some st.events.size)
   dsimp only at hscs
   have hvStep : SameGameView st
-      (gPre.applyRulesEvent (.triggerQueue (.triggered src ctrl ab origin)) (some st.events.size)) := by
+      (gPre.applyRulesEvent (.triggerQueue (.triggered src ctrl ab origin false grantorId?)) (some st.events.size)) := by
     unfold applyRulesEvent applyTriggerQueueEvent
     dsimp only
     exact
@@ -5821,14 +5838,14 @@ private theorem closeBatch_noBf_noRingBearer_cc (g : Game) (pre : GameSnapshot)
         · split
           · exact hv
           · exact sameGameView_trans hv (pushInBatch_waitingTriggers_cc batchId st0.1 _ eid idx cause).1
-        · exact sameGameView_trans hv (recordTriggeredWithOrigin_cc st0.1 _ wt.controller wt.ability batchId eid idx cause).1
+        · exact sameGameView_trans hv (recordTriggeredWithOrigin_cc st0.1 _ wt.controller wt.ability batchId wt.grantorId? eid idx cause).1
       · unfold closeBatchEnqueueStep
         dsimp only
         split
         · split
           · exact hl
           · exact (pushInBatch_waitingTriggers_cc batchId st0.1 _ eid idx cause).2 hl
-        · exact (recordTriggeredWithOrigin_cc st0.1 _ wt.controller wt.ability batchId eid idx cause).2 hl
+        · exact (recordTriggeredWithOrigin_cc st0.1 _ wt.controller wt.ability batchId wt.grantorId? eid idx cause).2 hl
   have henqWait : ∀ (st0 : Game) (q : Array WaitingTrigger),
       SameGameView g st0 → LatestEffectCreated st0 eid idx cause →
       SameGameView g (st0.enqueueWaitingTriggers q) ∧

@@ -568,8 +568,9 @@ private theorem pushInBatch_activeEffects_of_step (batchId : BatchId) (g : Game)
     exact applyChange_activeEffects_of_step _ _ _ (hstep _ _)
 
 private theorem recordTriggeredWithOrigin_activeEffects (g : Game) (src : EventObject)
-    (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId) :
-    (g.recordTriggeredWithOrigin src ctrl ab origin).activeEffects = g.activeEffects := by
+    (ctrl : PlayerId) (ab : TriggeredAbility) (origin : BatchId)
+    (grantorId? : Option ObjectId := none) :
+    (g.recordTriggeredWithOrigin src ctrl ab origin grantorId?).activeEffects = g.activeEffects := by
   unfold recordTriggeredWithOrigin
   exact applyChange_activeEffects_of_step _ _ _ rfl
 
@@ -642,15 +643,13 @@ private theorem closeBatchRingBearer_activeEffects (batchId : BatchId) (g : Game
 
 private theorem closeBatchNonCreatureCombat_activeEffects (pre : GameSnapshot) (batchId : BatchId)
     (acc : Game) (o : GameObject) :
-    (closeBatchNonCreatureCombat pre batchId acc o).activeEffects = acc.activeEffects := by
-  unfold closeBatchNonCreatureCombat
-  split
-  · exact pushInBatch_activeEffects_of_step batchId acc _ (fun g0 _ => by
+    (closeBatchNonCreatureCombat pre batchId acc o).activeEffects = acc.activeEffects :=
+  closeBatchNonCreatureCombat_proj (·.activeEffects) pre batchId acc o (fun st snap =>
+    pushInBatch_activeEffects_of_step batchId st _ (fun g0 _ => by
       dsimp only [GameEvent.removedFromCombat, GameEvent.change]
       unfold applyRulesEvent applyCombatEvent
       dsimp only
-      split <;> rfl)
-  · rfl
+      split <;> rfl))
 
 private theorem closeBatchConsumeDelayed_activeEffects (batchId : BatchId) (acc : Game)
     (item : PlayerId × DelayedTriggerKind × EventCause) :
@@ -678,7 +677,7 @@ private theorem closeBatchEnqueueStep_activeEffects (batchId : BatchId)
   · split
     · rfl
     · exact pushInBatch_activeEffects_of_step batchId acc _ (fun _ _ => rfl)
-  · exact recordTriggeredWithOrigin_activeEffects ..
+  · exact recordTriggeredWithOrigin_activeEffects acc _ _ _ batchId wt.grantorId?
 
 private theorem enqueueWaitingTriggers_activeEffects (acc : Game) (q : Array WaitingTrigger) :
     (acc.enqueueWaitingTriggers q).activeEffects = acc.activeEffects := by

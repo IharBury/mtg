@@ -661,7 +661,8 @@ def foldGrantPlayPermSpec {α : Type} (f : AstFold α) (acc : α) (g : GrantPlay
   let acc := f.foldOption f.expr.foldObjectPred acc g.filter?
   let acc := f.foldOption f.expr.foldPlayerExpr acc g.beneficiary?
   let acc := f.foldOption f.foldCostSpec acc g.altCost?
-  f.foldOption f.expr.foldObjectExpr acc g.lesserMvThanObj?
+  let acc := f.foldOption f.expr.foldObjectExpr acc g.lesserMvThanObj?
+  f.foldOption f.expr.foldObjectPred acc g.optionalFreeCastFilter?
 
 def foldDelayedReturnSpec {α : Type} (f : AstFold α) (acc : α) : DelayedReturnSpec → α
   | .immediately _ u _ | .returnThenExileAtEndStep _ u =>
@@ -681,6 +682,9 @@ def foldDelayedReturnSpec {α : Type} (f : AstFold α) (acc : α) : DelayedRetur
     let acc := f.expr.foldObjectPred acc p
     if f.sc acc then acc else f.foldDestOwnerSpec acc u
   | .atOwnersNextDeclareAttackers .. => acc
+  | .atNextUpkeep whose _ u =>
+    let acc := f.foldTurnOwnerSpec acc whose
+    if f.sc acc then acc else f.foldDestOwnerSpec acc u
   | .toZoneAtStep _ dest => f.foldDestZoneSpec acc dest
 
 def foldExprCountRange {α : Type} (f : AstFold α) (acc : α) : ExprCountRange → α
@@ -1238,7 +1242,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .asAttachedChooseCraftCard pred => f.expr.foldObjectPred acc pred
   | .untapStepRemoveCounterInstead subj _ => f.foldStaticSubject acc subj
   | .extraVillainousChoice w _ | .planeswalkLookTopTwo w => f.expr.foldPlayerFilter acc w
-  | .shuffleInsteadOfEnteringFromExile sc => f.expr.foldObjectFilter acc sc
+  | .shuffleInsteadOfEnteringFromExile sc | .keepOneLoyaltyOnFatalDamage sc => f.expr.foldObjectFilter acc sc
   | .preventCombatDamageToCreatureShuffle subj => f.foldStaticSubject acc subj
   | .asAttachedChoose _ | .planeswalkBecomesChaos => acc
   | _ => acc

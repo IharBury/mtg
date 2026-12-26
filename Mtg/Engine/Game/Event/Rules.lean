@@ -348,7 +348,8 @@ deriving Inhabited, BEq
 /-- Triggered ability queueing and stack placement events (CR 603.2 / 603.3). -/
 inductive TriggerQueueEvent where
   | triggered (source : EventObject) (controller : PlayerId) (ability : TriggeredAbility)
-      (origin : BatchId) (causedByAttack : Bool := false)                           -- 603.2
+      (origin : BatchId) (causedByAttack : Bool := false)
+      (grantorId? : Option ObjectId := none)                                        -- 603.2
   | putOnStack (stackObj : ObjectId) (source : EventObject) (controller : PlayerId)
       (spec : StackTriggerSpec := {})                                               -- 603.3
   | modeChosen (source : ObjectId) (mode : Nat) (lifetime : Bool := false)          -- 603.3c / 700.2

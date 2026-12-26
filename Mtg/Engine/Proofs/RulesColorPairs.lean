@@ -2205,6 +2205,7 @@ theorem selectNextReplacementStep_twoColors_no_order_needChoice (g : Game)
   have hnonPrompts :
       (asEntersTwoColorsCandidates oid ctrl).filter (fun c =>
         !(c.id.kind == .asEntersChooseCreatureTypePrompt ||
+          c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
           c.id.kind == .asEntersChooseCardNamePrompt ||
           c.id.kind == .asEntersChooseAnyCardNamePrompt)) =
       asEntersTwoColorsCandidates oid ctrl := by
@@ -2217,6 +2218,7 @@ theorem selectNextReplacementStep_twoColors_no_order_needChoice (g : Game)
   have hnotOpen :
       (asEntersTwoColorsCandidates oid ctrl).any (fun c =>
         c.id.kind == .asEntersChooseCreatureTypePrompt ||
+        c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
         c.id.kind == .asEntersChooseCardNamePrompt ||
         c.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
     rw [← Array.any_toList, htoList, List.any_map, List.any_eq_false]
@@ -2228,6 +2230,7 @@ theorem selectNextReplacementStep_twoColors_no_order_needChoice (g : Game)
         (asEntersTwoColorsCandidates oid ctrl).all (fun e =>
           d.id == e.id ||
           (!(e.id.kind == .asEntersChooseCreatureTypePrompt ||
+             e.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
              e.id.kind == .asEntersChooseCardNamePrompt ||
              e.id.kind == .asEntersChooseAnyCardNamePrompt) &&
            replacementPairCommutes d.spec e.spec))) = none := by
@@ -2634,6 +2637,15 @@ theorem resolveReplacementChoiceId_twoColors_not_offered_error (g : Game)
     apply asEntersTwoColorsChoices_any_false_cp
     intro pair _
     exact replId_beq_twoColors_false_of_ne_kind_cp _ o g0 p ck e ai pair.1 pair.2 oid q rfl
+  have hnoPrompt1p : ∀ o g0 p ck e ai,
+      (asEntersTwoColorsChoices oid q).contains
+        { kind := .asEntersChoosePlaneswalkerTypePrompt, object := o, grantor := g0, player := p,
+          counterKind := ck, effectId := e, abilityIdx := ai } = false := by
+    intro o g0 p ck e ai
+    rw [EvalExpr.array_contains_eq_any_cp]
+    apply asEntersTwoColorsChoices_any_false_cp
+    intro pair _
+    exact replId_beq_twoColors_false_of_ne_kind_cp _ o g0 p ck e ai pair.1 pair.2 oid q rfl
   have hnoPrompt2 : ∀ o g0 p ck e ai,
       (asEntersTwoColorsChoices oid q).contains
         { kind := .asEntersChooseCardNamePrompt, object := o, grantor := g0, player := p,
@@ -2670,11 +2682,15 @@ theorem resolveReplacementChoiceId_twoColors_not_offered_error (g : Game)
     simpa [hsymm] using hnotPair
   unfold resolveReplacementChoiceId
   cases hk : badId.kind with
-  | asEntersChooseCreatureTypePrompt | asEntersChooseCardNamePrompt | asEntersChooseAnyCardNamePrompt =>
+  | asEntersChooseCreatureTypePrompt | asEntersChoosePlaneswalkerTypePrompt | asEntersChooseCardNamePrompt | asEntersChooseAnyCardNamePrompt =>
     simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
   | asEntersChooseCreatureType sub =>
     cases hct : sub.isCreatureType <;>
       simp [hct, hnoPrompt1, hnot, hnoFind, bind, Except.bind, pure, Except.pure,
+        throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+  | asEntersChoosePlaneswalkerType sub =>
+    cases hpt : sub.isPlaneswalkerType <;>
+      simp [hpt, hnoPrompt1p, hnot, hnoFind, bind, Except.bind, pure, Except.pure,
         throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
   | asEntersChooseCardName nm =>
     cases hcn : g.isNonlandCardName nm <;>

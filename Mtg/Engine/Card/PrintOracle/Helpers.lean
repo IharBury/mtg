@@ -96,6 +96,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .twoColors => "two colors"
   | .creatureType => "a creature type"
   | .creatureTypeOf allowed => orJoin (allowed.toList.map CardSubtype.englishName)
+  | .planeswalkerType => "a planeswalker type"
   | .cardType allowed =>
     if allowed.isEmpty then "a card type"
     else orJoin (allowed.toList.map CardType.oracleWord)
@@ -471,6 +472,11 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let botS := if perm.bottomOfLibraryOnGraveyard then ". If that spell would be put into a graveyard, put it on the bottom of its owner's library instead" else ""
   let ownerDrawS := if perm.ownerDrawsOnPlay then ". Until end of turn, whenever you play a land or cast a spell this way, its owner draws a card" else ""
   let playDmgS := if perm.dealDamageToEachPlayerOnPlay > 0 then s!". When you play a card this way, {ctx.selfRef} deals {perm.dealDamageToEachPlayerOnPlay} damage to each player" else ""
+  let optFreeS :=
+    match perm.optionalFreeCastFilter? with
+    | some fp =>
+      s!". You may cast {toOracleStr fp { ctx with plural := false, capitalize := false }} spells this way without paying their mana costs"
+    | none => ""
   let condS :=
     match perm.condition? with
     | some c => s!" if {toOracleStr c { ctx with capitalize := false }}"
@@ -514,7 +520,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     s!"during any turn you attacked with {englishNumber n} or more creatures, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
     let lookVerb := if perm.mayLookAt && perm.landsAllowed then "look at and play" else verb
-    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{parityS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}{playDmgS}"
+    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{parityS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}{playDmgS}{optFreeS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName
@@ -669,6 +675,15 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
         let xformS := if mods.enterTransformed then " transformed" else ""
         let unbS := if unb then ". It can't be blocked this combat" else ""
         s!". Return it to the battlefield under its owner's control{tapAtk}{xformS} at the beginning of that player's next declare attackers step{unbS}"
+      | .atNextUpkeep whose tap u =>
+        let whoS :=
+          match whose with
+          | .player { relation := .you, pred := .any } => "your"
+          | .player pf => s!"{toOracleStr pf { ctx with capitalize := false }}'s"
+          | .controllerOf _ => "its controller's"
+          | .enchantedPlayer => "enchanted player's"
+        let xformS := if mods.enterTransformed then " transformed" else ""
+        s!". Return it {printDestZone ctx targets (.battlefield u)}{if tap then " tapped" else ""}{xformS} at the beginning of {whoS} next upkeep"
       | .toZoneAtStep st dest =>
         let stS := match st with
           | .endOfCombat => "at end of combat"
