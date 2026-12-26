@@ -190,6 +190,7 @@ def couldAddManaFold : AstFold Bool := {
     acc || match instr with
       | .player (.addMana _ _) => true
       | .player (.parley _ _ _ false) => true
+      | .player (.emptyManaPool _ (some _)) => true
       | _ => false
   skipInstructionChildren := fun
     | .create _ | .installEffect _ | .queueReflexiveTrigger _ => true

@@ -1665,8 +1665,11 @@ inductive PlayerOp where
       (atRandom : Bool := false) (lookOnly : Bool := false)
   | shuffle (who : PlayerExpr)
   | addMana (who : PlayerExpr) (spec : ManaProductionSpec)
-  /-- Matching players lose all unspent mana (CR 106.4, e.g. Power Sink). -/
-  | emptyManaPool (who : PlayerExpr)
+  /-- Matching players lose all unspent mana (CR 106.4, e.g. Power Sink). When
+  `transferTo?` is `some dst`, `dst` adds the exact mana lost this way with all
+  producer provenance, spending restrictions, and additional effects unchanged
+  (CR 106.13, e.g. Drain Power). -/
+  | emptyManaPool (who : PlayerExpr) (transferTo? : Option PlayerExpr := none)
   | proliferate (who : PlayerExpr) (times : ValueExpr := .const 1)
       (targetOnly? : Option ObjectExpr := none)
   /-- CR 701.56a: `who` time travels `times` time(s) — choosing any number of permanents they

@@ -1093,7 +1093,10 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | clash w opp =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldPlayerExpr_rel h.expr _ opp)
   | secretNumberBid pf => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
-  | emptyManaPool w | removeCounters w _ | doubleCounters w _ | mutualTopCardRevealLifeLoss w | modifySpeed w _ _ =>
+  | emptyManaPool w to? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldPlayerExpr_rel h.expr acc w)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ to?)
+  | removeCounters w _ | doubleCounters w _ | mutualTopCardRevealLifeLoss w | modifySpeed w _ _ =>
     exact ExprFold.foldPlayerExpr_rel h.expr acc w
   | inspectLibrary s => exact foldInspectLibrarySpec_rel h acc s
   | searchLibrary s => exact foldSearchLibrarySpec_rel h acc s
