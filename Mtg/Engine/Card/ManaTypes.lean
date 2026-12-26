@@ -56,6 +56,8 @@ inductive ManaOutput where
   Reflecting Pool, CR 106.7) among `allowed`; naming an absent type adds no
   mana (CR 106.1, e.g. Mox Amber, Arcane Signet, Exotic Orchard). -/
   | colorAmong (allowed : Array ManaType) (includeColorless : Bool := false)
+  /-- `amount` mana of different colors chosen from `types` (e.g. Firemind Vessel, Interplanar Beacon). -/
+  | distinctColors (types : Array ManaType) (amount : Nat)
 deriving DecidableEq, Inhabited, BEq
 
 namespace ManaOutput
@@ -68,6 +70,7 @@ def filterAmong (allowed : Array ManaType) (includeColorless : Bool) : Array Man
 def types : ManaOutput → Array ManaType
   | .fixed m => m.foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
   | .oneOf ts n | .combination ts n => if n == 0 then #[] else ts
+  | .distinctColors ts n => if n == 0 || ts.size < n then #[] else ts
   | .colorAmong _ includeColorless =>
     if includeColorless then anyColorMana.push .colorless else anyColorMana
 
@@ -76,6 +79,7 @@ Unlike `types`, `.colorAmong allowed` only includes types present in `allowed`. 
 def producibleTypes : ManaOutput → Array ManaType
   | .fixed m => m.foldl (fun acc t => if acc.contains t then acc else acc.push t) #[]
   | .oneOf ts n | .combination ts n => if n == 0 then #[] else ts
+  | .distinctColors ts n => if n == 0 || ts.size < n then #[] else ts
   | .colorAmong allowed includeColorless =>
     (filterAmong allowed includeColorless).foldl
       (fun acc t => if acc.contains t then acc else acc.push t) #[]
@@ -93,6 +97,8 @@ def withType (out : ManaOutput) (t : ManaType) : Option (Array ManaType) :=
     | .colorless =>
       if includeColorless then some (if allowed.contains .colorless then #[.colorless] else #[])
       else none
+  | .distinctColors ts n =>
+    if n == 1 && ts.contains t then some #[t] else none
 
 /-- Index-bounded loop helper for `multisetChoicesGo`. -/
 def multisetChoicesLoop (ts : Array ManaType) (acc : Array ManaType)
@@ -117,6 +123,32 @@ def multisetChoices (ts : Array ManaType) (n : Nat) : Array (Array ManaType) :=
   else if ts.isEmpty then #[]
   else multisetChoicesGo ts 0 n #[]
 
+/-- Index-bounded loop helper for `distinctChoicesGo` (skips types already in `acc` so every
+emitted tuple has pairwise-distinct elements even if `ts` contains duplicates). -/
+def distinctChoicesLoop (ts : Array ManaType) (acc : Array ManaType)
+    (go : Nat → Array ManaType → Array (Array ManaType))
+    (idx : Nat) (out : Array (Array ManaType)) : Array (Array ManaType) :=
+  if hidx : idx < ts.size then
+    let t := ts[idx]'hidx
+    let nextOut := if acc.contains t then out else out ++ go (idx + 1) (acc.push t)
+    distinctChoicesLoop ts acc go (idx + 1) nextOut
+  else
+    out
+termination_by ts.size - idx
+
+/-- Recursive accumulator helper for `distinctChoices` (strictly increasing indices, distinct values). -/
+def distinctChoicesGo (ts : Array ManaType) :
+    Nat → Nat → Array ManaType → Array (Array ManaType)
+  | _, 0, acc => #[acc]
+  | startIdx, rem' + 1, acc =>
+    distinctChoicesLoop ts acc (fun idx acc' => distinctChoicesGo ts idx rem' acc') startIdx #[]
+
+/-- Distinct subsets of `n` different mana types chosen from `ts` in `ts` index order. -/
+def distinctChoices (ts : Array ManaType) (n : Nat) : Array (Array ManaType) :=
+  if n == 0 then #[#[]]
+  else if ts.size < n then #[]
+  else distinctChoicesGo ts 0 n #[]
+
 /-- All distinct non-empty mana tuples this output can add (including mixed-color
 tuples for `.combination ts n`, CR 106.1). -/
 def allChoices (out : ManaOutput)
@@ -129,6 +161,9 @@ def allChoices (out : ManaOutput)
   | .combination ts n =>
     if n == 0 then #[]
     else multisetChoices (dedupTypes ts) n
+  | .distinctColors ts n =>
+    if n == 0 then #[]
+    else distinctChoices (dedupTypes ts) n
   | .colorAmong allowed includeColorless =>
     (dedupTypes (filterAmong allowed includeColorless)).map (fun t => #[t])
 
@@ -143,6 +178,8 @@ def allows (out : ManaOutput) (mana : Array ManaType) : Bool :=
        | some t => ts.contains t && mana.all (· == t)
        | none => true)
   | .combination ts n => mana.size == n && mana.all ts.contains
+  | .distinctColors ts n =>
+    mana.size == n && mana.all ts.contains && mana.all (fun t => count mana t == 1)
   | .colorAmong allowed includeColorless =>
     let ok := filterAmong allowed includeColorless
     mana.isEmpty || (mana.size == 1 && mana.all ok.contains)
@@ -151,6 +188,7 @@ def allows (out : ManaOutput) (mana : Array ManaType) : Bool :=
 def amount : ManaOutput → Nat
   | .fixed m => m.size
   | .oneOf ts n | .combination ts n => if ts.isEmpty then 0 else n
+  | .distinctColors ts n => if ts.size < n then 0 else n
   | .colorAmong allowed includeColorless =>
     if (filterAmong allowed includeColorless).isEmpty then 0 else 1
 

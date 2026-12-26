@@ -132,6 +132,8 @@ inductive PlayerExpr where
   | chosenBy (chooser : PlayerExpr) (count : CountRange) (filter : PlayerFilter)
   | randomPlayer (filter : PlayerFilter)
   | enchantedPlayer
+  /-- The other chosen player on a source permanent that chose two players (Sower of Discord). -/
+  | otherChosenPlayer
 
 /-- Combat role predicate for `ObjectPred.combatRole` (CR 508 / 509; 7 constructors). -/
 inductive CombatRolePred where
@@ -236,6 +238,8 @@ inductive ObjectPred where
   | hasType (cardType : CardType)
   /-- True when this object has the card type chosen in resolution step `var` (e.g. Winding Way). -/
   | hasCardTypeFromStep (var : VarId)
+  /-- True when this object matches the land/nonland choice made in resolution step `var` (Abundant Harvest). -/
+  | matchesChosenLandOrNonland (var : VarId)
   | hasSupertype (supertype : Supertype)
   | hasSubtype (subtype : SubtypeRef)
   | hasColor (color : ColorRef)
@@ -582,6 +586,8 @@ inductive DurationExpr where
   /-- Lasts until the affected permanent's controller's next untap step (CR 611.2a, e.g. Lorthos, Tangle). -/
   | untilControllersNextUntap
   | untilNextTurnOf (who : PlayerExpr)
+  /-- Active only during `who`'s next turn and expires when that turn ends (Gideon Jura `+2`). -/
+  | duringNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)
   | untilNextStepOf (who : PlayerExpr) (step : Step)
   | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)

@@ -51,6 +51,7 @@ theorem id_mapManaSpec (ms : ManaSpec) : ({} : AstTransform).mapManaSpec ms = ms
     exact array_map_id_of (fun (t, v) => by simp [ExprTransform.id_mapValueExpr])
   | oneOf pal amt => simp [mapManaSpec, id_mapManaPoolPalette, ExprTransform.id_mapValueExpr]
   | combination pal amt => simp [mapManaSpec, id_mapManaPoolPalette, ExprTransform.id_mapValueExpr]
+  | distinctColors pal amt => simp [mapManaSpec, id_mapManaPoolPalette, ExprTransform.id_mapValueExpr]
   | colorAmong pal _ => simp [mapManaSpec, id_mapManaPoolPalette]
   | oneOfEachColor objs => simp [mapManaSpec, ExprTransform.id_mapObjectExpr]
 
@@ -276,7 +277,7 @@ theorem id_mapStaticCombatRule (r : StaticCombatRule) :
     ExprTransform.id_mapObjectPred, ExprTransform.id_mapPlayerFilter, id_mapCostSpec,
     option_map_id_of ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapPlayerExpr, option_map_id_of ExprTransform.id_mapValueExpr,
-    ExprTransform.id_mapParityRef,
+    option_map_id_of ExprTransform.id_mapObjectExpr, ExprTransform.id_mapParityRef,
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapObjectExpr]
 
 theorem id_mapStaticTriggerRule (r : StaticTriggerRule) :
@@ -352,6 +353,9 @@ theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :
     ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapObjectPred,
     array_map_id_of (f := fun (p : CounterKind × ValueExpr) => (p.1, ({} : ExprTransform).mapValueExpr p.2))
       (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapValueExpr]),
+    array_map_id_of (f := fun (p : ObjectPred × CounterKind × ValueExpr) =>
+      (p.1, p.2.1, ({} : ExprTransform).mapValueExpr p.2.2))
+      (fun ⟨_, _, _⟩ => by simp [ExprTransform.id_mapValueExpr]),
     option_map_id_of (f := fun (p : CounterKind × ValueExpr) => (p.1, ({} : ExprTransform).mapValueExpr p.2))
       (fun ⟨_, _⟩ => by simp [ExprTransform.id_mapValueExpr])]
 
@@ -480,6 +484,7 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
     option_map_id_of ExprTransform.id_mapValueExpr,
     id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter,
     ExprTransform.id_mapObjectFilter,
+    option_map_id_of id_mapDestZoneSpec,
     array_map_id_of ExprTransform.id_mapPlayerExpr]
 
 theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by

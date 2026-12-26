@@ -241,6 +241,13 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
         mods := mods.push (.removeSupertype sup)
         continue
       return none
+    -- `"its/his/her starting loyalty is <N>"` (`Jace, Mirror Mage`)
+    if let some loyStr := (sl.dropPrefixLow? "its starting loyalty is ").orElse
+        (fun _ => (sl.dropPrefixLow? "his starting loyalty is ").orElse
+          (fun _ => sl.dropPrefixLow? "her starting loyalty is ")) then
+      if let some n := parseNatWord? loyStr then
+        mods := mods.push (.setStartingLoyalty n)
+        continue
     -- `"its/his/her name is <Name>"`
     if let some nameStr := (sl.dropPrefixLow? "its name is ").orElse
         (fun _ => (sl.dropPrefixLow? "his name is ").orElse
@@ -593,10 +600,13 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
         mods := { mods with counters := mods.counters.push (k, v) }
         body := beforeW
 
-  -- Peel trailing `"(linked to <obj>)"` (`Hofri Ghostforge`)
+  -- Peel trailing `"(linked to <obj>)"` (`Hofri Ghostforge`, `Faerie Artisans`)
   if let some (beforeLink, linkTail) := splitLastUnquotedCI? body " (linked to " then
     if let some linkStr := dropSuffixCI? linkTail ")" then
-      if let some (linkObj, ctx1) := parseRefObj ctx linkStr then
+      if isSelfObjectPhrase linkStr then
+        mods := { mods with linkCreatedToSource := true }
+        body := beforeLink
+      else if let some (linkObj, ctx1) := parseRefObj ctx linkStr then
         mods := { mods with linkObjects? := some linkObj }
         ctx := ctx1
         body := beforeLink
@@ -846,7 +856,7 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
     copySl.dropPrefixLow? "token that is a copy of "
   if let some rest := copyRest? then
     let (refStr, excStr?) :=
-      match splitFirstUnquotedCI? rest ", except " with
+      match (splitFirstUnquotedCI? rest ", except ").orElse (fun _ => splitFirstUnquotedCI? rest " except ") with
       | some (a, b) => (a, some b)
       | none => (rest, none)
     let (chooseOneSrc, refStrCore) :=

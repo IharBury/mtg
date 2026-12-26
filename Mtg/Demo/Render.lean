@@ -1251,7 +1251,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!"choose equip cost: 0 {freeCost} (alternative cost), 1 {printedStr} (printed cost)"
   | .cardType opts prompt =>
     s!"{prompt}: {String.intercalate ", " (renderIndexed opts CardType.oracleWord)}"
-  | .parity prompt => prompt
+  | .parity prompt | .landOrNonland prompt | .leftOrRight prompt => prompt
   | .keyword _ options _ =>
     let names : List String := renderIndexed options (ToOracle.toOracle {})
     "choose a keyword: " ++ String.intercalate ", " names

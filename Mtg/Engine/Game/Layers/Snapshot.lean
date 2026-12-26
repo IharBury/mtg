@@ -178,6 +178,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     chosenAnchor := o.status.chosenAnchor
     chosenNumber := o.status.chosenNumber
     chosenPlayer := o.status.chosenPlayer
+    secondChosenPlayer := o.status.secondChosenPlayer
     pairedWith := o.status.pairedWith
     protector := o.status.protector
     leftDoorUnlocked := o.status.leftDoorUnlocked

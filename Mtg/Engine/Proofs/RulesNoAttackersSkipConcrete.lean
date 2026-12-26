@@ -686,8 +686,9 @@ theorem runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (g : Game)
         if !g0.isCreature o then none
         else
           let t := g0.toughness o
+          let lethalStat := g0.lethalDamageStat o
           if t ≤ 0 then some ({ objectId := o.id, reason := s!"{g0.name o} dies (toughness {t})", verb := some .put, sba := .zeroOrLessToughness } : SbaGraveyardMove)
-          else if o.status.damage ≥ t && !g0.hasIndestructible o then some ({ objectId := o.id, reason := s!"{g0.name o} dies from lethal damage", verb := some .destroy, sba := .lethalDamage } : SbaGraveyardMove)
+          else if o.status.damage > 0 && o.status.damage ≥ lethalStat && !g0.hasIndestructible o then some ({ objectId := o.id, reason := s!"{g0.name o} dies from lethal damage", verb := some .destroy, sba := .lethalDamage } : SbaGraveyardMove)
           else if g0.deathtouchDealtSinceLastSba o.id && !g0.hasIndestructible o then some ({ objectId := o.id, reason := s!"{g0.name o} dies from deathtouch", verb := some .destroy, sba := .deathtouchDamage } : SbaGraveyardMove)
           else none) = #[] := by
       apply array_filterMap_eq_empty; intro o ho
@@ -696,9 +697,8 @@ theorem runSingleSbaPass_eq_sbaCheckedNoopState_of_clean (g : Game)
       · rw [hm.2] at hbfF; cases hbfF
       · simp [hnc]
       · have hnotle : ¬(g0.toughness o ≤ 0) := by omega
-        have hnotdmg : ¬(o.status.damage ≥ g0.toughness o) := by
-          have hd0 : o.status.damage = 0 := hp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
-        cases g0.isCreature o <;> simp [hnotle, hnotdmg, hdt]
+        have hd0 : o.status.damage = 0 := hp.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+        cases g0.isCreature o <;> simp [hnotle, hd0, hdt]
     rw [hg0Pend]
     dsimp only
     rw [hsoul, hsiege, hsye, hloss, hg0Fin, hvictims, hleg0, hworld0, htokCopy]

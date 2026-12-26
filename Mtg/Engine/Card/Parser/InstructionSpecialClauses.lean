@@ -23,8 +23,16 @@ open Mtg.Engine.OracleNorm
 def substTriggerPatSubj (subj : ObjectRef) (pat : TriggerPattern) : TriggerPattern :=
   ({ expr := { onObjectPred := fun | .sameAs .this => .sameAs subj | p => p } } : AstTransform).mapTriggerPattern pat
 
+private partial def rebindPatSubtype (v : VarId) : ObjectPred → ObjectPred
+  | .all ps => .all (ps.map (rebindPatSubtype v))
+  | .any ps => .any (ps.map (rebindPatSubtype v))
+  | .not q => .not (rebindPatSubtype v q)
+  | .hasSubtype (.fromStep _) | .hasSubtype .chosenOnSource => .hasSubtype (.fromStep v)
+  | q => q
+
 private def rebindPatVar (v : VarId) (p : ObjectPred) : ObjectPred :=
-  ({ onObjectRef := fun | .stepVar _ => .stepVar v | r => r } : ExprTransform).mapObjectPred p
+  let p1 := ({ onObjectRef := fun | .stepVar _ => .stepVar v | r => r } : ExprTransform).mapObjectPred p
+  rebindPatSubtype v p1
 
 /-- Parse one-shot replacement-effect sentences (`"If this spell would leave the stack,
 exile it instead"`, `"If a spell cast this way would be put into a graveyard, exile it
@@ -288,14 +296,25 @@ def parseDelayedTriggerClause?
         effect := eff
       }), false, ctx)
   if !sl0.startsWithLow "if " && !sl0.startsWithLow "when " && !sl0.startsWithLow "whenever " then
-    if let some bodyBeforeEnd := sl0.dropSuffixLow? " at the beginning of the next end step" then
-      let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := false, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
+    let s0Self := cleanClause (replaceCardNameOutsideQuotes s0 ctx.cardName "this permanent")
+    let (s0Core, stillOnBf) : String × Bool :=
+      match (dropSuffixCI? s0Self " if this permanent is still on the battlefield").orElse
+          (fun _ => dropSuffixCI? s0Self " if this creature is still on the battlefield") with
+      | some pre => (pre, true)
+      | none => (s0, false)
+    let s0CoreSl := LowerSlice.of s0Core
+    if let some bodyBeforeEnd := s0CoreSl.dropSuffixLow? " at the beginning of the next end step" then
+      let keepTrig := ctx.isTrigger && !ctx.isSelfTrigger && ctx.lastSubject?.isNone && ctx.lastActionVar?.isNone
+      let subCtx : DiscourseCtx := { cardName := ctx.cardName, isTrigger := keepTrig, lastSubject? := ctx.lastSubject?, lastTargetSlot? := ctx.lastTargetSlot?, lastPlayer? := ctx.lastPlayer?, lastActionVar? := ctx.lastActionVar?, nextVarIdx := ctx.nextVarIdx }
       if let some (effBody, _, subCtx') := parseSubClause subCtx bodyBeforeEnd then
         let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
+        let interv? : Option Condition :=
+          if stillOnBf then some (.exists (.inZones .battlefield (.sameAs .this))) else none
         return some (.installEffect (.createDelayedTrigger {
           pattern := .stepEachEndStep
           duration := .untilEndOfTurn
           oneShot := true
+          interveningIf? := interv?
           effect := eff
         }), false, ctx)
   if let some bodyYourNextEnd := (sl0.dropPrefixLow? "at the beginning of your next end step, ").orElse
@@ -471,6 +490,8 @@ def parseDelayedTriggerClause?
           | .damageDealt src r c n b q e =>
             if boundSubj?.isNone then .damageDealt (rebindPatVar v src) r c n b q e
             else pat0
+          | .activateAbility w pr ak po fz tr sr os =>
+            .activateAbility w (rebindPatVar v pr) ak po fz tr sr os
           | other => other
         | none => pat0
       let isObjEventPat : Bool :=

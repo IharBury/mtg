@@ -421,7 +421,7 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
 
 /-- Upfront validation of unpaid battlefield counter/loyalty costs on `src` before
 mutating state (shared by `payCostPick` and `payActivationExtraCosts`). -/
-def validateSourceBattlefieldCounters (g : Game) (src : GameObject) (forObject : Option ObjectId)
+def validateSourceBattlefieldCounters (g : Game) (p : PlayerId) (src : GameObject) (forObject : Option ObjectId)
     (a : ActivatedAbility) (chosenX removePlusOnes sinceIdx : Nat) : Except String Unit := do
   if a.cost.removeStoryCounter &&
       !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .story) sinceIdx &&
@@ -453,7 +453,7 @@ def validateSourceBattlefieldCounters (g : Game) (src : GameObject) (forObject :
       g.proposedSpell.any (·.loyaltyPaid) ||
         g.sourceCounterCostPaidFor src.id forObject .loyalty (some .loyalty) sinceIdx
     if !loyaltyAlreadyPaid then
-      if g.loyaltyActivatedThisTurn src.id then
+      if g.loyaltyActivationLimitReached p src then
         throw s!"{g.name src}'s loyalty ability was already activated this turn (CR 606.3)"
       if k < 0 && (src.status.loyaltyCounters : Int) < -k then
         throw s!"{g.name src} doesn't have {-k} loyalty counters to remove (CR 606.4)"
@@ -554,7 +554,7 @@ def paySourceCounterSteps (g : Game) (p : PlayerId) (sourceId : ObjectId)
     if !loyaltyAlreadyPaid then
       if g.over || !g.stillInGame p then return .failed g missingErr
       let some curSrc := liveSource g | return .failed g missingErr
-      if g.loyaltyActivatedThisTurn curSrc.id then
+      if g.loyaltyActivationLimitReached p curSrc then
         return .failed g s!"{g.name curSrc}'s loyalty ability was already activated this turn (CR 606.3)"
       if k > 0 && g.cantPutCountersOn curSrc .loyalty k.natAbs then
         return .failed g s!"loyalty counters can't be put on {g.name curSrc} (CR 118.3 / 606.4)"

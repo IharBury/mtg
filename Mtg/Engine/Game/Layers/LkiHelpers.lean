@@ -678,6 +678,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       chosenAnchor := eo.chosenAnchor
       chosenNumber := eo.chosenNumber
       chosenPlayer := eo.chosenPlayer
+      secondChosenPlayer := eo.secondChosenPlayer
       pairedWith := eo.pairedWith
       protector := eo.protector
       leftDoorUnlocked := eo.leftDoorUnlocked
@@ -924,6 +925,8 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
         activatedAbilities := c.activatedAbilities ++ self.activatedAbilities
         triggeredAbilities := c.triggeredAbilities ++ self.triggeredAbilities
         staticAbilities := c.staticAbilities ++ keptStatics }
+  | .setStartingLoyalty n =>
+    { c with loyalty := some (Int.ofNat n) }
 
 end Game
 end Mtg.Engine

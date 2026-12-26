@@ -126,6 +126,7 @@ inductive PlayerMetric where
   | lifeGainedThisTurn
   | lifeLostThisTurn
   | unspentMana
+  | unspentManaOfColor (color : Color)
   | poisonCounters
   | opponentsCount
   | dilemmasFacedThisTurn
@@ -280,6 +281,8 @@ inductive SubtypeRef where
   | literal (subtype : CardSubtype)
   | chosenOnSource
   | fromStep (v : VarId)
+  /-- Any creature type chosen in step `v` (e.g. Harsh Mercy: "Each player chooses a creature type"). -/
+  | anyFromStep (v : VarId)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Color reference: printed literal, color chosen on the source, commander color identity,

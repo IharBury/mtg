@@ -725,12 +725,30 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
                 | _ => .binary .mul amtBase (.aggregate .count .one eachObj)
               let ctxOut := match recip with | .players p => if p != .you then { ctx3 with lastPlayer? := some p } else ctx3 | _ => ctx3
               return some (.damage (.deal src recip scaledAmt), true, ctxOut)
+      if let some (recBase, eachStr) := splitFirstUnquotedCI? recStr " for each " then
+        if let some amtBase := parseValueWithCtx ctx1 amtStr then
+          if let some (rec0, ctx2) := parseRecipientWithCtx ctx1 recBase then
+            let eachVal? : Option ValueExpr :=
+              (parseStepWayCountValue? ctx2 eachStr).orElse fun _ =>
+              (parseValueWithCtx ctx2 ("for each " ++ eachStr)).orElse fun _ =>
+              (parseValueWithCtx ctx2 ("the number of " ++ eachStr)).orElse fun _ =>
+              (parseObjWithCtx ctx2 eachStr).map fun (o, _) => ValueExpr.aggregate .count .one o
+            if let some ev := eachVal? then
+              let recip := match rec0 with | .objects .allTargets => .allTargets | r => r
+              let scaledAmt : ValueExpr :=
+                match amtBase with
+                | .const 1 => ev
+                | _ => .binary .mul amtBase ev
+              let ctxOut := match recip with | .players p => if p != .you then { ctx2 with lastPlayer? := some p } else ctx2 | _ => ctx2
+              return some (.damage (.deal src recip scaledAmt), true, ctxOut)
       let ctxForVal :=
         if src != .this then { ctx1 with lastSubject? := some src } else ctx1
       let ctxForRec :=
         match src, ctx.lastSubject? with
         | .inZones .., some (.target _) => { ctx1 with lastSubject? := ctx.lastSubject? }
         | .inZones .., some .allTargets => { ctx1 with lastSubject? := ctx.lastSubject? }
+        | .inZones .., some .triggerSubject => { ctx1 with lastSubject? := some .triggerSubject }
+        | .inZones .., none => if ctx.isTrigger then { ctx1 with lastSubject? := none } else ctxForVal
         | _, some (.outerTarget _) => { ctx1 with lastSubject? := ctx.lastSubject? }
         | _, _ => ctxForVal
       if let some amt := parseValueWithCtx ctxForVal amtStr then

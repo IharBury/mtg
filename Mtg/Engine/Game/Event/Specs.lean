@@ -45,6 +45,7 @@ inductive ObjectChange where
   | warpedTurn (v : Option Nat)
   | plottedTurn (v : Option Nat)
   | chosenPlayer (v : Option PlayerId)
+  | secondChosenPlayer (v : Option PlayerId)
   | meldCards (v : Option (CardDef × CardDef))
   | abilityCantBeCopied (v : Bool)
   | splicedEffects (v : Array Effect)
@@ -445,6 +446,11 @@ inductive ReplacementKind where
   /-- CR 310.9a / 310.12a Battle: choose `protector` as `object` enters the battlefield. -/
   | asEntersChooseProtector (object : ObjectId) (protector : PlayerId)
   | asEntersChoosePlayer (object : ObjectId) (player : PlayerId)
+  /-- CR 614.12 (Sower of Discord): choose two distinct players as `object` enters the battlefield. -/
+  | asEntersChooseTwoPlayers (object : ObjectId) (p1 p2 : PlayerId)
+  /-- CR 121.2 / 614.1a (Alms Collector): when `player` would draw `minCards` or more cards in one
+  draw event, instead `controller` and `player` each draw one card. -/
+  | replaceMultiDraw (player controller : PlayerId) (minCards : Nat := 2)
   /-- CR 701.32 / 614.1a (Plots That Span Centuries): next time `player` would set a scheme in
   motion, set `count` schemes in motion instead. -/
   | setSchemeMultiple (player : PlayerId) (count : Nat)
@@ -502,8 +508,8 @@ inductive PreventionKind where
   | protectionPreventDamage (protectedObject : ObjectId) (damageSource : ObjectId)
   /-- CR 702.16j: Protection from everything on `player` prevents all damage to `player`. -/
   | protectionFromEverythingPlayer (player : PlayerId)
-  /-- CR 615: Prevent all damage that would be dealt to `player`. -/
-  | preventAllDamageToPlayer (player : PlayerId)
+  /-- CR 615: Prevent all damage (or all noncombat damage when `noncombatOnly`) that would be dealt to `player`. -/
+  | preventAllDamageToPlayer (player : PlayerId) (noncombatOnly : Bool := false)
   /-- CR 122.1c: Shield counter on `object` prevents damage that would be dealt to it and removes a shield counter. -/
   | shieldCounterPreventDamage (object : ObjectId)
   /-- CR 615.7: Prevent the next `amount` damage that would be dealt to `target`. -/
@@ -528,6 +534,7 @@ inductive PreventionKind where
       (dealBack : Bool := false) (putCounterOnSource? : Option CounterKind := none)
       (chosenSourceId? : Option ObjectId := none)
       (nextTimeOnly : Bool := false) (controllerOnly : Bool := false)
+      (noncombatOnly : Bool := false)
   /-- CR 615: Prevent damage (or combat damage when `combatOnly`) to battlefield permanents matching `targetFilter` from matching sources, optionally dealing back to source/controller (Comeuppance). -/
   | preventDamageToMatchingDealBack (targetFilter : ObjectFilter) (sourcePred? : Option ObjectPred := none)
       (controller : PlayerId) (dealBack : Bool := true) (combatOnly : Bool := false)
@@ -613,6 +620,9 @@ inductive EffectDuration where
   | untilControllersNextUntap (obj : ObjectId)
   /-- Ends in cleanup of `p`'s first turn that began after creation (CR 611.2a). -/
   | untilEndOfNextTurnOf (p : PlayerId)
+  /-- Active only during `p`'s next turn strictly after `createdTurn` (Gideon Jura +2, CR 611.2a);
+  expires in cleanup of that turn (or if `p` leaves the game). -/
+  | duringNextTurnOf (p : PlayerId) (createdTurn : Nat)
   /-- Expires when `src` exiles another card (Superior Foes of Spider-Man, CR 611.2a / 400.7). -/
   | untilAnotherExiledWith (src : ObjectId)
   /-- Lasts for as long as `src` remains on the battlefield (CR 611.2b / 702.26f). -/
@@ -649,6 +659,7 @@ duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d
 def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilEndOfTurn | .untilEndOfCombat | .duringNextCombat _ _ | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
   | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilControllersNextUntap _ | .untilEndOfNextTurnOf _
+  | .duringNextTurnOf _ _
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _
@@ -843,6 +854,11 @@ inductive PlayerRule where
   | grantForetell (cardPred : ObjectPred) (reduceGeneric : Nat := 2)
   /-- The Dining Car: activated abilities of matching permanents cost `{n}` less to activate. -/
   | abilityCostLess (scope : ObjectFilter) (n : Nat)
+  /-- CR 606.3 (The Chain Veil, Oath of Teferi): allow `extra` additional activations per turn of
+  `tag` abilities on permanents matching `scope` (non-stacking max `1 + extra` when `setMaxPerTurn`,
+  cumulative `+extra` otherwise). -/
+  | extraAbilityActivation (tag : ActivationMechanicTag) (scope : ObjectFilter)
+      (extra : Nat := 1) (setMaxPerTurn : Bool := false)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/
@@ -914,6 +930,15 @@ inductive GameRule where
   | planeswalkBecomesChaos
   /-- CR 614.1c / Don't Blink: permanents matching `scope` entering from exile or cast from exile are shuffled into owners' libraries instead. -/
   | shuffleInsteadOfEnteringFromExile (controller : PlayerId) (scope : ObjectFilter)
+  /-- CR 508.1d (Gideon Jura +2): creatures matching `(controller, scope)` attack planeswalker/battle
+  `target` if able. -/
+  | mustAttackObject (controller : PlayerId) (scope : ObjectFilter) (target : ObjectId)
+  /-- CR 509.1 (Odric, Master Tactician): `chooser` chooses which creatures block and how they block. -/
+  | youChooseBlockers (chooser : PlayerId)
+  /-- CR 508.1c (Teyo, Geometric Tactician): each player may attack only the nearest living opponent
+  in the last chosen direction (`directionRight = false` = left, `true` = right) and planeswalkers
+  controlled by that opponent. -/
+  | attackNearestOpponent (directionRight : Bool)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/

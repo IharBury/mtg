@@ -67,7 +67,7 @@ def matchesProtectionQuality (g : Game) (holder src : GameObject) (q : Protectio
     match holder.status.chosenCreatureType with
     | some ty => g.hasSubtype src ty
     | none => false
-  | .subtype (.fromStep _) => false
+  | .subtype (.fromStep _) | .subtype (.anyFromStep _) => false
   | .quality pred => g.evalStaticPredFull holder youP src pred
   | .everything => true
   | .allColors => !(g.colors src).isColorless
@@ -477,11 +477,45 @@ def mustBlockIfAble (g : Game) (o : GameObject) : Bool :=
       notYetInCombat && g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
+/-- Active directions from all currently active `GameRule.attackNearestOpponent`
+effects (Teyo, Geometric Tactician: `false` = left, `true` = right; CR 508.1c /
+ruling 13992). Every active direction restriction applies simultaneously, so when
+active effects disagree in a 3+-player game, no opponent satisfies both and no
+player can attack at all. -/
+def attackNearestOpponentDirections (g : Game) : Array Bool := Id.run do
+  let mut dirs : Array Bool := #[]
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.attackNearestOpponent dirRight) d =>
+      if g.durationActive d && !dirs.contains dirRight then
+        dirs := dirs.push dirRight
+    | _ => pure ()
+  return dirs
+
+/-- Nearest living opponent of `attacker` in seat order (`dirRight = false` = left / `+1`,
+`dirRight = true` = right / `-1`; Teyo, Geometric Tactician, CR 801 / 508.1c). -/
+def nearestOpponentInDirection? (g : Game) (attacker : PlayerId) (dirRight : Bool) : Option PlayerId :=
+  let n := g.players.size
+  if n == 0 then none
+  else
+    let ordered : Array PlayerId := Id.run do
+      let mut res : Array PlayerId := #[]
+      for k in [1:n] do
+        let idx := if dirRight then (attacker.idx + n - k) % n else (attacker.idx + k) % n
+        let q : PlayerId := ⟨idx⟩
+        if g.isLivingOpponentOf attacker q then
+          res := res.push q
+      return res
+    ordered[0]?
+
 /-- Whether `attacker` is forbidden from attacking `defender` (or planeswalkers
-`defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`
+`defender` controls when `isPlaneswalker == true`) by an active `PlayerRule.cantAttackPlayer`,
+`GameRule.attackNearestOpponent` (including conflicting directions per ruling 13992),
 or static `.player (.cantAttack ...)` (CR 508.1b,d / Chronomantic Escape Ruling 1381). -/
 def playerCantAttackTarget (g : Game) (attacker defender : PlayerId)
     (isPlaneswalker : Bool := false) : Bool :=
+  g.attackNearestOpponentDirections.any (fun dirRight =>
+    g.nearestOpponentInDirection? attacker dirRight != some defender) ||
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .playerRule q (.cantAttackPlayer tgt?) d =>
@@ -868,7 +902,7 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? _ fromZone? notFromZone? costEqualManaCost) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? _ fromZone? notFromZone? costEqualManaCost count) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
               let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
               let spellFromZoneKind? : Option ZoneKind :=
@@ -923,7 +957,8 @@ def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Ar
                       | .replicate _ => .replicate (CostSpec.ofMana rawMc)
                       | other => other
                     else kw
-                  out := out.push effKw
+                  for _ in [0:count] do
+                    out := out.push effKw
             | .play (.grantEmerge who spellPred fromQuality? fixedCost?) =>
               if g.matchStaticPlayerFilterFull src srcCtrl who p &&
                   g.evalStaticPredFull src srcCtrl spell spellPred then
@@ -951,7 +986,7 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
         if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
           for r in rule.flatten do
             match r with
-            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? gainAsYouCast fromZone? notFromZone? costEqualManaCost) =>
+            | .play (.grantKeywordToSpells who spellPred kw false nthEachTurn? duringYourTurnOnly manaSpentPred? gainAsYouCast fromZone? notFromZone? costEqualManaCost count) =>
               let turnOk := !duringYourTurnOnly || g.isOnActiveTeam srcCtrl
               let manaOk := manaSpentPred?.all (spellMatchesManaSpentPred g spell)
               let spellFromZoneKind? : Option ZoneKind :=
@@ -1006,7 +1041,8 @@ def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject
                       | .replicate _ => .replicate (CostSpec.ofMana rawMc)
                       | other => other
                     else kw
-                  out := out.push (src.id, effKw, abTs, gainAsYouCast)
+                  for _ in [0:count] do
+                    out := out.push (src.id, effKw, abTs, gainAsYouCast)
             | _ => pure ()
       | _ => pure ()
   return out
@@ -1321,6 +1357,96 @@ def legalBlockerCount (g : Game) (attacker : GameObject) (n : Nat) : Bool :=
     | some m => n ≤ m
   (n == 0 || need <= 1 || n >= need) && underMax
 
+/-- Additional number of attackers `blocker` may block each combat from static
+`StaticCombatRule.canBlockAdditional` rules (CR 509.1a, e.g. Entourage of Trest). -/
+def additionalBlockCapacity (g : Game) (blocker : GameObject) : Nat :=
+  g.battlefieldAndEmblems.foldl (fun acc src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    (g.staticAbilities src).foldl (fun acc ab =>
+      let stepRules (acc : Nat) (cond? : Option Condition) (outerScope? : Option ObjectFilter)
+          (rule : RuleModification) : Nat :=
+        if cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) then
+          rule.flatten.foldl (fun a r =>
+            match r with
+            | .combat (.canBlockAdditional rs n) =>
+              if g.ruleScopeMatches src srcCtrl blocker outerScope? rs then a + n else a
+            | _ => a) acc
+        else acc
+      match ab with
+      | .ruleModifying cond? rule => stepRules acc cond? none rule
+      | .continuous cond? outerSc mod =>
+        mod.flatten.foldl (fun a m =>
+          match m with
+          | .applyRule rule => stepRules a cond? (some outerSc) rule
+          | _ => a) acc
+      | _ => acc) acc) 0
+
+/-- True when `attacker` can't be blocked unless all creatures defending player controls
+block it (Tromokratis, CR 509.1b). -/
+def cantBeBlockedUnlessAllBlock (g : Game) (attacker : GameObject) : Bool :=
+  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    match r with
+    | .combat (.cantBeBlockedUnlessAllBlock rs) => g.ruleScopeMatches src srcCtrl attacker outerScope? rs
+    | _ => false
+
+/-- Active player who chooses which creatures block and how they block this combat
+(Odric, Master Tactician, CR 509.1). -/
+def blockerChooser? (g : Game) : Option PlayerId := Id.run do
+  let mut chooser? : Option PlayerId := none
+  for (_, s) in g.activeEffects do
+    match s with
+    | .gameRule (.youChooseBlockers p) d =>
+      if g.durationActive d && g.stillInGame p then
+        chooser? := some p
+    | _ => pure ()
+  return chooser?
+
+/-- True when lethal damage dealt to `o` is determined by its power rather than its
+toughness (Zilortha, Strength Incarnate, CR 704.5g / 510.1c). -/
+def usesPowerForLethalDamage (g : Game) (o : GameObject) : Bool :=
+  g.anyBattlefieldStaticRule fun src srcCtrl _ r =>
+    match r with
+    | .game (.lethalDamageByPower filter) => g.evalStaticPredFull src srcCtrl o filter.pred
+    | _ => false
+
+/-- Stat used to determine lethal damage for creature `o` (`power` under Zilortha,
+otherwise `toughness`; CR 704.5g / 510.1c / 702.19b). -/
+def lethalDamageStat (g : Game) (o : GameObject) : Int :=
+  if g.usesPowerForLethalDamage o then g.power o else g.toughness o
+
+/-- Maximum number of loyalty abilities of `o` that `p` may activate this turn
+(CR 606.3, Oath of Teferi non-stacking `setMaxPerTurn`, The Chain Veil cumulative `+extra`). -/
+def loyaltyActivationLimit (g : Game) (p : PlayerId) (o : GameObject) : Nat := Id.run do
+  let mut baseMax : Nat := 1
+  let mut bonus : Nat := 0
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := g.you src
+    for ab in g.staticAbilities src do
+      match ab with
+      | .ruleModifying cond? rule =>
+        if cond?.all (g.evalStaticCondFull src srcCtrl) then
+          for rm in rule.flatten do
+            match rm with
+            | .player (.extraAbilityActivation .loyalty sc n setMax) =>
+              if sc.zones.zones.contains o.zone.kind && g.evalStaticPredFull src srcCtrl o sc.pred then
+                if setMax then baseMax := max baseMax n
+                else bonus := bonus + n
+            | _ => pure ()
+      | _ => pure ()
+  for (_, eff) in g.activeEffects do
+    match eff with
+    | .playerRule q (.extraAbilityActivation .loyalty sc n setMax) d =>
+      if q == p && g.durationActive d &&
+          sc.zones.zones.contains o.zone.kind && g.evalStaticPredFull o q o sc.pred then
+        if setMax then baseMax := max baseMax n
+        else bonus := bonus + n
+    | _ => pure ()
+  return baseMax + bonus
+
+/-- True when `o` has already reached its CR 606.3 loyalty activation limit for `p` this turn. -/
+def loyaltyActivationLimitReached (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  g.loyaltyActivationCountThisTurn o.id ≥ g.loyaltyActivationLimit p o
+
 /-- Creatures with flying can't attack this player or block their creatures. -/
 def leftoverFlyingRestriction (g : Game) (p : PlayerId) : Bool :=
   (g.permanentsOf p).any (fun o =>
@@ -1378,7 +1504,7 @@ def canBlock (g : Game) (blocker attacker : GameObject) : Bool :=
       | _ => false
   blocker.isOnBattlefield && g.isCreature blocker && !g.isBattle blocker &&
   controlledByDefendingTeam && !blocker.status.tapped &&
-  blocker.status.blocking.isEmpty && !g.cantBlockUntilEot blocker &&
+  blocker.status.blocking.size < 1 + g.additionalBlockCapacity blocker && !g.cantBlockUntilEot blocker &&
   !g.hasDecayed blocker &&
   !(g.hasUnleash blocker && blocker.status.plusOnePlusOne > 0) &&
   g.mayDeclareAsBlocker blocker &&

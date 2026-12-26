@@ -95,6 +95,42 @@ private def cantWinGameLocal (g : Game) (p : PlayerId) : Bool :=
     g.playerCantWinByRule targetP || g.battlefield.any check || (g.zoneObjects .command).any check
   checkPlayer p || g.livingPlayers.any (fun pl => g.areTeammates p pl.id && checkPlayer pl.id)
 
+/-- Collect CR 121.2 / 614.1a / 616.1 multi-card draw replacement specs (`Alms Collector`)
+applicable when `p` would draw `n ≥ 2` cards. -/
+private def collectMultiDrawSpecs (g : Game) (p : PlayerId) (n : Nat)
+    (applied : Array ReplacementId) : Array ReplacementSpec :=
+  if n < 2 || g.playerCantDrawCards p then #[]
+  else
+    match g.findPlayer? p with
+    | none => #[]
+    | some pl =>
+      if !pl.keptOpeningHand then #[]
+      else Id.run do
+        let mut acc : Array ReplacementSpec := #[]
+        for o in g.battlefield do
+          let oCtrl := (g.controllerOf o).getD o.owner
+          let env : EvalEnv := { controller := oCtrl, sourceId := some o.id }
+          for ab in g.staticAbilities o do
+            match ab with
+            | .replacement cond? spec =>
+              if cond?.all (EvalExpr.evalCondition g env) then
+                for sp in spec.flatten do
+                  match sp with
+                  | .replaceMultiDraw who minCards =>
+                    if n ≥ minCards && EvalExpr.matchesPlayerFilter g env who p && g.stillInGame oCtrl then
+                      let rid : ReplacementId := { kind := .replaceMultiDraw, object := some o.id, player := some oCtrl }
+                      if !applied.contains rid && !acc.any (·.id == rid) then
+                        acc := acc.push {
+                          id := rid
+                          source := some o.id
+                          controller := some oCtrl
+                          affectedPlayer := p
+                          kind := .replaceMultiDraw p oCtrl minCards
+                        }
+                  | _ => pure ()
+            | _ => pure ()
+        return acc
+
 mutual
 /-- Run the CR 616.1 replacement loop for a single card draw by `p`
 (CR 121.2 / 614.5 / 614.6 / 616.1 / 702.52; ruling 193). Each selected draw replacement
@@ -360,9 +396,42 @@ partial def drawOneWithReplacements (g : Game) (p : PlayerId)
         g.drawOneCard p (firstOfTheirDrawStep? := some firstOfYourDrawStep) (cause := cause)
 
 /-- Execute `remaining` replacement-expanded sub-draws for `p` carrying `applied`
-and `cause`, chaining `.drawSubDraws` if any sub-draw pauses (`drawPaused`). -/
+and `cause`, chaining `.drawSubDraws` if any sub-draw pauses (`drawPaused`). Also checks
+multi-card draw replacements (`Alms Collector`, rulings 14029/14091) when a draw doubler
+or batch replacement expands a draw into 2 or more cards. -/
 partial def drawSubDraws (g : Game) (p : PlayerId) (remaining : Nat)
-    (applied : Array ReplacementId) (cause : Option EventCause := none) : Game := Id.run do
+    (applied : Array ReplacementId) (cause : Option EventCause := none) : Game :=
+  if !g.stillInGame p || g.drewFromEmpty p then g
+  else
+  let multiDrawSpecs := collectMultiDrawSpecs g p remaining applied
+  if !multiDrawSpecs.isEmpty then
+    let pairs := multiDrawSpecs.map fun s =>
+      ((ReplacementOrPrevention.replacement s).toCandidate, s)
+    let res :=
+      g.runReplacementLoopPure (none : Option ReplacementSpec)
+        (fun _ => pairs)
+        (fun _ _ spec => some spec)
+        (applied := applied) (maxSteps := 1)
+    match res.choice?, res.state with
+    | some (chooser, choices), _ =>
+      g.promptChooseReplacement chooser choices (.draw p remaining cause applied)
+    | none, some chosenSpec =>
+      let chosenId := chosenSpec.id
+      let g1 := g.consumeReplacementOrder #[chosenId]
+      let applied' := applied.push chosenId
+      let cause' := g1.wrapReplacedCause chosenId cause (some p)
+      match chosenSpec.kind with
+      | .replaceMultiDraw _ ctrl _ =>
+        let g2 := g1.drawOneWithReplacements ctrl (applied := applied')
+          (firstOfYourDrawStep? := none) (cause := cause')
+        if g2.drawPaused then
+          g2.chainWork (.drawSubDraws p 1 applied' cause')
+        else
+          g2.drawOneWithReplacements p (applied := applied')
+            (firstOfYourDrawStep? := none) (cause := cause')
+      | _ => g1
+    | none, none => g
+  else Id.run do
   let mut g := g
   for i in [0:remaining] do
     if !g.stillInGame p || g.drewFromEmpty p then
@@ -406,6 +475,39 @@ def draw (g : Game) (p : PlayerId) (n : Nat := 1)
               let (g, c) := g.allocDelayedCause (ctrl.orElse (fun _ => some p)) src
               (g, some c)
             | none => (g, none)
+  -- CR 121.2 / 614.1a / 616.1 (Alms Collector): multi-card draw replacement applies before
+  -- per-card draw replacements; if multiple opponents control Alms Collector, the affected
+  -- drawing player chooses which applies.
+  let multiDrawSpecs : Array ReplacementSpec :=
+    collectMultiDrawSpecs g0 p n applied
+  if !multiDrawSpecs.isEmpty then
+    let pairs := multiDrawSpecs.map fun s =>
+      ((ReplacementOrPrevention.replacement s).toCandidate, s)
+    let res :=
+      g0.runReplacementLoopPure (none : Option ReplacementSpec)
+        (fun _ => pairs)
+        (fun _ _ spec => some spec)
+        (applied := applied) (maxSteps := 1)
+    match res.choice?, res.state with
+    | some (chooser, choices), _ =>
+      g0.promptChooseReplacement chooser choices (.draw p n cause? applied)
+    | none, some chosenSpec =>
+      let chosenId := chosenSpec.id
+      let g1 := g0.consumeReplacementOrder #[chosenId]
+      let applied' := applied.push chosenId
+      let cause' := g1.wrapReplacedCause chosenId cause? (some p)
+      match chosenSpec.kind with
+      | .replaceMultiDraw _ ctrl _ =>
+        let g2 := g1.drawOneWithReplacements ctrl (applied := applied')
+          (firstOfYourDrawStep? := none) (cause := cause')
+        if g2.drawPaused then
+          g2.chainWork (.drawSubDraws p 1 applied' cause')
+        else
+          g2.drawOneWithReplacements p (applied := applied')
+            (firstOfYourDrawStep? := none) (cause := cause')
+      | _ => g1
+    | none, none => g0
+  else
   -- CR 121.2 / 614.5 (Quantum Riddler): batch draw replacements ("draw one or more cards"
   -- -> "draw that many cards plus N instead") apply once to a multi-card draw instruction
   -- before individual per-card draw replacements apply to each drawn card.

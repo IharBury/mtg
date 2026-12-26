@@ -483,8 +483,21 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
           !(d.tap && src.id == o.id) && !propTapReservedIds.contains src.id
       canPayNonPlainEffCost g p prop? o d effCost effSrcs
         (fun extraTapped => existsValidDCrewAndPicks o d extraTapped)
+  let distinctCap (d : ManaAbilityDef) : Nat :=
+    let base := match d.output with | .distinctColors _ n => n | _ => 1
+    d.modeChoices.foldl (fun acc m =>
+      match m.output? with
+      | some (.distinctColors _ n) => Nat.max acc n
+      | _ => acc) (Nat.max 1 base)
   let hasProducibleChoice (o : GameObject) (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
-    !(d.allChoicesFor (fun ts => if h : 1 < ts.size then #[ts[0]'(by omega)] else ts)).isEmpty ||
+    let cap := distinctCap d
+    let shrinkTs (ts : Array ManaType) : Array ManaType :=
+      if cap ≤ 1 then
+        if h : 1 < ts.size then #[ts[0]'(by omega)] else ts
+      else
+        ts.foldl (fun acc t =>
+          if acc.size ≥ cap || acc.contains t then acc else acc.push t) #[]
+    !(d.allChoicesFor shrinkTs).isEmpty ||
       d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
       (prop?.isNone && manaAbilityAllowsZeroOutput d && zeroOutputManaAbilityChangesState o d effCost) ||
       (includePoolSpending && effCost.includesManaPayment &&
@@ -559,11 +572,12 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
               (!(((g.findPlayer? p).map Player.manaPool).getD ({} : ManaPool)).units.isEmpty || canPayEffCost o d effCost)
           usableAbilityOn o d true &&
             (poolSpendLaunder || d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
+              let zeroCap := distinctCap d
               let dedupForProp (ts : Array ManaType) : Array ManaType :=
                 if ts.size ≤ 1 then ts
                 else Id.run do
                   let mut acc : Array ManaType := #[]
-                  let mut seenZero := false
+                  let mut zeroCount : Nat := 0
                   for t in ts do
                     match t with
                     | .colored c =>
@@ -575,8 +589,8 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
                               (c2.symbolsIncludingColor c > 0 ||
                                 g.playerCanSpendManaAsAnyColor p (some c) (some o2.id)))
                       if !req then
-                        if !seenZero then
-                          seenZero := true
+                        if zeroCount < zeroCap then
+                          zeroCount := zeroCount + 1
                           acc := acc.push t
                       else
                         acc := acc.push t

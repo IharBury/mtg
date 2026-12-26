@@ -3051,7 +3051,7 @@ assignments `already`, and `fromDeathtouch` — ignoring Absorb prevention durin
 Absorb then prevents `N` of the assigned damage when combat damage is actually dealt). -/
 theorem lethalRemaining_ignores_absorb (g : Game) (o : GameObject)
     (already : Array CreatureCombatAssignment) (fromDeathtouch : Bool) :
-    let remaining := max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0
+    let remaining := max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0
     let alreadyDeathtouch := already.any (fun a =>
       a.toCreatures.any (fun (tid, amt) => tid == o.id && amt > 0) &&
         match g.findObject? a.source with

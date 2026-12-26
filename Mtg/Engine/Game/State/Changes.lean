@@ -64,6 +64,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .warpedTurn v => { o with status := { o.status with warpedTurn := v } }
   | .plottedTurn v => { o with status := { o.status with plottedTurn := v } }
   | .chosenPlayer v => { o with status := { o.status with chosenPlayer := v } }
+  | .secondChosenPlayer v => { o with status := { o.status with secondChosenPlayer := v } }
   | .meldCards v => { o with meldCards := v }
   | .abilityCantBeCopied v => { o with abilityCantBeCopied := v }
   | .splicedEffects v => { o with splicedEffects := v }

@@ -373,7 +373,7 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
               else
                 throw s!"{g.name src}'s stun counter can't be removed to pay \{Q}"
             if let some a := effAb? then
-              g.validateSourceBattlefieldCounters src forObj a effX effRemovePlusOnes sinceIdx
+              g.validateSourceBattlefieldCounters p src forObj a effX effRemovePlusOnes sinceIdx
             let chainAfterUntapPause (g' : Game) (tapAfter : Bool) : Game := Id.run do
               let mut g' := g'
               let plan? := effAb?.map fun a =>
@@ -695,7 +695,7 @@ private def payActivationDiscardHandCost (g : Game) (p : PlayerId) (forObject : 
         throw s!"{g.playerName p} cannot pay {k.countersPhrase n}"
   let chosenX := ((forObject.bind g.findObject?).bind (·.chosenX)).getD 0
   if let some a := ab then
-    g.validateSourceBattlefieldCounters src forObject a chosenX removePlusOnes sinceIdx
+    g.validateSourceBattlefieldCounters p src forObject a chosenX removePlusOnes sinceIdx
   let millReq := activationMillCostCount g p sourceId forObject ab
   checkActivationMillCostPayable g p millReq
   let mut g := g
@@ -1662,7 +1662,7 @@ def becomeActivatedWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (sou
           | none => true
           | some src =>
             !src.isOnBattlefield || !g.controlledBy src p ||
-              g.loyaltyActivatedThisTurn src.id ||
+              g.loyaltyActivationLimitReached p src ||
               (k < 0 && (src.status.loyaltyCounters : Int) < -k)
     if unpaidLoyaltyUnpayable then
       if g.proposedSpell.isSome && g.hasProposalScope then

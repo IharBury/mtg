@@ -255,6 +255,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it's attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this creature is attacking", .exists (.filter .this (.combatRole .attacking))),
     ("this permanent is attacking", .exists (.filter .this (.combatRole .attacking))),
+    ("it's attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
+    ("it is attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
+    ("this creature is attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
+    ("this permanent is attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
+    ("it isn't attacking or blocking", .not (.exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking])))),
+    ("this creature isn't attacking or blocking", .not (.exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking])))),
+    ("this permanent isn't attacking or blocking", .not (.exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking])))),
     ("equipped creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
     ("enchanted creature is attacking", .exists (.filter .attachedHost (.combatRole .attacking))),
     ("enchanted creature is face down", .exists (.filter .attachedHost (.isFaceDown true))),
@@ -315,6 +322,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("this creature has counters on it", Condition.thisMatches (.counterCount none .ge (.const 1))),
     ("your library has no cards in it", .cmp .eq (.playerMetric .librarySize .you) (.const 0)),
     ("you didn't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
+    ("you didn't activate a loyalty ability of a planeswalker this turn", .not (.turnHistory (.eventOccurredThisTurn .you .activatedLoyalty))),
+    ("you haven't activated a loyalty ability of a planeswalker this turn", .not (.turnHistory (.eventOccurredThisTurn .you .activatedLoyalty))),
+    ("you didn't activate a loyalty ability this turn", .not (.turnHistory (.eventOccurredThisTurn .you .activatedLoyalty))),
+    ("you haven't activated a loyalty ability this turn", .not (.turnHistory (.eventOccurredThisTurn .you .activatedLoyalty))),
     ("you haven't cast a spell this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject)))),
     ("you haven't cast a spell from your hand this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject none false (some .hand))))),
     ("you didn't cast a spell from your hand this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.castSpell .anyObject none false (some .hand))))),
@@ -924,6 +935,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some (op, v) := parseCmpBound? pre then
       return some (.cmp op .eventAmount v)
   if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
+    if let some atLeastRest := dropPrefixCI? pre "at least " then
+      let aws := splitWords atLeastRest
+      if haws : aws.size = 2 then
+        if let some n := parseNatWord? aws[0] then
+          let kindW := lower aws[1]
+          if kindW == "colorless" then
+            return some (.castPred (.manaSpentMatches (.manaTypes (Array.replicate n .colorless)) .this))
+          else if let some col := parseColorWord? kindW then
+            return some (.castPred (.manaSpentMatches (.manaTypes (Array.replicate n (.colored col))) .this))
     if let some c := parseColorWord? pre then
       return some (.castPred (.manaSpentMatches (.ofColor c) .this))
     if let some (op, v) := parseCmpBound? pre then
@@ -1308,6 +1328,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
           if let some obj := obj? then
             return some (.cmp .ge (.counterCount kind? obj) (.const (Int.ofNat n)))
+      if let some kCore := dropSuffixCI? core " counters" then
+        let cWords := (splitWords kCore).toList.map lower
+        if let some (k, consumed) := CounterKind.ofPrefix cWords then
+          if consumed == cWords.length then
+            let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
+            if let some obj := obj? then
+              return some (.cmp .ge (.counterCount (some k) obj) (.const 1))
   if let some (objStr, ctrRest) := (sl.splitFirstLow? " doesn't have " false).orElse
       (fun _ => sl.splitFirstLow? " does not have " false) then
     if let some core := (dropSuffixCI? ctrRest " on it").orElse (fun _ => some ctrRest) then

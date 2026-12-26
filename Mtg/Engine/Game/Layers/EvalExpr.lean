@@ -836,6 +836,8 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .untilControllersNextUntap => env.sourceId.map EffectDuration.untilControllersNextUntap
   | .untilEndOfNextTurnOf who =>
     ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilEndOfNextTurnOf
+  | .duringNextTurnOf who =>
+    ((evalPlayerWith ops g env who)[0]?).map (EffectDuration.duringNextTurnOf · g.turnNumber)
   | .untilAnotherExiledWith obj =>
     (evalObjectIdWith? ops g env obj).map EffectDuration.untilAnotherExiledWith
   | .whileTapped obj =>
@@ -949,6 +951,8 @@ def evalManaSpecWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     .oneOf (evalManaPaletteWith ops g env landsCouldProduce pal) (evalValueWith ops g env amtExpr).toNat
   | .combination pal amtExpr =>
     .combination (evalManaPaletteWith ops g env landsCouldProduce pal) (evalValueWith ops g env amtExpr).toNat
+  | .distinctColors pal amtExpr =>
+    .distinctColors (evalManaPaletteWith ops g env landsCouldProduce pal) (evalValueWith ops g env amtExpr).toNat
   | .colorAmong pal incC =>
     .colorAmong (evalManaPaletteWith ops g env landsCouldProduce pal) incC
   | .oneOfEachColor objs =>

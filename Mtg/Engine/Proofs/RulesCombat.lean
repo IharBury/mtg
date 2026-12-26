@@ -486,7 +486,7 @@ private theorem trample_fold_props (g : Game) (src : GameObject)
             initTc.foldl (fun n x => if x.1 == id then n + x.2 else n) 0) ∧
     (0 < res.1 →
       ∀ b ∈ blockers,
-        let need0 := g.toughness b - b.status.damage
+        let need0 := g.lethalDamageStat b - b.status.damage
         need0 ≤ damageAssignedTo res.2.2 b.id ∨
         (∃ a ∈ initAlr, a.toCreatures.any (fun (tid, amt) => tid == b.id && amt > 0) &&
           (match g.findObject? a.source with | some s => g.hasDeathtouch s | none => false)) ∨
@@ -564,7 +564,7 @@ private theorem trample_fold_props (g : Game) (src : GameObject)
         have hstepDmg : damageAssignedTo nextAlr b.id = damageAssignedTo initAlr b.id + amt :=
           damageAssignedTo_push_single_self initAlr src.id b.id amt
         have hneedDef : need =
-            let rem := max (g.toughness b - b.status.damage - damageAssignedTo initAlr b.id) 0
+            let rem := max (g.lethalDamageStat b - b.status.damage - damageAssignedTo initAlr b.id) 0
             let alrDt := initAlr.any (fun a =>
               a.toCreatures.any (fun (tid, m) => tid == b.id && m > 0) &&
                 match g.findObject? a.source with | some s => g.hasDeathtouch s | none => false)
@@ -572,7 +572,7 @@ private theorem trample_fold_props (g : Game) (src : GameObject)
             else if g.hasDeathtouch src then 1
             else rem := rfl
         dsimp only at hneedDef
-        by_cases hrem0 : max (g.toughness b - b.status.damage - damageAssignedTo initAlr b.id) 0 = 0
+        by_cases hrem0 : max (g.lethalDamageStat b - b.status.damage - damageAssignedTo initAlr b.id) 0 = 0
         · left; omega
         · by_cases halrDt : initAlr.any (fun a =>
               a.toCreatures.any (fun (tid, m) => tid == b.id && m > 0) &&
@@ -580,7 +580,7 @@ private theorem trample_fold_props (g : Game) (src : GameObject)
           · right; left
             obtain ⟨i, hi, hpred⟩ := Array.any_eq_true.mp halrDt
             exact ⟨initAlr[i], Array.getElem_mem hi, hpred⟩
-          · have hrem0F : (max (g.toughness b - b.status.damage - damageAssignedTo initAlr b.id) 0 == 0) = false :=
+          · have hrem0F : (max (g.lethalDamageStat b - b.status.damage - damageAssignedTo initAlr b.id) 0 == 0) = false :=
               beq_false_of_ne hrem0
             have halrDtF := Bool.eq_false_iff.mpr halrDt
             rw [hrem0F, halrDtF] at hneedDef
@@ -679,7 +679,7 @@ private theorem defaultCombatAssignment_trample_live_ok
       unfold lethalRemaining
       dsimp only
       rcases hlethal hremPos b hbL with hle | ⟨a, ha, hpred⟩ | ⟨hdt, amt, hamtPos, hmemTc⟩
-      · have hzero : max (g.toughness b - b.status.damage - damageAssignedTo batch b.id) 0 = 0 := by
+      · have hzero : max (g.lethalDamageStat b - b.status.damage - damageAssignedTo batch b.id) 0 = 0 := by
           dsimp only [res] at hdmgBatch hres22_dmg
           omega
         simp only [hzero, beq_self_eq_true, Bool.true_or, ↓reduceIte, Int.le_refl]

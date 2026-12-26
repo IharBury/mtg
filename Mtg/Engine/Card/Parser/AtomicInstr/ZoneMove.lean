@@ -324,7 +324,7 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     if let some (objPart0, tailPart) := rpSl.splitFirstLow? sep then
       let op0Low := lower objPart0
       let objPart :=
-        if op0Low.contains "target " then objPart0
+        if op0Low.contains "target " || op0Low.endsWith " and from your graveyard" then objPart0
         else
           ((dropSuffixCI? objPart0 " from your graveyard").orElse fun _ =>
             (dropSuffixCI? objPart0 " from a graveyard").orElse fun _ =>
@@ -382,6 +382,24 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       | some pre => (pre, true)
       | none => (objRawClean0b, false)
   let ocSl := LowerSlice.of objRawClean
+  -- `"exile up to <N> <pred> put into graveyards this way"` (`Stitcher Geralf`)
+  if let some (preWay, _) := (ocSl.splitLastLow? " put into graveyards this way").orElse
+      (fun _ => (ocSl.splitLastLow? " put into a graveyard this way").orElse
+        (fun _ => ocSl.splitLastLow? " milled this way")) then
+    if let some v := ctx.lastActionVar? then
+      if let some (cntR, predRaw) := parseExprCountRange? preWay then
+        let pred : ObjectPred :=
+          let pLow := lower (cleanClause predRaw)
+          if pLow == "card" || pLow == "cards" then .anyObject
+          else match parseNounPhrase predRaw with
+            | some np => match np.filter.pred with
+              | .isKind .card => .anyObject
+              | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+              | other => other
+            | none => .anyObject
+        let pool := if pred == .anyObject then ObjectExpr.stepObjects v else .filter (.stepObjects v) pred
+        let ch : MoveChoiceSpec := { chooser := .controller, count := cntR, atRandom := exAtRand, groupConstraint? }
+        return some (.moveZone pool .exile .exile { choice? := some ch, exileUntilSourceLeaves := untilLeaves, enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx)
   -- `"exile <who> chooses <choice> from <pool>"`
   if let some (wStr, afterCh) := ocSl.splitFirstLow? " chooses " then
     if let some (chS0, poolPart) := splitFirstUnquotedCI? afterCh " from " then
@@ -701,6 +719,23 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   | some rest =>
     let (objRaw, untilLeaves, untilOppMonarch, linkedSrc, faceDown, exCounters) := peelExileLeadMods rest
     let oSl := LowerSlice.of objRaw
+    (if !untilLeaves then
+       match oSl.splitLastLow? " until " with
+       | some (lhsPart, untilTail) =>
+         match dropSuffixCI? untilTail " leaves the battlefield" with
+         | some untilObjStr =>
+           match parseObjWithCtx ctx lhsPart with
+           | some (lhsObj, ctx1) =>
+             match parseObjWithCtx ctx1 untilObjStr with
+             | some (untilObj, ctx2) =>
+               some (Instruction.moveZone lhsObj .exile .exile
+                 { exileUntilLeaves? := some untilObj, exileUntilOpponentBecomesMonarch := untilOppMonarch,
+                   enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx2)
+             | none => none
+           | none => none
+         | none => none
+       | none => none
+     else none).orElse fun _ =>
     (match oSl.splitLastLow? " haunting " with
      | some (lhsPart, hauntPart) =>
        match parseObjWithCtx ctx lhsPart with
@@ -1172,6 +1207,23 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if lower rest == "a card from your hand" then
         return some (.moveZone (.inZones (.handOf .you) .anyObject) (.battlefield .controller) .put
           { enterAsManifest := true, choice? := some { chooser := .controller, count := .exact (.const 1) } }, true, ctx)
+      if let some restEq := (dropPrefixCI? rest "a number of cards from the top of your library equal to ").orElse
+          (fun _ => dropPrefixCI? rest "cards from the top of your library equal to ") then
+        if let some cnt := parseValueWithCtx ctx restEq then
+          return some (.moveZone (.topOfLibrary .you cnt) (.battlefield .controller) .put { enterAsManifest := true }, true, ctx)
+      if let some (cntStr, libStr) := (splitFirstUnquotedCI? rest " cards from the top of ").orElse
+          (fun _ => splitFirstUnquotedCI? rest " card from the top of ") then
+        if let some cnt := parseValueWithCtx ctx cntStr then
+          let whoRaw := (dropSuffixCI? libStr " library").getD libStr
+          if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+            return some (.moveZone (.topOfLibrary who cnt) (.battlefield .controller) .put { enterAsManifest := true }, true, ctx1)
+      if let some topRest := dropPrefixCI? rest "the top " then
+        if let some (cntStr, libStr) := (splitFirstUnquotedCI? topRest " cards of ").orElse
+            (fun _ => splitFirstUnquotedCI? topRest " card of ") then
+          if let some cnt := parseValueWithCtx ctx cntStr then
+            let whoRaw := (dropSuffixCI? libStr " library").getD libStr
+            if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+              return some (.moveZone (.topOfLibrary who cnt) (.battlefield .controller) .put { enterAsManifest := true }, true, ctx1)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.moveZone obj (.battlefield .controller) .put { enterAsManifest := true }, true, ctx1)
     return none

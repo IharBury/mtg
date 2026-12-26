@@ -468,8 +468,8 @@ theorem SbaCreatureVictimsSpec.deathtouch_destroys_non_indestructible_creature {
       m.objectId = o.id ∧
       (m.sba = .deathtouchDamage ∨ m.sba = .lethalDamage) ∧
       m.verb = some .destroy := by
-  by_cases hdmg : o.status.damage ≥ g.toughness o
-  · rcases hspec.lethalDamage_included o hbf hcr htpos hdmg hnoInd with ⟨m, hm, hid, hsba, hverb⟩
+  by_cases hdmg : o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o
+  · rcases hspec.lethalDamage_included o hbf hcr htpos hdmg.1 hdmg.2 hnoInd with ⟨m, hm, hid, hsba, hverb⟩
     exact ⟨m, hm, hid, Or.inr hsba, hverb⟩
   · rcases hspec.deathtouchDamage_included o hbf hcr htpos hdmg hdt hnoInd with
       ⟨m, hm, hid, hsba, hverb⟩
@@ -477,19 +477,19 @@ theorem SbaCreatureVictimsSpec.deathtouch_destroys_non_indestructible_creature {
 
 /-- CR 702.2b / 704.5h / 702.12b: Every `.deathtouchDamage` move in a valid SBA creature-victim
 list is backed by a non-indestructible positive-toughness battlefield creature `o` with
-`g.deathtouchDealtSinceLastSba o.id = true`, marked damage below toughness, and
+`g.deathtouchDealtSinceLastSba o.id = true`, non-lethal marked damage, and
 `m.verb = some .destroy`. -/
 theorem SbaCreatureVictimsSpec.deathtouch_sba_requires_witness {g : Game}
     {victims : Array SbaGraveyardMove} (hspec : SbaCreatureVictimsSpec g victims)
     {m : SbaGraveyardMove} (hm : m ∈ victims) (hsba : m.sba = .deathtouchDamage) :
     ∃ o ∈ g.battlefield,
       o.id = m.objectId ∧ g.isCreature o = true ∧ 0 < g.toughness o ∧
-      ¬(o.status.damage ≥ g.toughness o) ∧
+      ¬(o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o) ∧
       g.deathtouchDealtSinceLastSba o.id = true ∧
       g.hasIndestructible o = false ∧
       m.verb = some .destroy := by
   rcases hspec.sound m hm with ⟨o, hbf, hid, hcr, hcase⟩
-  rcases hcase with ⟨_, hz, _⟩ | ⟨_, _, _, hl, _⟩ | ⟨ht, hnodmg, hdt, hind, _, hverb⟩
+  rcases hcase with ⟨_, hz, _⟩ | ⟨_, _, _, _, hl, _⟩ | ⟨ht, hnodmg, hdt, hind, _, hverb⟩
   · rw [hz] at hsba; exact StateBasedAction.noConfusion hsba
   · rw [hl] at hsba; exact StateBasedAction.noConfusion hsba
   · exact ⟨o, hbf, hid, hcr, ht, hnodmg, hdt, hind, hverb⟩
@@ -527,7 +527,7 @@ theorem SbaCreatureVictimsSpec.not_mem_of_no_deathtouch_and_nonlethal {g : Game}
     (hdist : DistinctObjectIds g.objects)
     (o : GameObject) (hbf : o ∈ g.battlefield)
     (htpos : 0 < g.toughness o)
-    (hnodmg : o.status.damage < g.toughness o)
+    (hnodmg : ¬(o.status.damage > 0 ∧ o.status.damage ≥ g.lethalDamageStat o))
     (hnoDt : g.deathtouchDealtSinceLastSba o.id = false)
     (hbfSub : ∀ x ∈ g.battlefield, x ∈ g.objects) :
     ∀ m ∈ victims, m.objectId ≠ o.id := by
@@ -540,9 +540,9 @@ theorem SbaCreatureVictimsSpec.not_mem_of_no_deathtouch_and_nonlethal {g : Game}
     subst hij
     rfl
   subst hxeq
-  rcases hcase with ⟨htle, _, _⟩ | ⟨_, hdmg, _, _, _⟩ | ⟨_, _, hdt, _, _, _⟩
+  rcases hcase with ⟨htle, _, _⟩ | ⟨_, hdmgPos, hdmg, _, _, _⟩ | ⟨_, _, hdt, _, _, _⟩
   · omega
-  · omega
+  · exact hnodmg ⟨hdmgPos, hdmg⟩
   · exact Bool.noConfusion (hnoDt.symm.trans hdt)
 
 /-- CR 702.2b / 704.3 / 704.5g–h: Direct assumption-guarantee theorem on
@@ -624,7 +624,7 @@ only `1` damage to satisfy `Game.lethalRemaining` (regardless of how large `g.to
 is). -/
 theorem lethalRemaining_one_of_fromDeathtouch (g : Game) (o : GameObject)
     (already : Array CreatureCombatAssignment)
-    (hpos : 0 < g.toughness o - o.status.damage - damageAssignedTo already o.id)
+    (hpos : 0 < g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id)
     (hnoDt :
       already.any (fun a =>
         a.toCreatures.any (fun p => p.1 == o.id && decide (p.2 > 0)) &&
@@ -657,21 +657,21 @@ theorem lethalRemaining_deathtouch_le_without (g : Game) (o : GameObject)
   · rename_i hnot
     simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hnot
     simp only [↓reduceIte, Bool.false_eq_true]
-    have hnonneg : 0 ≤ max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0 :=
+    have hnonneg : 0 ≤ max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0 :=
       Int.le_max_right _ 0
-    have hne0 : max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0 ≠ 0 :=
+    have hne0 : max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0 ≠ 0 :=
       hnot.1
     omega
 
-/-- CR 510.1c / 702.19b: When marked and already-assigned damage already cover `o`'s toughness,
+/-- CR 510.1c / 702.19b: When marked and already-assigned damage already cover `o`'s lethal stat,
 `Game.lethalRemaining` is `0` regardless of `fromDeathtouch`. -/
 theorem lethalRemaining_zero_of_toughness_covered (g : Game) (o : GameObject)
     (already : Array CreatureCombatAssignment) (fromDeathtouch : Bool)
-    (hcov : g.toughness o - o.status.damage - damageAssignedTo already o.id ≤ 0) :
+    (hcov : g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id ≤ 0) :
     g.lethalRemaining o already fromDeathtouch = 0 := by
   unfold lethalRemaining
   dsimp only
-  have hmax : max (g.toughness o - o.status.damage - damageAssignedTo already o.id) 0 = 0 := by
+  have hmax : max (g.lethalDamageStat o - o.status.damage - damageAssignedTo already o.id) 0 = 0 := by
     omega
   simp [hmax]
 
@@ -694,7 +694,7 @@ theorem trampleAssignStep_deathtouch_exact_one (g : Game) (srcId : ObjectId)
     (rem : Int) (toCreatures : Array (ObjectId × Int))
     (already : Array CreatureCombatAssignment) (b : GameObject)
     (hrem : 1 ≤ rem)
-    (hpos : 0 < g.toughness b - b.status.damage - damageAssignedTo already b.id)
+    (hpos : 0 < g.lethalDamageStat b - b.status.damage - damageAssignedTo already b.id)
     (hnoDt :
       already.any (fun a =>
         a.toCreatures.any (fun p => p.1 == b.id && decide (p.2 > 0)) &&
@@ -807,7 +807,7 @@ theorem defaultCombatAssignment_deathtouch_trample_single_blocker (g : Game)
     (hdt : g.hasDeathtouch src = true)
     (hlive : g.hasLiveAttackDestination src = true)
     (hdmg : 1 ≤ g.combatDamageAmount src)
-    (hpos : 0 < g.toughness b - b.status.damage - damageAssignedTo already b.id)
+    (hpos : 0 < g.lethalDamageStat b - b.status.damage - damageAssignedTo already b.id)
     (hnoDt :
       already.any (fun a =>
         a.toCreatures.any (fun p => p.1 == b.id && decide (p.2 > 0)) &&
@@ -859,26 +859,26 @@ theorem lethalDamageThreshold_deathtouch_le_one_nonPW (g : Game) (o : GameObject
     | true => simp
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, Nat.min_def]
-      generalize (g.toughness o - o.status.damage).toNat = rem
+      generalize (g.lethalDamageStat o - o.status.damage).toNat = rem
       by_cases h1 : rem ≤ 1
       · simp only [h1, ↓reduceIte]
         split <;> omega
       · simp only [h1, ↓reduceIte]
         split <;> omega
 
-/-- CR 120.4a / 702.2c: For a non-planeswalker creature with remaining toughness
-(`o.status.damage < g.toughness o`) and no prior deathtouch damage since the last SBA check,
-`Game.lethalDamageThreshold o true = 1` (regardless of how large `g.toughness o` is). -/
+/-- CR 120.4a / 702.2c: For a non-planeswalker creature with remaining lethal stat
+(`o.status.damage < g.lethalDamageStat o`) and no prior deathtouch damage since the last SBA check,
+`Game.lethalDamageThreshold o true = 1` (regardless of how large `g.lethalDamageStat o` is). -/
 theorem lethalDamageThreshold_deathtouch_one_nonPW (g : Game) (o : GameObject)
     (hcr : g.isCreature o = true) (hnpw : g.isPlaneswalker o = false)
-    (hrem : o.status.damage < g.toughness o)
+    (hrem : o.status.damage < g.lethalDamageStat o)
     (hndt : g.deathtouchDealtSinceLastSba o.id = false) :
     g.lethalDamageThreshold o true = 1 := by
   rw [lethalDamageThreshold_creature_nonPW g o true hcr hnpw hndt]
   dsimp only
   simp only [↓reduceIte, Nat.min_def]
-  have hpos : 1 ≤ (g.toughness o - o.status.damage).toNat := by omega
-  generalize (g.toughness o - o.status.damage).toNat = rem at hpos ⊢
+  have hpos : 1 ≤ (g.lethalDamageStat o - o.status.damage).toNat := by omega
+  generalize (g.lethalDamageStat o - o.status.damage).toNat = rem at hpos ⊢
   by_cases h1 : rem ≤ 1 <;> simp [h1] <;> omega
 
 /-- CR 120.4a / 702.2c: Having deathtouch (`deathtouch = true`) never increases
@@ -914,7 +914,7 @@ theorem lethalDamageThreshold_creature_planeswalker_deathtouch (g : Game) (o : G
     g.lethalDamageThreshold o true =
       Nat.max
         (if g.deathtouchDealtSinceLastSba o.id then 0
-         else Nat.min (g.toughness o - o.status.damage).toNat 1)
+         else Nat.min (g.lethalDamageStat o - o.status.damage).toNat 1)
         o.status.loyaltyCounters := by
   unfold lethalDamageThreshold
   simp [hcr, hpw]

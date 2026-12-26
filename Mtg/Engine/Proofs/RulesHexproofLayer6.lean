@@ -107,7 +107,7 @@ private theorem subtypeRef_beq_self_hexproof (sr : SubtypeRef) : (sr == sr) = tr
   cases sr with
   | literal s => exact cardSubtype_beq_self_hexproof s
   | chosenOnSource => rfl
-  | fromStep v =>
+  | fromStep v | anyFromStep v =>
     cases v
     rename_i n
     change (n == n) = true

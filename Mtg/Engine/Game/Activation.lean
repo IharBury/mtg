@@ -10,10 +10,21 @@ Activation legality — timing, zones, once-each-turn limits, boast — and
 namespace Mtg.Engine
 namespace Game
 
-/-- Jace's Machinations lets `p` activate loyalty abilities of Jace
-planeswalkers they control any time they could cast an instant. -/
+/-- Jace's Machinations and static `.play (.activateLoyaltyAsInstant ..)` abilities
+(e.g. Teferi, Temporal Archmage's emblem) let `p` activate loyalty abilities of matching
+planeswalkers any time they could cast an instant (CR 606.3). -/
 def mayActivateLoyaltyAtInstantSpeed (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  g.jaceLoyaltyAtInstantSpeed p && g.isPlaneswalker o && g.hasSubtype o .jace
+  (g.jaceLoyaltyAtInstantSpeed p && g.isPlaneswalker o && g.hasSubtype o .jace) ||
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := g.you src
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRule fun cond? r =>
+        cond?.all (g.evalStaticCondFull src srcCtrl) &&
+          match r with
+          | .play (.activateLoyaltyAsInstant who pred) =>
+            g.matchStaticPlayerFilterFull src srcCtrl who p &&
+              g.evalStaticPredFull src srcCtrl o pred
+          | _ => false
 
 /-- Whether `p` can pay the non-mana zone/crew/boast/pick part of `o`'s activation cost. -/
 def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
@@ -176,7 +187,7 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
       throw "Players can't activate planeswalkers' loyalty abilities"
     -- CR 606.3 / 606.5 / 606.6: once per turn per permanent, and only as a sorcery
     -- unless an effect such as Jace's Machinations allows otherwise.
-    if g.loyaltyActivatedThisTurn o.id then
+    if g.loyaltyActivationLimitReached p o then
       throw s!"A loyalty ability of {g.name o} has already been activated this turn (CR 606.3)"
     if !g.asSorcery? p && !g.mayActivateLoyaltyAtInstantSpeed p o then
       throw s!"{g.name o}'s loyalty abilities can be activated only as a sorcery (CR 606.3)"
