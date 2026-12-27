@@ -779,6 +779,15 @@ def evalTriggerPlayerExpr (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     EvalExpr.evalPlayerWith (triggerOps src (fun _ => true) triggerSubject?) g
       (triggerEvalEnv src srcCtrl triggerSubject? mc) pe
 
+/-- Resolve an `ObjectRef` in trigger matching context (CR 603.2 / 603.7). -/
+def evalTriggerRefIds (g : Game) (src : GameObject) (srcCtrl : PlayerId)
+    (ref : ObjectRef) (matchCtx? : Option TriggerMatchCtx := none) : Array ObjectId :=
+  match matchCtx? with
+  | none => #[]
+  | some mc =>
+    EvalExpr.resolveRefIdsWith (triggerOps src (fun _ => true) none) g
+      (triggerEvalEnv src srcCtrl none mc) ref
+
 /-- Evaluate a trigger `ObjectPred` against `target` using full Layer 1–7 state. -/
 def evalTriggerPred (g : Game) (src : GameObject) (srcCtrl : PlayerId)
     (target : GameObject) (pred : ObjectPred)

@@ -1843,6 +1843,13 @@ first-time when evaluated right after the triggering counter placement). -/
       | some v => #[v]
       | none => #[]
     | none => #[]
+  | .tokenCreator boundId? =>
+    match boundId? with
+    | some raw =>
+      match st.findObject? ⟨raw⟩ with
+      | some co => if co.isOnBattlefield then #[.live co] else #[]
+      | none => #[]
+    | none => #[]
   | .target slot | .outerTarget slot => resolveRefViewsWith ops g env (.target slot)
   | .attachedHost => resolveRefViewsWith ops g env .attachedHost
   | .triggerSubject => resolveRefViewsWith ops g env .triggerSubject

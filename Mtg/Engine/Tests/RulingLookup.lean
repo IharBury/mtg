@@ -718,6 +718,16 @@ def momRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.MomRulingTests
 
+namespace Mtg.Engine.SisRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def sisRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.SisRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

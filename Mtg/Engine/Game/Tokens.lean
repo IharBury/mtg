@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Card.NamedCards
 import Mtg.Engine.Game.Expiry
 import Mtg.Engine.Game.EtbReplacements
@@ -246,6 +247,84 @@ theorem createOneTokenProbeAndSnap_clean (g : Game) (controller : PlayerId)
         |>.getD (noTokenCreated controller printed)
     (g, retObj)
 
+/-- Fast-path fold checking whether `c` contains any unbound `ObjectExpr.tokenCreator none`
+outside nested token-creation (`Instruction.create`) templates. -/
+private def hasUnboundTokenCreatorFold : AstFold Bool := {
+  expr := {
+    shortCircuit := id
+    onObjectExpr := fun
+      | .tokenCreator none, _ => true
+      | _, acc => acc
+  }
+  skipInstructionChildren := fun
+    | .create _ => true
+    | _ => false
+}
+
+private def hasUnboundTokenCreatorSubFace (sf : SubFace) : Bool :=
+  let f := hasUnboundTokenCreatorFold
+  let acc := f.foldArray f.foldKeywordAbility false sf.keywords
+  let acc := f.foldOption f.foldSpellAbility acc sf.spellAbility
+  let acc := f.foldArray f.foldActivatedAbility acc sf.activatedAbilities
+  let acc := f.foldArray f.foldTriggeredAbility acc sf.triggeredAbilities
+  f.foldArray f.foldStaticAbility acc sf.staticAbilities
+
+private def hasUnboundTokenCreatorAux : Nat → CardDef → Bool
+  | 0, _ => false
+  | fuel + 1, c =>
+    let f := hasUnboundTokenCreatorFold
+    let acc := f.foldArray f.foldKeywordAbility false c.keywords
+    let acc := f.foldOption f.foldSpellAbility acc c.spellAbility
+    let acc := f.foldArray f.foldActivatedAbility acc c.activatedAbilities
+    let acc := f.foldArray f.foldTriggeredAbility acc c.triggeredAbilities
+    let acc := f.foldArray f.foldStaticAbility acc c.staticAbilities
+    let acc := if acc then true else c.subFaces.any hasUnboundTokenCreatorSubFace
+    if acc then true
+    else match c.otherFace with
+      | some back => hasUnboundTokenCreatorAux fuel back
+      | none => false
+
+private def mapUnboundTokenCreatorSubFace (tr : AstTransform) (sf : SubFace) : SubFace :=
+  { sf with
+    keywords := sf.keywords.map tr.mapKeywordAbility
+    spellAbility := sf.spellAbility.map tr.mapSpellAbility
+    activatedAbilities := sf.activatedAbilities.map tr.mapActivatedAbility
+    triggeredAbilities := sf.triggeredAbilities.map tr.mapTriggeredAbility
+    staticAbilities := sf.staticAbilities.map tr.mapStaticAbility }
+
+private def mapUnboundTokenCreatorAux (tr : AstTransform) : Nat → CardDef → CardDef
+  | 0, c => c
+  | fuel + 1, c =>
+    { c with
+      keywords := c.keywords.map tr.mapKeywordAbility
+      spellAbility := c.spellAbility.map tr.mapSpellAbility
+      activatedAbilities := c.activatedAbilities.map tr.mapActivatedAbility
+      triggeredAbilities := c.triggeredAbilities.map tr.mapTriggeredAbility
+      staticAbilities := c.staticAbilities.map tr.mapStaticAbility
+      subFaces := c.subFaces.map (mapUnboundTokenCreatorSubFace tr)
+      otherFace := c.otherFace.map (mapUnboundTokenCreatorAux tr fuel) }
+
+/-- CR 201.5a: Bind unbound `ObjectExpr.tokenCreator none` references in a newly created
+token's `CardDef` to the creating permanent's `ObjectId`, preserving any already-bound
+`tokenCreator (some existingId)` so copies of the token (both token copies like *Cackling
+Counterpart* and non-token copies like *Clone*) continue referring to the original permanent. -/
+def bindTokenCreatorId (c : CardDef) : Option ObjectId → CardDef
+  | none => c
+  | some cid =>
+    if !hasUnboundTokenCreatorAux 2 c then c
+    else
+      let tr : AstTransform := {
+        expr := {
+          onObjectExpr := fun
+            | .tokenCreator none => .tokenCreator (some cid.raw)
+            | oe => oe
+        }
+        onInstr? := fun
+          | i@(.create _) => some i
+          | _ => none
+      }
+      mapUnboundTokenCreatorAux tr 2 c
+
 /-- Create one token on the battlefield, running the CR 616.1a–g ETB replacement
 loop for the entering token (CR 111.2 / 608.2c / 614.1c). Callers that must let
 enters-the-battlefield triggers see the token (amass, recruit) invoke
@@ -275,9 +354,10 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
   else
     let hadOpenBatch := g.currentBatch.isSome
     let (g, tok) := g.withBatchCoreReturn cause fun g =>
-      let printed := { printed with
+      let printed := bindTokenCreatorId { printed with
         isToken := true
         otherFace := printed.otherFace.map (fun f => { f with isToken := true }) }
+        (cause.bind (·.oneShotSourceId?))
       let asOf := g.timestamp
       let newId : ObjectId := ⟨g.nextObjectId⟩
       let ts := g.timestamp + 1

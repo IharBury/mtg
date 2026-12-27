@@ -2636,9 +2636,18 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
         match parseNounPhrase condStr0, parseContinuousMod? qp { cardName } mod1Str, parseContinuousMod? qp { cardName } s2 with
         | some np, some (cm1, _), some (cm2, _) =>
           let cond := Condition.exists (.filter .attachedHost np.filter.pred)
+          let remapLeaf : RuleModification → RuleModification
+            | .combat (.cantAttack .self) => .combat (.cantAttack (.matching scope))
+            | .combat (.cantBlock .self u?) => .combat (.cantBlock (.matching scope) u?)
+            | other => other
+          let sa2 : StaticAbility :=
+            match normStaticCm cm2 with
+            | .applyRule (.all rs) => .ruleModifying (some (.not cond)) (.all (rs.map remapLeaf))
+            | .applyRule r => .ruleModifying (some (.not cond)) (remapLeaf r)
+            | other => .continuous (some (.not cond)) scope other
           return some #[
             .continuous (some cond) scope (normStaticCm cm1),
-            .continuous (some (.not cond)) scope (normStaticCm cm2)
+            sa2
           ]
         | some np, some (cm1, _), none =>
           -- Burden of Proof: `"Enchanted creature gets +2/+2 as long as it's a Detective you control. Otherwise, it has base power and toughness 1/1 and can't block Detectives."`

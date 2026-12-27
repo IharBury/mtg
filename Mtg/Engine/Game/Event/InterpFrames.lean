@@ -495,10 +495,10 @@ inductive MultiPlayerCollectMode where
   | worldsPutCreatures (exiledVar : VarId)
   /-- Each player may put up to `maxPerPlayer` matching cards from hand onto the battlefield simultaneously (e.g. Show and Tell). -/
   | putFromHand (pred : ObjectPred) (maxPerPlayer : Nat := 1) (optional : Bool := true)
-  /-- Each player chooses a creature matching `pred` to sacrifice simultaneously in one batch. -/
+  /-- Each player chooses `count` permanents matching `pred` to sacrifice simultaneously in one batch. -/
   | sacrificeCreatures (pred : ObjectPred) (allowEmptyMsg : Bool := true)
       (createBeastFor? : Option PlayerId := none) (temptFor? : Option PlayerId := none)
-      (passiveLog : Bool := false)
+      (passiveLog : Bool := false) (count : Nat := 1)
   /-- Each player chooses `lo` to `hi` matching cards from hand (optionally
   filtered by `objs?`, `filter?`, and/or `extremeMetric?`) to discard simultaneously in one batch. -/
   | discardCards (lo : Nat) (hi : Nat := lo)

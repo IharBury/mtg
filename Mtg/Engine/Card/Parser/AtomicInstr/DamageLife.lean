@@ -171,6 +171,18 @@ open Mtg.Engine.OracleNorm
       return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
         (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp) true,
                 .preventDamageToPlayer .any none true (some sp)])), false, ctx)
+    -- `Moonmist`: `"creatures other than Werewolves and Wolves"` -> `all #[hasType .creature, not (hasSubtype .werewolf), not (hasSubtype .wolf)]`
+    if let some (baseStr, excStr) := splitFirstUnquotedCI? srcStr " other than " then
+      if let some baseNp := parseNounPhrase baseStr then
+        let excParts := splitTopLevelList excStr
+        let excSubs := excParts.filterMap fun p => CardSubtype.ofOracle? (cleanClause p)
+        if !excSubs.isEmpty && excSubs.size == excParts.size then
+          let baseAtoms := match baseNp.filter.pred with | .all ps => ps | p => #[p]
+          let negAtoms := excSubs.map fun sub => ObjectPred.not (.hasSubtype (.literal sub))
+          let sp := ObjectPred.andAll (rankObjectPreds (baseAtoms ++ negAtoms))
+          return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn)
+            (.all #[.preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some sp) true,
+                    .preventDamageToPlayer .any none true (some sp)])), false, ctx)
   if let some byRest := (sl.dropPrefixLow? "prevent all damage that would be dealt this turn by ").orElse
       (fun _ => (sl.dropPrefixLow? "prevent all damage that would be dealt until end of turn by ").orElse
         (fun _ => sl.dropPrefixLow? "prevent all damage that would be dealt by ")) then

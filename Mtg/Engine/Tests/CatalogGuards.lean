@@ -72,6 +72,7 @@ import Mtg.Engine.Catalog.MarchOfTheMachineTheAftermath
 import Mtg.Engine.Catalog.MarchOfTheMachineCommander
 import Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends
 import Mtg.Engine.Catalog.MarchOfTheMachine
+import Mtg.Engine.Catalog.ShadowsOfThePast
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2391,5 +2392,22 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := vorinclex; c.hasSimpleKeyword .trample && c.hasSimpleKeyword .reach && c.otherFace.isSome && c.modellingError?.isNone) &&
   (let c := wrennAndRealmbreaker; c.hasType .planeswalker && c.staticAbilities.size == 1 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
   (let c := zurgoAndOjutai; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .haste && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+
+#guard
+  (let c := angelOfFlightAlabaster; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := avacynsCollar; c.isEquipment && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := barterInBlood; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := bondsOfFaith; c.isAura && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := divineReckoning; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := falkenrathAristocrat; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .haste && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := geistOfSaintTraft; c.keywords.contains (.hexproof none) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := gutterGrime; c.hasType .enchantment && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := havengulLich; c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := immerwolf; c.hasSimpleKeyword (.mechanic .intimidate) && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := moonmist; c.isInstant && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := pastInFlames; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := seance; c.hasType .enchantment && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := stromkirkCaptain; c.hasSimpleKeyword .firstStrike && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := vesselOfEndlessRest; c.hasType .artifact && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -1142,8 +1142,9 @@ theorem matchCastAndTargetPattern_castHistoricSpell_singleton_nonHistoric_empty
         ObjectPred.historic none matchCtx? = false := by
     rw [Game.evalTriggerPred_historic post src srcCtrl _ none matchCtx?, hnoArt, hnoLeg, hnoSaga]
     rfl
+  unfold ObjectPred.historic at htrig
   unfold matchCastAndTargetPattern
-  simp [hcast, htrig]
+  simp [hcast, htrig, ObjectPred.historic]
 
 /-- CR 603.2 / 700.6: Soundness converse — any trigger match produced by
 `matchCastAndTargetPattern` on a singleton batch for `.castSpell caster ObjectPred.historic ...`

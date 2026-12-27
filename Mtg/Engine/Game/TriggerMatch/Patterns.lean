@@ -1992,8 +1992,22 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
           let castObj := findTriggerEventObj post spellSnap
           let ownerOk := !notOwnedByCaster || castObj.owner != casterP
           let hasXOk := !hasXInManaCost || (post.baseCard castObj).manaCost.containsX
-          if ownerOk && hasXOk && !GameEvent.isUncastStackCopy post.events castObj.id &&
-              post.evalTriggerPred src srcCtrl castObj spellPred (matchCtx? := matchCtx?) then
+          let predOk :=
+            post.evalTriggerPred src srcCtrl castObj spellPred (matchCtx? := matchCtx?) ||
+              match spellPred with
+              | .sameAs ref =>
+                let preIds := post.evalTriggerRefIds src srcCtrl ref (matchCtx? := matchCtx?)
+                if preIds.isEmpty then false
+                else
+                  let preId? : Option ObjectId :=
+                    post.events.findSomeRev? fun ev =>
+                      match ev.change with
+                      | .rules (.zone (.moved before after _ .stack .cast _ _ _ _)) =>
+                        if after.id == some castObj.id then before.id else none
+                      | _ => none
+                  preId?.any (preIds.contains ·)
+              | _ => false
+          if ownerOk && hasXOk && !GameEvent.isUncastStackCopy post.events castObj.id && predOk then
             let fromOk :=
               fromZ?.all fun zk =>
                 evFrom.kind == zk || (zk == .hand && post.castFromHand castObj.id)

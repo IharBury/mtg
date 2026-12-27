@@ -1049,18 +1049,32 @@ def parseSubjectContinuousMod? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj .grantScavengeEqualManaCost), false, ctx1)
 
-  -- 15g3. `"<obj> gains/has all activated abilities of <src> [dur]"` (Quicksilver Elemental)
-  if let some (objStr, copyRest) := (sl.splitFirstLow? " gains all activated abilities of ").orElse
-      (fun _ => sl.splitFirstLow? " has all activated abilities of ") then
+  -- 15g3. `"<obj> gains/has all activated abilities of <src> [dur]"` (Quicksilver Elemental, Havengul Lich)
+  -- and `"<obj> gains/has each activated ability of <src> [dur]"` (canonical round-trip for `.copyActivatedFromExpr`)
+  let copyActSplit? : Option (String × String × Bool) :=
+    ((sl.splitFirstLow? " gains all activated abilities of ").map fun (a, b) => (a, b, false)).orElse fun _ =>
+    ((sl.splitFirstLow? " has all activated abilities of ").map fun (a, b) => (a, b, false)).orElse fun _ =>
+    ((sl.splitFirstLow? " gains each activated ability of ").map fun (a, b) => (a, b, true)).orElse fun _ =>
+    (sl.splitFirstLow? " has each activated ability of ").map fun (a, b) => (a, b, true)
+  if let some (objStr, copyRest0, preferExpr) := copyActSplit? then
+    let (copyRest, onceEachTurn) :=
+      match splitFirstCI? copyRest0 ". you may activate each of those abilities only once each turn" with
+      | some (pre, _) => (pre, true)
+      | none => (copyRest0, false)
     let (srcStr, dur?) := peelTrailingDuration copyRest (some ctx)
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       if let some (srcObj, ctx2) := parseObjWithCtx ctx1 srcStr then
-        let srcFilter : ObjectFilter :=
-          match srcObj with
-          | .target i => { zones := .battlefield, pred := .sameAs (.target i) }
-          | .inZones zs pred => { zones := zs, pred }
-          | _ => { zones := .battlefield, pred := .sameAs (.target 0) }
-        return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.copyActivatedFrom srcFilter)), false, ctx2)
+        if preferExpr || onceEachTurn then
+          return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.copyActivatedFromExpr srcObj onceEachTurn)), false, ctx2)
+        match srcObj with
+        | .target i =>
+          let srcFilter : ObjectFilter := { zones := .battlefield, pred := .sameAs (.target i) }
+          return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.copyActivatedFrom srcFilter)), false, ctx2)
+        | .inZones zs pred =>
+          let srcFilter : ObjectFilter := { zones := zs, pred }
+          return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.copyActivatedFrom srcFilter)), false, ctx2)
+        | _ =>
+          return some (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj (.copyActivatedFromExpr srcObj false)), false, ctx2)
 
   -- 15h. `"[have] <obj>'s base power and toughness become [equal to ...] [dur]"`
   -- and `"[have] the base power and toughness of <obj> become equal to <src>'s power and toughness [dur]"` (`Tanazir Quandrix`)

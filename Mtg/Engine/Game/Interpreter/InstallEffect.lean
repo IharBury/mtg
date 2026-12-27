@@ -417,22 +417,50 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
         (.abilities { activatedAbilities := copiedAct, triggeredAbilities := copiedTrig } .none) dur) (cause := some cause)).logMsg
         s!"{g.name o} gains the abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
   | .copyActivatedFromExpr srcExpr onceEachTurn =>
-    let srcs := resolveLiveObjects g env srcExpr
+    let cardDefActs (bc : CardDef) : Array ActivatedAbility :=
+      let baseActs := bc.allActivatedAbilities
+      let intrinsicLandMana : Array ActivatedAbility :=
+        bc.subtypes.filterMap fun sub =>
+          sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
+      baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
+    let snapshotActs (eo : EventObject) : Array ActivatedAbility :=
+      match eo.activatedAbilities with
+      | some acts => acts
+      | none =>
+        match eo.copiable.orElse (fun _ => eo.printed) with
+        | some bc => cardDefActs bc
+        | none => #[]
+    let liveActs (src : GameObject) : Array ActivatedAbility :=
+      let l6 := g.evalLayer6Fast src
+      if isFaceDownMasked src then l6.activated
+      else g.finishActivatedAbilities src l6.activated l6.strippedAllAbilities
+    -- CR 608.2h / Ruling 15127 (Havengul Lich): When copying activated abilities of a card
+    -- cast from a graveyard (still on the stack or already countered/exiled), use the
+    -- Layer-6 effective activated abilities snapshotted immediately before it left the graveyard.
+    let castFromGyBefore? (oid : ObjectId) : Option EventObject :=
+      g.events.findSomeRev? fun e =>
+        match e.change with
+        | .rules (.zone (.moved before after (.graveyard _) .stack .cast ..)) =>
+          if after.id == some oid then some before else none
+        | _ => none
+    let views := EvalExpr.evalObjects g env srcExpr
+    let srcEntries : Array (String × Array ActivatedAbility) :=
+      views.map fun view =>
+        match view.id?.bind castFromGyBefore? with
+        | some gySnap => (gySnap.name, snapshotActs gySnap)
+        | none =>
+          match view with
+          | .live src => (g.name src, liveActs src)
+          | .lki eo => (eo.name, snapshotActs eo)
     let copiedAct : Array ActivatedAbility :=
-      srcs.foldl (fun acc src =>
-        let bc := g.baseCard src
-        let baseActs := bc.allActivatedAbilities
-        let intrinsicLandMana : Array ActivatedAbility :=
-          bc.subtypes.filterMap fun sub =>
-            sub.basicLandManaColor?.map ActivatedAbility.intrinsicBasicLandMana
-        let acts := baseActs ++ intrinsicLandMana.filter fun ab => !baseActs.contains ab
-        let acts := if onceEachTurn then acts.map fun ab => { ab with turnLimit? := some 1 } else acts
+      srcEntries.foldl (fun acc (_, rawActs) =>
+        let acts := if onceEachTurn then rawActs.map fun ab => { ab with turnLimit? := some 1 } else rawActs
         acc ++ acts) #[]
     if copiedAct.isEmpty then g
     else
       (g.createEffect (.layered (.objects #[o.id])
         (.abilities { activatedAbilities := copiedAct } .none) dur) (cause := some cause)).logMsg
-        s!"{g.name o} gains the activated abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
+        s!"{g.name o} gains the activated abilities of {(srcEntries.map Prod.fst).toList |> String.intercalate ", "}"
   | .gainOtherAbilitiesOf srcExpr =>
     let srcCard? : Option CardDef :=
       match (EvalExpr.evalObjects g env srcExpr)[0]? with

@@ -145,6 +145,7 @@ inductive CounterKind where
   | suspect
   | rejection
   | night
+  | slime
 deriving Inhabited, BEq, DecidableEq
 
 namespace CounterKind
@@ -282,6 +283,7 @@ def oracleName : CounterKind → String
   | .suspect => "suspect"
   | .rejection => "rejection"
   | .night => "night"
+  | .slime => "slime"
 
 /-- Every counter kind, in constructor order. -/
 def all : List CounterKind := [
@@ -290,7 +292,7 @@ def all : List CounterKind := [
   .indestructible, .lifelink, .hone, .shadow, .lore, .story, .time, .haste,
   .vigilance, .flying, .menace, .reach, .deathtouch, .firstStrike, .doubleStrike,
   .decayed, .exalted, .hexproof, .poison, .peace, .promotion, .vow,
-  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour, .omen, .invitation, .feeding, .bait, .divinity, .fellowship, .incubation, .revival, .stash, .wish, .minusTwoMinusOne, .level, .soot, .primeval, .basePowerFour, .baseToughnessFour, .milk, .release, .possession, .rev, .nest, .slumber, .coin, .flood, .supply, .ingredient, .memory, .bounty, .fate, .everything, .oil, .collection, .loot, .hit, .rad, .brain, .muster, .impostor, .bloodstain, .unlock, .duty, .net, .bore, .dread, .chorus, .landmark, .verse, .unity, .ribbon, .exposure, .eruption, .takeover, .skewer, .blessing, .storage, .suspect, .rejection, .night
+  .contract, .odor, .tide, .acorn, .tower, .page, .saurian, .void, .incarnation, .growth, .study, .pressure, .defense, .dream, .hoofprint, .fire, .conqueror, .experience, .ice, .age, .film, .ingenuity, .fuse, .fade, .hatchling, .luck, .blight, .soul, .cell, .point, .minusZeroMinusOne, .rally, .gold, .energy, .corpse, .hour, .omen, .invitation, .feeding, .bait, .divinity, .fellowship, .incubation, .revival, .stash, .wish, .minusTwoMinusOne, .level, .soot, .primeval, .basePowerFour, .baseToughnessFour, .milk, .release, .possession, .rev, .nest, .slumber, .coin, .flood, .supply, .ingredient, .memory, .bounty, .fate, .everything, .oil, .collection, .loot, .hit, .rad, .brain, .muster, .impostor, .bloodstain, .unlock, .duty, .net, .bore, .dread, .chorus, .landmark, .verse, .unity, .ribbon, .exposure, .eruption, .takeover, .skewer, .blessing, .storage, .suspect, .rejection, .night, .slime
 ]
 
 private def words (s : String) : List String :=

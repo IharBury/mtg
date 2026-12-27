@@ -334,16 +334,20 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               (.moveZone (.stepObjects vCoin) .graveyard .destroy {})
           return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 2 }
 
-  -- 2a0a0c1. `Fall of the First Civilization` Ch III:
-  -- `"Each player chooses <N> <noun> they control. Destroy all other <noun>."`
+  -- 2a0a0c1. `Fall of the First Civilization` Ch III / `Divine Reckoning`:
+  -- `"Each player chooses <N> <noun> they control. Destroy all other <noun>."` / `"Destroy the rest."`
   if let some restCh := sl.dropPrefixLow? "each player chooses " then
     if let some keepStr := dropSuffixCI? restCh " they control" then
       if h1 : idx + 1 < sents.size then
         let s1Low := lower (cleanClause sents[idx + 1])
-        if s1Low.startsWith "destroy all other " then
+        if s1Low.startsWith "destroy all other " || s1Low == "destroy the rest" then
           let ws := splitWordsRaw keepStr
           if hws : ws.size >= 2 then
-            if let some n := parseNatWord? (ws[0]'(by omega)) then
+            let w0 := ws[0]'(by omega)
+            let n? :=
+              if lower w0 == "a" || lower w0 == "an" then some 1
+              else parseNatWord? w0
+            if let some n := n? then
               let nounStr := String.intercalate " " (ws.extract 1 ws.size).toList
               if let some np := parseNounPhrase nounStr then
                 return some {
@@ -2510,6 +2514,7 @@ private def reflPassiveSuffixes : Array String := #[
   if sl.startsWithLow "until end of turn, at the beginning of " ||
       (sl.startsWithLow "until end of turn, whenever " && idx + 1 < sents.size && !nextStartsNewTarget) ||
       ((sl.startsWithLow "whenever " || sl.startsWithLow "when ") && sLow.contains " this turn, " && idx + 1 < sents.size && !nextStartsNewTarget) ||
+      sl.startsWithLow "when you cast it this turn, " ||
       sl.startsWithLow "at the beginning of the next combat this turn, " ||
       sl.startsWithLow "when you next cast " ||
       sl.startsWithLow "when you cast your next " ||
@@ -2555,6 +2560,8 @@ private def reflPassiveSuffixes : Array String := #[
           else if let some r := tSl.dropPrefixLow? "whenever that creature " then ("whenever this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "when that permanent " then ("when this permanent " ++ r, some ref)
           else if let some r := tSl.dropPrefixLow? "whenever that permanent " then ("whenever this permanent " ++ r, some ref)
+          else if let some r := tSl.dropPrefixLow? "when you cast it, " then ("when you cast this spell, " ++ r, some ref)
+          else if let some r := tSl.dropPrefixLow? "whenever you cast it, " then ("whenever you cast this spell, " ++ r, some ref)
           else (trigStr0, none)
         | none => (trigStr0, none)
     let hdrs := parseTriggerClauses trigStr cardName
@@ -2600,6 +2607,7 @@ private def reflPassiveSuffixes : Array String := #[
         let isOneShot := sl.startsWithLow "at the beginning of the next " ||
           sl.startsWithLow "at the beginning of your next " || sl.startsWithLow "when you next " ||
           sl.startsWithLow "when you cast your next " ||
+          sl.startsWithLow "when you cast it this turn, " ||
           (sl.startsWithLow "when " && !sLow.contains " this turn, ")
         let dur : DurationExpr :=
           if sl.startsWithLow "at the beginning of your next " then .indefinite

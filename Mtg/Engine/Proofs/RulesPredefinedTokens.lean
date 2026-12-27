@@ -4071,7 +4071,7 @@ private theorem createOneToken_openBatch_clean (gB : Game) (ctrl : PlayerId) (pr
   simp only [hSba, hLiv, hProh, hBat, Option.isSome_some, Bool.false_eq_true, Bool.not_true,
     Bool.false_and, ↓reduceIte]
   apply withBatchCoreReturn_some_clean gB bid _ cRes.1 cRes.2 nextCause? hBat hSup hOver hTasks _ hCommitBat
-  simp only [hNorm]
+  simp only [hNorm, Option.bind_none, bindTokenCreatorId]
   have hbaseEq :
       ({ id := ⟨gB.nextObjectId⟩, printed := printed, owner := ctrl,
          controller := some ctrl, defaultController := some ctrl, zone := .battlefield,

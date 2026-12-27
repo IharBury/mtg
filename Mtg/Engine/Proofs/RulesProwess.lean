@@ -579,7 +579,7 @@ private theorem matchCastAndTargetPattern_prowess_eq_foldl (pre : GameSnapshot) 
           cases c with
           | spellCast spellSnap casterP fz =>
             dsimp only
-            simp only [Option.all, Bool.true_and, Bool.not_false, Bool.true_or,
+            simp only [Option.all, Bool.true_and, Bool.not_false, Bool.true_or, Bool.or_false,
               matchTriggerPlayerFilter_prowess_you (triggerSubject? := none) (matchCtx? := matchCtx?),
               evalTriggerPred_prowess_noncreature (triggerSubject? := none) (matchCtx? := matchCtx?)]
             by_cases h1 : (!(spellSnap.name.isEmpty && !spellSnap.faceDown) &&
