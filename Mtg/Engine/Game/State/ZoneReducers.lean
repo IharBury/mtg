@@ -339,7 +339,6 @@ def prunePerpetualEffects (g : Game) (id : ObjectId) : Game :=
         | none => #[]
       attachedTo := attachedTo
       attachedToPlayer := attachedToPlayer
-      createdBy? := object.createdBy?
       adventurerCard := object.adventurerCard
       isCopy := object.isCopy
       isCommander := object.isCommander

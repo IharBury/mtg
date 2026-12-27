@@ -1,3 +1,4 @@
+import Mtg.Engine.Card.AstTransform
 import Mtg.Engine.Game.Event.Tasks
 
 /-!
@@ -47,11 +48,94 @@ def remapProposalPlayPerm (ro : ObjectId → ObjectId) (p : PlayPermission) : Pl
     dealDamageSourceId? := p.dealDamageSourceId?.map ro
     requireCondition? := p.requireCondition?.map fun (c, sid?) => (c, sid?.map ro) }
 
+private def hasBoundTokenCreatorFold : AstFold Bool := {
+  expr := {
+    shortCircuit := id
+    onObjectExpr := fun
+      | .tokenCreator (some _), _ => true
+      | _, acc => acc
+  }
+}
+
+private def hasBoundTokenCreatorSubFace (sf : SubFace) : Bool :=
+  let f := hasBoundTokenCreatorFold
+  let acc := f.foldArray f.foldKeywordAbility false sf.keywords
+  let acc := f.foldOption f.foldSpellAbility acc sf.spellAbility
+  let acc := f.foldArray f.foldActivatedAbility acc sf.activatedAbilities
+  let acc := f.foldArray f.foldTriggeredAbility acc sf.triggeredAbilities
+  f.foldArray f.foldStaticAbility acc sf.staticAbilities
+
+private def hasBoundTokenCreatorAux : Nat → CardDef → Bool
+  | 0, _ => false
+  | fuel + 1, c =>
+    let f := hasBoundTokenCreatorFold
+    let acc := f.foldArray f.foldKeywordAbility false c.keywords
+    let acc := f.foldOption f.foldSpellAbility acc c.spellAbility
+    let acc := f.foldArray f.foldActivatedAbility acc c.activatedAbilities
+    let acc := f.foldArray f.foldTriggeredAbility acc c.triggeredAbilities
+    let acc := f.foldArray f.foldStaticAbility acc c.staticAbilities
+    let acc := if acc then true else c.subFaces.any hasBoundTokenCreatorSubFace
+    if acc then true
+    else match c.otherFace with
+      | some back => hasBoundTokenCreatorAux fuel back
+      | none => false
+
+def remapTokenCreatorTransform (ro : ObjectId → ObjectId) : AstTransform := {
+  expr := {
+    onObjectExpr := fun
+      | .tokenCreator (some raw) => .tokenCreator (some (ro ⟨raw⟩).raw)
+      | oe => oe
+  }
+}
+
+def remapProposalSubFace (tr : AstTransform) (sf : SubFace) : SubFace :=
+  { sf with
+    keywords := sf.keywords.map tr.mapKeywordAbility
+    spellAbility := sf.spellAbility.map tr.mapSpellAbility
+    activatedAbilities := sf.activatedAbilities.map tr.mapActivatedAbility
+    triggeredAbilities := sf.triggeredAbilities.map tr.mapTriggeredAbility
+    staticAbilities := sf.staticAbilities.map tr.mapStaticAbility }
+
+def remapProposalCardDefAux (tr : AstTransform) : Nat → CardDef → CardDef
+  | 0, c => c
+  | fuel + 1, c =>
+    { c with
+      keywords := c.keywords.map tr.mapKeywordAbility
+      spellAbility := c.spellAbility.map tr.mapSpellAbility
+      activatedAbilities := c.activatedAbilities.map tr.mapActivatedAbility
+      triggeredAbilities := c.triggeredAbilities.map tr.mapTriggeredAbility
+      staticAbilities := c.staticAbilities.map tr.mapStaticAbility
+      subFaces := c.subFaces.map (remapProposalSubFace tr)
+      otherFace := c.otherFace.map (remapProposalCardDefAux tr fuel) }
+
+def remapProposalCardDef (ro : ObjectId → ObjectId) (c : CardDef) : CardDef :=
+  if !hasBoundTokenCreatorAux 2 c then c
+  else remapProposalCardDefAux (remapTokenCreatorTransform ro) 2 c
+
+def remapProposalAbilitySet (ro : ObjectId → ObjectId) (add : AbilitySet) : AbilitySet :=
+  let f := hasBoundTokenCreatorFold
+  let hasBound :=
+    let acc := f.foldArray f.foldKeywordAbility false add.keywords
+    let acc := f.foldArray f.foldActivatedAbility acc add.activatedAbilities
+    let acc := f.foldArray f.foldTriggeredAbility acc add.triggeredAbilities
+    f.foldArray f.foldStaticAbility acc add.staticAbilities
+  let base := { add with
+    boundStepEnv := add.boundStepEnv.map fun (vid, out) =>
+      (vid, { out with objects := out.objects.map ro }) }
+  if !hasBound then base
+  else
+    let tr := remapTokenCreatorTransform ro
+    { base with
+      keywords := base.keywords.map tr.mapKeywordAbility
+      activatedAbilities := base.activatedAbilities.map tr.mapActivatedAbility
+      triggeredAbilities := base.triggeredAbilities.map tr.mapTriggeredAbility
+      staticAbilities := base.staticAbilities.map tr.mapStaticAbility }
+
 def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObject) : GameObject :=
   { o with
+    printed := remapProposalCardDef ro o.printed
     status := remapProposalStatus ro o.status
     sourceId := o.sourceId.map ro
-    createdBy? := o.createdBy?.map ro
     attachedTo := o.attachedTo.map ro
     attachedEventIdx := o.attachedEventIdx.map (fun (hid, idx) => (ro hid, idx))
     linkedExile := o.linkedExile.map ro
@@ -68,9 +152,10 @@ def remapProposalGameObj (ro : ObjectId → ObjectId) (o : GameObject) : GameObj
 
 def remapProposalEventObjNoId (ro : ObjectId → ObjectId) (eo : EventObject) : EventObject :=
   { eo with
+    printed := eo.printed.map (remapProposalCardDef ro)
+    copiable := eo.copiable.map (remapProposalCardDef ro)
     blockingIds := eo.blockingIds.map ro
     attachedTo := eo.attachedTo.map ro
-    createdBy? := eo.createdBy?.map ro
     attackingTarget := eo.attackingTarget.map (remapProposalAttackTarget ro) }
 
 def remapProposalEventObj (ro : ObjectId → ObjectId) (eo : EventObject) : EventObject :=
@@ -127,7 +212,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .saveFromDestroyRemoveCounters oid k => .saveFromDestroyRemoveCounters (ro oid) k
   | .entersWithCountersSelf oid k a => .entersWithCountersSelf (ro oid) k a
   | .entersUnderControl oid c => .entersUnderControl (oid.map ro) c
-  | .entersAsCopy oid t => .entersAsCopy (oid.map ro) t
+  | .entersAsCopy oid t => .entersAsCopy (oid.map ro) (remapProposalCardDef ro t)
   | .entersAsCopyCreatureUntilEot oid tid => .entersAsCopyCreatureUntilEot (ro oid) (ro tid)
   | .declineEntersAsCopy oid => .declineEntersAsCopy (ro oid)
   | .entersBackFaceUp oid => .entersBackFaceUp (oid.map ro)
@@ -142,7 +227,8 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .exileInsteadOfGraveyard oid w wc? ownerOnly includeTokens =>
     .exileInsteadOfGraveyard (oid.map ro) w wc? ownerOnly includeTokens
   | .exileSpellOnResolve oid wc? bp lts? cc gs => .exileSpellOnResolve (ro oid) wc? bp (lts?.map ro) cc gs
-  | .mimeoplasmExileCopy oid cid pid ccard cnt => .mimeoplasmExileCopy (ro oid) (ro cid) (ro pid) ccard cnt
+  | .mimeoplasmExileCopy oid cid pid ccard cnt =>
+    .mimeoplasmExileCopy (ro oid) (ro cid) (ro pid) (remapProposalCardDef ro ccard) cnt
   | .shieldCounterDestroy oid => .shieldCounterDestroy (ro oid)
   | .addNoncombatDamage src b => .addNoncombatDamage (src.map ro) b
   | .multiplyDamage src f => .multiplyDamage (src.map ro) f
@@ -253,11 +339,10 @@ def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :
 
 def remapProposalEffSpec (ro : ObjectId → ObjectId) :
     ContinuousEffectSpec → ContinuousEffectSpec
+  | .layered sc (.copy card) d =>
+    .layered (remapProposalScope ro sc) (.copy (remapProposalCardDef ro card)) (remapProposalDuration ro d)
   | .layered sc (.abilities add rem) d =>
-    let add' := { add with
-      boundStepEnv := add.boundStepEnv.map fun (vid, out) =>
-        (vid, { out with objects := out.objects.map ro }) }
-    .layered (remapProposalScope ro sc) (.abilities add' rem) (remapProposalDuration ro d)
+    .layered (remapProposalScope ro sc) (.abilities (remapProposalAbilitySet ro add) rem) (remapProposalDuration ro d)
   | .layered sc e d => .layered (remapProposalScope ro sc) e (remapProposalDuration ro d)
   | .playerRule p (.protectionFrom q srcId? ctrl?) d =>
     .playerRule p (.protectionFrom q (srcId?.map ro) ctrl?) (remapProposalDuration ro d)

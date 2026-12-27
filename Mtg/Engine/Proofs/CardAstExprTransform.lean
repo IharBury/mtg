@@ -243,7 +243,7 @@ termination_by sizeOf flt
 theorem id_mapObjectExpr (oe : ObjectExpr) :
     ({} : ExprTransform).mapObjectExpr oe = oe := by
   match oe with
-  | .this | .target _ | .outerTarget _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .tokenCreator
+  | .this | .target _ | .outerTarget _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .tokenCreator _
   | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard => unfold mapObjectExpr; rfl
   | .spellsCastThisTurn pf _ => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .sacrificedThisTurn pf => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]

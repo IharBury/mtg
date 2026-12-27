@@ -1262,7 +1262,7 @@ private partial def printObjectFilter (ctx : PrintCtx) (f : ObjectFilter) : Stri
 private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .this => ctx.selfRef
   | .grantor => "the permanent that granted this ability"
-  | .tokenCreator => "the permanent that created it"
+  | .tokenCreator _ => "the permanent that created it"
   | .target _ => "target"
   | .outerTarget 0 => "that previously targeted permanent"
   | .outerTarget i => s!"outer target {i + 1}"

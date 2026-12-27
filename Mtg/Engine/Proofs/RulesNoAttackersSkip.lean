@@ -6744,13 +6744,13 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
             currentBatch := some (⟨g.nextBatchId⟩, cause)
             openBatch := g.captureOpenBatchSnapshot
             openBatchSuppressInteractive := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay }
-      let printed' : CardDef := { printed with isToken := true, otherFace := printed.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+      let printed' : CardDef := bindTokenCreatorId { printed with isToken := true, otherFace := printed.otherFace.map (fun (f : CardDef) => { f with isToken := true }) } (cause.bind (·.oneShotSourceId?))
       let newId : ObjectId := ⟨gOpen.nextObjectId⟩
       let resolvedAttackTarget := gOpen.resolveEnteringAttackTarget? controller attacking attackingTarget
       let baseObj : GameObject := {
         id := newId, printed := printed', owner := controller,
         controller := some controller, defaultController := some controller,
-        zone := .battlefield, createdBy? := cause.bind (·.oneShotSourceId?),
+        zone := .battlefield,
         attachedTo := none, attachedToPlayer := attachToPlayer,
         status := {
           tapped := tapped
@@ -6875,13 +6875,13 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
           currentBatch := some (⟨g.nextBatchId⟩, cause)
           openBatch := g.captureOpenBatchSnapshot
           openBatchSuppressInteractive := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay }
-      let printed' : CardDef := { printed with isToken := true, otherFace := printed.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+      let printed' : CardDef := bindTokenCreatorId { printed with isToken := true, otherFace := printed.otherFace.map (fun (f : CardDef) => { f with isToken := true }) } (cause.bind (·.oneShotSourceId?))
       let newId : ObjectId := ⟨gOpen.nextObjectId⟩
       let resolvedAttackTarget := gOpen.resolveEnteringAttackTarget? controller attacking attackingTarget
       let baseObj : GameObject := {
         id := newId, printed := printed', owner := controller,
         controller := some controller, defaultController := some controller,
-        zone := .battlefield, createdBy? := cause.bind (·.oneShotSourceId?),
+        zone := .battlefield,
         attachedTo := none, attachedToPlayer := attachToPlayer,
         status := {
           tapped := tapped
@@ -6946,13 +6946,13 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
         { g with
           currentBatch := some (bid, pc.orElse (fun _ => cause))
           openBatchSuppressInteractive := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay }
-      let printed' : CardDef := { printed with isToken := true, otherFace := printed.otherFace.map (fun (f : CardDef) => { f with isToken := true }) }
+      let printed' : CardDef := bindTokenCreatorId { printed with isToken := true, otherFace := printed.otherFace.map (fun (f : CardDef) => { f with isToken := true }) } (cause.bind (·.oneShotSourceId?))
       let newId : ObjectId := ⟨gOpen.nextObjectId⟩
       let resolvedAttackTarget := gOpen.resolveEnteringAttackTarget? controller attacking attackingTarget
       let baseObj : GameObject := {
         id := newId, printed := printed', owner := controller,
         controller := some controller, defaultController := some controller,
-        zone := .battlefield, createdBy? := cause.bind (·.oneShotSourceId?),
+        zone := .battlefield,
         attachedTo := none, attachedToPlayer := attachToPlayer,
         status := {
           tapped := tapped

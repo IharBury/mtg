@@ -1,4 +1,5 @@
 import Mtg.Engine.Game.ProposalReversal.Remap
+import Mtg.Engine.Proofs.CardAstTransform
 
 /-!
 # Proposal-Reversal Remap Identity Contracts (`Mtg.Engine.Proofs.RulesProposalRemap`)
@@ -39,12 +40,69 @@ theorem remapProposalPlayPerm_id (p : PlayPermission) :
   cases p
   simp [remapProposalPlayPerm]
 
+theorem remapTokenCreatorTransform_id :
+    remapTokenCreatorTransform id = ({} : AstTransform) := by
+  unfold remapTokenCreatorTransform
+  congr 1
+  congr 1
+  funext oe
+  cases oe with
+  | tokenCreator b =>
+    cases b <;> rfl
+  | _ => rfl
+
+theorem remapProposalSubFace_id (sf : SubFace) :
+    remapProposalSubFace ({} : AstTransform) sf = sf := by
+  have hkw : ({} : AstTransform).mapKeywordAbility = id := funext AstTransform.id_mapKeywordAbility
+  have hsp : ({} : AstTransform).mapSpellAbility = id := funext AstTransform.id_mapSpellAbility
+  have hact : ({} : AstTransform).mapActivatedAbility = id := funext AstTransform.id_mapActivatedAbility
+  have htr : ({} : AstTransform).mapTriggeredAbility = id := funext AstTransform.id_mapTriggeredAbility
+  have hst : ({} : AstTransform).mapStaticAbility = id := funext AstTransform.id_mapStaticAbility
+  cases sf
+  simp [remapProposalSubFace, hkw, hsp, hact, htr, hst]
+
+theorem remapProposalCardDefAux_id :
+    ∀ (fuel : Nat) (c : CardDef), remapProposalCardDefAux ({} : AstTransform) fuel c = c
+  | 0, _ => rfl
+  | fuel + 1, c => by
+    have hkw : ({} : AstTransform).mapKeywordAbility = id := funext AstTransform.id_mapKeywordAbility
+    have hsp : ({} : AstTransform).mapSpellAbility = id := funext AstTransform.id_mapSpellAbility
+    have hact : ({} : AstTransform).mapActivatedAbility = id := funext AstTransform.id_mapActivatedAbility
+    have htr : ({} : AstTransform).mapTriggeredAbility = id := funext AstTransform.id_mapTriggeredAbility
+    have hst : ({} : AstTransform).mapStaticAbility = id := funext AstTransform.id_mapStaticAbility
+    have hsf : remapProposalSubFace ({} : AstTransform) = id := funext remapProposalSubFace_id
+    have hrec : remapProposalCardDefAux ({} : AstTransform) fuel = id :=
+      funext (remapProposalCardDefAux_id fuel)
+    cases c
+    simp [remapProposalCardDefAux, hkw, hsp, hact, htr, hst, hsf, hrec]
+
+theorem remapProposalCardDef_id (c : CardDef) :
+    remapProposalCardDef id c = c := by
+  unfold remapProposalCardDef
+  split
+  · rfl
+  · rw [remapTokenCreatorTransform_id]
+    exact remapProposalCardDefAux_id 2 c
+
+theorem remapProposalAbilitySet_id (add : AbilitySet) :
+    remapProposalAbilitySet id add = add := by
+  have hkw : ({} : AstTransform).mapKeywordAbility = id := funext AstTransform.id_mapKeywordAbility
+  have hact : ({} : AstTransform).mapActivatedAbility = id := funext AstTransform.id_mapActivatedAbility
+  have htr : ({} : AstTransform).mapTriggeredAbility = id := funext AstTransform.id_mapTriggeredAbility
+  have hst : ({} : AstTransform).mapStaticAbility = id := funext AstTransform.id_mapStaticAbility
+  unfold remapProposalAbilitySet
+  cases add
+  dsimp only
+  split
+  · simp
+  · simp [remapTokenCreatorTransform_id, hkw, hact, htr, hst]
+
 theorem remapProposalGameObjNoId_id (o : GameObject) :
     remapProposalGameObjNoId id o = o := by
   have hs : remapProposalStatus id = id := funext remapProposalStatus_id
   have hp : remapProposalPlayPerm id = id := funext remapProposalPlayPerm_id
   cases o
-  simp [remapProposalGameObjNoId, remapProposalStatus_id, hs, hp]
+  simp [remapProposalGameObjNoId, remapProposalCardDef_id, remapProposalStatus_id, hs, hp]
 
 theorem remapProposalGameObj_id (o : GameObject) :
     remapProposalGameObj id o = o := by
@@ -53,8 +111,9 @@ theorem remapProposalGameObj_id (o : GameObject) :
 theorem remapProposalEventObjNoId_id (eo : EventObject) :
     remapProposalEventObjNoId id eo = eo := by
   have h : remapProposalAttackTarget id = id := funext remapProposalAttackTarget_id
+  have hc : remapProposalCardDef id = id := funext remapProposalCardDef_id
   cases eo
-  simp [remapProposalEventObjNoId, h]
+  simp [remapProposalEventObjNoId, h, hc]
 
 theorem remapProposalEventObj_id (eo : EventObject) :
     remapProposalEventObj id eo = eo := by
@@ -74,7 +133,7 @@ theorem remapProposalRepId_id (r : ReplacementId) :
 theorem remapProposalRepKind_id (k : ReplacementKind) :
     remapProposalRepKind id k = k := by
   have h : remapProposalAttackTarget id = id := funext remapProposalAttackTarget_id
-  cases k <;> simp [remapProposalRepKind, h]
+  cases k <;> simp [remapProposalRepKind, remapProposalCardDef_id, h]
 
 theorem remapProposalPrevKind_id (k : PreventionKind) :
     remapProposalPrevKind id k = k := by
@@ -100,7 +159,8 @@ theorem remapProposalEffSpec_id (e : ContinuousEffectSpec) :
     remapProposalEffSpec id e = e := by
   cases e with
   | layered sc le dur =>
-    cases le <;> simp [remapProposalEffSpec, remapProposalScope_id, remapProposalDuration_id]
+    cases le <;> simp [remapProposalEffSpec, remapProposalScope_id, remapProposalDuration_id,
+      remapProposalCardDef_id, remapProposalAbilitySet_id]
   | playerRule p r dur =>
     cases r <;> simp [remapProposalEffSpec, remapProposalDuration_id]
   | gameRule r dur =>

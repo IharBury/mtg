@@ -1843,12 +1843,10 @@ first-time when evaluated right after the triggering counter placement). -/
       | some v => #[v]
       | none => #[]
     | none => #[]
-  | .tokenCreator =>
-    let srcObj? : Option GameObject :=
-      ops.sourceObj?.orElse fun _ => env.sourceId.bind st.findObject?
-    match srcObj?.bind (·.createdBy?) with
-    | some cid =>
-      match st.findObject? cid with
+  | .tokenCreator boundId? =>
+    match boundId? with
+    | some raw =>
+      match st.findObject? ⟨raw⟩ with
       | some co => if co.isOnBattlefield then #[.live co] else #[]
       | none => #[]
     | none => #[]

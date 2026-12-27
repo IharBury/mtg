@@ -109,6 +109,33 @@ private def testPingerSisR : CardDef :=
     "{R}: This creature deals 2 damage to target opponent."
   ]
 
+private def testYixlidJailerSisR : CardDef :=
+  fromOracle [
+    "Yixlid Jailer SISR",
+    "{1}{B}",
+    "Creature — Zombie Wizard",
+    "2/1",
+    "Cards in graveyards lose all abilities."
+  ]
+
+private def stepToReplacementSisR (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    match g.pending with
+    | .chooseReplacement .. => g
+    | .none =>
+      if g.stack.isEmpty then g
+      else stepToReplacementSisR (mustApply g g.priority .pass) n
+    | _ => stepToReplacementSisR (applyIdle g) n
+
+private def pickCopyReplacementSisR (g : Game) (p : PlayerId) (targetId : ObjectId) : Game :=
+  match g.pending with
+  | .chooseReplacement _ choices =>
+    match choices.find? (fun c => c.kind == .entersAsCopy && c.grantor == some targetId) with
+    | some rid => mustApply g p (.chooseReplacement rid)
+    | none => g
+  | _ => g
+
 /-! ### 1. Divine Reckoning — 3-player APNAP, agent safety & replay determinism -/
 
 #guard
@@ -141,25 +168,40 @@ private def testPingerSisR : CardDef :=
     (g2.creaturesControlledBy ⟨2⟩).size == 1 &&
     replayMatchesSis g0 g2
 
-/-! ### 3. Gutter Grime — dynamic Ooze CDA, dual Gutter Grime isolation, SBA death & replay -/
+/-! ### 3. Gutter Grime — CR 201.5a token/non-token copies, SBA death & replay -/
 
 #guard
-  let g0 := addPermanent (addPermanent (addPermanent sisReplayMain gutterGrime ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩
-  let g0 := withBlackMana (withGreenMana (addToHand (addToHand (addToHand g0 testMurderSisR ⟨0⟩) testMurderSisR ⟨0⟩) testNaturalizeSisR ⟨0⟩) ⟨0⟩ 4) ⟨0⟩ 6
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent sisReplayMain gutterGrime ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩) grayOgre ⟨0⟩ ⟨0⟩
+  let g0 := withBlueMana (withBlackMana (withGreenMana
+    (addToHand (addToHand (addToHand (addToHand (addToHand (addToHand g0 testMurderSisR ⟨0⟩) testMurderSisR ⟨0⟩) testMurderSisR ⟨0⟩) cacklingCounterpart ⟨0⟩) clone ⟨0⟩) testNaturalizeSisR ⟨0⟩)
+    ⟨0⟩ 4) ⟨0⟩ 9) ⟨0⟩ 10
   let ggId := (namedPermanent g0 "Gutter Grime").id
   let m1 := handCardNamed g0 ⟨0⟩ "Murder SISR"
   let g1 := Idle.settle (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast m1.id)) ⟨0⟩ (.target (.permanent (namedPermanent g0 "Grizzly Bears").id))) ⟨0⟩ .pay) 30
   let m2 := handCardNamed g1 ⟨0⟩ "Murder SISR"
   let g2 := Idle.settle (mustApply (mustApply (mustApply g1 ⟨0⟩ (.cast m2.id)) ⟨0⟩ (.target (.permanent (namedPermanent g1 "Hill Giant").id))) ⟨0⟩ .pay) 30
-  let twoAt22 :=
-    (g2.battlefield.filter (fun o => o.createdBy? == some ggId && g2.power o == 2 && g2.toughness o == 2)).size == 2
-  let nat := handCardNamed g2 ⟨0⟩ "Naturalize SISR"
-  let g3 := Idle.settle (mustApply (mustApply (mustApply g2 ⟨0⟩ (.cast nat.id)) ⟨0⟩ (.target (.permanent ggId))) ⟨0⟩ .pay) 30
-  twoAt22 &&
-    (g3.battlefield.filter (fun o => o.printed.isToken && g3.hasSubtype o .ooze)).isEmpty &&
-    replayMatchesSis g0 g3
+  let oozeId := (g2.battlefield.find? (fun o => o.printed.isToken && g2.hasSubtype o .ooze)).get!.id
+  -- Copy the 2/2 Ooze with both Cackling Counterpart (token copy) and Clone (non-token copy)!
+  let cc := handCardNamed g2 ⟨0⟩ "Cackling Counterpart"
+  let g3 := Idle.settle (mustApply (mustApply (mustApply g2 ⟨0⟩ (.cast cc.id)) ⟨0⟩ (.target (.permanent oozeId))) ⟨0⟩ .pay) 30
+  let cl := handCardNamed g3 ⟨0⟩ "Clone"
+  let g4 := stepToReplacementSisR (mustApply (mustApply g3 ⟨0⟩ (.cast cl.id)) ⟨0⟩ .pay) 30
+  let g4 := Idle.settle (pickCopyReplacementSisR g4 ⟨0⟩ oozeId) 30
+  let fourAt22 :=
+    (g4.battlefield.filter (fun o => g4.hasSubtype o .ooze && g4.power o == 2 && g4.toughness o == 2)).size == 4
+  -- Kill Gray Ogre -> 3rd slime counter -> all 5 Oozes (incl. Cackling Counterpart + Clone) grow to 3/3!
+  let m3 := handCardNamed g4 ⟨0⟩ "Murder SISR"
+  let g5 := Idle.settle (mustApply (mustApply (mustApply g4 ⟨0⟩ (.cast m3.id)) ⟨0⟩ (.target (.permanent (namedPermanent g4 "Gray Ogre").id))) ⟨0⟩ .pay) 30
+  let fiveAt33 :=
+    (g5.battlefield.filter (fun o => g5.hasSubtype o .ooze && g5.power o == 3 && g5.toughness o == 3)).size == 5
+  -- Destroy Gutter Grime -> all 5 Oozes (token and non-token copies alike) die to SBA!
+  let nat := handCardNamed g5 ⟨0⟩ "Naturalize SISR"
+  let g6 := Idle.settle (mustApply (mustApply (mustApply g5 ⟨0⟩ (.cast nat.id)) ⟨0⟩ (.target (.permanent ggId))) ⟨0⟩ .pay) 30
+  fourAt22 && fiveAt33 &&
+    (g6.battlefield.filter (fun o => g6.hasSubtype o .ooze)).isEmpty &&
+    replayMatchesSis g0 g6
 
-/-! ### 4. Havengul Lich — graveyard cast, delayed trigger & copied activated ability replay -/
+/-! ### 4. Havengul Lich — graveyard cast, Yixlid Jailer suppression & replay -/
 
 #guard
   let g0 := addToGraveyard (addPermanent sisReplayMain havengulLich ⟨0⟩ ⟨0⟩) testPingerSisR ⟨1⟩
@@ -173,6 +215,20 @@ private def testPingerSisR : CardDef :=
   onBattlefield g3 "Pinger SISR" &&
     (g3.player ⟨1⟩).life == 18 &&
     replayMatchesSis g0 g3
+
+#guard
+  -- Ruling 15127 replay determinism: Yixlid Jailer suppresses Avacyn's Pilgrim's mana ability
+  -- in the graveyard so Havengul Lich gains no ability on cast.
+  let g0 := addToGraveyard (addPermanent (addPermanent sisReplayMain havengulLich ⟨0⟩ ⟨0⟩) testYixlidJailerSisR ⟨1⟩ ⟨1⟩) avacynsPilgrim ⟨1⟩
+  let g0 := withGreenMana (withBlackMana g0 ⟨0⟩ 2) ⟨0⟩ 2
+  let lich := namedPermanent g0 "Havengul Lich"
+  let pilgGy := namedGraveyardCard g0 ⟨1⟩ "Avacyn's Pilgrim"
+  let g1 := Idle.settle (mustApply (mustApply (mustApply g0 ⟨0⟩ (.activate lich.id 0)) ⟨0⟩ (.target (.card pilgGy.id))) ⟨0⟩ .pay) 30
+  let g2 := Idle.settle (mustApply (mustApply g1 ⟨0⟩ (.cast pilgGy.id)) ⟨0⟩ .pay) 30
+  onBattlefield g2 "Avacyn's Pilgrim" &&
+    (g2.evalLayer6Fast (namedPermanent g2 "Havengul Lich")).activated.size == 1 &&
+    (g2.grantedManaAbilities (namedPermanent g2 "Havengul Lich")).isEmpty &&
+    replayMatchesSis g0 g2
 
 /-! ### 5. Séance — upkeep exile copy token, end-step exile, agent safety & replay -/
 

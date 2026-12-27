@@ -147,6 +147,24 @@ private def stepToChoice (g : Game) : Nat → Game
     | .resolutionChoice _ _ => g
     | _ => stepToChoice (applyIdle g) n
 
+private def stepToReplacementSis (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    match g.pending with
+    | .chooseReplacement .. => g
+    | .none =>
+      if g.stack.isEmpty then g
+      else stepToReplacementSis (mustApply g g.priority .pass) n
+    | _ => stepToReplacementSis (applyIdle g) n
+
+private def pickCopyReplacementSis (g : Game) (p : PlayerId) (targetId : ObjectId) : Game :=
+  match g.pending with
+  | .chooseReplacement _ choices =>
+    match choices.find? (fun c => c.kind == .entersAsCopy && c.grantor == some targetId) with
+    | some rid => mustApply g p (.chooseReplacement rid)
+    | none => g
+  | _ => g
+
 private def payWithChoice (g : Game) (p : PlayerId) (objId : ObjectId) : Game :=
   let g1 := match g.apply p .pay with | .ok x => x | .error _ => g
   match g1.pending with
@@ -336,6 +354,42 @@ private def testMillSelfSis : CardDef :=
     "{U}",
     "Instant",
     "Mill a card."
+  ]
+
+private def testYixlidJailerSis : CardDef :=
+  fromOracle [
+    "Yixlid Jailer SIS",
+    "{1}{B}",
+    "Creature — Zombie Wizard",
+    "2/1",
+    "Cards in graveyards lose all abilities."
+  ]
+
+private def testFlashJailerSis : CardDef :=
+  fromOracle [
+    "Flash Jailer SIS",
+    "{1}{B}",
+    "Creature — Zombie Wizard",
+    "2/1",
+    "Flash",
+    "Cards in graveyards lose all abilities."
+  ]
+
+private def testGyGrantPingerSis : CardDef :=
+  fromOracle [
+    "Graveyard Pinger Enabler SIS",
+    "{1}{R}",
+    "Enchantment",
+    "Creature cards in your graveyard have \"{R}: This creature deals 2 damage to target opponent.\""
+  ]
+
+private def testShapeshifterCopySis : CardDef :=
+  fromOracle [
+    "Mimic Shapeshifter SIS",
+    "{2}{U}",
+    "Creature — Shapeshifter",
+    "2/2",
+    "{U}: This creature becomes a copy of another target creature until end of turn."
   ]
 
 /-! ### 1. Angel of Flight Alabaster (15144) -/
@@ -692,7 +746,7 @@ private def testMillSelfSis : CardDef :=
   let g := settle (mustApply (mustApply (mustApply g me (.cast boltGy.id)) me (.target (.player opp))) me .pay)
   boltFlashbackOk && shockNoFlashback && life g opp == 15 && inExile g "Lightning Bolt"
 
-/-! ### 14. Gutter Grime (15131, 15135, 15150) -/
+/-! ### 14. Gutter Grime (15131, 15135, 15150 & CR 201.5a) -/
 
 #guard
   -- Rulings 15131, 15135, 15150: Dynamic Ooze P/T updates with slime counters; nontoken-only;
@@ -703,32 +757,106 @@ private def testMillSelfSis : CardDef :=
   let g := settle (castFra g testMurderSis [tgt g "Grizzly Bears"])
   let oozes1 := g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze)
   let step1Ok := oozes1.size == 1 &&
-    oozes1.all (fun z => g.power z == 1 && g.toughness z == 1 && z.createdBy? == some gg1Id)
+    oozes1.all (fun z => g.power z == 1 && g.toughness z == 1)
   -- Add a 2nd Gutter Grime (GG2) BEFORE killing Hill Giant (ruling 15135)!
   let g := addPermanent g gutterGrime me me
   let gg2Id := (g.battlefield.find? (fun o => o.name == "Gutter Grime" && o.id != gg1Id)).get!.id
   -- 2nd nontoken creature dies -> BOTH GG1 (now 2 counters) and GG2 (now 1 counter) trigger!
   let g := settle (castFra g testMurderSis [tgt g "Hill Giant"])
-  let gg1Oozes := g.battlefield.filter (fun o => o.printed.isToken && o.createdBy? == some gg1Id)
-  let gg2Oozes := g.battlefield.filter (fun o => o.printed.isToken && o.createdBy? == some gg2Id)
+  let gg1Oozes := g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze && g.power o == 2 && g.toughness o == 2)
+  let gg2Oozes := g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze && g.power o == 1 && g.toughness o == 1)
   -- GG1's two Oozes are BOTH 2/2 (ruling 15150); GG2's one Ooze is 1/1 (ruling 15135)!
-  let step2Ok := gg1Oozes.size == 2 && gg1Oozes.all (fun z => g.power z == 2 && g.toughness z == 2) &&
-    gg2Oozes.size == 1 && gg2Oozes.all (fun z => g.power z == 1 && g.toughness z == 1)
+  let step2Ok := gg1Oozes.size == 2 && gg2Oozes.size == 1
   -- Killing a TOKEN creature does NOT trigger Gutter Grime!
   let tokId := (gg2Oozes[0]!).id
   let g := settle (castFra g testMurderSis [.target (.permanent tokId)])
   let tokenDidntTrigger := (g.findObject? gg1Id).any (fun o => o.status.counterCount .slime == 2) &&
     (g.findObject? gg2Id).any (fun o => o.status.counterCount .slime == 1)
-  -- Put a fresh creature and kill it so GG2 gets a 2nd token, then destroy GG1 (ruling 15131)!
+  -- Put a fresh creature and kill it so GG1 has 3 counters (3 Oozes at 3/3) and GG2 has 2 counters (1 Ooze at 2/2).
   let g := addPermanent g testHumanSis me me
   let g := settle (castFra g testMurderSis [tgt g "Town Guard SIS"])
-  -- Now GG1 has 3 counters (3 Oozes at 3/3) and GG2 has 2 counters (1 Ooze at 2/2).
+  let gg2SurvId := (g.battlefield.find? (fun o => o.printed.isToken && g.hasSubtype o .ooze && g.power o == 2 && g.toughness o == 2)).get!.id
+  -- Destroy GG1 (ruling 15131)!
   let g := settle (castFra g testNaturalizeSis [.target (.permanent gg1Id)])
   -- All 3 of GG1's Oozes became 0/0 and died to SBA, while GG2's Ooze survived as 2/2!
-  let gg1OozesDead := (g.battlefield.filter (fun o => o.createdBy? == some gg1Id)).isEmpty
-  let gg2OozesAlive := (g.battlefield.filter (fun o => o.createdBy? == some gg2Id)).all (fun z => g.power z == 2 && g.toughness z == 2) &&
-    (g.battlefield.filter (fun o => o.createdBy? == some gg2Id)).size == 1
-  step1Ok && step2Ok && tokenDidntTrigger && gg1OozesDead && gg2OozesAlive
+  let remainingOozes := g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze)
+  let gg2Survived := remainingOozes.size == 1 &&
+    remainingOozes.all (fun z => z.id == gg2SurvId && g.power z == 2 && g.toughness z == 2)
+  step1Ok && step2Ok && tokenDidntTrigger && gg2Survived
+
+#guard
+  -- CR 201.5a (Gutter Grime + Cackling Counterpart): With 2 slime counters on Gutter Grime,
+  -- casting Cackling Counterpart on its 2/2 Ooze preserves the bound reference to Gutter Grime
+  -- (not Cackling Counterpart): the copy enters as 2/2, both Oozes grow to 3/3 on the 3rd
+  -- slime counter, and all Oozes become 0/0 and die to SBA when Gutter Grime leaves play.
+  let g := addPermanent (addPermanent (addPermanent sisMain gutterGrime me me) grizzlyBears me me) hillGiant me me
+  let ggId := (namedPermanent g "Gutter Grime").id
+  let g := settle (castFra g testMurderSis [tgt g "Grizzly Bears"])
+  let g := settle (castFra g testMurderSis [tgt g "Hill Giant"])
+  let origOozes := g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze)
+  let origOozeId := (origOozes[0]!).id
+  let preCopyOk := origOozes.size == 2 && origOozes.all (fun z => g.power z == 2 && g.toughness z == 2)
+  -- Copy the 2/2 Ooze token with Cackling Counterpart!
+  let g := settle (castFra g cacklingCounterpart [.target (.permanent origOozeId)])
+  let oozesAfterCopy := g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze)
+  let copyToken? := oozesAfterCopy.find? (fun o => !origOozes.any (·.id == o.id))
+  let copyEnters22 := oozesAfterCopy.size == 3 &&
+    copyToken?.any (fun c => g.power c == 2 && g.toughness c == 2) &&
+    oozesAfterCopy.all (fun z => g.power z == 2 && g.toughness z == 2)
+  -- Kill a 3rd nontoken creature -> Gutter Grime gets 3rd slime counter -> ALL Oozes (incl. copy) grow to 3/3!
+  let g := addPermanent g testHumanSis me me
+  let g := settle (castFra g testMurderSis [tgt g "Town Guard SIS"])
+  let oozesAt3 := g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze)
+  let allGrowTo33 := oozesAt3.size == 4 &&
+    copyToken?.any (fun c => (g.findObject? c.id).any (fun cur => g.power cur == 3 && g.toughness cur == 3)) &&
+    oozesAt3.all (fun z => g.power z == 3 && g.toughness z == 3)
+  -- Destroy Gutter Grime -> all 4 Oozes (incl. Cackling Counterpart copy) become 0/0 and die to SBA!
+  let g := settle (castFra g testNaturalizeSis [.target (.permanent ggId)])
+  let allDieWhenGgLeaves := (g.battlefield.filter (fun o => g.hasSubtype o .ooze)).isEmpty
+  preCopyOk && copyEnters22 && allGrowTo33 && allDieWhenGgLeaves
+
+#guard
+  -- CR 201.5a (non-token copies: Clone ETB copy & continuous become-copy effect, plus dual Gutter Grime isolation):
+  -- Non-token copies of GG1's Ooze track GG1's slime counters (2/2 -> 3/3 -> 0/0 SBA death when GG1 leaves),
+  -- while GG2's Ooze stays isolated at GG2's count.
+  let g := addPermanent (addPermanent (addPermanent sisMain gutterGrime me me) grizzlyBears me me) hillGiant me me
+  let gg1Id := (namedPermanent g "Gutter Grime").id
+  let g := settle (castFra g testMurderSis [tgt g "Grizzly Bears"])
+  let g := addPermanent g gutterGrime me me
+  let gg2Id := (g.battlefield.find? (fun o => o.name == "Gutter Grime" && o.id != gg1Id)).get!.id
+  let g := settle (castFra g testMurderSis [tgt g "Hill Giant"])
+  -- GG1 has 2 counters (two 2/2 Oozes); GG2 has 1 counter (one 1/1 Ooze).
+  let gg1OozeId := (g.battlefield.find? (fun o => o.printed.isToken && g.hasSubtype o .ooze && g.power o == 2)).get!.id
+  -- 1) Cast non-token Clone entering as a copy of GG1's 2/2 Ooze!
+  let g := everyColor (addToHand g clone me) me
+  let cloneCard := handCardNamed g me "Clone"
+  let g := mustApply (mustApply g me (.cast cloneCard.id)) me .pay
+  let g := stepToReplacementSis g 30
+  let g := settle (pickCopyReplacementSis g me gg1OozeId)
+  let clonePerm? := g.battlefield.find? (fun o => !o.printed.isToken && g.hasSubtype o .ooze)
+  let clone22 := clonePerm?.any (fun c => g.power c == 2 && g.toughness c == 2)
+  -- 2) Put a non-token Shapeshifter in play and activate its continuous become-copy ability targeting GG1's Ooze!
+  let g := everyColor (addPermanent g testShapeshifterCopySis me me) me
+  let mimicId := (namedPermanent g "Mimic Shapeshifter SIS").id
+  let g := settle (mustApply (mustApply (mustApply g me (.activate mimicId 0)) me (.target (.permanent gg1OozeId))) me .pay)
+  let mimic22 := (g.findObject? mimicId).any (fun m => g.hasSubtype m .ooze && g.power m == 2 && g.toughness m == 2)
+  -- 3) Kill another nontoken creature -> GG1 reaches 3 counters, GG2 reaches 2 counters.
+  -- Both Clone (non-token) and Mimic Shapeshifter (continuous copy) grow to 3/3!
+  let g := addPermanent g testHumanSis me me
+  let g := settle (castFra g testMurderSis [tgt g "Town Guard SIS"])
+  let clone33 := clonePerm?.any (fun c => (g.findObject? c.id).any (fun cur => g.power cur == 3 && g.toughness cur == 3))
+  let mimic33 := (g.findObject? mimicId).any (fun m => g.power m == 3 && g.toughness m == 3)
+  let gg2Oozes22 := (g.battlefield.filter (fun o => o.printed.isToken && g.hasSubtype o .ooze && g.power o == 2 && g.toughness o == 2)).size == 2
+  -- 4) Destroy GG1 -> GG1's tokens, Clone, and Mimic Shapeshifter all become 0/0 and die to SBA.
+  -- Because Clone and Mimic Shapeshifter are nontoken creatures you control, their deaths trigger
+  -- GG2 twice (bringing GG2 from 2 to 4 slime counters and creating 2 new Oozes -> 4 Oozes at 4/4)!
+  let g := settle (castFra g testNaturalizeSis [.target (.permanent gg1Id)])
+  let cloneDied := clonePerm?.any (fun c => (g.findObject? c.id).isNone)
+  let mimicDied := (g.findObject? mimicId).isNone && inGraveyard g me "Mimic Shapeshifter SIS"
+  let gg2CountersAt4 := (g.findObject? gg2Id).any (fun o => o.status.counterCount .slime == 4)
+  let onlyGg2Left := (g.battlefield.filter (fun o => g.hasSubtype o .ooze)).size == 4 &&
+    (g.battlefield.filter (fun o => g.hasSubtype o .ooze)).all (fun z => z.printed.isToken && g.power z == 4 && g.toughness z == 4)
+  clone22 && mimic22 && clone33 && mimic33 && gg2Oozes22 && cloneDied && mimicDied && gg2CountersAt4 && onlyGg2Left
 
 /-! ### 15. Moonmist (15139, 15140, 15155) & Immerwolf (15116, 15117, 15138) -/
 
@@ -849,6 +977,93 @@ private def testMillSelfSis : CardDef :=
   -- Without casting it, Lich has only its own 1 activated ability (15137).
   let noAbilityGained := (g.evalLayer6Fast (namedPermanent g "Havengul Lich")).activated.size == 1
   cantCastOnOppTurn && noAbilityGained
+
+#guard
+  -- Ruling 15127 (Yixlid Jailer + Avacyn's Pilgrim): With Yixlid Jailer in play, Avacyn's Pilgrim
+  -- had NO abilities immediately before leaving the graveyard, so Havengul Lich gains NO mana ability
+  -- both when Pilgrim remains a spell on the stack AND when Jailer is murdered & Pilgrim is countered
+  -- before the delayed trigger resolves!
+  let g0 := addToGraveyard (addPermanent (addPermanent sisMain havengulLich me me) testYixlidJailerSis opp opp) avacynsPilgrim opp
+  let g0 := everyColor (addToHand (addToHand g0 testMurderSis opp) testCancelSis opp) me
+  let g0 := everyColor g0 opp
+  let lich := namedPermanent g0 "Havengul Lich"
+  let pilgGy := namedGraveyardCard g0 opp "Avacyn's Pilgrim"
+  let gCast := settle (mustApply (mustApply (mustApply g0 me (.activate lich.id 0)) me (.target (.card pilgGy.id))) me .pay)
+  let gCast := mustApply (mustApply gCast me (.cast pilgGy.id)) me .pay
+  -- Branch A: let delayed trigger and Avacyn's Pilgrim resolve normally while Jailer is on the battlefield.
+  let gA := settle gCast
+  let lichNoManaA := (gA.evalLayer6Fast (namedPermanent gA "Havengul Lich")).activated.size == 1 &&
+    (gA.grantedManaAbilities (namedPermanent gA "Havengul Lich")).isEmpty &&
+    onBattlefield gA "Avacyn's Pilgrim" &&
+    (gA.evalLayer6Fast (namedPermanent gA "Avacyn's Pilgrim")).activated.size == 1
+  -- Branch B: in response to the delayed trigger, remove Yixlid Jailer AND counter Avacyn's Pilgrim!
+  -- Even though Jailer is gone and Pilgrim is countered, the graveyard-exit snapshot had 0 abilities.
+  let pilgSpellId := gCast.stack[0]!.objectId
+  let jailerId := (namedPermanent gCast "Yixlid Jailer SIS").id
+  let gB := mustApply gCast me .pass
+  let murderCard := handCardNamed gB opp "Murder SIS"
+  let gB := mustApply (mustApply (mustApply gB opp (.cast murderCard.id)) opp (.target (.permanent jailerId))) opp .pay
+  let cancelCard := handCardNamed gB opp "Cancel SIS"
+  let gB := mustApply (mustApply (mustApply gB opp (.cast cancelCard.id)) opp (.target (.card pilgSpellId))) opp .pay
+  let gB := settle gB
+  let lichNoManaB := (gB.evalLayer6Fast (namedPermanent gB "Havengul Lich")).activated.size == 1 &&
+    (gB.grantedManaAbilities (namedPermanent gB "Havengul Lich")).isEmpty &&
+    !onBattlefield gB "Yixlid Jailer SIS" && inGraveyard gB opp "Avacyn's Pilgrim"
+  lichNoManaA && lichNoManaB
+
+#guard
+  -- Ruling 15127 (positive contrast): Without Yixlid Jailer in play when Avacyn's Pilgrim leaves the
+  -- graveyard, Havengul Lich DOES gain `{T}: Add {W}` even if Flash Jailer enters AND Pilgrim is
+  -- countered before the delayed trigger resolves, and Lich can tap to produce `{W}`!
+  let g := addToGraveyard (addPermanent sisMain havengulLich me me) avacynsPilgrim opp
+  let g := everyColor (addToHand (addToHand g testFlashJailerSis opp) testCancelSis opp) me
+  let g := everyColor g opp
+  let lich := namedPermanent g "Havengul Lich"
+  let pilgGy := namedGraveyardCard g opp "Avacyn's Pilgrim"
+  let g := settle (mustApply (mustApply (mustApply g me (.activate lich.id 0)) me (.target (.card pilgGy.id))) me .pay)
+  let g := mustApply (mustApply g me (.cast pilgGy.id)) me .pay
+  let pilgSpellId := g.stack[0]!.objectId
+  -- In response to the delayed trigger, opponent flashes in Jailer and counters Avacyn's Pilgrim!
+  let g := mustApply g me .pass
+  let flashJailer := handCardNamed g opp "Flash Jailer SIS"
+  let g := mustApply (mustApply g opp (.cast flashJailer.id)) opp .pay
+  let cancelCard := handCardNamed g opp "Cancel SIS"
+  let g := mustApply (mustApply (mustApply g opp (.cast cancelCard.id)) opp (.target (.card pilgSpellId))) opp .pay
+  let g := settle g
+  let lichAfter := namedPermanent g "Havengul Lich"
+  let whiteBefore := (g.player me).manaPool.white
+  let gainedMana := (g.evalLayer6Fast lichAfter).activated.size == 2 &&
+    (g.grantedManaAbilities lichAfter).contains (.colored .white)
+  let g := mustApply g me (.activate lichAfter.id 1)
+  let tappedForWhite := (g.player me).manaPool.white == whiteBefore + 1 &&
+    (namedPermanent g "Havengul Lich").status.tapped
+  gainedMana && tappedForWhite && onBattlefield g "Flash Jailer SIS" && inGraveyard g opp "Avacyn's Pilgrim"
+
+#guard
+  -- Ruling 15127 (graveyard-granted ability on a vanilla creature): Grizzly Bears has no printed
+  -- activated abilities, but gains `{R}: Deal 2 damage` while in our graveyard via static enchantment.
+  -- Casting Grizzly Bears via Havengul Lich retains that graveyard ability even if the enabler is
+  -- destroyed and Grizzly Bears is countered before the delayed trigger resolves!
+  let g := addToGraveyard (addPermanent (addPermanent sisMain havengulLich me me) testGyGrantPingerSis me me) grizzlyBears me
+  let g := everyColor (addToHand (addToHand g testNaturalizeSis opp) testCancelSis opp) me
+  let g := everyColor g opp
+  let lich := namedPermanent g "Havengul Lich"
+  let bearsGy := namedGraveyardCard g me "Grizzly Bears"
+  let g := settle (mustApply (mustApply (mustApply g me (.activate lich.id 0)) me (.target (.card bearsGy.id))) me .pay)
+  let g := mustApply (mustApply g me (.cast bearsGy.id)) me .pay
+  let bearsSpellId := g.stack[0]!.objectId
+  let enablerId := (namedPermanent g "Graveyard Pinger Enabler SIS").id
+  -- Opponent destroys the graveyard enabler AND counters Grizzly Bears before delayed trigger resolves!
+  let g := mustApply g me .pass
+  let natCard := handCardNamed g opp "Naturalize SIS"
+  let g := mustApply (mustApply (mustApply g opp (.cast natCard.id)) opp (.target (.permanent enablerId))) opp .pay
+  let cancelCard := handCardNamed g opp "Cancel SIS"
+  let g := mustApply (mustApply (mustApply g opp (.cast cancelCard.id)) opp (.target (.card bearsSpellId))) opp .pay
+  let g := settle g
+  let lichAfter := namedPermanent g "Havengul Lich"
+  let gainedGyPing := (g.evalLayer6Fast lichAfter).activated.size == 2
+  let g := settle (mustApply (mustApply (mustApply g me (.activate lichAfter.id 1)) me (.target (.player opp))) me .pay)
+  gainedGyPing && !onBattlefield g "Graveyard Pinger Enabler SIS" && inGraveyard g me "Grizzly Bears" && life g opp == 18
 
 /-! ### 18. Stromkirk Captain (15132) -/
 

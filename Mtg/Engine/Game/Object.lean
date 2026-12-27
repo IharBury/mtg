@@ -248,8 +248,6 @@ structure GameObject where
   /-- Permanent that granted this activated or triggered ability to `sourceId`
   (e.g. Trusty Boomerang: `ObjectExpr.grantor`). -/
   grantorId? : Option ObjectId := none
-  /-- Permanent that created this token (`ObjectExpr.tokenCreator`, e.g. Gutter Grime). -/
-  createdBy? : Option ObjectId := none
   /-- Object this Aura or Equipment is attached to (CR 303.4 / 301.5). -/
   attachedTo : Option ObjectId := none
   /-- Player this Aura is attached to (CR 303.4d, e.g. Selenia's Curse). -/
@@ -893,7 +891,6 @@ structure EventObject where
   ringBearer            : Bool                 := false
   attachedTo      : Option ObjectId      := none
   attachedToPlayer : Option PlayerId     := none
-  createdBy?      : Option ObjectId      := none
   notedManaType   : Option ManaType      := none
   counters        : CounterBag           := #[]
   token              : Bool                        := false

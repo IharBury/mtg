@@ -406,7 +406,7 @@ def parseSimpleObjectExpr? (raw : String) : Option ObjectExpr :=
   | "a card put into your graveyard this way" => some .manifestDreadGraveyard
   | "those exiled cards" => some .costPaidObjects
   | "the permanent that granted this ability" | "the source that granted this ability" => some .grantor
-  | "the permanent that created it" | "the permanent that created this token" => some .tokenCreator
+  | "the permanent that created it" | "the permanent that created this token" => some (.tokenCreator none)
   | "target" | "target permanent" | "target creature" | "target spell" | "target card" =>
     some (.target 0)
   | "enchanted creature" | "equipped creature" | "enchanted permanent"

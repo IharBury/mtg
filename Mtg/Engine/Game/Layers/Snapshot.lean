@@ -159,7 +159,6 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     ringBearer := snapshotRingBearer g o ctrl?
     attachedTo := o.attachedTo
     attachedToPlayer := o.attachedToPlayer
-    createdBy? := o.createdBy?
     notedManaType := o.status.notedManaType
     counters := o.status.toCounterBag
     token := o.printed.isToken
