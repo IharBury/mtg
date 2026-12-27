@@ -315,6 +315,7 @@ def createOneToken (g : Game) (controller : PlayerId) (printed : CardDef)
         controller := some controller
         defaultController := some controller
         zone := .battlefield
+        createdBy? := cause.bind (·.oneShotSourceId?)
         attachedTo := attachToHost
         attachedToPlayer := attachToPlayer
         status := {

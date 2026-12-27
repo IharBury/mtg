@@ -6750,7 +6750,8 @@ theorem createOneToken_attacking_makes_hadAttackersThisCombat
       let baseObj : GameObject := {
         id := newId, printed := printed', owner := controller,
         controller := some controller, defaultController := some controller,
-        zone := .battlefield, attachedTo := none, attachedToPlayer := attachToPlayer,
+        zone := .battlefield, createdBy? := cause.bind (·.oneShotSourceId?),
+        attachedTo := none, attachedToPlayer := attachToPlayer,
         status := {
           tapped := tapped
           summoningSick := true
@@ -6880,7 +6881,8 @@ theorem createOneToken_attacking_tempCopy_makes_hadAttackersThisCombat
       let baseObj : GameObject := {
         id := newId, printed := printed', owner := controller,
         controller := some controller, defaultController := some controller,
-        zone := .battlefield, attachedTo := none, attachedToPlayer := attachToPlayer,
+        zone := .battlefield, createdBy? := cause.bind (·.oneShotSourceId?),
+        attachedTo := none, attachedToPlayer := attachToPlayer,
         status := {
           tapped := tapped
           summoningSick := true
@@ -6950,7 +6952,8 @@ theorem createOneToken_attacking_inBatch_makes_hadAttackersThisCombat
       let baseObj : GameObject := {
         id := newId, printed := printed', owner := controller,
         controller := some controller, defaultController := some controller,
-        zone := .battlefield, attachedTo := none, attachedToPlayer := attachToPlayer,
+        zone := .battlefield, createdBy? := cause.bind (·.oneShotSourceId?),
+        attachedTo := none, attachedToPlayer := attachToPlayer,
         status := {
           tapped := tapped
           summoningSick := true

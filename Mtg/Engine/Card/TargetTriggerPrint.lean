@@ -1147,6 +1147,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         | none, none => ""
       s!"{w} {v} this spell{selfFromS}"
     else if sp == .sameAs .attachedHost || sp == .attachedTo .this false then s!"{w} {v} enchanted card"
+    else if sp == .sameAs (.target 0) then s!"{w} {v} it"
+    else if let .sameAs (.target i) := sp then s!"{w} {v} target {i + 1}"
     else
       let (sp, fromYourGy) : ObjectPred × Bool :=
         if fromZ? == some .graveyard then

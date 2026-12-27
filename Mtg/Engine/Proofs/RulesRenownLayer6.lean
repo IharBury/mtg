@@ -1879,6 +1879,7 @@ theorem applyZoneCreatedEvent_fresh_renowned_false (g : Game) (object : EventObj
         | none => #[]
       attachedTo := if effZone == Zone.battlefield then object.attachedTo else none
       attachedToPlayer := if effZone == Zone.battlefield then object.attachedToPlayer else none
+      createdBy? := object.createdBy?
       adventurerCard := object.adventurerCard
       isCopy := object.isCopy
       isCommander := object.isCommander

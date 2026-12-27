@@ -191,6 +191,7 @@ partial def printObjRef (ctx : PrintCtx) (targets : TargetSpec) (o : ObjectExpr)
   match o with
   | .this => ctx.selfRef
   | .grantor => "the permanent that granted this ability"
+  | .tokenCreator => "the permanent that created it"
   | .target i =>
     if anaphor0.contains i then "it"
     else printSlotRef targets i (if i == 0 then "target permanent" else s!"target {i + 1}")

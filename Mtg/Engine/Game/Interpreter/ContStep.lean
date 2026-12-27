@@ -820,7 +820,7 @@ namespace Game
     (currentPlayer? : Option PlayerId) (rest : Array PlayerId)
     (chosen : Array (PlayerId × Array ObjectId)) (deliveredObjects? : Option (Array ObjectId))
     (pred : ObjectPred) (allowEmptyMsg : Bool) (createBeastFor? : Option PlayerId)
-    (temptFor? : Option PlayerId) (passiveLog : Bool) : Game × Array InterpCont := Id.run do
+    (temptFor? : Option PlayerId) (passiveLog : Bool) (count : Nat := 1) : Game × Array InterpCont := Id.run do
   let mut g := g
   let mut stack := stack
   let mut allChosen := chosen
@@ -879,23 +879,28 @@ namespace Game
             else s!"{g.playerName pid} has no {noun} to sacrifice")
       else if h1 : isDamager = true ∧ cands.size = 1 then
         allChosen := allChosen.push (pid, #[cands[0]'(by omega)])
+      else if count > 1 && cands.size ≤ count then
+        allChosen := allChosen.push (pid, cands)
       else
+        let need := if count == 0 then 1 else min count cands.size
         stack := stack.push (.collectPlayersChoice mode (some pid) rem allChosen)
         let prompt :=
           if isDamager then "choose a creature that dealt combat damage to sacrifice"
           else if isNontoken then "sacrifice a nontoken creature: choose <id>"
+          else if need > 1 then s!"sacrifice {need} {noun}s"
           else s!"sacrifice {artNoun}"
         let logMsg :=
           if isDamager then s!"{g.playerName pid} chooses a creature that dealt combat damage to sacrifice"
           else if isNontoken then s!"{g.playerName pid} sacrifices a nontoken creature"
+          else if need > 1 then s!"{g.playerName pid} must sacrifice {need} {noun}s"
           else if createBeastFor?.isSome then s!"{g.playerName pid} sacrifices {artNoun}"
           else s!"{g.playerName pid} must sacrifice {artNoun}"
         g := g.beginResolutionChoice pid
           (.chooseObjects {
             candidates := cands
             prompt
-            policy := .range 1 1 false
-            defaultPick := .first 1
+            policy := .range need need false
+            defaultPick := .first need
             action := .resumeInterp
             acceptSacrificeAlias := true
             liveZone? := some .battlefield
@@ -4174,9 +4179,9 @@ def stepInterpCont (g : Game) (ctx : InterpCtx) (queue : Array Instruction)
       | .putFromHand pred maxPer optional =>
         stepInterpContCollectPutFromHand g ctx stack mode currentPlayer? rest chosen deliveredObjects?
           pred maxPer optional
-      | .sacrificeCreatures pred allowEmptyMsg createBeastFor? temptFor? passiveLog =>
+      | .sacrificeCreatures pred allowEmptyMsg createBeastFor? temptFor? passiveLog count =>
         stepInterpContCollectSacrifice g ctx stack mode currentPlayer? rest chosen deliveredObjects?
-          pred allowEmptyMsg createBeastFor? temptFor? passiveLog
+          pred allowEmptyMsg createBeastFor? temptFor? passiveLog count
       | .discardCards lo hi afterBatch? objs? filter? extremeMetric? =>
         stepInterpContCollectDiscard g ctx stack mode currentPlayer? rest chosen deliveredObjects?
           lo hi afterBatch? objs? filter? extremeMetric?

@@ -1494,8 +1494,9 @@ theorem matchCastAndTargetPattern_castOutlawSpell_singleton_nonOutlaw_empty
       post.evalTriggerPred src srcCtrl (findTriggerEventObj post spellSnap)
         ObjectPred.outlaw none matchCtx? = false := by
     rw [Game.evalTriggerPred_outlaw post src srcCtrl _ none matchCtx?, hnoOutlaw]
+  unfold ObjectPred.outlaw at htrig
   unfold matchCastAndTargetPattern
-  simp [hcast, htrig]
+  simp [hcast, htrig, ObjectPred.outlaw]
 
 /-- CR 603.2 / CR 700.12: Soundness converse — any trigger match produced by
 `matchCastAndTargetPattern` on a singleton batch for `.castSpell caster ObjectPred.outlaw ...`

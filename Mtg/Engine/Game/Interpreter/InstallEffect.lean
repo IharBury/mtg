@@ -417,10 +417,16 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
         (.abilities { activatedAbilities := copiedAct, triggeredAbilities := copiedTrig } .none) dur) (cause := some cause)).logMsg
         s!"{g.name o} gains the abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
   | .copyActivatedFromExpr srcExpr onceEachTurn =>
-    let srcs := resolveLiveObjects g env srcExpr
+    let liveSrcs := resolveLiveObjects g env srcExpr
+    let srcCards : Array (String × CardDef) :=
+      if !liveSrcs.isEmpty then
+        liveSrcs.map fun src => (g.name src, g.baseCard src)
+      else
+        (EvalExpr.evalObjects g env srcExpr).filterMap fun
+          | .live src => some (g.name src, g.baseCard src)
+          | .lki eo => (eo.copiable.orElse (fun _ => eo.printed)).map (eo.name, ·)
     let copiedAct : Array ActivatedAbility :=
-      srcs.foldl (fun acc src =>
-        let bc := g.baseCard src
+      srcCards.foldl (fun acc (_, bc) =>
         let baseActs := bc.allActivatedAbilities
         let intrinsicLandMana : Array ActivatedAbility :=
           bc.subtypes.filterMap fun sub =>
@@ -432,7 +438,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     else
       (g.createEffect (.layered (.objects #[o.id])
         (.abilities { activatedAbilities := copiedAct } .none) dur) (cause := some cause)).logMsg
-        s!"{g.name o} gains the activated abilities of {(srcs.map g.name).toList |> String.intercalate ", "}"
+        s!"{g.name o} gains the activated abilities of {(srcCards.map Prod.fst).toList |> String.intercalate ", "}"
   | .gainOtherAbilitiesOf srcExpr =>
     let srcCard? : Option CardDef :=
       match (EvalExpr.evalObjects g env srcExpr)[0]? with

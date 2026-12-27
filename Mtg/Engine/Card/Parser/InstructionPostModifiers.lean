@@ -240,6 +240,8 @@ open Mtg.Engine.OracleNorm
           return some { st with steps := steps.set j (vj?, .forEach it fv (.create (.tokens w c sp { m with delayedAction? := some da }))) hj, idx := st.idx + 1 }
         | .optional ow oc (.create (.tokens w c sp m)) oElse om =>
           return some { st with steps := steps.set j (vj?, .optional ow oc (.create (.tokens w c sp { m with delayedAction? := some da })) oElse om) hj, idx := st.idx + 1 }
+        | .optional ow oc (.bind bv s1 (.create (.tokens w c sp m))) oElse om =>
+          return some { st with steps := steps.set j (vj?, .optional ow oc (.bind bv s1 (.create (.tokens w c sp { m with delayedAction? := some da }))) oElse om) hj, idx := st.idx + 1 }
         | .installEffect (.createDelayedTrigger dt) =>
           match dt.effect.body with
           | .create (.tokens w c sp m) =>

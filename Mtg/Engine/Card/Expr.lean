@@ -328,6 +328,8 @@ structure ObjectFilter where
 inductive ObjectExpr where
   | this
   | grantor
+  /-- The permanent that created this token, while it remains on the battlefield (e.g. Gutter Grime). -/
+  | tokenCreator
   | target (slot : Nat := 0)
   /-- Target from an enclosing spell/ability captured into a delayed trigger that defines its
   own inner target slots (e.g. Swooping Pteranodon: inner `target land` deals 3 damage to the

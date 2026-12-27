@@ -69,7 +69,7 @@ Live `Game` checks in `Part2` exercise official Gatherer CLU rulings and mechani
 namespace Mtg.Engine.CluRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15115
+#guard uniqueOracleRulingCount == 15159
 #guard uniqueCluOracleRulingCount == 379
 #guard uniqueCluOracleRulings.all (fun r => (cluRuling r.id).id == r.id)
 #guard uniqueCluOracleRulings.all (fun r => r.sets.any (· == "clu"))

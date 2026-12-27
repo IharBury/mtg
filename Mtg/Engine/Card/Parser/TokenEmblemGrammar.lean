@@ -65,7 +65,7 @@ private def promoteInnerSingleQuotes (s : String) : String := Id.run do
 
 /-- Parse a single quoted or unquoted ability granted to a token or copy exception
 into `GrantedAbility` using `qp`. -/
-def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
+private def parseGrantedAbilityCore? (qp : QuotedAbilityParsers) (raw : String)
     (tokenName : String := "") : Option GrantedAbility := Id.run do
   let s0 := (cleanClause raw).trimAscii.copy
   let unwrapped :=
@@ -154,6 +154,29 @@ def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
   if let some sa := qp.parseStatic normBody selfAlias then
     return some (.static sa)
   return none
+
+/-- Parse a single quoted or unquoted ability granted to a token or copy exception
+into `GrantedAbility` using `qp`. When `creatorCardName` is supplied and differs
+from `tokenName`, falls back to rewriting references to `creatorCardName` as
+`"the permanent that created it"` (`ObjectExpr.tokenCreator`, e.g. Gutter Grime). -/
+def parseGrantedAbility? (qp : QuotedAbilityParsers) (raw : String)
+    (tokenName : String := "") (creatorCardName : String := "") : Option GrantedAbility :=
+  match parseGrantedAbilityCore? qp raw tokenName with
+  | some ga => some ga
+  | none =>
+    if !creatorCardName.isEmpty && lower creatorCardName != lower tokenName &&
+        (lower raw).contains (lower creatorCardName) then
+      let s0 := (cleanClause raw).trimAscii.copy
+      let inner :=
+        if s0.startsWith "\"" && s0.endsWith "\"" && s0.length >= 2 then
+          ((s0.drop 1).copy.dropEnd 1).copy
+        else if s0.startsWith "'" && s0.endsWith "'" && s0.length >= 2 then
+          ((s0.drop 1).copy.dropEnd 1).copy
+        else s0
+      let replaced := replaceCardNameOutsideQuotes inner creatorCardName "the permanent that created it"
+      if replaced != inner then parseGrantedAbilityCore? qp replaced tokenName
+      else none
+    else none
 
 /-! ### `CopyModification` Parser (CR 707.9) -/
 
@@ -513,7 +536,8 @@ private def parseCardShorthandToken? (raw : String) : Option TokenSpec :=
 /-- Split a custom token tail `"with <kws/abilities> [named <Name>] [with <abilities>]"`
 into `(keywords, abilities, name?)`. -/
 private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
-    (existingName? : Option String) : Option (Array KeywordAbility × Array GrantedAbility × Option String) := Id.run do
+    (existingName? : Option String) (creatorCardName : String := "") :
+    Option (Array KeywordAbility × Array GrantedAbility × Option String) := Id.run do
   let mut kws : Array KeywordAbility := #[]
   let mut abs : Array GrantedAbility := #[]
   let mut name? : Option String := existingName?
@@ -541,10 +565,10 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       let itTrim := it.trimAscii.copy
       let itLow := lower itTrim
       if itTrim.startsWith "\"" || (itTrim.startsWith "'" && itTrim.endsWith "'") then
-        let some ga := parseGrantedAbility? qp itTrim tokNm | return none
+        let some ga := parseGrantedAbility? qp itTrim tokNm creatorCardName | return none
         abs := abs.push ga
       else if itLow.startsWith "equip " then
-        let some ga := parseGrantedAbility? qp itTrim tokNm | return none
+        let some ga := parseGrantedAbility? qp itTrim tokNm creatorCardName | return none
         abs := abs.push ga
       else if itLow.startsWith "toxic " then
         -- `TokenSpec.mite` stores `toxic` as `GrantedAbility.keyword (.toxic n)`
@@ -553,7 +577,7 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       else if let some kw := parseKeywordAbility itTrim then
         kws := kws.push kw
       else
-        let some ga := parseGrantedAbility? qp itTrim tokNm | return none
+        let some ga := parseGrantedAbility? qp itTrim tokNm creatorCardName | return none
         abs := abs.push ga
     cur := nextCur
   return some (kws, abs, name?)
@@ -716,7 +740,8 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
   return (body, mods, ctx)
 
 @[noinline] private def parseCustomTokenSpec? (qp : QuotedAbilityParsers)
-    (headPart0 tailPart : String) (leadingName? : Option String) : Option TokenSpec := Id.run do
+    (headPart0 tailPart : String) (leadingName? : Option String)
+    (creatorCardName : String := "") : Option TokenSpec := Id.run do
   -- Parse custom token head: `[supertypes] [P/T or <ValueExpr>/<ValueExpr>] [colors / colorless] [subtypes] [types]`
   let mut power? : Option ValueExpr := none
   let mut toughness? : Option ValueExpr := none
@@ -834,7 +859,7 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
         toughness? := some tv
         tailClean := ""
       | _, _ => pure ()
-  let some (kws, abs, finalName?) := parseTokenTailWithNamed qp tailClean leadingName?
+  let some (kws, abs, finalName?) := parseTokenTailWithNamed qp tailClean leadingName? creatorCardName
     | return none
   return some (.custom {
     name? := finalName?
@@ -1088,7 +1113,7 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
   if let some preMod := parseModifiedPredefinedToken? qp headPart0 tailPart leadingName? ctx.cardName then
     return some (preMod, mods, ctx)
 
-  let some spec := parseCustomTokenSpec? qp headPart0 tailPart leadingName? | return none
+  let some spec := parseCustomTokenSpec? qp headPart0 tailPart leadingName? ctx.cardName | return none
   return some (spec, mods, ctx)
 
 /-! ### `EmblemSpec` Parser (CR 114) -/

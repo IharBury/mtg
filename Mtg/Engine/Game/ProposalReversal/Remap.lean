@@ -51,6 +51,7 @@ def remapProposalGameObjNoId (ro : ObjectId → ObjectId) (o : GameObject) : Gam
   { o with
     status := remapProposalStatus ro o.status
     sourceId := o.sourceId.map ro
+    createdBy? := o.createdBy?.map ro
     attachedTo := o.attachedTo.map ro
     attachedEventIdx := o.attachedEventIdx.map (fun (hid, idx) => (ro hid, idx))
     linkedExile := o.linkedExile.map ro
@@ -69,6 +70,7 @@ def remapProposalEventObjNoId (ro : ObjectId → ObjectId) (eo : EventObject) : 
   { eo with
     blockingIds := eo.blockingIds.map ro
     attachedTo := eo.attachedTo.map ro
+    createdBy? := eo.createdBy?.map ro
     attackingTarget := eo.attackingTarget.map (remapProposalAttackTarget ro) }
 
 def remapProposalEventObj (ro : ObjectId → ObjectId) (eo : EventObject) : EventObject :=
