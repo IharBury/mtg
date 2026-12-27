@@ -73,6 +73,7 @@ import Mtg.Engine.Catalog.MarchOfTheMachineCommander
 import Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends
 import Mtg.Engine.Catalog.MarchOfTheMachine
 import Mtg.Engine.Catalog.ShadowsOfThePast
+import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2409,5 +2410,25 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := seance; c.hasType .enchantment && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := stromkirkCaptain; c.hasSimpleKeyword .firstStrike && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := vesselOfEndlessRest; c.hasType .artifact && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone)
+
+#guard
+  (let c := accursedWitch; c.otherFace.isSome && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := avacynsJudgment; c.isSorcery && c.keywords.any (fun | .madness _ => true | _ => false) && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := brainInAJar; c.hasType .artifact && c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := briarbridgePatrol; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := burnFromWithin; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := declarationInStone; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := epiphanyAtTheDrownyard; c.isInstant && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := goldnightCastigator; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .haste && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := invasiveSurgery; c.isInstant && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := nahirisWrath; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := permeatingMass; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := pickTheBrain; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := prizedAmalgam; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := relentlessDead; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := sinProdder; c.hasSimpleKeyword .menace && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := sorinGrimNemesis; c.hasType .planeswalker && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := startledAwake; c.isSorcery && c.otherFace.isSome && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ulrichOfTheKrallenhorde; c.otherFace.isSome && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

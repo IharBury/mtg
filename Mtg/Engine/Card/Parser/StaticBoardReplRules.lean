@@ -759,6 +759,7 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             some (.playerOrObject pf objFilter)
           | _, _ => none
         else if let some pf := parsePlayerFilter? toStr then some (.player pf)
+        else if isSelfObjectPhrase (cleanClause toStr) then some (.object StaticAbility.scopeSelf)
         else if let some np := parseNounPhrase toStr then some (.object np.filter)
         else none
       else none

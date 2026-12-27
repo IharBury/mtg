@@ -856,6 +856,7 @@ def mapMoveMods (tr : AstTransform) (m : MoveMods) : MoveMods :=
   { m with
     attackingPlayer? := m.attackingPlayer?.map tr.expr.mapPlayerExpr
     attachTo? := m.attachTo?.map tr.expr.mapObjectExpr
+    attachToPlayer? := m.attachToPlayer?.map tr.expr.mapPlayerExpr
     enterCounters := m.enterCounters.map fun (k, v) => (k, tr.expr.mapValueExpr v)
     enterCountersIf := m.enterCountersIf.map fun (p, k, v) =>
       (tr.expr.mapObjectPred p, k, tr.expr.mapValueExpr v)
@@ -1161,6 +1162,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .separatePermanentsAndSacrificePile (tr.expr.mapPlayerExpr owner) (tr.expr.mapPlayerExpr splitter)
   | .anyOpponentMayTakeDamage src amt =>
     .anyOpponentMayTakeDamage (tr.expr.mapObjectExpr src) (tr.expr.mapValueExpr amt)
+  | .revealTopOpponentMayMillForDamage src who =>
+    .revealTopOpponentMayMillForDamage (tr.expr.mapObjectExpr src) (tr.expr.mapPlayerExpr who)
   | .anyOpponentMaySacrifice pred =>
     .anyOpponentMaySacrifice (tr.expr.mapObjectPred pred)
   | .killingWave sc lifeCost =>

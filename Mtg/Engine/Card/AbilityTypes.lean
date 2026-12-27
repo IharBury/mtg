@@ -1115,6 +1115,7 @@ structure MoveMods where
   attackingPlayer? : Option PlayerExpr := none
   goaded : Bool := false
   attachTo? : Option ObjectExpr := none
+  attachToPlayer? : Option PlayerExpr := none
   enterCounters : Array (CounterKind × ValueExpr) := #[]
   /-- Conditional entry counters applied when the entering object matches the predicate. -/
   enterCountersIf : Array (ObjectPred × CounterKind × ValueExpr) := #[]
@@ -1616,6 +1617,11 @@ structure SearchLibrarySpec where
   the battlefield (CR 701.3 / 301.5 / Stonehewer Giant rulings 13145, 13202: controller chooses
   a legal permanent matching this predicate to attach it to, or leaves it unattached if none). -/
   attachToMatching? : Option ObjectPred := none
+  /-- True when searching the library is mandatory alongside hand/graveyard ("graveyard, hand,
+  and library ... then that player shuffles", CR 701.23, e.g. Surgical Extraction, Pick the Brain,
+  Invasive Surgery) rather than optional ("hand and/or library ... If you search your library this
+  way, shuffle"). -/
+  mandatoryLibrary : Bool := false
 deriving Inhabited, BEq, HasTextChange
 
 /-- Player status/designation granted by `PlayerOp.setStatus` (4 constructors). -/
@@ -1799,6 +1805,11 @@ inductive PlayerOp where
   /-- Starting with the next opponent in turn order (APNAP), any opponent may have `source`
   deal `amount` damage to them; binds `stepSucceeded := true` if a player did (Vexing Devil). -/
   | anyOpponentMayTakeDamage (source : ObjectExpr) (amount : ValueExpr)
+  /-- Reveal the top card of `who`'s library; starting with the next opponent in turn order after
+  controller, any opponent may have `who` put that card into their graveyard, in which case `source`
+  immediately deals damage equal to that card's mana value to that opponent and the action ends;
+  otherwise put that card into `who`'s hand (Sin Prodder). -/
+  | revealTopOpponentMayMillForDamage (source : ObjectExpr) (who : PlayerExpr := .you)
   /-- In turn order, each opponent may sacrifice a permanent they control matching `pred`;
   binds `stepSucceeded := true` if at least one player sacrificed a permanent (Desecration Demon). -/
   | anyOpponentMaySacrifice (pred : ObjectPred)

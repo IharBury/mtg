@@ -52,7 +52,7 @@ Live `Game` checks in `Part2` exercise official Gatherer MKM rulings and mechani
 namespace Mtg.Engine.MkmRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15159
+#guard uniqueOracleRulingCount == 15297
 #guard uniqueMkmOracleRulingCount == 304
 #guard uniqueMkmOracleRulings.all (fun r => (mkmRuling r.id).id == r.id)
 #guard uniqueMkmOracleRulings.all (fun r => r.sets.any (· == "mkm"))
@@ -769,10 +769,9 @@ private def testWipeMkm : CardDef :=
   let g2 := passBoth g1
   -- Choose card in opponent's graveyard to exile (Lightning Bolt)
   let g3 := mustApply g2 ⟨0⟩ (.choosePermanents #[oppGyBolt.id])
-  -- Accept searching opponent's library/hand/graveyard for matching cards, then pick Lightning Bolt in hand
-  let g4 := mustApply g3 ⟨0⟩ .accept
-  let oppHandBolt := handCardNamed g4 ⟨1⟩ "Lightning Bolt"
-  let gDone := Idle.settle (mustApply g4 ⟨0⟩ (.choosePermanents #[oppHandBolt.id])) 40
+  -- Search opponent's graveyard, hand, and library for matching cards, then pick Lightning Bolt in hand
+  let oppHandBolt := handCardNamed g3 ⟨1⟩ "Lightning Bolt"
+  let gDone := Idle.settle (mustApply g3 ⟨0⟩ (.choosePermanents #[oppHandBolt.id])) 40
   !hasPermanentMkm gDone ⟨1⟩ "Grizzly Bears" &&
     !(gDone.handObjects ⟨1⟩).any (·.printed.name == "Lightning Bolt") &&
     (gDone.handObjects ⟨1⟩).size == 1

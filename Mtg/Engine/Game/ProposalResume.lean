@@ -1757,6 +1757,10 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
               | .tapObjects .. =>
                 if let some pk := costPickOfItem? (instantiateCostItemX chosenX it) then
                   extraPicks := extraPicks.push pk
+              | .discard (.count v) _ =>
+                if v != .const 1 then
+                  if let some pk := costPickOfItem? (instantiateCostItemX chosenX it) then
+                    extraPicks := extraPicks.push pk
               | _ => pure ()
       for offCs in prop.offspringPaidSpecs do
         extraPicks := extraPicks ++ costPicksOfCostSpec offCs
@@ -2137,7 +2141,7 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if r ≤ 1 && !g.proposalCanChooseAltCostSpec prop &&
       !(prop.chosenAltCast == some .costSpec && prop.altCostSpec?.isNone && !prop.staticAltCostOptions.isEmpty) &&
       (prop.cost.containsX ||
-      (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX | .blight .chosenX => true | _ => false)) &&
+      (face.additionalCosts.any (fun ac => !ac.optional && ac.cost.items.any (fun | .payLife .chosenX | .blight .chosenX | .discard (.count .chosenX) _ | .discard (.countDistinctNames .chosenX) _ => true | _ => false)) &&
         (g.chosenXOf? prop.spellId).isNone)) then
     openP (.chooseX p)
       s!"{pName} must choose a value for X (CR 107.3a / 601.2b)"
@@ -2956,6 +2960,7 @@ structure SpellProposalSpec where
   chosenAltCast : Option AlternativeCastChoice := none
   altCostAnnounced : Bool := false
   altCostSpec? : Option CostSpec := none
+  madnessCast : Bool := false
   exileInstantSorceryInstead : Bool := false
   fromTop : Bool := false
   sneakAttacker : Option ObjectId := none
@@ -3070,6 +3075,10 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     let g :=
       if spec.flashSacrificeAtCleanup then
         g.record (GameEvent.announced g.turnNumber newId (costs := #[.flashSacrificeAtCleanup]))
+      else g
+    let g :=
+      if spec.madnessCast then
+        g.record (GameEvent.announced g.turnNumber newId (costs := #[.madness]))
       else g
     let g :=
       if original.zone == .exile && original.status.foretoldTurn.isSome &&
@@ -3195,6 +3204,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       chosenAltCast := spec.chosenAltCast
       altCostAnnounced := spec.altCostAnnounced
       altCostSpec? := spec.altCostSpec?
+      madnessCast := spec.madnessCast
       bestowAnnounced := spec.chosenAltCast == some .bestow
       mutateAnnounced := spec.chosenAltCast == some .mutate
       mutateCost? := if spec.chosenAltCast == some .mutate then spec.altCostSpec? else none
@@ -3349,7 +3359,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
 @[noinline] private def computeResolutionCastPermAndWay (g : Game) (p : PlayerId)
     (o : GameObject) (rawFace : CardDef) (rawPerm : Option PlayPermission)
     (ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana : Bool)
-    (extraGenericCost : Nat) (altCostSpec? : Option CostSpec) :
+    (extraGenericCost : Nat) (altCostSpec? : Option CostSpec)
+    (madnessCast : Bool := false) :
     Option PlayPermission × CastWay × Bool :=
   let freePerm? : Option PlayPermission :=
     (g.paidResolutionOrigPerm? p o ignoreTiming (face? := some rawFace)).filter (·.withoutManaCost)
@@ -3378,6 +3389,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let way : CastWay :=
     if withoutManaCost then .alternative "withoutManaCost"
+    else if madnessCast then .alternative "madness"
     else if altCostSpec?.isSome then .alternative "miracle"
     else if origPerm.any (·.payLifeEqualManaValue) then .alternative "pay life"
     else if rawPerm.isSome then .alternative "permission"
@@ -3398,7 +3410,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (asBackFace : Bool := false) (asAdventure : Bool := false) (asOmen : Bool := false)
     (castTransformed : Bool := false)
     (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
-    (bottomOfLibraryOnGraveyard : Bool := false) : Game :=
+    (bottomOfLibraryOnGraveyard : Bool := false)
+    (madnessCast : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   let effBackFace := asBackFace || castTransformed
@@ -3411,7 +3424,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     let name := if effBackFace || asAdventure || asOmen || asPrototyped || isFaceDownExiled o then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
-        ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
+        ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec? madnessCast
     let origPerm :=
       if bottomOfLibraryOnGraveyard then
         some { origPerm.getD { player := p, ignoreTiming } with bottomOfLibraryOnGraveyard := true }
@@ -3440,6 +3453,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       isFlashbackCast := false
       altCostAnnounced := altCostSpec?.isSome
       altCostSpec?
+      madnessCast
       exileInstantSorceryInstead
       alternativeCost := altCostUsed
       payLifeWhenPerm := !withoutManaCost && altCostSpec?.isNone

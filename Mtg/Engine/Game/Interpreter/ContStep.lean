@@ -274,9 +274,22 @@ namespace Game
         else if let some ex := g.followMovedToZone? id (· == .exile) then
           g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
             s!"{g.playerName p} exiles {g.name ex} from {g.playerName victim}'s hand"
+          let (g2, st') := deliverStepOutcomeOverride g stack { objects := #[ex.id], movedCount := 1, succeeded := true }
+          g := g2; stack := st'
+        else
+          let (g2, st') := deliverStepOutcomeOverride g stack {}
+          g := g2; stack := st'
       else if let some ex := g.followMovedToZone? id (· == .exile) then
         g := (g.changeObject ex.id (.exiledBy sourceId)).logMsg
           s!"{g.playerName p} exiles {g.name ex} from {g.playerName victim}'s hand"
+        let (g2, st') := deliverStepOutcomeOverride g stack { objects := #[ex.id], movedCount := 1, succeeded := true }
+        g := g2; stack := st'
+      else
+        let (g2, st') := deliverStepOutcomeOverride g stack {}
+        g := g2; stack := st'
+    else
+      let (g2, st') := deliverStepOutcomeOverride g stack {}
+      g := g2; stack := st'
   | .extrapolateReveal p chooserExpr =>
     match ids with
     | #[a, b] =>
@@ -3767,6 +3780,70 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       | some ov => deliverStepOutcomeOverride g1 stack ov
       | none => (g1, stack)
     (g2, { ctx, queue, pc, stack := st' ++ cs })
+  | .sinProdderStep srcId? srcSnap? owner cardId opps idx cause pendingDamage? answer? =>
+    match pendingDamage? with
+    | some (dmgTarget, mv) =>
+      let g1 :=
+        if mv > 0 && g.stillInGame dmgTarget then
+          let srcObj? := srcId?.bind g.findObject?
+          g.dealDamageToPlayer dmgTarget (Int.ofNat mv)
+            (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+        else g
+      (g1, { ctx, queue, pc, stack })
+    | none =>
+      if answer? == some true && idx > 0 then
+        match opps[idx - 1]? with
+        | some prevOpp =>
+          let (mv, cName) :=
+            match g.findObject? cardId with
+            | some card => (g.objectManaValue card, g.name card)
+            | none => (0, "the revealed card")
+          let g1 := g.logMsg s!"{g.playerName prevOpp} chooses to put {cName} into {g.playerName owner}'s graveyard"
+          let (g2, _) :=
+            if (g1.findObject? cardId).any (fun o => o.zone == .library owner) then
+              g1.move cardId (.graveyard owner) none (verb := some .put) (actor := some owner) (cause := some cause)
+            else (g1, cardId)
+          if g2.sbaPaused then
+            let st' := stack.push (.ext (.sinProdderStep srcId? srcSnap? owner cardId opps idx cause (some (prevOpp, mv)) none))
+            (g2, { ctx, queue, pc, stack := st' })
+          else
+            let g3 :=
+              if mv > 0 && g2.stillInGame prevOpp then
+                let srcObj? := srcId?.bind g2.findObject?
+                g2.dealDamageToPlayer prevOpp (Int.ofNat mv)
+                  (source := srcObj?) (sourceSnap := srcSnap?) (cause := some cause)
+              else g2
+            (g3, { ctx, queue, pc, stack })
+        | none => (g, { ctx, queue, pc, stack })
+      else
+        let nextOpp? : Option (Nat × PlayerId) := Id.run do
+          for h : k in [idx : opps.size] do
+            let opp := opps[k]'h.upper
+            if g.stillInGame opp then return some (k, opp)
+          return none
+        match nextOpp? with
+        | some (k, opp) =>
+          let (mv, cName) :=
+            match g.findObject? cardId with
+            | some card => (g.objectManaValue card, g.name card)
+            | none => (0, "the revealed card")
+          let srcName :=
+            (srcId?.bind g.findObject? |>.map g.name).orElse (fun _ => srcSnap?.map (·.name)) |>.getD "it"
+          let g1 := g.beginResolutionChoice opp
+            (.chooseBool s!"put {cName} into {g.playerName owner}'s graveyard and have {srcName} deal {mv} damage to you (accept), or decline"
+              (defaultAns := .decline) (kind := .interp))
+            s!"{g.playerName opp} may have {g.playerName owner} put {cName} into their graveyard"
+          let st' := stack.push (.ext (.sinProdderStep srcId? srcSnap? owner cardId opps (k + 1) cause none none))
+          (g1, { ctx, queue, pc, stack := st' })
+        | none =>
+          if g.stillInGame owner then
+            match (g.findObject? cardId).filter (fun o => o.zone == .library owner) with
+            | some card =>
+              let cName := g.name card
+              let (g1, _) := g.move cardId (.hand owner) none (cause := some cause)
+              (g1.logMsg s!"{g1.playerName owner} puts {cName} into their hand", { ctx, queue, pc, stack })
+            | none => (g, { ctx, queue, pc, stack })
+          else (g, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpContLoopTail (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

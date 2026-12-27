@@ -262,12 +262,13 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
             match dropSuffixCI? costPart " more to cast" with
             | some a => (some a, true)
             | none => (none, false)
-        let parseTgtExpr (s : String) : Option ObjectExpr :=
+        let parseTgtExpr (s : String) : Option ObjectOrPlayerExpr :=
           let objNorm := cleanClause (replaceCardNameOutsideQuotes s cardName "this permanent")
-          if isSelfObjectPhrase objNorm then some .this
+          if lower objNorm == "enchanted player" then some (.player .enchantedPlayer)
+          else if isSelfObjectPhrase objNorm then some (.object .this)
           else if lower objNorm == "enchanted creature" || lower objNorm == "enchanted permanent" ||
-              lower objNorm == "equipped creature" then some .attachedHost
-          else (parseNounPhrase objNorm).map (·.filter.toExpr)
+              lower objNorm == "equipped creature" then some (.object .attachedHost)
+          else (parseNounPhrase objNorm).map (fun np => .object np.filter.toExpr)
         let combinePred (tgtP : ObjectPred) : ObjectPred :=
           match spellPred? with
           | none | some .anyObject => tgtP
@@ -275,11 +276,11 @@ private def parseSpellCostModStaticCore? (cleaned : String) (sl : LowerSlice) (c
         if let some amtPart := amtPart? then
           if let (some tgtExpr, some k) := (parseTgtExpr objPart, firstGenericBraceNat? amtPart) then
             let cm := if isMore then CostModification.increaseGeneric (.const (Int.ofNat k)) else .reduceGeneric (.const (Int.ofNat k))
-            return some (some #[.costModifier none (.spells caster (combinePred (.targets (.object tgtExpr)))) cm])
+            return some (some #[.costModifier none (.spells caster (combinePred (.targets tgtExpr))) cm])
         else if let some lifeRest := dropPrefixCI? costPart "an additional " then
           if let some amtStr := dropSuffixCI? lifeRest " life to cast" then
             if let (some tgtExpr, some v) := (parseTgtExpr objPart, parseValueExpr amtStr) then
-              return some (some #[.costModifier none (.spells caster (combinePred (.targets (.object tgtExpr)))) (.increaseLife v)])
+              return some (some #[.costModifier none (.spells caster (combinePred (.targets tgtExpr))) (.increaseLife v)])
   for (pfx, activator) in #[("abilities you activate that target ", PlayerFilter.you), ("abilities your opponents activate that target ", PlayerFilter.opponent)] do
     if let some restTgt := sl.dropPrefixLow? pfx then
       if let some (objPart, costPart) := splitFirstCI? restTgt " cost " then

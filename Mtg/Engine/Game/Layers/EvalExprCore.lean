@@ -430,7 +430,7 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
     else
       let (nonTapViews, tapViews) : Array ObjectView × Array ObjectView :=
         st.events.foldl (fun (nonTap, taps) e =>
-          match e.cause?, e.change with
+          match e.cause?.map EventCause.unreplaced, e.change with
           | some (.costPayment _ _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
             if matchIds.contains forObj then
               if fromZ == .battlefield then
@@ -442,8 +442,8 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
                 | some oid =>
                   match resolveObjectView? g env oid with
                   | some v => (nonTap.push v, taps)
-                  | none => (nonTap, taps)
-                | none => (nonTap, taps)
+                  | none => (nonTap.push (.lki after), taps)
+                | none => (nonTap.push (.lki after), taps)
             else (nonTap, taps)
           | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _ _))
           | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _ _))
@@ -2473,7 +2473,256 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
     | none => 0
   | _ => 0
 
-/-! ### Core Unified Mutual Evaluators (Structural Fuel) -/
+/-! ### Cast-Context Predicate Evaluator & Core Unified Mutual Evaluators (Structural Fuel) -/
+
+/-- Evaluate a `CastContextPred` against `boardState g env` under `ops` (CR 400.7d / 707.10). -/
+def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (pred : CastContextPred) : Bool :=
+  let st := boardState g env
+  let evalObj (ref : ObjectRef) (f : ObjectId → Bool) : Bool :=
+    (resolveRefIdsWith ops g env ref).any f
+  match pred with
+  | .wasKicked ref =>
+    evalObj ref fun oid =>
+      GameEvent.wasKicked st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.kicked
+         | none => false)
+  | .wasBargained ref =>
+    evalObj ref fun oid =>
+      GameEvent.wasBargained st.events oid ||
+        (match st.proposedSpell with
+         | some prop => (prop.spellId == oid || prop.original.id == oid) && prop.bargained
+         | none => false)
+  | .wasKickedWith cost ref =>
+    evalObj ref fun oid =>
+      GameEvent.wasKickedWith st.events oid cost ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.kickedCosts.contains cost
+         | none => false)
+  | .giftPromised ref =>
+    evalObj ref fun oid =>
+      GameEvent.giftPromised st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.giftTo.isSome
+         | none => false)
+  | .impendingPaid ref => evalObj ref (GameEvent.castForImpending st.events)
+  | .teamworkPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.teamwork st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.teamworkPaid
+         | none => false)
+  | .sneakPaid ref thisTurn =>
+    evalObj ref fun oid =>
+      if thisTurn then GameEvent.sneakPaidOnTurn st.events oid st.turnNumber
+      else (GameEvent.sneakAttackTarget? st.events oid).isSome
+  | .beamMeUpPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.beamMeUpPaid st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.beamMeUpCreature.isSome
+         | none => false)
+  | .evokePaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForEvoke st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .evoke
+         | none => false)
+  | .warpPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForWarp st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .warp
+         | none => false)
+  | .blitzPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForBlitz st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .blitz
+         | none => false)
+  | .dashPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForDash st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .dash
+         | none => false)
+  | .escapePaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForEscape st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .escape
+         | none => false)
+  | .flashbackPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castWithFlashback st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.flashbackCostAnnounced
+         | none => false)
+  | .harmonizePaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castWithHarmonize st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.harmonizeCostSpec?.isSome
+         | none => false)
+  | .freerunningPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForFreerunning st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .freerunning
+         | none => false)
+  | .surgePaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForSurge st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .surge
+         | none => false)
+  | .controlledSubtypeWhenCast sub ref =>
+    evalObj ref fun oid =>
+      match st.findObject? oid with
+      | some o => o.castTimeControlledSubtypes.contains sub
+      | none =>
+        match GameEvent.lastKnownBefore? st.events oid with
+        | some eo => eo.castTimeControlledSubtypes.contains sub
+        | none => false
+  | .prowlPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForProwl st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .prowl
+         | none => false)
+  | .emergePaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForEmerge st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .emerge
+         | none => false)
+  | .jumpStartPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castWithJumpStart st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.needsJumpStartDiscard
+         | none => false)
+  | .mayhemPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForMayhem st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.chosenAltCast == some .mayhem
+         | none => false)
+  | .madnessPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForMadness st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.madnessCast
+         | none => false)
+  | .webSlingingPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.castForWebSlinging st.events oid ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && (prop.chosenAltCast == some .webSlinging || prop.webSlingingAnnounced)
+         | none => false)
+  | .offspringPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.timesOffspring st.events oid > 0 ||
+        (match st.proposedSpell with
+         | some prop => prop.spellId == oid && prop.timesOffspring > 0
+         | none => false)
+  | .wasForetold ref =>
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid => GameEvent.wasCastForetold st.events oid (viewIsCopy st v)
+      | none => false
+  | .castFrom zk ref yourZone =>
+    let owner? := if yourZone then some env.controller else none
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid => objectCastFrom st.events oid zk (viewIsCopy st v) owner?
+      | none => false
+  | .castDuringYourMainPhase ref =>
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid =>
+        if viewIsCopy st v then false
+        else
+          GameEvent.castDuringControllersMainPhase st.events oid false ||
+            (match st.proposedSpell with
+             | some prop =>
+               prop.spellId == oid && (st.step == .precombatMain || st.step == .postcombatMain) &&
+                 st.isOnActiveTeam prop.caster
+             | none => false)
+      | none => false
+  | .selfAltCostPaid ref =>
+    evalObj ref (GameEvent.wasSelfAltCostPaid st.events)
+  | .manaSpentMatches mp ref =>
+    evalObj ref fun oid =>
+      let units := manaUnitsSpentOn st.events oid
+      match mp with
+      | .fromTreasure =>
+        let sid := GameEvent.stackSpellIdOf st.events oid
+        !GameEvent.isUncastStackCopy st.events sid && GameEvent.wasCast st.events oid &&
+          GameEvent.treasureManaSpentOn st.events sid
+      | .fromSource =>
+        let sid? := (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId)
+        match sid? with
+        | some sid => units.any (·.source == some sid)
+        | none => false
+      | .ofColor c => units.any (·.mana == .colored c)
+      | .amount op n => op.eval (Int.ofNat units.size) (Int.ofNat n)
+      | .colorCount op n =>
+        let cols := units.foldl (fun acc u =>
+          match u.mana with
+          | .colored c => pushUnique acc c
+          | .colorless => acc) #[]
+        op.eval (Int.ofNat cols.size) (Int.ofNat n)
+      | .withRider r => units.any (·.hasRider r)
+      | .byAnotherPlayer => (manaSpentByAnotherPlayer? st.events oid).isSome
+      | .manaTypes reqs =>
+        let sid := GameEvent.stackSpellIdOf st.events oid
+        if GameEvent.isUncastStackCopy st.events sid || !GameEvent.wasCast st.events oid then false
+        else
+          let countIn (xs : Array ManaType) (mt : ManaType) : Nat :=
+            xs.foldl (fun acc m => if m == mt then acc + 1 else acc) 0
+          let avail := units.map (·.mana)
+          #[ManaType.colored .white, .colored .blue, .colored .black,
+            .colored .red, .colored .green, .colorless].all fun mt =>
+            countIn avail mt ≥ countIn reqs mt
+  | .hasXInManaCost ref =>
+    (resolveRefViewsWith ops g env ref).any fun v => (viewManaCost st v).containsX
+  | .additionalCostPaid ref =>
+    evalObj ref fun oid =>
+      GameEvent.additionalCostPaid st.events oid ||
+        (match st.proposedSpell with
+         | some prop =>
+           (prop.spellId == oid || prop.original.id == oid) &&
+             (prop.needsBehold.isSome || prop.needsBlight > 0 ||
+              prop.needsCollectEvidence.isSome ||
+              prop.needsChooseTypeBehold > 0 || prop.timesConspire > 0 ||
+              prop.additionalGeneric > 0 ||
+              prop.needsSacrificeOther || prop.needsDiscardCard ||
+              prop.needsJumpStartDiscard ||
+              !prop.additionalSacrificeIds.isEmpty || prop.kicked ||
+              prop.giftTo.isSome || prop.teamworkPaid)
+         | none => false)
+  | .beheld sub ref =>
+    evalObj ref fun oid =>
+      GameEvent.beheldFor st.events oid sub ||
+        (match st.proposedSpell with
+         | some prop => (prop.spellId == oid || prop.original.id == oid) && prop.needsBehold == some sub
+         | none => false)
+  | .castByYouFromOtherThanHand ref =>
+    (resolveRefViewsWith ops g env ref).any fun v =>
+      match v.id? with
+      | some oid => GameEvent.castByFromOtherThanHand st.events oid env.controller (viewIsCopy st v)
+      | none => false
+  | .cleaveBracketRemoved idx ref =>
+    (resolveRefViewsWith ops g env ref).any fun
+      | .live o =>
+        o.status.removedCleaveBrackets.contains idx ||
+          GameEvent.castWithCleave st.events o.id ||
+          (match st.proposedSpell with
+           | some prop => prop.spellId == o.id && prop.cleaved
+           | none => false)
+      | .lki eo => eo.id.any (GameEvent.castWithCleave st.events)
 
 mutual
 
@@ -3229,6 +3478,16 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           | _, _ => evalPlayerFuel ops g env whoExpr fuel
         pids.foldl
           (fun acc p => acc + evalPlayerMetricSingleWith ops g env m p) 0
+      | .maxPlayerMetric m pf =>
+        let ps := evalPlayerFilterFuel ops g env pf fuel
+        match ps[0]? with
+        | none => 0
+        | some p0 =>
+          let v0 := evalPlayerMetricSingleWith ops g env m p0
+          ps.foldl (fun acc p => max acc (evalPlayerMetricSingleWith ops g env m p)) v0
+      | .ifCastPred pred thenVal elseVal =>
+        if evalCastPredWith ops g env pred then evalValueFuel ops g env thenVal fuel
+        else evalValueFuel ops g env elseVal fuel
       | .maxControlled who pred =>
         let ps := evalPlayerFilterFuel ops g env who fuel
         if ps.isEmpty then 0

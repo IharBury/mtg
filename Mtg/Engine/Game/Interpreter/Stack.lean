@@ -371,7 +371,7 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
   | .chooseNewTargets _ _ (some _) => (g, none)
   | .mayCastOrPlay objsExpr permSpec =>
     let g1 := Id.run do
-      let ids0 := resolveObjectIds g env objsExpr
+      let ids0 := resolveObjectIds g env (relaxSpellKindForCastFilterTransform.mapObjectExpr objsExpr)
       let ids :=
         if ids0.all (fun id => (g.findObject? id).isNone) && objsExpr == .this then
           match ctx.sourceId.bind (fun sid => g.followMovedToZone? sid (fun | .graveyard _ => true | _ => false)) with

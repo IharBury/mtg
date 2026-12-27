@@ -390,7 +390,11 @@ inductive ValueExpr where
   | noncreatureSubtypeCount (objs : ObjectExpr)
   | colorCountAmong (objs : ObjectExpr)
   | playerMetric (metric : PlayerMetric) (who : PlayerExpr)
+  /-- Maximum value of `metric` across living players matching `who` (0 when none; e.g. Sorin, Grim Nemesis). -/
+  | maxPlayerMetric (metric : PlayerMetric) (who : PlayerFilter)
   | maxControlled (who : PlayerFilter) (pred : ObjectPred)
+  /-- Conditional integer value based on a cast-context predicate (`if pred then thenVal else elseVal`; e.g. Avacyn's Judgment madness X vs 2). -/
+  | ifCastPred (pred : CastContextPred) (thenVal elseVal : ValueExpr)
   | manaSymbols (colors : ColorSet) (objs : ObjectExpr) (fromStepColor? : Option VarId := none)
   | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false) (fromArtifactOnly : Bool := false)
       (fromSubtype? : Option SubtypeRef := none) (fromCreatureOnly : Bool := false)

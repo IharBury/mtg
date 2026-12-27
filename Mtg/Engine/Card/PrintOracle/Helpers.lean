@@ -571,6 +571,8 @@ def printMoveSuffix (ctx : PrintCtx) (targets : TargetSpec) (mods : MoveMods)
   if mods.mayTransformOnEnter then parts := parts ++ [". If it's a double-faced card, you may transform it"]
   if let some host := mods.attachTo? then
     parts := parts ++ [s!"attached to {printObjRef ctx targets host anaphor0}"]
+  if let some p := mods.attachToPlayer? then
+    parts := parts ++ [s!"attached to {printPlayerRef ctx targets p anaphor0}"]
   if !mods.enterCounters.isEmpty then
     let ctrPhrases := mods.enterCounters.toList.map fun (k, v) =>
       if v == .binary .sub (.counterCount (some k) .this) (.const 1) then

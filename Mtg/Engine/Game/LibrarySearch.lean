@@ -708,7 +708,8 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
     (distinctNames : Bool := false) (libraryOwner? : Option PlayerId := none)
     (shufflesLibrary? : Option Bool := none) (exileRest : Bool := false)
     (alsoOutside : Bool := false) (shareLandType : Bool := false)
-    (mustFind : Bool := false) (maxTotalManaValue? : Option Nat := none) : Game :=
+    (mustFind : Bool := false) (maxTotalManaValue? : Option Nat := none)
+    (mandatoryLibrary : Bool := false) : Game :=
   let libOwner := libraryOwner?.getD p
   let shuffles := shufflesLibrary?.getD includeLibrary
   if !g.stillInGame p || !g.stillInGame libOwner then g
@@ -772,7 +773,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
         else
           g.beginResolutionChoice searchChooser (.chooseObjects fullSpec)
             s!"{g.playerName searchChooser} searches for {kind}"
-      else if includeLibrary && alsoHand then
+      else if !mandatoryLibrary && includeLibrary && alsoHand then
         let handSpec := mkSearchObjectSpec handElig count dest after kind #[.hand]
           (shufflesLibrary := false) (distinctNames := distinctNames) (libraryOwner? := libraryOwner?)
           (maxTotalManaValue? := maxTotalManaValue?)
@@ -781,7 +782,7 @@ def beginLibrarySearchObj (g : Game) (p : PlayerId) (pred : GameObject → Bool)
             (defaultAns := if !handElig.isEmpty || eligible.isEmpty then .decline else .accept)
             (kind := .maySearch fullSpec (some handSpec) kind searchZones))
           s!"{pl.name} may search their hand and/or library for {kind}"
-      else if includeLibrary && alsoGraveyard then
+      else if !mandatoryLibrary && includeLibrary && alsoGraveyard then
         let gySpec := mkSearchObjectSpec gyElig count dest after kind #[.graveyard]
           (shufflesLibrary := false) (distinctNames := distinctNames) (libraryOwner? := libraryOwner?)
           (maxTotalManaValue? := maxTotalManaValue?)

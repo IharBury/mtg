@@ -13,7 +13,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15159
+#guard uniqueOracleRulingCount == 15297
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -89,8 +89,9 @@ open Mtg.Engine
 #guard uniqueMulOracleRulingCount == 268
 #guard uniqueMomOracleRulingCount == 363
 #guard uniqueSisOracleRulingCount == 112
+#guard uniqueSirOracleRulingCount == 444
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 15159
+#guard uniqueOracleRulings.back!.id == 15297
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -177,6 +178,7 @@ open Mtg.Engine
 #guard uniqueMulOracleRulings.all (fun r => r.sets.any (· == "mul"))
 #guard uniqueMomOracleRulings.all (fun r => r.sets.any (· == "mom"))
 #guard uniqueSisOracleRulings.all (fun r => r.sets.any (· == "sis"))
+#guard uniqueSirOracleRulings.all (fun r => r.sets.any (· == "sir"))
 
 /-! ### Pairwise set-overlap invariants (single-pass `HashMap` check) -/
 
@@ -687,7 +689,22 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) := #[
   ("pip", "sis", 1), ("mkm", "sis", 0), ("clu", "sis", 8), ("mkc", "sis", 9), ("rvr", "sis", 5),
   ("lcc", "sis", 8), ("lci", "sis", 7), ("rex", "sis", 0), ("ltr", "sis", 2), ("ltc", "sis", 16),
   ("who", "sis", 16), ("woe", "sis", 0), ("woc", "sis", 0), ("wot", "sis", 0), ("cmm", "sis", 15),
-  ("mat", "sis", 0), ("moc", "sis", 13), ("mul", "sis", 0), ("mom", "sis", 1)
+  ("mat", "sis", 0), ("moc", "sis", 13), ("mul", "sis", 0), ("mom", "sis", 1),
+  ("hobhoc", "sir", 7), ("msh", "sir", 6), ("fra", "sir", 1), ("frc", "sir", 0), ("trk", "sir", 3),
+  ("trc", "sir", 28), ("sds", "sir", 3), ("mbc", "sir", 3), ("mba", "sir", 0), ("spg", "sir", 10),
+  ("slz", "sir", 12), ("prm", "sir", 0), ("msc", "sir", 31), ("mar", "sir", 3), ("sos", "sir", 1),
+  ("soc", "sir", 27), ("soa", "sir", 7), ("tmt", "sir", 2), ("tmc", "sir", 1), ("pza", "sir", 0),
+  ("ecl", "sir", 3), ("ecc", "sir", 7), ("tla", "sir", 10), ("tle", "sir", 16), ("spm", "sir", 1),
+  ("spe", "sir", 0), ("om1", "sir", 1), ("omb", "sir", 1), ("eoe", "sir", 11), ("eoc", "sir", 10),
+  ("eos", "sir", 0), ("fin", "sir", 4), ("fic", "sir", 48), ("fca", "sir", 2), ("tdm", "sir", 3),
+  ("tdc", "sir", 18), ("dft", "sir", 3), ("drc", "sir", 7), ("inr", "sir", 231), ("j25", "sir", 39),
+  ("fdn", "sir", 16), ("fdc", "sir", 17), ("mb2", "sir", 19), ("eb2", "sir", 0), ("dsk", "sir", 2),
+  ("dsc", "sir", 21), ("blb", "sir", 6), ("blc", "sir", 17), ("acr", "sir", 0), ("m3c", "sir", 41),
+  ("mh3", "sir", 26), ("otj", "sir", 3), ("otp", "sir", 35), ("otc", "sir", 17), ("big", "sir", 0),
+  ("pip", "sir", 10), ("mkm", "sir", 6), ("clu", "sir", 6), ("mkc", "sir", 28), ("rvr", "sir", 9),
+  ("lcc", "sir", 23), ("lci", "sir", 1), ("rex", "sir", 11), ("ltr", "sir", 3), ("ltc", "sir", 27),
+  ("who", "sir", 23), ("woe", "sir", 1), ("woc", "sir", 10), ("wot", "sir", 2), ("cmm", "sir", 29),
+  ("mat", "sir", 11), ("moc", "sir", 30), ("mul", "sir", 3), ("mom", "sir", 4), ("sis", "sir", 1)
 ]
 
 #guard
@@ -767,5 +784,6 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) := #[
 #guard (uniqueMulOracleRulings.filter (fun r => r.id ≥ 14748)).size == 106
 #guard (uniqueMomOracleRulings.filter (fun r => r.id ≥ 14854)).size == 262
 #guard (uniqueSisOracleRulings.filter (fun r => r.id ≥ 15116)).size == 44
+#guard (uniqueSirOracleRulings.filter (fun r => r.id ≥ 15160)).size == 138
 
 end Mtg.Engine.Tests.OracleDataGuards

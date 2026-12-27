@@ -149,6 +149,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.ext (.revealHandOrTopStep who pred cause (some ans) ch))
     | .ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause _) =>
       some (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause (some ans)))
+    | .ext (.sinProdderStep sId sSnap own cid ops idx cs dmg? _) =>
+      some (.ext (.sinProdderStep sId sSnap own cid ops idx cs dmg? (some ans)))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/

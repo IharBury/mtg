@@ -1466,6 +1466,8 @@ inductive CastContextPred where
   | selfAltCostPaid (obj : ObjectRef := .this)
   /-- CR 702.34a: True when `obj` is being cast / was cast using flashback (e.g. Visions of Glory). -/
   | flashbackPaid (obj : ObjectRef := .this)
+  /-- CR 702.35a: True when `obj` is being cast / was cast for its madness cost (e.g. Avacyn's Judgment). -/
+  | madnessPaid (obj : ObjectRef := .this)
   /-- CR 702.166b: True when `obj` was bargained (sacrificed an artifact, enchantment, or token as an additional cost). -/
   | wasBargained (obj : ObjectRef := .this)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1507,6 +1509,7 @@ def objRef : CastContextPred → ObjectRef
   | .cleaveBracketRemoved _ obj => obj
   | .selfAltCostPaid obj => obj
   | .flashbackPaid obj => obj
+  | .madnessPaid obj => obj
   | .wasBargained obj => obj
 
 /-- Replace the `ObjectRef` carried by `pred` (exhaustive across all variants). -/
@@ -1544,6 +1547,7 @@ def mapObjRef (f : ObjectRef → ObjectRef) : CastContextPred → CastContextPre
   | .cleaveBracketRemoved idx obj => .cleaveBracketRemoved idx (f obj)
   | .selfAltCostPaid obj => .selfAltCostPaid (f obj)
   | .flashbackPaid obj => .flashbackPaid (f obj)
+  | .madnessPaid obj => .madnessPaid (f obj)
   | .wasBargained obj => .wasBargained (f obj)
 
 end CastContextPred

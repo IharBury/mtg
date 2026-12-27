@@ -121,7 +121,7 @@ def foldCastContextPred {α : Type} (f : ExprFold α) (acc : α) (cp : CastConte
     | .wasKicked _ | .wasKickedWith _ _ | .giftPromised _ | .impendingPaid _ | .teamworkPaid _
     | .sneakPaid _ _ | .beamMeUpPaid _ | .evokePaid _ | .escapePaid _ | .wasForetold _
     | .mayhemPaid _ | .webSlingingPaid _ | .warpPaid _ | .blitzPaid _ | .dashPaid _
-    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _ | .selfAltCostPaid _ | .flashbackPaid _ | .wasBargained _
+    | .harmonizePaid _ | .freerunningPaid _ | .surgePaid _ | .prowlPaid _ | .emergePaid _ | .jumpStartPaid _ | .offspringPaid _ | .controlledSubtypeWhenCast _ _ | .cleaveBracketRemoved _ _ | .selfAltCostPaid _ | .flashbackPaid _ | .madnessPaid _ | .wasBargained _
     | .castFrom _ _ _ | .castDuringYourMainPhase _
     | .hasXInManaCost _ | .additionalCostPaid _ | .beheld _ _ | .castByYouFromOtherThanHand _ => acc
 
@@ -333,9 +333,16 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
       | .manaSpent o _ _ fs? _ =>
         let acc := foldObjectExpr f acc o
         if f.shortCircuit acc then acc else f.foldOption f.foldSubtypeRef acc fs?
+      | .maxPlayerMetric _ pf => foldPlayerFilter f acc pf
       | .maxControlled pf pred =>
         let acc := foldPlayerFilter f acc pf
         if f.shortCircuit acc then acc else foldObjectPred f acc pred
+      | .ifCastPred p tv ev =>
+        let acc := foldCastContextPred f acc p
+        if f.shortCircuit acc then acc
+        else
+          let acc := foldValueExpr f acc tv
+          if f.shortCircuit acc then acc else foldValueExpr f acc ev
       | .countSacrificedThisTurn who pred _ =>
         let acc := foldPlayerExpr f acc who
         if f.shortCircuit acc then acc else foldObjectPred f acc pred
@@ -714,7 +721,9 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
       | .playerMetric m who => .playerMetric m (mapPlayerExpr tr who)
       | .manaSpent o dc fa fs? fc =>
         .manaSpent (mapObjectExpr tr o) dc fa (fs?.map tr.mapSubtypeRef) fc
+      | .maxPlayerMetric m pf => .maxPlayerMetric m (mapPlayerFilter tr pf)
       | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
+      | .ifCastPred p tv ev => .ifCastPred (mapCastContextPred tr p) (mapValueExpr tr tv) (mapValueExpr tr ev)
       | .countSacrificedThisTurn who pred excl =>
         .countSacrificedThisTurn (mapPlayerExpr tr who) (mapObjectPred tr pred) excl
       | .countTurnEvents k pf pred =>

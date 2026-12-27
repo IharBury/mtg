@@ -89,6 +89,17 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | none => g
         | none => g
       let g :=
+        match mods.attachToPlayer? with
+        | some pExpr =>
+          match (EvalExpr.evalPlayer g env pExpr).find? g.stillInGame with
+          | some hostP =>
+            match g.findObject? enteredId with
+            | some curEnt =>
+              if curEnt.attachedToPlayer != some hostP then g.attachAuraToPlayer curEnt hostP (cause := some cause) else g
+            | none => g
+          | none => g
+        | none => g
+      let g :=
         if !mods.enterKeywordsUntilEot.isEmpty then
           g.createEffect (.layered (.objects #[enteredId])
             (.abilities { keywords := mods.enterKeywordsUntilEot } .none) .untilEndOfTurn)
@@ -319,7 +330,7 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
   !mods.enterCounters.isEmpty || !mods.enterCountersIf.isEmpty || !mods.enterKeywords.isEmpty ||
     !mods.enterKeywordsUntilEot.isEmpty ||
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
-    mods.goaded || mods.attachTo?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
+    mods.goaded || mods.attachTo?.isSome || mods.attachToPlayer?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
     mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand || mods.enterFaceDownAsCyberman ||
     mods.attacking || mods.blocking?.isSome || mods.enterTappedAndAttackingIf?.isSome ||
@@ -730,6 +741,9 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
       match (resolveLiveObjects g env hostExpr)[0]? with
       | some host => if host.isOnBattlefield then some host.id else none
       | none => none
+  let attachHostPlayer? : Option PlayerId :=
+    mods.attachToPlayer?.bind fun pExpr =>
+      (EvalExpr.evalPlayer g env pExpr).find? g.stillInGame
   if effAttacking then
     let logKind : EnteringAttackLog :=
       if extraCounters.any (fun (k, _) => k == .finality) then .grimReaper
@@ -767,7 +781,7 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
     if options.isEmpty || g.enteringMoveBlockedAsInstantOrSorcery o dstP mods then
       let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
       let (g, _) := g.putOntoBattlefield o.id dstP
-        (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
+        (tapped := effTapped) (attachedTo := attachHostId?) (attachedToPlayer := attachHostPlayer?) (returnedAsArtifact := returnedAsArtifact)
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (nightBack := mods.enterTransformed)
@@ -795,7 +809,7 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
   else
     let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
     let (g, _) := g.putOntoBattlefield o.id dstP
-      (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
+      (tapped := effTapped) (attachedTo := attachHostId?) (attachedToPlayer := attachHostPlayer?) (returnedAsArtifact := returnedAsArtifact)
       (extraEntersWith := extraCounters)
       (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
       (nightBack := mods.enterTransformed)

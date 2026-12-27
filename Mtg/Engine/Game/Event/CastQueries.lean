@@ -331,6 +331,19 @@ def castForMayhem (events : Array GameEvent) (spell : ObjectId) : Bool :=
       (obj == sid || obj == spell || obj == root) && costs.contains .mayhem
     | _ => false
 
+/-- `spell` (or the spell it was copied from) was proposed or announced for its madness cost
+(CR 702.35a / 707.10). -/
+def castForMadness (events : Array GameEvent) (spell : ObjectId) : Bool :=
+  let sid := stackSpellIdOf events spell
+  let root := rootCopiedSpellId events spell
+  events.any fun e =>
+    match e.change with
+    | .rules (.cast (.proposed obj _ _ (.alternative "madness"))) =>
+      obj == sid || obj == spell || obj == root
+    | .rules (.cast (.announced obj _ _ costs)) =>
+      (obj == sid || obj == spell || obj == root) && costs.contains .madness
+    | _ => false
+
 /-- `spell` was proposed or announced for its web-slinging cost (CR 702.188a). -/
 def castForWebSlinging (events : Array GameEvent) (spell : ObjectId) : Bool :=
   let sid := stackSpellIdOf events spell

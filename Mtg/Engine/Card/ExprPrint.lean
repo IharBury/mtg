@@ -319,6 +319,115 @@ private structure PredPartAcc where
   | .optACount => "the number of votes for the first option"
   | .optBCount => "the number of votes for the second option"
 
+private def printCastPred : CastContextPred → String
+  | .wasKicked _ => "this spell was kicked"
+  | .wasKickedWith cost _ => s!"it was kicked with its {cost} kicker"
+  | .wasBargained _ => "this spell was bargained"
+  | .giftPromised _ => "the gift was promised"
+  | .impendingPaid _ => "its impending cost was paid"
+  | .teamworkPaid _ => "its teamwork cost was paid"
+  | .sneakPaid _ true => "its sneak cost was paid this turn"
+  | .sneakPaid _ false => "its sneak cost was paid"
+  | .beamMeUpPaid _ => "its beam me up cost was paid"
+  | .evokePaid _ => "its evoke cost was paid"
+  | .escapePaid _ => "this creature escaped"
+  | .wasForetold _ => "this spell was foretold"
+  | .mayhemPaid _ => "this spell's mayhem cost was paid"
+  | .webSlingingPaid _ => "this spell was cast using web-slinging"
+  | .warpPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that creature was cast for its warp cost"
+    | _ => "its warp cost was paid"
+  | .blitzPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that creature was blitzed"
+    | _ => "its blitz cost was paid"
+  | .dashPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that creature was dashed"
+    | _ => "its dash cost was paid"
+  | .harmonizePaid _ => "this spell's harmonize cost was paid"
+  | .freerunningPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell's freerunning cost was paid"
+    | _ => "this spell's freerunning cost was paid"
+  | .surgePaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell's surge cost was paid"
+    | _ => "this spell's surge cost was paid"
+  | .prowlPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell's prowl cost was paid"
+    | _ => "this spell's prowl cost was paid"
+  | .emergePaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell's emerge cost was paid"
+    | _ => "this spell's emerge cost was paid"
+  | .jumpStartPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that spell was cast using its jump-start ability"
+    | _ => "this spell was cast using its jump-start ability"
+  | .offspringPaid obj =>
+    match obj with
+    | .target _ | .triggerSubject | .stepVar _ => "that permanent's offspring cost was paid"
+    | _ => "its offspring cost was paid"
+  | .controlledSubtypeWhenCast sub _ =>
+    s!"you controlled {indefinite sub.englishName} {sub.englishName} as you cast this spell"
+  | .castFrom z _ yourZ =>
+    let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
+    s!"this spell was cast from {zS}"
+  | .castDuringYourMainPhase _ => "you cast this spell during your main phase"
+  | .manaSpentMatches .fromTreasure _ => "mana from a Treasure was spent to cast this spell"
+  | .manaSpentMatches .fromSource _ => "mana produced by this permanent was spent to cast this spell"
+  | .manaSpentMatches (.ofColor c) _ =>
+    s!"{c.englishName} mana was spent to cast this spell"
+  | .manaSpentMatches (.amount op n) _ =>
+    s!"{renderCmpBound op (toString n)} mana was spent to cast this spell"
+  | .manaSpentMatches (.colorCount op n) _ =>
+    s!"{renderCmpBound op (toString n)} colors of mana were spent to cast this spell"
+  | .manaSpentMatches (.withRider .cantBeCountered) _ =>
+    "uncounterable mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.cantBeCounteredIf pred)) _ =>
+    s!"{pred.label} uncounterable mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider .gainsHaste) _ =>
+    "haste-granting mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.gainsHasteIf pred)) _ =>
+    s!"{pred.label} haste-granting mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.entersWithPlusOneCounters n)) _ =>
+    s!"+{n}/+{n}-counter mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.entersWithPlusOneCountersIf pred n)) _ =>
+    s!"{pred.label} +{n}/+{n}-counter mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider .commanderCastCountPlusOneCounters) _ =>
+    "commander-counter mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider .onCommanderCastScryCount) _ =>
+    "commander-scry mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider .copySpellOrAbility) _ =>
+    "copy-spell mana was spent to cast this spell"
+  | .manaSpentMatches (.withRider (.onCastMayExileLinkedToSource pred)) _ =>
+    s!"exile-on-resolve ({pred.label}) mana was spent to cast this spell"
+  | .manaSpentMatches .byAnotherPlayer _ =>
+    "another player spent mana to cast this spell"
+  | .manaSpentMatches (.manaTypes ts) _ =>
+    s!"{manaSymbolsText ts} was spent to cast it"
+  | .hasXInManaCost _ =>
+    "this spell has {X} in its mana cost"
+  | .additionalCostPaid _ =>
+    "this spell's additional cost was paid"
+  | .beheld sub _ =>
+    s!"you beheld {indefinite sub.englishName} {sub.englishName}"
+  | .castByYouFromOtherThanHand .triggerSubject =>
+    "you cast it from anywhere other than your hand"
+  | .castByYouFromOtherThanHand _ =>
+    "you cast this spell from anywhere other than your hand"
+  | .cleaveBracketRemoved idx _ =>
+    s!"cleave bracket {idx} was removed"
+  | .selfAltCostPaid _ =>
+    "its alternative cost was paid"
+  | .flashbackPaid _ =>
+    "this spell was cast for its flashback cost"
+  | .madnessPaid _ =>
+    "this spell's madness cost was paid"
+
 mutual
 
 private partial def printPlayerFilter (ctx : PrintCtx) (pf : PlayerFilter) : String :=
@@ -1400,10 +1509,18 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     let poss := if isYou then "your" else s!"{printPlayerExpr { ctx with capitalize := false } who}'s"
     let subj := if isYou then "you" else printPlayerExpr { ctx with capitalize := false } who
     printValuePlayerMetric m isYou poss subj
+  | .maxPlayerMetric .life { relation := .anyPlayer, pred := .any } =>
+    "the highest life total among all players"
+  | .maxPlayerMetric .life pf =>
+    s!"the highest life total among {printPlayerFilter { ctx with plural := true, capitalize := false } pf}"
+  | .maxPlayerMetric m pf =>
+    s!"the greatest {printValuePlayerMetric m false "their" "that player"} among {printPlayerFilter { ctx with plural := true, capitalize := false } pf}"
   | .maxControlled who pred =>
     let whoS := printPlayerFilter { ctx with plural := false, capitalize := false } who
     let noun := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"the greatest number of {noun} {whoS} controls"
+  | .ifCastPred p tv ev =>
+    s!"{printValueExpr { ctx with capitalize := false } tv} if {printCastPred p}, otherwise {printValueExpr { ctx with capitalize := false } ev}"
   | .manaSymbols _ objs (some _) =>
     s!"the number of mana symbols of the chosen color in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
   | .manaSymbols cols objs none =>
@@ -1841,113 +1958,6 @@ where
     | .permanentEnteredOrLeft pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"{indefinite noun} {noun} entered or left the battlefield {whenS}"
-
-private def printCastPred : CastContextPred → String
-  | .wasKicked _ => "this spell was kicked"
-  | .wasKickedWith cost _ => s!"it was kicked with its {cost} kicker"
-  | .wasBargained _ => "this spell was bargained"
-  | .giftPromised _ => "the gift was promised"
-  | .impendingPaid _ => "its impending cost was paid"
-  | .teamworkPaid _ => "its teamwork cost was paid"
-  | .sneakPaid _ true => "its sneak cost was paid this turn"
-  | .sneakPaid _ false => "its sneak cost was paid"
-  | .beamMeUpPaid _ => "its beam me up cost was paid"
-  | .evokePaid _ => "its evoke cost was paid"
-  | .escapePaid _ => "this creature escaped"
-  | .wasForetold _ => "this spell was foretold"
-  | .mayhemPaid _ => "this spell's mayhem cost was paid"
-  | .webSlingingPaid _ => "this spell was cast using web-slinging"
-  | .warpPaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that creature was cast for its warp cost"
-    | _ => "its warp cost was paid"
-  | .blitzPaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that creature was blitzed"
-    | _ => "its blitz cost was paid"
-  | .dashPaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that creature was dashed"
-    | _ => "its dash cost was paid"
-  | .harmonizePaid _ => "this spell's harmonize cost was paid"
-  | .freerunningPaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that spell's freerunning cost was paid"
-    | _ => "this spell's freerunning cost was paid"
-  | .surgePaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that spell's surge cost was paid"
-    | _ => "this spell's surge cost was paid"
-  | .prowlPaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that spell's prowl cost was paid"
-    | _ => "this spell's prowl cost was paid"
-  | .emergePaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that spell's emerge cost was paid"
-    | _ => "this spell's emerge cost was paid"
-  | .jumpStartPaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that spell was cast using its jump-start ability"
-    | _ => "this spell was cast using its jump-start ability"
-  | .offspringPaid obj =>
-    match obj with
-    | .target _ | .triggerSubject | .stepVar _ => "that permanent's offspring cost was paid"
-    | _ => "its offspring cost was paid"
-  | .controlledSubtypeWhenCast sub _ =>
-    s!"you controlled {indefinite sub.englishName} {sub.englishName} as you cast this spell"
-  | .castFrom z _ yourZ =>
-    let zS := if yourZ then s!"your {z.englishName}" else renderZonePhrase z
-    s!"this spell was cast from {zS}"
-  | .castDuringYourMainPhase _ => "you cast this spell during your main phase"
-  | .manaSpentMatches .fromTreasure _ => "mana from a Treasure was spent to cast this spell"
-  | .manaSpentMatches .fromSource _ => "mana produced by this permanent was spent to cast this spell"
-  | .manaSpentMatches (.ofColor c) _ =>
-    s!"{c.englishName} mana was spent to cast this spell"
-  | .manaSpentMatches (.amount op n) _ =>
-    s!"{renderCmpBound op (toString n)} mana was spent to cast this spell"
-  | .manaSpentMatches (.colorCount op n) _ =>
-    s!"{renderCmpBound op (toString n)} colors of mana were spent to cast this spell"
-  | .manaSpentMatches (.withRider .cantBeCountered) _ =>
-    "uncounterable mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider (.cantBeCounteredIf pred)) _ =>
-    s!"{pred.label} uncounterable mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider .gainsHaste) _ =>
-    "haste-granting mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider (.gainsHasteIf pred)) _ =>
-    s!"{pred.label} haste-granting mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider (.entersWithPlusOneCounters n)) _ =>
-    s!"+{n}/+{n}-counter mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider (.entersWithPlusOneCountersIf pred n)) _ =>
-    s!"{pred.label} +{n}/+{n}-counter mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider .commanderCastCountPlusOneCounters) _ =>
-    "commander-counter mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider .onCommanderCastScryCount) _ =>
-    "commander-scry mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider .copySpellOrAbility) _ =>
-    "copy-spell mana was spent to cast this spell"
-  | .manaSpentMatches (.withRider (.onCastMayExileLinkedToSource pred)) _ =>
-    s!"exile-on-resolve ({pred.label}) mana was spent to cast this spell"
-  | .manaSpentMatches .byAnotherPlayer _ =>
-    "another player spent mana to cast this spell"
-  | .manaSpentMatches (.manaTypes ts) _ =>
-    s!"{manaSymbolsText ts} was spent to cast it"
-  | .hasXInManaCost _ =>
-    "this spell has {X} in its mana cost"
-  | .additionalCostPaid _ =>
-    "this spell's additional cost was paid"
-  | .beheld sub _ =>
-    s!"you beheld {indefinite sub.englishName} {sub.englishName}"
-  | .castByYouFromOtherThanHand .triggerSubject =>
-    "you cast it from anywhere other than your hand"
-  | .castByYouFromOtherThanHand _ =>
-    "you cast this spell from anywhere other than your hand"
-  | .cleaveBracketRemoved idx _ =>
-    s!"cleave bracket {idx} was removed"
-  | .selfAltCostPaid _ =>
-    "its alternative cost was paid"
-  | .flashbackPaid _ =>
-    "this spell was cast for its flashback cost"
 
 private partial def printCondition (ctx : PrintCtx) : Condition → String
   | .exists (.filter .triggerSubject (.any #[.combatRole .attackingAlone, .combatRole .blockingAlone])) =>

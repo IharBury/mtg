@@ -2766,6 +2766,9 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       else
         let oS := toOracleStr obj { ctx with plural := false, capitalize := false }
         (s!"Spells {whoS}{fromZS} that target {indefinite oS} {oS}", false)
+    | none, none, .targets (.player p) =>
+      let pS := toOracleStr p { ctx with capitalize := false }
+      (s!"Spells {whoS}{fromZS} that target {pS}", false)
     | none, none, .isKind .ofChosenCardType =>
       if caster == PlayerFilter.any && fromZ?.isNone then ("Spells of the chosen type", false)
       else (s!"Spells {whoS}{fromZS} of the chosen type", false)
