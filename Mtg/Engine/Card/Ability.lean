@@ -72,7 +72,8 @@ inductive CopyModification where
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
 inductive TokenSpec where
-  | predefined (kind : PredefinedToken)
+  /-- CR 111.10a–x predefined token, with optional characteristic modifications/additions (CR 111.10). -/
+  | predefined (kind : PredefinedToken) (mods : Array CopyModification)
   | custom (spec : CustomTokenSpec)
   | copyOf (ref : ObjectExpr) (mods : Array CopyModification)
   | namedCard (card : NamedCardToken)
@@ -691,7 +692,7 @@ def TriggeredAbility.effect._default : Effect := {}
 instance : Inhabited GrantedAbility := ⟨.keyword Keyword.flying⟩
 instance : Inhabited CustomTokenSpec := ⟨{}⟩
 instance : Inhabited CopyModification := ⟨.setName ""⟩
-instance : Inhabited TokenSpec := ⟨.predefined .treasure⟩
+instance : Inhabited TokenSpec := ⟨.predefined .treasure #[]⟩
 instance : Inhabited StaticReplacementSpec := ⟨.all #[]⟩
 instance : Inhabited EmblemSpec := ⟨{}⟩
 instance : Inhabited CreateOp := ⟨.emblem .you {}⟩

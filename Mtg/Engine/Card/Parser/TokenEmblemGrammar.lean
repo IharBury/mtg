@@ -248,19 +248,22 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if let some n := parseNatWord? loyStr then
         mods := mods.push (.setStartingLoyalty n)
         continue
-    -- `"its/his/her name is <Name>"`
+    -- `"its/his/her/their name is <Name>"`
     if let some nameStr := (sl.dropPrefixLow? "its name is ").orElse
         (fun _ => (sl.dropPrefixLow? "his name is ").orElse
           (fun _ => (sl.dropPrefixLow? "her name is ").orElse
-            (fun _ => sl.dropPrefixLow? "it's named "))) then
+            (fun _ => (sl.dropPrefixLow? "their name is ").orElse
+              (fun _ => (sl.dropPrefixLow? "it's named ").orElse
+                (fun _ => sl.dropPrefixLow? "they're named "))))) then
       let rawN := nameStr.trimAscii.copy
       let fixedName :=
         if !cardName.isEmpty && (lower rawN).startsWith "this permanent" then cardName
         else rawN
       mods := mods.push (.setName fixedName)
       continue
-    -- `"its creature types are <Subtypes>"` / `"its subtypes are <Subtypes>"`
-    if let some subStr := sl.dropPrefixLow? "its subtypes are " then
+    -- `"its/their creature types are <Subtypes>"` / `"its/their subtypes are <Subtypes>"`
+    if let some subStr := (sl.dropPrefixLow? "its subtypes are ").orElse
+        (fun _ => sl.dropPrefixLow? "their subtypes are ") then
       let mut subs : Array CardSubtype := #[]
       for w in splitWordsRaw subStr do
         let some sub := CardSubtype.ofOracle? w | return none
@@ -268,7 +271,8 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if subs.isEmpty then return none
       mods := mods.push (.setSubtypes subs)
       continue
-    if let some subStr := sl.dropPrefixLow? "its creature types are " then
+    if let some subStr := (sl.dropPrefixLow? "its creature types are ").orElse
+        (fun _ => sl.dropPrefixLow? "their creature types are ") then
       let mut subs : Array CardSubtype := #[]
       for w in splitWordsRaw subStr do
         let some sub := CardSubtype.ofOracle? w | return none
@@ -356,12 +360,17 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       let (losesOtherTypes, isRest) :=
         match (dropSuffixCI? isRest " and it loses all other card types").orElse
             (fun _ => (dropSuffixCI? isRest " and loses all other card types").orElse
-              (fun _ => dropSuffixCI? isRest ", and it loses all other card types")) with
+              (fun _ => (dropSuffixCI? isRest ", and it loses all other card types").orElse
+                (fun _ => (dropSuffixCI? isRest " and they lose all other card types").orElse
+                  (fun _ => (dropSuffixCI? isRest " and lose all other card types").orElse
+                    (fun _ => dropSuffixCI? isRest ", and they lose all other card types"))))) with
         | some c => (true, c)
         | none => (false, isRest)
       let (inAddBoth, core0) :=
         match (dropSuffixCI? isRest " in addition to its other colors and types").orElse
-            (fun _ => dropSuffixCI? isRest " in addition to its other types and colors") with
+            (fun _ => (dropSuffixCI? isRest " in addition to its other types and colors").orElse
+              (fun _ => (dropSuffixCI? isRest " in addition to their other colors and types").orElse
+                (fun _ => dropSuffixCI? isRest " in addition to their other types and colors"))) with
         | some c => (true, c)
         | none => (false, isRest)
       let (inAddTypes, core1) :=
@@ -370,16 +379,20 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
           match (dropSuffixCI? core0 " in addition to its other creature types").orElse
               (fun _ => (dropSuffixCI? core0 " in addition to his other creature types").orElse
                 (fun _ => (dropSuffixCI? core0 " in addition to her other creature types").orElse
-                  (fun _ => (dropSuffixCI? core0 " in addition to its other types").orElse
-                    (fun _ => (dropSuffixCI? core0 " in addition to his other types").orElse
-                      (fun _ => dropSuffixCI? core0 " in addition to her other types"))))) with
+                  (fun _ => (dropSuffixCI? core0 " in addition to their other creature types").orElse
+                    (fun _ => (dropSuffixCI? core0 " in addition to its other types").orElse
+                      (fun _ => (dropSuffixCI? core0 " in addition to his other types").orElse
+                        (fun _ => (dropSuffixCI? core0 " in addition to her other types").orElse
+                          (fun _ => dropSuffixCI? core0 " in addition to their other types"))))))) with
           | some c => (true, c)
           | none => (false, core0)
       let (inAddColors, core2) :=
         if inAddBoth then (true, core1)
         else
           match (dropSuffixCI? core1 " in addition to its other colors").orElse
-              (fun _ => dropSuffixCI? core1 " in addition to his other colors") with
+              (fun _ => (dropSuffixCI? core1 " in addition to his other colors").orElse
+                (fun _ => (dropSuffixCI? core1 " in addition to her other colors").orElse
+                  (fun _ => dropSuffixCI? core1 " in addition to their other colors"))) with
           | some c => (true, c)
           | none => (false, core1)
       let core3 :=
@@ -413,11 +426,14 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       let mut tys : Array CardType := #[]
       let mut subs : Array CardSubtype := #[]
       let mut cols := ColorSet.empty
+      let mut sawColorless := false
       let mut pt? : Option (Int × Int) := none
       for w in ws do
         let wl := lower w
         if wl == "and" then
           pure ()
+        else if wl == "colorless" then
+          sawColorless := true
         else if let some pt := parsePTFixedSlash? w then
           pt? := some pt
         else if let some sup := Supertype.ofOracle? w then
@@ -433,6 +449,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if !sups.isEmpty then mods := mods.push (.addSupertypes sups)
       if let some (p, t) := pt? then mods := mods.push (.setBasePT p t)
       if !cols.isColorless then mods := mods.push (if inAddColors then .addColors cols else .setColors cols)
+      else if sawColorless && !inAddColors then mods := mods.push (.setColors ColorSet.empty)
       -- CR 205.1b: "except it's [an] ... artifact creature" retains prior card types even without
       -- "in addition to its other types", unless the clause explicitly removes other card types.
       let isCr205_1bArtifactCreature := tys.contains .artifact && tys.contains .creature
@@ -456,12 +473,14 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
 
 /-! ### `TokenSpec` + `EnterMods` Parser (CR 111 / 707.9) -/
 
-/-- Parse a predefined token word (`Treasure`, `Food`, `Clue`, `Incubator`, `Map`,
-`Junk`, `Lander`, `Mutagen`, `Vibranium`, `Heartwood`, `Powerstone`). -/
+/-- Parse a predefined token word (`Treasure`, `Food`, `Gold`, `Walker`, `Shard`,
+`Clue`, `Blood`, `Powerstone`, `Incubator`, Role tokens, `Map`, `Junk`, `Lander`,
+`Mutagen`, `Vibranium`, `Heartwood`). -/
 def parsePredefinedTokenWord? (raw : String) : Option PredefinedToken :=
   match lower (cleanClause raw) with
   | "treasure" => some .treasure
   | "gold" => some .gold
+  | "walker" => some .walker
   | "food" => some .food
   | "clue" => some .clue
   | "blood" => some .blood
@@ -829,6 +848,160 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
     abilities := abs
   })
 
+/-- Canonical inline-printer rank for CR 111.10 predefined-token modifications,
+matching the monotonic stage order in `PrintOracle.collectPredefinedInline`. -/
+private def predefinedModRank : CopyModification → Option Nat
+  | .addSupertypes _ => some 0
+  | .setBasePT _ _ => some 1
+  | .setColors _ => some 2
+  | .setName _ => some 3
+  | .addKeywords _ => some 4
+  | .addAbilities _ => some 5
+  | .addColors _ => some 6
+  | .addTypes _ | .setTypes _ => some 7
+  | .addSubtypes _ | .setSubtypes _ | .replaceCreatureSubtypes _ => some 8
+  | _ => none
+
+/-- Sort independent CR 111.10 predefined-token modifications into canonical
+inline-printer order when every pair commutes semantically (no duplicate ranks,
+no `.setColors`+`.addColors` mix, no `.setBasePT` with non-creature `.setTypes`,
+no `.setBasePT` after `.addAbilities`, and no subtype modification before
+`.setTypes`). -/
+private def canonicalizePredefinedMods (mods : Array CopyModification) : Array CopyModification := Id.run do
+  if mods.size ≤ 1 then return mods
+  let mut seenRanks : Array Nat := #[]
+  let mut hasSetColors := false
+  let mut hasAddColors := false
+  let mut hasSetBasePT := false
+  let mut hasNonCreatureSetTypes := false
+  let mut seenAddAbilities := false
+  let mut ptAfterAddAbilities := false
+  let mut seenSubMod := false
+  let mut setTypesAfterSub := false
+  for m in mods do
+    let some r := predefinedModRank m | return mods
+    if seenRanks.contains r then return mods
+    seenRanks := seenRanks.push r
+    match m with
+    | .setColors _ => hasSetColors := true
+    | .addColors _ => hasAddColors := true
+    | .setBasePT _ _ =>
+      hasSetBasePT := true
+      if seenAddAbilities then ptAfterAddAbilities := true
+    | .addAbilities _ => seenAddAbilities := true
+    | .setTypes tys =>
+      if !tys.contains .creature then hasNonCreatureSetTypes := true
+      if seenSubMod then setTypesAfterSub := true
+    | .addSubtypes _ | .setSubtypes _ | .replaceCreatureSubtypes _ => seenSubMod := true
+    | _ => pure ()
+  if (hasSetColors && hasAddColors) || (hasSetBasePT && hasNonCreatureSetTypes) ||
+      ptAfterAddAbilities || setTypesAfterSub then
+    return mods
+  return mods.qsort fun a b =>
+    (predefinedModRank a).getD 99 < (predefinedModRank b).getD 99
+
+/-- Parse a CR 111.10 predefined token whose creating effect modifies or adds to
+its predefined characteristics (e.g. `"a Walker token with menace"`,
+`"a legendary Treasure token"`, `"a colorless Walker token"`,
+`"Goldberry, a legendary Treasure token"`,
+`"a Treasure token, except it's a 1/1 red creature in addition to its other types"`). -/
+@[noinline] private def parseModifiedPredefinedToken? (qp : QuotedAbilityParsers)
+    (headPart0 tailPart : String) (leadingName? : Option String) (cardName : String) :
+    Option TokenSpec := Id.run do
+  let preAndPrefix? : Option (PredefinedToken × Array String) :=
+    match parsePredefinedTokenWord? headPart0 with
+    | some p => some (p, #[])
+    | none =>
+      let ws := splitWordsRaw headPart0
+      if h3 : ws.size >= 3 then
+        let last3 := s!"{ws[ws.size - 3]} {ws[ws.size - 2]} {ws[ws.size - 1]}"
+        match parsePredefinedTokenWord? last3 with
+        | some p => some (p, ws.extract 0 (ws.size - 3))
+        | none =>
+          let last2 := s!"{ws[ws.size - 2]} {ws[ws.size - 1]}"
+          match parsePredefinedTokenWord? last2 with
+          | some p => some (p, ws.extract 0 (ws.size - 2))
+          | none =>
+            (parsePredefinedTokenWord? ws[ws.size - 1]).map (·, ws.extract 0 (ws.size - 1))
+      else if h2 : ws.size >= 2 then
+        let last2 := s!"{ws[ws.size - 2]} {ws[ws.size - 1]}"
+        match parsePredefinedTokenWord? last2 with
+        | some p => some (p, ws.extract 0 (ws.size - 2))
+        | none =>
+          (parsePredefinedTokenWord? ws[ws.size - 1]).map (·, ws.extract 0 (ws.size - 1))
+      else none
+  let some (pre, prefixWords) := preAndPrefix? | return none
+
+  let mut sups : Array Supertype := #[]
+  let mut cols := ColorSet.empty
+  let mut sawColorless := false
+  let mut pt? : Option (Int × Int) := none
+  for w in prefixWords do
+    let wl := lower w
+    if wl == "and" then
+      pure ()
+    else if wl == "colorless" then
+      sawColorless := true
+    else if let some pt := parsePTFixedSlash? w then
+      pt? := some pt
+    else if let some sup := Supertype.ofOracle? w then
+      sups := sups.push sup
+    else if let some col := parseColorWord? w then
+      cols := cols.insert col
+    else
+      return none
+
+  let mut cmods : Array CopyModification := #[]
+  if !sups.isEmpty then
+    cmods := cmods.push (.addSupertypes sups)
+  if let some (p, t) := pt? then
+    cmods := cmods.push (.setBasePT p t)
+  if !cols.isColorless then
+    cmods := cmods.push (.setColors cols)
+  else if sawColorless then
+    cmods := cmods.push (.setColors ColorSet.empty)
+
+  let tailTrim := tailPart.trimAscii.copy
+  if tailTrim.isEmpty then
+    if let some nm := leadingName? then
+      cmods := cmods.push (.setName nm)
+  else
+    let excRest? :=
+      (dropPrefixCI? tailTrim ", except ").orElse fun _ =>
+      dropPrefixCI? tailTrim "except "
+    if let some ex := excRest? then
+      if let some nm := leadingName? then
+        cmods := cmods.push (.setName nm)
+      let some parsed := parseCopyModifications? qp ex (leadingName?.getD cardName) | return none
+      cmods := cmods ++ parsed
+    else
+      let thatRest? :=
+        (dropPrefixCI? tailTrim "that's ").orElse fun _ =>
+        (dropPrefixCI? tailTrim "that is ").orElse fun _ =>
+        dropPrefixCI? tailTrim "that are "
+      if let some tr := thatRest? then
+        if let some nm := leadingName? then
+          cmods := cmods.push (.setName nm)
+        let some parsed := parseCopyModifications? qp ("it's " ++ tr) (leadingName?.getD cardName) | return none
+        cmods := cmods ++ parsed
+      else
+        let some (kws, abs, tailName?) := parseTokenTailWithNamed qp tailTrim leadingName? | return none
+        if let some nm := tailName? then
+          cmods := cmods.push (.setName nm)
+        let mut allKws := kws
+        let mut nonKwAbs : Array GrantedAbility := #[]
+        for ga in abs do
+          match ga with
+          | .keyword kw => allKws := allKws.push kw
+          | other => nonKwAbs := nonKwAbs.push other
+        if !allKws.isEmpty then
+          let sortedKws := allKws.qsort (fun a b => a.displayOrder < b.displayOrder)
+          cmods := cmods.push (.addKeywords sortedKws)
+        if !nonKwAbs.isEmpty then
+          cmods := cmods.push (.addAbilities nonKwAbs)
+
+  return some (.predefined pre (canonicalizePredefinedMods cmods))
+
 /-- Parse a complete token description phrase (after the leading count word, or
 starting with a legendary token name like `"Redwing, a legendary ..."`), returning
 `(TokenSpec × EnterMods × DiscourseCtx)`.
@@ -902,14 +1075,18 @@ def parseTokenDesc? (qp : QuotedAbilityParsers) (ctx : DiscourseCtx)
       | none => none)
     | return none
 
-  -- Predefined token (`Treasure`, `Food`, `Clue`, `Incubator`, etc.) when no trailing `"with"` / `"named"`
+  -- Predefined token (`Treasure`, `Food`, `Clue`, `Walker`, `Incubator`, etc.) when no trailing `"with"` / `"named"`
   if leadingName?.isNone && tailPart.isEmpty then
     if let some pre := parsePredefinedTokenWord? headPart0 then
-      return some (.predefined pre, mods, ctx)
+      return some (.predefined pre #[], mods, ctx)
     if let some sh := parseCardShorthandToken? headPart0 then
       return some (sh, mods, ctx)
     if lower headPart0 == "blue jace planeswalker" then
       return some (.jace, mods, ctx)
+
+  -- CR 111.10: Predefined token with modified or added characteristics
+  if let some preMod := parseModifiedPredefinedToken? qp headPart0 tailPart leadingName? ctx.cardName then
+    return some (preMod, mods, ctx)
 
   let some spec := parseCustomTokenSpec? qp headPart0 tailPart leadingName? | return none
   return some (spec, mods, ctx)

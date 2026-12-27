@@ -2582,7 +2582,8 @@ theorem proposedManaSpend_activatedAbility_sourceIsColorless (g : Game)
       abilitySourceIsColorless := (g.colors src).isColorless
       abilitySourceOnBattlefield := src.isOnBattlefield
       costContainsX := prop.activation.any (·.cost.mana.containsX) || prop.cost.containsX
-      onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some src.status.chosenColor else none }
+      onlyManaColor? := if prop.activation.any (·.spendOnlyChosenColor) then some src.status.chosenColor else none
+      spendAsAnyColor := prop.activation.any (·.spendManaAsAnyColor) }
     prop.sourceId
   exact ⟨hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.2.2.2.1⟩
 

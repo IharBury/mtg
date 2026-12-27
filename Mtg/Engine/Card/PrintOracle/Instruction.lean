@@ -314,6 +314,24 @@ namespace PrintOracle
     fin s!"as {ctx.selfRef} enters, you may return {indefinite fltS} {fltS} to its owner's hand. If you do, {ctx.selfRef} enters with {cntS} on it"
   | _ => ""
 
+private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
+  match p with
+  | .all #[.named (.literal nm), .hasSubtype (.literal sub)] =>
+    if sub == .zombie && nm == "Walker" then "Walker"
+    else if sub == .role then
+      match nm with
+      | "Cursed" => "Cursed Role"
+      | "Monster" => "Monster Role"
+      | "Royal" => "Royal Role"
+      | "Sorcerer" => "Sorcerer Role"
+      | "Virtuous" => "Virtuous Role"
+      | "Wicked" => "Wicked Role"
+      | "Young Hero" => "Young Hero Role"
+      | "Questing" => "Questing Role"
+      | _ => toOracleStr p { ctx with plural := false, capitalize := false }
+    else toOracleStr p { ctx with plural := false, capitalize := false }
+  | _ => toOracleStr p { ctx with plural := false, capitalize := false }
+
 @[noinline] private def printReplDeathTokensDraw (h : PrintOracleHooks) (ctx : PrintCtx) (targets : TargetSpec)
     (spec : StaticReplacementSpec) (anaphor0 : Array Nat) (isStatic : Bool) : String :=
   let fin := finishRuleClause isStatic
@@ -358,9 +376,7 @@ namespace PrintOracle
     let tokKindS :=
       match tokenPred? with
       | none => "tokens"
-      | some p =>
-        let s := toOracleStr p { ctx with plural := false, capitalize := false }
-        s!"{s} tokens"
+      | some p => s!"{printReplTokPred ctx p} tokens"
     if divFactor > 1 then
       let divS := if divFactor == 2 then "half" else s!"1/{divFactor}"
       if who == .opponent then
@@ -386,25 +402,25 @@ namespace PrintOracle
       let whoS := toOracleStr who { ctx with capitalize := false }
       fin s!"if {whoS} would pay life while their library has at least that many cards in it, they exile that many cards from the top of their library instead"
   | .extraTokenWith _ pred tok cnt perEvent =>
-    if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure && cnt == 1 && !perEvent then
+    let predS := printReplTokPred ctx pred
+    if isStatic && pred == .hasSubtype (.literal .food) && tok == .predefined .treasure #[] && cnt == 1 && !perEvent then
       "If you would create a Food token, create a Treasure token in addition."
     else if isStatic && pred == .anyObject && cnt == 1 && !perEvent then
       fin s!"if one or more tokens would be created under your control, those tokens plus that many {h.printTokenPluralNoun tok} are created instead"
     else if isStatic && pred == .anyObject && cnt == 1 then
       fin s!"if you would create one or more tokens, instead create those tokens plus an additional {h.printTokenNoun tok}"
     else if isStatic && perEvent && cnt == 1 then
-      fin s!"if one or more {toOracleStr pred { ctx with plural := false, capitalize := false }} tokens would be created under your control, those tokens plus an additional {h.printTokenNoun tok} are created instead"
+      fin s!"if one or more {predS} tokens would be created under your control, those tokens plus an additional {h.printTokenNoun tok} are created instead"
     else if isStatic then
-      fin s!"if you would create a {toOracleStr pred { ctx with plural := false, capitalize := false }} token, also {h.printTokenCreatePhrase tok cnt false}"
+      fin s!"if you would create {indefinite predS} {predS} token, {h.printTokenCreatePhrase tok cnt false} in addition"
     else
-      s!"when creating {toOracleStr pred { ctx with capitalize := false }} tokens, also {h.printTokenCreatePhrase tok cnt false}"
+      s!"when creating {predS} tokens, also {h.printTokenCreatePhrase tok cnt false}"
   | .replaceTokens _ fromP repl opt ftet =>
     let ftPfx := if ftet then "the first time " else "if "
     let ftSfx := if ftet then " each turn" else ""
+    let fromS := printReplTokPred ctx fromP
     if isStatic then
-      let pS :=
-        if fromP == .anyObject then ""
-        else s!"{toOracleStr fromP { ctx with plural := false, capitalize := false }} "
+      let pS := if fromP == .anyObject then "" else s!"{fromS} "
       if opt then
         if ftet then
           fin s!"{ftPfx}you would create one or more {pS}tokens{ftSfx}, you may instead create that many {h.printTokenPluralNoun repl}"
@@ -412,11 +428,11 @@ namespace PrintOracle
           fin s!"if you would create one or more {pS}tokens, you may create that many {h.printTokenPluralNoun repl} instead"
       else
         fin s!"{ftPfx}one or more {pS}tokens would be created under your control{ftSfx}, that many {h.printTokenPluralNoun repl} are created instead"
-    else s!"replace {toOracleStr fromP { ctx with capitalize := false }} tokens with {h.printTokenNoun repl}"
+    else s!"replace {fromS} tokens with {h.printTokenNoun repl}"
   | .replaceTokensWithSet _ fromP repls =>
     let tokNames := repls.toList.map fun t =>
       match t with
-      | .predefined p => p.name
+      | .predefined p #[] => p.name
       | _ => h.printTokenNoun t
     let joined :=
       match tokNames with
@@ -1216,7 +1232,7 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
         count == .const 1 && spec == .copyOf (.target 0) #[] && mods == {} &&
         !anaphor0.contains 0 then
       applyCap ctx "choose target creature. Each player except that creature's controller creates a token that's a copy of that creature"
-    else if spec == .predefined .clue && mods == { isInvestigate := true } then
+    else if spec == .predefined .clue #[] && mods == { isInvestigate := true } then
       let n? := printCountInt count
       let base :=
         match who, n? with
@@ -1234,12 +1250,13 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
     let foldCopyTapAtk : Bool :=
       match spec with
       | .copyOf _ _ => mods.tapped && mods.attacking && mods.attackingPlayer?.isNone
+      | .predefined _ cmods => !cmods.isEmpty && mods.tapped && mods.attacking && mods.attackingPlayer?.isNone
       | _ => false
     let tapS := if foldCopyTapAtk then "tapped and attacking " else if mods.tapped then "tapped " else ""
     let modsForSuffix := if foldCopyTapAtk then { mods with attacking := false } else mods
     let phrase :=
-      match spec with
-      | .copyOf ref copyMods =>
+      match spec, foldCopyTapAtk with
+      | .copyOf ref copyMods, _ =>
         let refS :=
           if mods.chooseOneCopySource then
             if ref == ObjectExpr.triggerSubject then "one of them"
@@ -1253,7 +1270,16 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
         | some 1 => s!"create a {tapS}token that's a copy of {refS}{exceptS}"
         | some n => s!"create {englishNumber n} {tapS}tokens that are copies of {refS}{exceptS}"
         | none => s!"create {printVal ctx count} {tapS}tokens that are copies of {refS}{exceptS}"
-      | _ =>
+      | .predefined p cmods, true =>
+        match n? with
+        | some 1 => s!"create a {tapS}{h.printTokenNoun (.predefined p cmods)}"
+        | some n => s!"create {englishNumber n} {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
+        | none =>
+          if count == ValueExpr.chosenX then
+            s!"create X {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
+          else
+            s!"create {printVal ctx count} {tapS}{h.printTokenPluralNoun (.predefined p cmods)}"
+      | _, _ =>
         match n? with
         | some n => h.printTokenCreatePhrase spec n mods.tapped
         | none =>
@@ -3476,7 +3502,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         let s1' := recPrint { ctx with capitalize := false } targets ifInstr anaphor0
         s!"{s0'}. {capitalizeAscii s1'}"
     | [.moveZone (.target 0) (.library .owner .shuffledIn false) .shuffleIntoLibrary m1,
-       .create (.tokens (.ownerOf (.target 0)) (.const 1) (.predefined .clue) { isInvestigate := true, .. })] =>
+       .create (.tokens (.ownerOf (.target 0)) (.const 1) (.predefined .clue #[]) { isInvestigate := true, .. })] =>
       if m1 == {} then
         "choose target creature. Its owner shuffles it into their library, then investigates"
       else
@@ -3801,8 +3827,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           let tS := renderScoped tTargets t anaphorAfterCond
           s!"if {condS}, {tS}"
       | .cmp .lt (.aggregate .count .one (.inZones .battlefield (.all #[.any #[.hasType .artifact, .hasType .enchantment], .controlledBy { relation := .opponent, pred := .any }]))) (.const 4),
-        .create (.tokens .you (.const 4) (.predefined .treasure) m1),
-        .create (.tokens .you (.aggregate .count .one (.inZones .battlefield (.all #[.any #[.hasType .artifact, .hasType .enchantment], .controlledBy { relation := .opponent, pred := .any }]))) (.predefined .treasure) m2) =>
+        .create (.tokens .you (.const 4) (.predefined .treasure #[]) m1),
+        .create (.tokens .you (.aggregate .count .one (.inZones .battlefield (.all #[.any #[.hasType .artifact, .hasType .enchantment], .controlledBy { relation := .opponent, pred := .any }]))) (.predefined .treasure #[]) m2) =>
         if m1 == {} && m2 == {} then
           "create a number of Treasure tokens equal to the number of artifacts and enchantments your opponents control. If they control fewer than four artifacts and enchantments, create four Treasure tokens instead"
         else
@@ -4462,8 +4488,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         (.bind vSac (.moveZone (.inZones zsB (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }])) .graveyard .sacrifice { choice? := some { chooser := .player (.stepPlayers v3), count := .exact (.const 1), .. }, .. })
           (.ifCond (.stepSucceeded vSac1)
             (.ifCond (.cmp .ge (.objectStat .toughness (.stepObjects vSac2)) (.const 4))
-              (.create (.tokens .you (.const 2) (.predefined .food) mF2))
-              (.create (.tokens .you (.const 1) (.predefined .food) mF1))) .noop)) .noop 1 =>
+              (.create (.tokens .you (.const 2) (.predefined .food #[]) mF2))
+              (.create (.tokens .you (.const 1) (.predefined .food #[]) mF1))) .noop)) .noop 1 =>
       if zsB == .battlefield && v == v1 && v == v2 && v == v3 && vSac == vSac1 && vSac == vSac2 && mF1 == {} && mF2 == {} then
         some (applyCap ctx "each opponent may sacrifice a creature. If they do, you create a Food token. You create two Food tokens instead if the sacrificed creature's toughness was 4 or greater")
       else none
@@ -4705,7 +4731,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | _, _ =>
       recPrint { ctx with capitalize := false } targets body anaphor0
   match iter, body with
-  | .repeatTimes tv, .create (.tokens .you (.const 1) (.predefined .incubator) mInc) =>
+  | .repeatTimes tv, .create (.tokens .you (.const 1) (.predefined .incubator #[]) mInc) =>
     match mInc.counters.toList with
     | [(.plusOnePlusOne, val)] =>
       if mInc == { counters := #[(.plusOnePlusOne, val)] } then
@@ -4942,7 +4968,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         else none
       | .player (.discover .you (.const n)),
         .ifCond (.all #[.exists (.stepObjects v1), .cmp .lt (.objectStat .manaValue (.stepObjects v2)) (.const n')])
-          (.create (.tokens .you (.binary .sub (.const n'') (.objectStat .manaValue (.stepObjects v3))) (.predefined .treasure) mods))
+          (.create (.tokens .you (.binary .sub (.const n'') (.objectStat .manaValue (.stepObjects v3))) (.predefined .treasure #[]) mods))
           .noop =>
         if v == v1 && v == v2 && v == v3 && n == n' && n == n'' && mods == { tapped := true } then
           some s!"discover {n.toNat}. If the discovered card's mana value is less than {n.toNat}, create a number of tapped Treasure tokens equal to the difference"
@@ -5218,7 +5244,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         if v == v1 && mM == {} && mP == {} then
           some "mill seven cards. Then put all cards that have an Adventure from among the milled cards into your hand"
         else none
-      | .create (.tokens .you (.const 1) (.predefined .monsterRole) mTok),
+      | .create (.tokens .you (.const 1) (.predefined .monsterRole #[]) mTok),
         .ifCond (.stepSucceeded v1)
           (.queueReflexiveTrigger { effect := { targets := rTgts, body := .damage (.fight (.outerTarget tIdx) (.target 0) false false) }, .. })
           .noop =>
@@ -5263,7 +5289,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
           some "reveal the top card of your library. If it's a permanent card, you may put it onto the battlefield. Otherwise, you may put it on the bottom of your library"
         else none
       | .moveZone (.topOfLibrary (.target 0) (.const 1)) .exile .exile mEx,
-        .seq #[.create (.tokens .you (.const 1) (.predefined .treasure) mTr),
+        .seq #[.create (.tokens .you (.const 1) (.predefined .treasure #[]) mTr),
                .stack (.mayCastOrPlay (.filter (.stepObjects v1) (.all #[.not (.hasType .land), .stat .manaValue .lt (.aggregate .count .one (.inZones zsArt (.all #[.hasType .artifact, .controlledBy { relation := .you, pred := .any }]))) false])) { duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true, .. }),
                .stack (.mayCastOrPlay (.filter (.stepObjects v2) (.inZone .exile)) { duration := .untilEndOfTurn, landsAllowed := false, freeCast := false, castNow := false, .. })] =>
         if v == v1 && v == v2 && mEx == {} && mTr == {} && zsArt == .battlefield then
@@ -5288,7 +5314,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         if v == v1 && v == v2 && zsDev == .battlefield then
           some "choose a color. Add an amount of mana of that color equal to your devotion to that color"
         else none
-      | .create (.tokens .you (.const 3) (.predefined .treasure) { tapped := true, .. }),
+      | .create (.tokens .you (.const 3) (.predefined .treasure #[]) { tapped := true, .. }),
         .forEach (.eachObject (.stepObjects v1)) vOne
           (.damage (.deal (.stepObjects vOne1) (.objects (.inZones zsBf (.any #[.hasType .creature, .hasType .planeswalker]))) (.const 1) fl)) =>
         if v == v1 && vOne == vOne1 && zsBf == .battlefield && fl == {} then

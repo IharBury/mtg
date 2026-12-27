@@ -579,7 +579,14 @@ termination_by sizeOf cm
 
 theorem id_mapTokenSpec (ts : TokenSpec) : ({} : AstTransform).mapTokenSpec ts = ts := by
   match ts with
-  | .predefined _ | .namedCard _ => unfold mapTokenSpec; rfl
+  | .predefined k mods =>
+    unfold mapTokenSpec
+    rw [array_attach_map_id]
+    intro m hm
+    have : sizeOf m < sizeOf (TokenSpec.predefined k mods) := by
+      have := Array.sizeOf_lt_of_mem hm; simp only [TokenSpec.predefined.sizeOf_spec]; omega
+    exact id_mapCopyModification m
+  | .namedCard _ => unfold mapTokenSpec; rfl
   | .custom cs => unfold mapTokenSpec; rw [id_mapCustomTokenSpec cs]
   | .copyOf ref mods =>
     unfold mapTokenSpec

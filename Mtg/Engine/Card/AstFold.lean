@@ -1327,7 +1327,8 @@ termination_by sizeOf cm
 
 def foldTokenSpec {α : Type} (f : AstFold α) (acc : α) (ts : TokenSpec) : α :=
   match ts with
-  | .predefined _ | .namedCard _ => acc
+  | .predefined _ mods => f.foldArrayAttach mods acc (fun a m _ => foldCopyModification f a m)
+  | .namedCard _ => acc
   | .custom cs => foldCustomTokenSpec f acc cs
   | .copyOf ref mods =>
     let acc := f.expr.foldObjectExpr acc ref

@@ -492,6 +492,62 @@ theorem name_faceDownExiled (g : Game) (o : GameObject)
   rw [hfd, hz]
   cases o.isLkiSnapshot <;> rfl
 
+private theorem forIn_skip_false_id {α β : Type} (xs : List α) (init : β)
+    (cond : α → Bool) (body : α → β → Id (ForInStep β))
+    (hfalse : ∀ a ∈ xs, cond a = false) :
+    (forIn (m := Id) xs init (fun a s => if cond a then body a s else ForInStep.yield s)) = init := by
+  induction xs with
+  | nil => rfl
+  | cons a rest ih =>
+    simp only [List.forIn_cons, hfalse a List.mem_cons_self, Bool.false_eq_true, ↓reduceIte, bind]
+    exact ih (fun x hx => hfalse x (List.mem_cons_of_mem _ hx))
+
+/-- When no active effects exist and no other battlefield object is attached to `o`,
+Layer 3 imposes no name override and `g.name o = (g.baseCard o).name` (CR 201 / 613.1c). -/
+theorem name_eq_baseCard_name_noL3 (g : Game) (o : GameObject)
+    (heff : g.activeEffects = #[]) (hlki : o.isLkiSnapshot = false)
+    (hnoAtt : ∀ att ∈ g.battlefield, att.id ≠ o.id → att.attachedTo ≠ some o.id) :
+    g.name o = (g.baseCard o).name := by
+  have hl3 : g.layer3SetName? o = none := by
+    unfold layer3SetName?
+    split
+    · rfl
+    · have hls : g.layerSummary.hasSetName = false := by
+        unfold layerSummary; simp [heff]
+      dsimp only [Id.run]
+      simp only [hls, Bool.false_eq_true, ↓reduceIte, pure, bind]
+      split
+      · rw [← Array.forIn_toList]
+        have hskip : ∀ att ∈ g.battlefield.toList,
+            (att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown) = false := by
+          intro att hatt
+          by_cases hid : att.id = o.id
+          · rw [hid]
+            have hrefl : (o.id == o.id) = true := by cases o.id; exact Nat.beq_refl _
+            simp [bne, hrefl]
+          · have hna := hnoAtt att (Array.mem_toList_iff.mp hatt) hid
+            have hbeq : (att.attachedTo == some o.id) = false := by
+              cases ha : att.attachedTo with
+              | none => rfl
+              | some aid =>
+                have hne : aid ≠ o.id := fun h => hna (by rw [ha, h])
+                cases haid : aid with
+                | mk r1 =>
+                  cases hoid : o.id with
+                  | mk r2 =>
+                    have hr : r1 ≠ r2 := fun h => hne (by rw [haid, hoid, h])
+                    change (r1 == r2) = false
+                    exact beq_false_of_ne hr
+            simp [hbeq]
+        rw [forIn_skip_false_id g.battlefield.toList
+          (none : Option ((Nat × Nat) × String))
+          (fun att => att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown)
+          _ hskip]
+        rfl
+      · rfl
+  unfold name
+  simp [hl3, hlki]
+
 /-- Evaluated console/log name of `o`, marking tokens (CR 111 / 613.1a). -/
 def nameWithToken (g : Game) (o : GameObject) : String :=
   if o.printed.isToken then s!"{g.name o} (token)" else g.name o

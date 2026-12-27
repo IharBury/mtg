@@ -75,7 +75,7 @@ namespace Game
   else o.isOnBattlefield &&
     g.players.any (fun pl => pl.ringBearerId == some o.id && ctrl? == some pl.id)
 
-@[noinline] private def snapshotIsCopy (g : Game) (o : GameObject) : Bool :=
+@[noinline] def snapshotIsCopy (g : Game) (o : GameObject) : Bool :=
   o.isCopy || (g.layerSummary.hasCopy && g.hasActiveCopy o)
 
 /-- Snapshot `o` as an `EventObject` with Layer 1–7 characteristics (CR 113.7a / 613.1). -/

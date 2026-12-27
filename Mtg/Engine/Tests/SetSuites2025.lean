@@ -1396,7 +1396,7 @@ private def mutagenTok : CardDef :=
 #guard
   -- Decline on first token entering -> still triggers on second token -> accept (+1/+1 on all creatures) ->
   -- third token entering does NOT put counters (once-each-turn limit spent)!
-  let enterMut (g : Game) : Game := (g.createKindTokens ⟨0⟩ (.predefined .mutagen) 1).receivePriority ⟨0⟩
+  let enterMut (g : Game) : Game := (g.createKindTokens ⟨0⟩ (.predefined .mutagen #[]) 1).receivePriority ⟨0⟩
   let g0 := addPermanent (everyColor tmcCardMain ⟨0⟩ 2) leonardoTheBalance ⟨0⟩ ⟨0⟩
   let g1 := passBoth (enterMut g0)
   let g2 := match g1.pending with

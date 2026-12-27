@@ -1513,7 +1513,7 @@ private def gMain := emptyHand afterDraw p0
     types := #[.sorcery]
     spellAbility := some {
       effect := {
-        body := .create (.tokens .you (.const 1) (.predefined .treasure)
+        body := .create (.tokens .you (.const 1) (.predefined .treasure #[])
           { delayedAction? := some (.sacrificeAtEndStepUnless
               (.castPred (.manaSpentMatches (.ofColor .red) .this))) })
       }

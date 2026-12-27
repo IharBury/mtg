@@ -643,6 +643,18 @@ def applyChange (g : Game) (c : GameChange) (evIdx? : Option Nat := none) : Game
   if !mayAffectLayer2 then g2
   else syncBattlefieldControlChanges g2 c preBf evIdx?
 
+/-- Tier-A post-condition: when `g.activeEffects = #[]` and the created event object
+is either not on the battlefield or not phased out, `Game.applyChange` on
+`ZoneEvent.created` reduces directly to `Game.applyZoneCreatedEvent`. -/
+theorem applyChange_zoneCreated_noEff (g : Game) (eo : EventObject) (ctrl : PlayerId)
+    (evIdx? : Option Nat) (heff : g.activeEffects = #[])
+    (hph : (eo.zone != .battlefield || !eo.phasedOut) = true) :
+    g.applyChange (.rules (.zone (.created eo ctrl))) evIdx? =
+      g.applyZoneCreatedEvent eo ctrl evIdx? := by
+  unfold applyChange captureExilePermsOnMove changeMayAffectLayer2 applyRulesEvent applyZoneEvent
+    updatePhasedOutTracking
+  simp [heff, hph]
+
 /-! ### Composable Tier-A `HasObject` & `HasPlayer` Preservation Lemmas -/
 
 private theorem setPhasedFields_hasObject_iff (g : Game) (oid : ObjectId)

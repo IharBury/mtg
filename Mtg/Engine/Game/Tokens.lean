@@ -49,6 +49,10 @@ def creatureToken (name : String) (subtypes : Array CardSubtype)
   isToken := true
 }
 
+/-- A Walker token (CR 111.10d): a 2/2 black Zombie creature token named Walker. -/
+def walkerToken : CardDef :=
+  creatureToken "Walker" #[.zombie] 2 2 (some .black)
+
 /-- A 5/5 red Dragon creature token with flying. -/
 def dragon55flyingToken : CardDef :=
   creatureToken "Dragon" #[.dragon] 5 5 (some .red) (keywords := #[Keyword.flying])
@@ -176,6 +180,18 @@ def createTokenEtbPersistentEffects (g : Game) (newId : ObjectId)
         isCopy := obj.isCopy }
     | none => gSnapBase.snapshot obj
   (obj, effectiveAttackTarget, snapObj)
+
+/-- Tier-A post-condition: when no ETB replacements modify the entering token and it
+does not enter attacking, `createOneTokenProbeAndSnap` returns `(obj, none, g.snapshot obj)`. -/
+theorem createOneTokenProbeAndSnap_clean (g : Game) (controller : PlayerId)
+    (newId : ObjectId) (obj : GameObject)
+    (hnoAtk : obj.status.attackingTarget = none) :
+    createOneTokenProbeAndSnap g controller newId obj { candidate := obj } =
+      (obj, none, g.snapshot obj) := by
+  unfold createOneTokenProbeAndSnap applyTokenEtbSnapEffects
+  have hres : ∀ (gx : Game) (c : PlayerId), gx.resolveEnteringAttackTarget? c false none = none :=
+    fun _ _ => rfl
+  simp [hnoAtk, hres]
 
 @[noinline] def createOneTokenCommit (g : Game) (controller : PlayerId)
     (printed : CardDef) (newId : ObjectId) (etb : EtbReplacementResult)
@@ -510,6 +526,7 @@ def namedCardTokenPrinted : NamedCardToken → CardDef :=
 def predefinedTokenPrinted : PredefinedToken → CardDef
   | .treasure => treasureToken
   | .gold => goldToken
+  | .walker => walkerToken
   | .food => foodToken
   | .clue => clueToken
   | .blood => bloodToken
@@ -752,13 +769,31 @@ def finalizeCopyTokenPrinted (cv : CardDef) (mods : Array CopyModification)
     if cardFaceIsInstantOrSorcery modified then none
     else some modified
 
+/-- Realize a CR 111.10 predefined token with optional characteristic
+modifications/additions (`mods`), preserving `isToken := true` and enforcing
+CR 111.5 / 304.4 / 307.4 instant/sorcery filtering. -/
+def finalizePredefinedTokenPrinted (kind : PredefinedToken)
+    (mods : Array CopyModification := #[]) : Option CardDef :=
+  let base := predefinedTokenPrinted kind
+  if mods.isEmpty then some base
+  else
+    let origPT? :=
+      match base.powerValue, base.toughnessValue with
+      | some p, some t => some (p, t)
+      | _, _ => none
+    let modified :=
+      { mods.foldl (fun c m => applyCopyModification c m none origPT?) base with
+        isToken := true }
+    if cardFaceIsInstantOrSorcery modified then none
+    else some modified
+
 /-- Resolve a `TokenSpec` produced by a token-creation replacement effect
 (`.replaceTokens` / `.extraTokenWith` / `.replaceTokensWithSet`) into its printed
 `CardDef`, returning `none` when CR 111.5 / 304.4 / 307.4 prohibit creating an
 instant/sorcery token or when a `.copyOf` reference has no object (CR 111.12). -/
 def resolveReplacementTokenCard? (g : Game) (env : EvalEnv) (tok : TokenSpec) : Option CardDef :=
   match tok with
-  | .predefined p => some (predefinedTokenPrinted p)
+  | .predefined p mods => finalizePredefinedTokenPrinted p mods
   | .custom s =>
     let printed := resolveCustomTokenPrinted g env s
     if cardFaceIsInstantOrSorcery printed then none else some printed
@@ -1249,7 +1284,7 @@ def createTokenBatches (g : Game) (batches : Array ProposedTokenBatch)
       let fallbackCtrl := (batches[0]?.map (·.controller)).getD g.activePlayer
       let fallbackCard := (batches[0]?.map (·.printed)).getD { name := "", types := #[], isToken := true }
       (g, noTokenCreated fallbackCtrl fallbackCard)
-  if !hadOpenBatch then
+  if !hadOpenBatch && g.currentBatch.isNone && !g.queuedLinkedExile.isEmpty then
     let g := g.flushQueuedLinkedExile
     (g, (g.findObject? tok.id).getD tok)
   else
@@ -1452,7 +1487,7 @@ Returns `none` for `.copyOf` or dynamic `ValueExpr` P/T specs requiring game sta
 via `Game.resolveTokenPrinted?`. -/
 def tokenPrinted? (spec : TokenSpec) (x : Nat := 0) : Option CardDef :=
   match spec with
-  | .predefined p => some (predefinedTokenPrinted p)
+  | .predefined p mods => finalizePredefinedTokenPrinted p mods
   | .namedCard c => some (namedCardTokenPrinted c)
   | .custom s =>
     match customTokenPrinted? s x with
@@ -1547,7 +1582,7 @@ def resolveTokenPrinted? (g : Game) (spec : TokenSpec) (x : Nat := 0)
     (copyEnv : StoredEvalEnv := {}) (controller : PlayerId := ⟨0⟩) : Option CardDef :=
   let env := g.hydrateCopyEnv copyEnv x controller
   match spec with
-  | .predefined p => some (predefinedTokenPrinted p)
+  | .predefined p mods => finalizePredefinedTokenPrinted p mods
   | .namedCard c => some (namedCardTokenPrinted c)
   | .custom s =>
     let printed := resolveCustomTokenPrinted g env s
@@ -1748,11 +1783,14 @@ def makeTokenSpecBatched (g : Game) (p : PlayerId) (k : TokenSpec) (n : Nat := 1
   else
     let g := g.change (.recentTokenIds #[])
     let batchCause := cause.orElse (fun _ => g.resolvingBatchCause p none)
-    (g.withBatchCore batchCause fun g =>
+    let g' := g.withBatchCore batchCause fun g =>
       g.createKindTokens p k n (resetRecent := false) (cause := cause)
         (copyEnv := envWithX) (x := x) (extraCounters := extraCounters)
         (attachToPlayer := attachToPlayer) (attachToHost := attachToHost)
-        (isEmbalmed := isEmbalmed)).flushQueuedLinkedExile
+        (isEmbalmed := isEmbalmed)
+    if g'.currentBatch.isNone && !g'.queuedLinkedExile.isEmpty then
+      g'.flushQueuedLinkedExile
+    else g'
 
 /-- Conjure one or more non-token cards (`cards`) into `destZone` owned by `owner`
 (MBA / Alchemy conjure rules: conjured cards are not tokens, persist across zone

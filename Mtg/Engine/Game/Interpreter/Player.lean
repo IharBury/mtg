@@ -4955,7 +4955,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     if investigateInstead then
       let invConts : Array InterpCont :=
         if nonlandCount > 0 && g1.stillInGame ctx.controller then
-          #[.afterCreateTokensLoop #[ctx.controller] nonlandCount (.predefined .clue)
+          #[.afterCreateTokensLoop #[ctx.controller] nonlandCount (.predefined .clue #[])
             { isInvestigate := true } #[] env.toStored cause]
         else #[]
       (g1, some { objects := revealedIds, players, succeeded := !revealedIds.isEmpty }, drawConts ++ invConts)

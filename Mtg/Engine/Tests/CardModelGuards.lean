@@ -655,7 +655,7 @@ namespace Mtg.Engine
   let eff : Effect := {
     targets := TargetSpec.single { domain := .object .battlefield (.hasType .creature) }
     body := .seq #[
-      .create (.tokens .you (.const 1) (.predefined .treasure) { attachTo? := some (.target 0) }),
+      .create (.tokens .you (.const 1) (.predefined .treasure #[]) { attachTo? := some (.target 0) }),
       .moveZone (.target 0) .graveyard .destroy {}
     ]
   }

@@ -4127,7 +4127,7 @@ private def targetedPingAb : ActivatedAbility := {
       | .moveZone _ _ _ mods =>
         mods.enterKeywords == #[.ward (CostSpec.ofItems #[.payLife (.objectStat .power (.target 1))])]
       | _ => false) &&
-    (match shiftInstrTargetSlots 1 (.create (.tokens .you (.const 1) (.predefined .treasure)
+    (match shiftInstrTargetSlots 1 (.create (.tokens .you (.const 1) (.predefined .treasure #[])
         { grantKeywordsUntilEot := #[.landwalk (.sameAs (.target 0))] })) with
       | .create (.tokens _ _ _ em) =>
         em.grantKeywordsUntilEot == #[.landwalk (.sameAs (.target 1))]
@@ -4278,7 +4278,7 @@ private def repTokPermDef : CardDef := {
       power? := some (.const 2), toughness? := some (.const 2),
       abilities := #[.activated tapGainLifeAb]
     })),
-    .replacement none (.extraTokenWith .you (.hasSubtype (.literal .elf)) (.predefined .clue) 2)
+    .replacement none (.extraTokenWith .you (.hasSubtype (.literal .elf)) (.predefined .clue #[]) 2)
   ]
 }
 
