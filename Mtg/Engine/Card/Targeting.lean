@@ -83,6 +83,8 @@ inductive GroupTargetConstraint where
   | distinctPowers
   /-- All chosen permanents/cards must have pairwise different mana values (e.g. Running Is Useless). -/
   | distinctManaValues
+  /-- Combined minimum of at least one card across a two-category take (`"choose a ... and/or a ..."`, e.g. Green Sun's Twilight). -/
+  | atLeastOneCombined
   /-- All chosen cards must collectively span at least `minTypes` distinct card types (e.g. Winter, Cynical Opportunist). -/
   | minCardTypes (minTypes : Nat)
   /-- All chosen target creatures must have equal toughness (V.A.T.S.). -/

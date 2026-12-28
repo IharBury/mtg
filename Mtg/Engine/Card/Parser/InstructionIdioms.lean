@@ -10352,9 +10352,6 @@ cards and their canonical `PrintOracle` round-trip forms. -/
       sLow == "you may discard a card" then
     let mkMasticore (consumed : Nat) : EffectLoopState :=
       let (vOpt, ctx1) := ctx.allocVar
-      let optI : Instruction := .optional .you
-        (some { items := #[.discard (.count (.const 1)) .hand] })
-        .noop (.moveZone .this .graveyard .sacrifice {}) 1
       let reflEff : Effect := {
         targets := {
           slots := #[{
@@ -10366,9 +10363,12 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         }
         body := .moveZone (.target 0) .graveyard .destroy {}
       }
+      let optI : Instruction := .optional .you
+        (some { items := #[.discard (.count (.const 1)) .hand], bindVar? := some vOpt })
+        (mkReflexiveWhenYouDo reflEff)
+        (.moveZone .this .graveyard .sacrifice {}) 1
       { ctx := ctx1
-        steps := steps.push (none, .bind vOpt optI
-          (.ifCond (.stepSucceeded vOpt) (mkReflexiveWhenYouDo reflEff) .noop))
+        steps := steps.push (none, optI)
         idx := idx + consumed }
     if sLow != "you may discard a card" then
       if h1 : idx + 1 < sents.size then
@@ -10454,7 +10454,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         source := .topCards .you (.binary .add .chosenX (.const 1)) true
         action := .takeMatching (.hasType .creature) (.upTo (.const 1)) (.hand .controller) {} false false
           (some (.hasType .land, .upTo (.const 1), .hand .controller, {}))
-          none none none
+          none (some .atLeastOneCombined) none
           (some (.cmp .ge .chosenX (.const 5), .battlefield .controller, {}))
           false
         rest := .bottomRandom
@@ -10695,21 +10695,21 @@ cards and their canonical `PrintOracle` round-trip forms. -/
           idx := idx + 2
         }
 
-  -- 21. `Kinzu of the Bleak Coven`: may pay 2 life and exile dying creature (.triggerSubject); if you do, 1/1 toxic 1 token copy
+  -- 21. `Kinzu of the Bleak Coven`: may pay 2 life and exile dying creature (.triggerSubject) as a single optional cost; if you do, 1/1 toxic 1 token copy
   if sLow == "you may pay 2 life and exile it" || sLow == "you may pay 2 life, exile that permanent" then
     if h1 : idx + 1 < sents.size then
       let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
       if (s1 == "if you do, create a token that's a copy of that creature, except it's 1/1 and has toxic 1" ||
           s1 == "if you do, create a token that's a copy of that permanent, except it's 1/1, it has toxic 1") then
-        let (vOpt, ctx1) := ctx.allocVar
-        let optI : Instruction := .optional .you
-          (some { items := #[.payLife (.const 2)] })
-          (.moveZone .triggerSubject .exile .exile {}) .noop 1
+        let cost : CostSpec := {
+          items := #[.payLife (.const 2), .exile (.exact 1) .anyGraveyard (.filter (.sameAs .triggerSubject))]
+        }
         let tokI : Instruction := .create (.tokens .you (.const 1)
           (.copyOf .triggerSubject #[.setBasePT 1 1, .addKeywords #[.toxic 1]]))
+        let optI : Instruction := .optional .you (some cost) tokI .noop 1
         return some {
-          ctx := ctx1
-          steps := steps.push (none, .bind vOpt optI (.ifCond (.stepSucceeded vOpt) tokI .noop))
+          ctx := ctx
+          steps := steps.push (none, optI)
           idx := idx + 2
         }
 

@@ -1022,27 +1022,28 @@ theorem dealCombatStepToPlayerDealt_infect_gives_poison_no_life_loss (g : Game)
     let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
     let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dealtCause))
     let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-    let poisonAmt := g1.modifyPlayerCountersToPut defn .poison rep.amount.toNat putter dealtCause
+    let (poisonAmt, applied, _, capApplied) :=
+      g1.resolvePlayerCounterReplacements defn .poison rep.amount.toNat putter dealtCause (order := g1.replacementOrder)
+    let g1b := g1.consumeReplacementOrder applied
+    let g1c := if capApplied then g1b.applyPlayerCounterCapEffect defn .poison dealtCause else g1b
     let g2 :=
       if poisonAmt > 0 then
-        (g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause)))
-          |>.applyPlayerCounterCapEffect defn .poison dealtCause
-      else g1
+        g1c.record (GameEvent.poisoned g1c.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause))
+      else g1c
     let defnPoison := (g2.findPlayer? defn).map (·.poison) |>.getD 0
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 =
       g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnPoison} poison)" := by
+  dsimp only
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, Bool.true_or, hpos, hnoTox,
     decide_true, decide_false, Bool.and_false, Bool.not_true, Bool.false_and, Bool.false_eq_true]
-  by_cases hpa :
-      (g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
-        (cause := rep.cause.getD (.turnBased (.dealCombatDamage fs))))).modifyPlayerCountersToPut
-        defn .poison rep.amount.toNat
-        (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-        (rep.cause.getD (.turnBased (.dealCombatDamage fs))) > 0
-  · simp only [hpa, ↓reduceIte, pure]
-    split <;> rfl
-  · simp only [hpa, ↓reduceIte, pure]
+  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc
+  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1
+  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt
+  rcases s1.resolvePlayerCounterReplacements defn .poison rep.amount.toNat pt dc s1.replacementOrder with ⟨poisonAmt, applied, ch?, capApplied⟩
+  dsimp only
+  cases capApplied <;> by_cases hpa : poisonAmt > 0 <;>
+    simp only [hpa, Bool.false_eq_true, ↓reduceIte, pure] <;>
     split <;> rfl
 
 /-- CR 702.90b / 108.4a / 120.3b,g / 122.1f / 122.6 / 614.1a / 702.164c: When a combat-damage
@@ -1063,58 +1064,63 @@ theorem dealCombatStepToPlayerDealt_infect_with_toxic_additive (g : Game)
     let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
     let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dealtCause))
     let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-    let poisonAmt := g1.modifyPlayerCountersToPut defn .poison rep.amount.toNat putter dealtCause
+    let (poisonAmt, pApp, _, pCap) :=
+      g1.resolvePlayerCounterReplacements defn .poison rep.amount.toNat putter dealtCause (order := g1.replacementOrder)
+    let g1b := g1.consumeReplacementOrder pApp
+    let g1c := if pCap then g1b.applyPlayerCounterCapEffect defn .poison dealtCause else g1b
     let g2 :=
       if poisonAmt > 0 then
-        (g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause)))
-          |>.applyPlayerCounterCapEffect defn .poison dealtCause
-      else g1
+        g1c.record (GameEvent.poisoned g1c.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause))
+      else g1c
     let defnPoison := (g2.findPlayer? defn).map (·.poison) |>.getD 0
     let g3 := g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnPoison} poison)"
-    let toxicAmt := g3.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
+    let (toxicAmt, tApp, _, tCap) :=
+      g3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic putter dealtCause (order := g3.replacementOrder)
+    let g3b := g3.consumeReplacementOrder tApp
+    let g3c := if tCap then g3b.applyPlayerCounterCapEffect defn .poison dealtCause else g3b
     let g4 :=
       if toxicAmt > 0 then
-        ((g3.record (GameEvent.poisoned g3.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause)))
-          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
+        (g3c.record (GameEvent.poisoned g3c.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause))).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
-      else g3
+      else g3c
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g4 := by
-  intro dealtCause g1 putter poisonAmt g2 defnPoison g3 toxicAmt g4
+  dsimp only
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, Bool.true_or, hpos, htox,
     decide_true, Bool.and_self, Bool.not_true, Bool.false_and, Bool.false_eq_true]
-  by_cases hpa : poisonAmt > 0
-  · have hpa' := hpa
-    dsimp only [poisonAmt, g1, dealtCause, putter] at hpa'
-    by_cases hta : toxicAmt > 0
-    · have hta' := hta
-      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
-      simp only [hpa', ↓reduceIte] at hta'
-      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
-      simp only [hpa', hta', ↓reduceIte, pure]
-      split <;> rfl
-    · have hta' := hta
-      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
-      simp only [hpa', ↓reduceIte] at hta'
-      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
-      simp only [hpa', hta', ↓reduceIte, pure]
-      split <;> rfl
-  · have hpa' := hpa
-    dsimp only [poisonAmt, g1, dealtCause, putter] at hpa'
-    by_cases hta : toxicAmt > 0
-    · have hta' := hta
-      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
-      simp only [hpa', ↓reduceIte] at hta'
-      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
-      simp only [hpa', hta', ↓reduceIte, pure]
-      split <;> rfl
-    · have hta' := hta
-      dsimp only [toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter] at hta'
-      simp only [hpa', ↓reduceIte] at hta'
-      dsimp only [g4, toxicAmt, g3, defnPoison, g2, poisonAmt, g1, dealtCause, putter]
-      simp only [hpa', hta', ↓reduceIte, pure]
-      split <;> rfl
+  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc
+  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1
+  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt
+  rcases s1.resolvePlayerCounterReplacements defn .poison rep.amount.toNat pt dc s1.replacementOrder with ⟨poisonAmt, pApp, pCh?, pCap⟩
+  dsimp only
+  cases pCap <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  · by_cases hpa : poisonAmt > 0 <;> simp only [hpa, ↓reduceIte]
+    · generalize ((s1.consumeReplacementOrder pApp).record (GameEvent.poisoned (s1.consumeReplacementOrder pApp).turnNumber defn poisonAmt (byPlayer := pt) (cause := dc))) = s2
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
+      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only
+      cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
+        (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
+    · generalize (s1.consumeReplacementOrder pApp) = s2
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
+      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only
+      cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
+        (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
+  · by_cases hpa : poisonAmt > 0 <;> simp only [hpa, ↓reduceIte]
+    · generalize (((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc).record (GameEvent.poisoned ((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc).turnNumber defn poisonAmt (byPlayer := pt) (cause := dc))) = s2
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
+      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only
+      cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
+        (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
+    · generalize ((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc) = s2
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
+      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only
+      cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
+        (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
 
 /-- CR 120.8 / 702.90b: When `rep.preventedAmount = 0` and `rep.amount ≤ 0`,
 `Game.dealCombatStepToPlayerDealt` with an Infect source records zero `damagedPlayer`, zero
@@ -1221,7 +1227,19 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
             else srcEvent.controller).orElse (fun _ => srcEvent.controller))
       let g1 := g0.record (GameEvent.damagedPlayer g0.turnNumber srcEvent pid rep.amount.toNat false
         (cause := dmgCause))
-      g1.damageSourceHasInfect (some src) srcEvent = true) :
+      g1.damageSourceHasInfect (some src) srcEvent = true)
+    (hnoInfChoice :
+      let dmgCause0 :=
+        g.resolveOptionalCause rep.cause (fallbackSrc := srcSnap.id)
+          (fallbackCtrl := (if (g.findLiveSourceObject? src.id).isSome then g.controllerOf src
+            else srcSnap.controller).orElse (fun _ => srcSnap.controller))
+      let counterPutter? := srcSnap.controller.orElse (fun _ => srcSnap.id.map fun _ => srcSnap.owner)
+      (if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
+          g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
+        none
+      else if g.damageSourceHasInfect (some src) srcSnap || g.damageToPlayerAsInfect pid then
+        (g.resolvePlayerCounterReplacements pid .poison rep.amount.toNat counterPutter? dmgCause0 (order := g.replacementOrder)).2.2.1
+      else none) = none) :
     let defaultCause :=
       cause.orElse (fun _ =>
         if rep.amount <= 0 then none
@@ -1243,30 +1261,36 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
         let g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent pid rep.amount.toNat false
           (cause := dmgCause))
         let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-        let poisonAmt := g.modifyPlayerCountersToPut pid .poison rep.amount.toNat putter dmgCause
+        let (poisonAmt, applied, _, capApplied) :=
+          g.resolvePlayerCounterReplacements pid .poison rep.amount.toNat putter dmgCause (order := g.replacementOrder)
+        let g := g.consumeReplacementOrder applied
+        let g := if capApplied then g.applyPlayerCounterCapEffect pid .poison dmgCause else g
         let g :=
           if poisonAmt > 0 then
-            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := putter) (cause := dmgCause)))
-              |>.applyPlayerCounterCapEffect pid .poison dmgCause
+            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := putter) (cause := dmgCause))
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)" := by
   unfold dealDamageToPlayer
+  dsimp only at hnoInfChoice
+  simp only [hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false] at hnoInfChoice
   have hne0 : (rep.amount == 0) = false := by
     have : rep.amount ≠ 0 := by omega
     simp [beq_false_of_ne, this]
-  simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
+  simp only [Option.orElse_some, Option.map_some, hsnapIdem, Option.getD_some, Option.bind_some,
+    Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
+    hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false, hnoInfChoice,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
     consumeFiniteRedirects, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    Bool.or_true, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
     applyDrawHalfSpecs_empty, Array.foldl_empty,
-    hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.false_and, Bool.and_true, decide_eq_true_eq]
+    hne0, Option.isSome_some, Bool.and_false, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_inf
   intro cb ob q
   have hinf' := hinf cb ob q
   dsimp only at hinf' ⊢
-  simp only [Option.getD_some, Option.bind_some, hpos, decide_true, ↓reduceIte, hinf',
+  simp only [hpos, decide_true, ↓reduceIte, hinf',
     Bool.true_and, Bool.true_or]
 
 /-- CR 108.4a / 120.3b / 702.90b,e: When a controllerless Infect source in a non-battlefield,
@@ -1304,7 +1328,19 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
             else none).orElse (fun _ => none))
       let g1 := g0.record (GameEvent.damagedPlayer g0.turnNumber srcSnap pid rep.amount.toNat false
         (cause := dmgCause))
-      g1.damageSourceHasInfect (some src) srcSnap = true) :
+      g1.damageSourceHasInfect (some src) srcSnap = true)
+    (hnoInfChoice :
+      let dmgCause0 :=
+        g.resolveOptionalCause rep.cause (fallbackSrc := srcSnap.id)
+          (fallbackCtrl := (if (g.findLiveSourceObject? src.id).isSome then g.controllerOf src
+            else srcSnap.controller).orElse (fun _ => srcSnap.controller))
+      let counterPutter? := srcSnap.controller.orElse (fun _ => srcSnap.id.map fun _ => srcSnap.owner)
+      (if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
+          g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
+        none
+      else if g.damageSourceHasInfect (some src) srcSnap || g.damageToPlayerAsInfect pid then
+        (g.resolvePlayerCounterReplacements pid .poison rep.amount.toNat counterPutter? dmgCause0 (order := g.replacementOrder)).2.2.1
+      else none) = none) :
     let defaultCause :=
       cause.orElse (fun _ =>
         if rep.amount <= 0 then none
@@ -1324,12 +1360,14 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
               else none).orElse (fun _ => none))
         let g := g.record (GameEvent.damagedPlayer g.turnNumber srcSnap pid rep.amount.toNat false
           (cause := dmgCause))
-        let poisonAmt := g.modifyPlayerCountersToPut pid .poison rep.amount.toNat (some srcSnap.owner) dmgCause
+        let (poisonAmt, applied, _, capApplied) :=
+          g.resolvePlayerCounterReplacements pid .poison rep.amount.toNat (some srcSnap.owner) dmgCause (order := g.replacementOrder)
+        let g := g.consumeReplacementOrder applied
+        let g := if capApplied then g.applyPlayerCounterCapEffect pid .poison dmgCause else g
         let g :=
           if poisonAmt > 0 then
-            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := some srcSnap.owner) (cause := dmgCause)))
-              |>.applyPlayerCounterCapEffect pid .poison dmgCause
+            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := some srcSnap.owner) (cause := dmgCause))
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)" := by
   have hmain := dealDamageToPlayer_infect_gives_poison_no_life_loss g pid n src srcSnap cause pl rep
@@ -1339,6 +1377,7 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
       dsimp only
       rw [hs, hnoCtrl]
       exact hinf cb ob q)
+    hnoInfChoice
   dsimp only at hmain ⊢
   rw [hnoCtrl] at hmain
   rw [hmain]
@@ -1381,7 +1420,19 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
       let g1 := g0.record (GameEvent.damagedPlayer g0.turnNumber srcEvent pid rep.amount.toNat false
         (cause := dmgCause))
       g1.damageSourceHasInfect (some src) srcEvent = true ∧
-      g1.lifelinkControllerOf (some src.id) (some srcEvent) = some llCtrl) :
+      g1.lifelinkControllerOf (some src.id) (some srcEvent) = some llCtrl)
+    (hnoInfChoice :
+      let dmgCause0 :=
+        g.resolveOptionalCause rep.cause (fallbackSrc := srcSnap.id)
+          (fallbackCtrl := (if (g.findLiveSourceObject? src.id).isSome then g.controllerOf src
+            else srcSnap.controller).orElse (fun _ => srcSnap.controller))
+      let counterPutter? := srcSnap.controller.orElse (fun _ => srcSnap.id.map fun _ => srcSnap.owner)
+      (if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
+          g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
+        none
+      else if g.damageSourceHasInfect (some src) srcSnap || g.damageToPlayerAsInfect pid then
+        (g.resolvePlayerCounterReplacements pid .poison rep.amount.toNat counterPutter? dmgCause0 (order := g.replacementOrder)).2.2.1
+      else none) = none) :
     let defaultCause :=
       cause.orElse (fun _ =>
         if rep.amount <= 0 then none
@@ -1403,16 +1454,20 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
         let g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent pid rep.amount.toNat false
           (cause := dmgCause))
         let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-        let poisonAmt := g.modifyPlayerCountersToPut pid .poison rep.amount.toNat putter dmgCause
+        let (poisonAmt, applied, _, capApplied) :=
+          g.resolvePlayerCounterReplacements pid .poison rep.amount.toNat putter dmgCause (order := g.replacementOrder)
+        let g := g.consumeReplacementOrder applied
+        let g := if capApplied then g.applyPlayerCounterCapEffect pid .poison dmgCause else g
         let g :=
           if poisonAmt > 0 then
-            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := putter) (cause := dmgCause)))
-              |>.applyPlayerCounterCapEffect pid .poison dmgCause
+            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := putter) (cause := dmgCause))
           else g
         let g := g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)"
         g.gainLife llCtrl rep.amount.toNat (cause := some dmgCause) := by
   unfold dealDamageToPlayer
+  dsimp only at hnoInfChoice
+  simp only [hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false] at hnoInfChoice
   have hne0 : (rep.amount == 0) = false := by
     have : rep.amount ≠ 0 := by omega
     simp [beq_false_of_ne, this]
@@ -1420,18 +1475,20 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
   have htoNatNe0 : (rep.amount.toNat == 0) = false := by
     have : rep.amount.toNat ≠ 0 := by omega
     simp [beq_false_of_ne, this]
-  simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
+  simp only [Option.orElse_some, Option.map_some, hsnapIdem, Option.getD_some, Option.bind_some,
+    Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
+    hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false, hnoInfChoice,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
     consumeFiniteRedirects, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    Bool.or_true, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
     applyDrawHalfSpecs_empty, Array.foldl_empty,
-    hnoPrev, hne0, Bool.false_or, Option.isSome_some, Bool.and_false, Bool.false_and, Bool.and_true, decide_eq_true_eq]
+    hne0, Option.isSome_some, Bool.and_false, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_inf
   intro cb ob q
   rcases hinf cb ob q with ⟨hinf', hll'⟩
   dsimp only at hinf' hll' ⊢
-  simp only [Option.getD_some, Option.bind_some, hpos, hnotLe0, htoNatNe0, decide_true,
+  simp only [hpos, hnotLe0, htoNatNe0, decide_true,
     ↓reduceIte, hinf', Bool.true_or, hll', Bool.false_or, Bool.true_and, Bool.not_true, Bool.false_and,
     Bool.false_eq_true]
 

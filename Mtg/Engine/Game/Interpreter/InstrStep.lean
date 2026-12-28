@@ -339,6 +339,7 @@ private inductive ForEachPlayerBatchKind where
   | worlds
   | sacEachCreature (allPlayers : Bool) (count : Nat := 1)
   | sacEachPred (pred : ObjectPred) (allPlayers : Bool) (count : Nat := 1)
+  | onePerPlayerKeepSacrificeRest (pred : ObjectPred) (filter? : Option ObjectPred)
   | nontokenSacEach
   | sacDamagersEach
   | wheel (amtExpr : ValueExpr)
@@ -429,7 +430,11 @@ private inductive ForEachPlayerBatchKind where
       | .any, .moveZone (.inZones .battlefield (.all #[
           .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
           .graveyard .sacrifice { choice? := some ch, .. } =>
-        if v == v2 then (unfilteredSacCount? ch).map (fun n => .sacEachCreature true n) else none
+        if v == v2 && ch.chooser == .controller && ch.count == .exact (.const 1) &&
+            ch.invertSelection && ch.onePerType.isEmpty && !ch.atRandom && ch.extremeMetric?.isNone then
+          some (.onePerPlayerKeepSacrificeRest (.hasType .creature) ch.filter?)
+        else if v == v2 then (unfilteredSacCount? ch).map (fun n => .sacEachCreature true n)
+        else none
       | pf', .moveZone (.inZones .battlefield (.all #[
           .hasType .creature, .controlledBy (.ofExpr (.stepPlayers v2))]))
           .graveyard .sacrifice { choice? := some ch, .. } =>
@@ -450,6 +455,17 @@ private inductive ForEachPlayerBatchKind where
           .graveyard .sacrifice { choice? := some ch, .. } =>
         if pf' == .any && v == v2 then (unfilteredSacCount? ch).map (fun n => .sacEachPred .anyObject true n)
         else if isOppOrOtherPlayer pf' && v == v2 then (unfilteredSacCount? ch).map (fun n => .sacEachPred .anyObject false n)
+        else none
+      | .any, .moveZone (.inZones .battlefield (.all #[pred, .controlledBy (.ofExpr (.stepPlayers v2))]))
+          .graveyard .sacrifice { choice? := some ch, .. } =>
+        if v == v2 && ch.chooser == .controller && ch.count == .exact (.const 1) &&
+            ch.invertSelection && ch.onePerType.isEmpty && !ch.atRandom && ch.extremeMetric?.isNone then
+          some (.onePerPlayerKeepSacrificeRest pred ch.filter?)
+        else if v == v2 then (unfilteredSacCount? ch).map (fun n => .sacEachPred pred true n)
+        else none
+      | pf', .moveZone (.inZones .battlefield (.all #[pred, .controlledBy (.ofExpr (.stepPlayers v2))]))
+          .graveyard .sacrifice { choice? := some ch, .. } =>
+        if isOppOrOtherPlayer pf' && v == v2 then (unfilteredSacCount? ch).map (fun n => .sacEachPred pred false n)
         else none
       | .opponent, .moveZone (.inZones .battlefield (.all #[pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }]))
           (.hand .owner) .returnToHand { choice? := some ch, .. } =>
@@ -536,6 +552,11 @@ private inductive ForEachPlayerBatchKind where
   | some (.sacEachPred pred allPlayers cnt) =>
     let order := if allPlayers then g.apnapOrder else g.apnapOrder.filter (ps.contains ·)
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.sacrificeCreatures pred (count := cnt)) none order #[]) }, false)
+  | some (.onePerPlayerKeepSacrificeRest pred filter?) =>
+    let allPool := (resolveLiveObjects g env (.inZones .battlefield pred)).filter (·.isOnBattlefield)
+    let (g1, cs) := stepOnePerPlayerKeepDestroyRest g env ctx ctx.controller g.apnapOrder
+      (allPool.map (·.id)) #[] filter? (interpCause g ctx) (isSacrifice := true)
+    (g1, { ctx, queue := #[], pc := 0, stack := stack ++ cs }, false)
   | some .nontokenSacEach =>
     let order := g.apnapOrder.filter (ps.contains ·)
     (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice

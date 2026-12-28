@@ -502,6 +502,14 @@ inductive WorkStep where
       (remainingTargets : Array Target) (permIds : Array ObjectId)
       (playerIds : Array PlayerId) (chosenEmpty : Bool)
       (remainingRounds : Nat) (cause : Option EventCause)
+  /-- Resume placing remaining counter kinds on player `targetPlayer` during proliferate
+  after a CR 616.1 player-counter replacement choice (e.g. Melira + Vorinclex). -/
+  | finishProliferatePlayerKinds (p : PlayerId) (targetPlayer : PlayerId)
+      (remainingKinds : Array CounterKind)
+      (remainingTargets : Array Target) (permIds : Array ObjectId)
+      (playerIds : Array PlayerId) (chosenEmpty : Bool)
+      (remainingRounds : Nat) (cause : Option EventCause)
+      (singleTargetMode : Bool := false)
   /-- Resume remaining counter additions/removals inside a CR 701.56a time travel batch
   after a CR 616.1e counter-placement replacement prompt. -/
   | finishTimeTravelLoop (p : PlayerId) (remainingAdd : Array ObjectId)

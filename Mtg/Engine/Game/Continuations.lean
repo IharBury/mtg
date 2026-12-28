@@ -1031,6 +1031,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishProliferateEachKind controller targetId remainingKinds hasPlusOne effCause
   | .finishProliferateTarget p targetId remainingKinds hasPlusOne remainingTargets permIds playerIds chosenEmpty remainingRounds cause =>
     g.finishProliferateTarget p targetId remainingKinds hasPlusOne remainingTargets permIds playerIds chosenEmpty remainingRounds cause
+  | .finishProliferatePlayerKinds p targetPlayer remainingKinds remainingTargets permIds playerIds chosenEmpty remainingRounds cause singleTargetMode =>
+    g.finishProliferatePlayerKinds p targetPlayer remainingKinds remainingTargets permIds playerIds chosenEmpty remainingRounds cause singleTargetMode
   | .finishTimeTravelLoop p remainingAdd remainingRemove addedIds removedIds chosenEmpty cause =>
     g.finishTimeTravelLoop p remainingAdd remainingRemove addedIds removedIds chosenEmpty cause
   | .continueTimeTravel p remaining cause =>
@@ -1208,7 +1210,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | .finishFreshAmass .. | .finishPlaceSearched .. | .finishSearchAfterPlace ..
   | .continueEachMayPutPermanentFromHand ..
   | .surveilMoveLoop .. | .finishSurveilPostMove .. | .finishLibraryLook
-  | .requestOrderInto .. | .finishProliferateEachKind .. | .finishProliferateTarget ..
+  | .requestOrderInto .. | .finishProliferateEachKind .. | .finishProliferateTarget .. | .finishProliferatePlayerKinds ..
   | .finishTimeTravelLoop .. | .continueTimeTravel ..
   | .finishChooseDiscardCard .. | .finishRecruitDiscard .. | .finishBeginOnBattlefield ..
   | .loseLifeAfterDraw .. | .continueSpellModes .. | .empowerJace .. =>

@@ -422,6 +422,58 @@ private def testDoubleEnter2x33One : CardDef :=
     "Create two 3/3 green Beast creature tokens."
   ]
 
+private def testExileGyCardOne : CardDef :=
+  fromOracle [
+    "Grave Purge ONE",
+    "{B}",
+    "Instant",
+    "Exile target card from a graveyard."
+  ]
+
+private def testGive1PoisonOne : CardDef :=
+  fromOracle [
+    "Venom Pin ONE",
+    "{B}",
+    "Instant",
+    "Target player gets a poison counter."
+  ]
+
+private def testVorinclexHalverOne : CardDef :=
+  fromOracle [
+    "Counter Halver ONE",
+    "{4}{G}{G}",
+    "Creature — Phyrexian Praetor",
+    "6/6",
+    "If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down."
+  ]
+
+private def testInfectBearOne : CardDef :=
+  fromOracle [
+    "Infect Bear ONE",
+    "{1}{G}",
+    "Creature — Phyrexian Bear",
+    "2/2",
+    "Infect"
+  ]
+
+private def testInfectPingerOne : CardDef :=
+  fromOracle [
+    "Infect Archer ONE",
+    "{1}{G}",
+    "Creature — Phyrexian Archer",
+    "1/1",
+    "Infect",
+    "{T}: This creature deals 1 damage to any target."
+  ]
+
+private def testProliferateSpellOne : CardDef :=
+  fromOracle [
+    "Steady Progress ONE",
+    "{1}{U}",
+    "Instant",
+    "Proliferate."
+  ]
+
 /-! ### 1. Compleated & Hybrid Phyrexian mana (15298, 15299, 15301, 15302, 15325, 15349, 15421) -/
 
 #guard
@@ -1034,5 +1086,248 @@ private def testDoubleEnter2x33One : CardDef :=
   let g3 := skipToPending g2 .declareAttackers 30
   let g4 := skipToPending (mustApply g3 me (.declareAttackers #[bearId])) .declareBlockers 20
   !(g4.apply opp (.declareBlockers #[(hgId, bearId)])).isOk
+
+/-! ### 14. Regression tests: Argentum Masticore decline, Green Sun's Twilight min-1, Serum Snare LKI MV, Kinzu combined cost, Melira + Vorinclex combat/infect/proliferate & halved-to-0 lockout -/
+
+#guard
+  -- Argentum Masticore (15427): declining to discard sacrifices Masticore and does NOT queue
+  -- the reflexive destroy trigger; accepting discard of MV 4 queues the reflexive trigger which
+  -- can target opponent's MV 2 Grizzly Bears and cannot target opponent's MV 6 Craw Wurm.
+  let g0 := addPermanent (addPermanent (addPermanent oneMain argentumMasticore me me) grizzlyBears opp opp) crawWurm opp opp
+  let g0 := addToHand g0 hillGiant me
+  let hg := handCardNamed g0 me "Hill Giant"
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let wurmId := (namedPermanent g0 "Craw Wurm").id
+  let gOppTurn := nextUpkeepOneT g0
+  let gPrompt := stepToChoiceOneT (skipTo gOppTurn .end 40) 40
+  -- (a) Decline: Masticore sacrificed, NO reflexive trigger, Grizzly Bears survives!
+  let gDec := Idle.settle (mustApply gPrompt me .decline) 40
+  let declineOk :=
+    !onBattlefield gDec "Argentum Masticore" &&
+    onBattlefield gDec "Grizzly Bears" &&
+    onBattlefield gDec "Craw Wurm"
+  -- (b) Accept discarding Hill Giant (MV 4): reflexive trigger targets MV <= 4 nonland permanent.
+  let gAccT := stepToTargetOneT (mustApply gPrompt me (.discard hg.id)) 40
+  let cantTargetWurm := !(gAccT.apply me (.target (.permanent wurmId))).isOk
+  let gAcc := Idle.settle (mustApply gAccT me (.target (.permanent bearId))) 40
+  let acceptOk :=
+    cantTargetWurm &&
+    onBattlefield gAcc "Argentum Masticore" &&
+    !onBattlefield gAcc "Grizzly Bears" &&
+    onBattlefield gAcc "Craw Wurm"
+  declineOk && acceptOk
+
+#guard
+  -- Green Sun's Twilight ("Choose a creature card and/or a land card"): at least one matching
+  -- card must be chosen whenever any creature or land is revealed.
+  -- (a) Only two lands revealed (Forest + Plains, X = 5, battlefield): cannot decline!
+  let gOnlyLand := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop
+    oneMain shock me) shock me) shock me) shock me) plains me) forest me
+  let gOnlyLand := withGreenMana (addToHand gOnlyLand greenSunsTwilight me) me 6
+  let gst1 := handCardNamed gOnlyLand me "Green Sun's Twilight"
+  let gAlt1 := stepToChoiceOneT (mustApply (mustApply (mustApply gOnlyLand me (.cast gst1.id)) me (.chooseX 5)) me .pay) 30
+  let gLandPrompt := stepToChoiceOneT (mustApply gAlt1 me .accept) 20
+  let onlyLandCantDecline :=
+    !(gLandPrompt.apply me .decline).isOk && !(gLandPrompt.apply me (.choosePermanents #[])).isOk
+  let landCand := match gLandPrompt.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates[0]! | _ => ⟨0⟩
+  let gLandDone := Idle.settle (mustApply gLandPrompt me (.choosePermanents #[landCand])) 40
+  let onlyLandForcedOk := onlyLandCantDecline && (onBattlefield gLandDone "Forest" || onBattlefield gLandDone "Plains")
+  -- (b) Grizzly Bears + Forest + Plains revealed (X = 5, battlefield):
+  --     declining creature pick forces taking a land (cannot decline Pick 2!); taking creature allows declining Pick 2!
+  let gBoth := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop
+    oneMain shock me) shock me) shock me) plains me) forest me) grizzlyBears me
+  let gBoth := withGreenMana (addToHand gBoth greenSunsTwilight me) me 6
+  let gst2 := handCardNamed gBoth me "Green Sun's Twilight"
+  let gAlt2 := stepToChoiceOneT (mustApply (mustApply (mustApply gBoth me (.cast gst2.id)) me (.chooseX 5)) me .pay) 30
+  let gPick1 := stepToChoiceOneT (mustApply gAlt2 me .accept) 20
+  let bearCand := match gPick1.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates | _ => #[]
+  -- Declining Pick 1 prompts Pick 2 where declining is REJECTED!
+  let gPick2AfterDec := stepToChoiceOneT (mustApply gPick1 me .decline) 20
+  let pick2CantDecline :=
+    !(gPick2AfterDec.apply me .decline).isOk && !(gPick2AfterDec.apply me (.choosePermanents #[])).isOk
+  let landCand2 := match gPick2AfterDec.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates[0]! | _ => ⟨0⟩
+  let gAfterDecline1 := Idle.settle (mustApply gPick2AfterDec me (.choosePermanents #[landCand2])) 40
+  let decline1ForcesLandOk := pick2CantDecline && !onBattlefield gAfterDecline1 "Grizzly Bears" &&
+    (onBattlefield gAfterDecline1 "Forest" || onBattlefield gAfterDecline1 "Plains")
+  -- Picking Grizzly Bears in Pick 1 allows declining Forest in Pick 2!
+  let gPick2 := stepToChoiceOneT (mustApply gPick1 me (.choosePermanents bearCand)) 20
+  let gAfterDecline2 := Idle.settle (mustApply gPick2 me .decline) 40
+  let pick1AllowsDecline2Ok := onBattlefield gAfterDecline2 "Grizzly Bears" && !onBattlefield gAfterDecline2 "Forest"
+  -- (c) Only Grizzly Bears revealed (X = 2, hand): forced to put Grizzly Bears into hand!
+  let gOnlyCrea := addToLibraryTop (addToLibraryTop (addToLibraryTop oneMain shock me) shock me) grizzlyBears me
+  let gOnlyCrea := withGreenMana (addToHand gOnlyCrea greenSunsTwilight me) me 3
+  let gst3 := handCardNamed gOnlyCrea me "Green Sun's Twilight"
+  let gCreaDone := Idle.settle (mustApply (mustApply (mustApply gOnlyCrea me (.cast gst3.id)) me (.chooseX 2)) me .pay) 40
+  let onlyCreaForcedOk := (gCreaDone.handObjects me).any (fun o => o.name == "Grizzly Bears")
+  onlyLandForcedOk && decline1ForcesLandOk && pick1AllowsDecline2Ok && onlyCreaForcedOk
+
+#guard
+  -- Serum Snare checks returned permanent's battlefield LKI mana value (not post-move hand MV):
+  -- a face-down Craw Wurm (printed MV 6, battlefield MV 0 per CR 708.2a) triggers proliferate,
+  -- whereas a face-up Craw Wurm (MV 6) does NOT proliferate.
+  let g0 := insertObject oneMain evolvingAdaptive me .battlefield (some me) { counters := #[(.oil, 1)] }
+  let g0 := withBlueMana (addToHand g0 serumSnare me) me 2
+  let eaId := (namedPermanent g0 "Evolving Adaptive").id
+  -- (a) Face-down Craw Wurm -> battlefield MV 0 <= 3 -> prompts proliferate!
+  let gFd := insertObject g0 crawWurm opp .battlefield (some opp) { faceDown := true }
+  let fdId := (gFd.battlefield.find? (fun o => o.status.faceDown)).get!.id
+  let sn1 := handCardNamed gFd me "Serum Snare"
+  let gFd1 := mustApply (mustApply (mustApply gFd me (.cast sn1.id)) me (.target (.permanent fdId))) me .pay
+  let rec stepToProlif (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.pending with
+      | .chooseProliferate _ _ => g
+      | _ => stepToProlif (applyIdle g) n
+  let gFdProlif := stepToProlif gFd1 30
+  let promptedProlif := match gFdProlif.pending with | .chooseProliferate _ _ => true | _ => false
+  let gFdDone := Idle.settle (mustApply gFdProlif me (.targets #[.permanent eaId])) 30
+  let fdOk := promptedProlif && (namedPermanent gFdDone "Evolving Adaptive").status.counterCount .oil == 2
+  -- (b) Face-up Craw Wurm -> battlefield MV 6 > 3 -> NO proliferate!
+  let gFu := addPermanent g0 crawWurm opp opp
+  let fuId := (namedPermanent gFu "Craw Wurm").id
+  let sn2 := handCardNamed gFu me "Serum Snare"
+  let gFuDone := Idle.settle (mustApply (mustApply (mustApply gFu me (.cast sn2.id)) me (.target (.permanent fuId))) me .pay) 40
+  let fuOk := !onBattlefield gFuDone "Craw Wurm" && (namedPermanent gFuDone "Evolving Adaptive").status.counterCount .oil == 1
+  fdOk && fuOk
+
+#guard
+  -- Kinzu of the Bleak Coven: paying 2 life and exiling the dead card is a SINGLE optional cost.
+  -- (a) If the dead card leaves the graveyard in response, P0 is NOT prompted, does NOT lose 2 life,
+  --     and NO token is created.
+  -- (b) If the dead card remains in the graveyard and P0 declines, P0 keeps 20 life and card stays in GY.
+  let g0 := addPermanent (addPermanent oneMain kinzuOfTheBleakCoven me me) hillGiant me me
+  let g0 := withBlackMana (addToHand (addToHand g0 testMurderOne opp) testExileGyCardOne opp) opp 4
+  let hgId := (namedPermanent g0 "Hill Giant").id
+  let g1 := mustApply g0 me .pass
+  let mur := handCardNamed g1 opp "Murder ONE"
+  let g2 := mustApply (mustApply (mustApply g1 opp (.cast mur.id)) opp (.target (.permanent hgId))) opp .pay
+  -- Let Murder resolve so Hill Giant dies and Kinzu's trigger goes on the stack.
+  let rec stepUntilStackHas (g : Game) (pred : Game → Bool) : Nat → Game
+    | 0 => g
+    | n + 1 => if pred g then g else stepUntilStackHas (applyIdle g) pred n
+  let gOnStack := stepUntilStackHas g2 (fun g =>
+    !g.stack.isEmpty &&
+    g.pending == .none && (g.objects.any fun o => o.name == "Hill Giant" && o.zone == .graveyard me)) 30
+  -- (a) In response, opponent exiles Hill Giant from P0's graveyard!
+  let gPass := if gOnStack.priority == me then mustApply gOnStack me .pass else gOnStack
+  let hgGy := namedGraveyardCard gPass me "Hill Giant"
+  let exSp := handCardNamed gPass opp "Grave Purge ONE"
+  let gExiled := Idle.settle (mustApply (mustApply (mustApply gPass opp (.cast exSp.id)) opp (.target (.card hgGy.id))) opp .pay) 40
+  let goneInResponseOk :=
+    (gExiled.player me).life == 20 &&
+    !(gExiled.battlefield.any fun o => o.name == "Hill Giant" && o.printed.isToken) &&
+    (gExiled.objects.any fun o => o.name == "Hill Giant" && o.zone == .exile)
+  -- (b) When card stays in GY and P0 declines: 20 life, card remains in GY, no token!
+  let gChoice := stepToChoiceOneT gOnStack 30
+  let gDec := Idle.settle (mustApply gChoice me .decline) 30
+  let declineOk :=
+    (gDec.player me).life == 20 &&
+    (gDec.objects.any fun o => o.name == "Hill Giant" && o.zone == .graveyard me) &&
+    !(gDec.battlefield.any fun o => o.name == "Hill Giant" && o.printed.isToken)
+  goneInResponseOk && declineOk
+
+#guard
+  -- Melira, the Living Cure + Vorinclex counter doubler CR 616.1 ordering (Ruling 15379) through:
+  -- (a) actual combat toxic, (b) actual combat infect, (c) noncombat infect, and (d) proliferate!
+  -- (a) Actual combat toxic (Crawling Chorus toxic 1 + Poison Doubler vs Melira):
+  let gTox0 := addPermanent (addPermanent (addPermanent oneMain testPoisonDoublerOne me me) crawlingChorus me me) meliraTheLivingCure opp opp
+  let ccId := (namedPermanent gTox0 "Crawling Chorus").id
+  let gToxAtk := skipToPending gTox0 .declareAttackers 30
+  let gToxCh := stepToChoiceOneT (mustApply gToxAtk me (.declareAttackers #[ccId])) 60
+  let toxPromptOk := gToxCh.pending.promptPlayer? == some opp
+  let gToxA := Idle.settle (mustApply gToxCh opp (.chooseMode 0)) 40
+  let gToxB := Idle.settle (mustApply gToxCh opp (.chooseMode 1)) 40
+  let toxP := ((gToxA.player opp).poison, (gToxB.player opp).poison)
+  let combatToxicOk := toxPromptOk && (toxP == (1, 2) || toxP == (2, 1))
+  -- (b) Actual combat infect (2/2 Infect Bear + Poison Doubler vs Melira):
+  let gInf0 := addPermanent (addPermanent (addPermanent oneMain testPoisonDoublerOne me me) testInfectBearOne me me) meliraTheLivingCure opp opp
+  let ibId := (namedPermanent gInf0 "Infect Bear ONE").id
+  let gInfAtk := skipToPending gInf0 .declareAttackers 30
+  let gInfCh := stepToChoiceOneT (mustApply gInfAtk me (.declareAttackers #[ibId])) 60
+  let infPromptOk := gInfCh.pending.promptPlayer? == some opp
+  let gInfA := Idle.settle (mustApply gInfCh opp (.chooseMode 0)) 40
+  let gInfB := Idle.settle (mustApply gInfCh opp (.chooseMode 1)) 40
+  let infP := ((gInfA.player opp).poison, (gInfB.player opp).poison)
+  let combatInfectOk := infPromptOk && (infP == (1, 2) || infP == (2, 1))
+  -- (c) Noncombat infect (Infect Archer deals 1 noncombat damage to P1 + Poison Doubler vs Melira):
+  let gNc0 := addPermanent (addPermanent (addPermanent oneMain testPoisonDoublerOne me me) testInfectPingerOne me me) meliraTheLivingCure opp opp
+  let iaId := (namedPermanent gNc0 "Infect Archer ONE").id
+  let gNcCh := stepToChoiceOneT (mustApply (mustApply gNc0 me (.activate iaId 0)) me (.target (.player opp))) 40
+  let ncPromptOk := gNcCh.pending.promptPlayer? == some opp
+  let gNcA := Idle.settle (mustApply gNcCh opp (.chooseMode 0)) 40
+  let gNcB := Idle.settle (mustApply gNcCh opp (.chooseMode 1)) 40
+  let ncP := ((gNcA.player opp).poison, (gNcB.player opp).poison)
+  let noncombatInfectOk := ncPromptOk && (ncP == (1, 2) || ncP == (2, 1))
+  -- (d) Proliferate (P1 has 1 poison + Melira; P0 has Poison Doubler and casts Proliferate):
+  let gPr0 := addPermanent (addPermanent oneMain testPoisonDoublerOne me me) meliraTheLivingCure opp opp
+  let gPr0 := gPr0.record (GameEvent.playerCounters gPr0.turnNumber opp .poison (.put 1) (cause := .gameRule .staticAbility))
+  let gPr0 := withBlueMana (addToHand gPr0 testProliferateSpellOne me) me 2
+  let prSp := handCardNamed gPr0 me "Steady Progress ONE"
+  let gPr1 := mustApply (mustApply gPr0 me (.cast prSp.id)) me .pay
+  let rec stepToProlif2 (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 => match g.pending with | .chooseProliferate _ _ => g | _ => stepToProlif2 (applyIdle g) n
+  let gPrChoose := stepToProlif2 gPr1 30
+  let gPrCh := stepToChoiceOneT (mustApply gPrChoose me (.targets #[.player opp])) 30
+  let prPromptOk := gPrCh.pending.promptPlayer? == some opp
+  let gPrA := Idle.settle (mustApply gPrCh opp (.chooseMode 0)) 40
+  let gPrB := Idle.settle (mustApply gPrCh opp (.chooseMode 1)) 40
+  let prP := ((gPrA.player opp).poison, (gPrB.player opp).poison)
+  let prolifOk := prPromptOk && (prP == (2, 3) || prP == (3, 2))
+  combatToxicOk && combatInfectOk && noncombatInfectOk && prolifOk
+
+#guard
+  -- Melira, the Living Cure + defending player's Vorinclex halver (Ruling 15384):
+  -- When Melira caps 1 -> 1 and then defending player's halver rounds 1 / 2 -> 0, Melira's
+  -- replacement effect STILL applied to the event, so the rest-of-turn lockout is installed
+  -- even though 0 counters were placed (and persists after both Melira and the halver leave!).
+  -- Conversely, if the halver applies FIRST (1 / 2 -> 0), Melira never applies, so after both
+  -- leave, a second poison spell on the same turn DOES put poison counters.
+  let g0 := addPermanent (addPermanent oneMain meliraTheLivingCure me me) testVorinclexHalverOne me me
+  let g0 := withBlackMana (addToHand (addToHand g0 testGive1PoisonOne opp) testGive2PoisonOne opp) opp 2
+  let melId := (namedPermanent g0 "Melira, the Living Cure").id
+  let halvId := (namedPermanent g0 "Counter Halver ONE").id
+  let g1 := mustApply g0 me .pass
+  let sp1 := handCardNamed g1 opp "Venom Pin ONE"
+  let g2 := mustApply (mustApply (mustApply g1 opp (.cast sp1.id)) opp (.target (.player me))) opp .pay
+  let gCh := stepToChoiceOneT g2 30
+  let (melFirstIdx, halvFirstIdx) :=
+    match gCh.pending with
+    | .chooseReplacement _ choices =>
+      if choices[0]?.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.capPlayerCountersOncePerTurn) then (0, 1) else (1, 0)
+    | _ => (0, 1)
+  let runFollowUp (choiceIdx : Nat) : Nat × Nat :=
+    let gAfter1 := Idle.settle (mustApply gCh me (.chooseMode choiceIdx)) 40
+    let p1 := (gAfter1.player me).poison
+    -- Remove both Melira and Counter Halver from the battlefield, then cast Infectious Bolt (2 poison) same turn!
+    let (gRem1, _) := gAfter1.move melId (.graveyard me) none
+    let (gRem2, _) := gRem1.move halvId (.graveyard me) none
+    let gPass := if gRem2.priority == me then mustApply gRem2 me .pass else gRem2
+    let sp2 := handCardNamed gPass opp "Infectious Bolt ONE"
+    let gAfter2 := Idle.settle (mustApply (mustApply (mustApply gPass opp (.cast sp2.id)) opp (.target (.player me))) opp .pay) 40
+    (p1, (gAfter2.player me).poison)
+  let (melFirstP1, melFirstP2) := runFollowUp melFirstIdx
+  let (halvFirstP1, halvFirstP2) := runFollowUp halvFirstIdx
+  -- Also verify the same halved-to-0 lockout via actual combat toxic (Crawling Chorus toxic 1):
+  let gC0 := addPermanent (addPermanent (addPermanent oneMain crawlingChorus me me) meliraTheLivingCure opp opp) testVorinclexHalverOne opp opp
+  let gC0 := withBlackMana (addToHand gC0 testGive2PoisonOne me) me 1
+  let ccId := (namedPermanent gC0 "Crawling Chorus").id
+  let melCId := (namedPermanent gC0 "Melira, the Living Cure").id
+  let halvCId := (namedPermanent gC0 "Counter Halver ONE").id
+  let gCAtk := skipToPending gC0 .declareAttackers 30
+  let gCCh := stepToChoiceOneT (mustApply gCAtk me (.declareAttackers #[ccId])) 60
+  let melCFirstIdx :=
+    match gCCh.pending with
+    | .chooseReplacement _ choices =>
+      if choices[0]?.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.capPlayerCountersOncePerTurn) then 0 else 1
+    | _ => 0
+  let gCAfterCombat := skipTo (Idle.settle (mustApply gCCh opp (.chooseMode melCFirstIdx)) 40) .postcombatMain 30
+  let (gCRem1, _) := gCAfterCombat.move melCId (.graveyard opp) none
+  let (gCRem2, _) := gCRem1.move halvCId (.graveyard opp) none
+  let spC := handCardNamed gCRem2 me "Infectious Bolt ONE"
+  let gCAfterSpell := Idle.settle (mustApply (mustApply (mustApply gCRem2 me (.cast spC.id)) me (.target (.player opp))) me .pay) 40
+  melFirstP1 == 0 && melFirstP2 == 0 && halvFirstP1 == 0 && halvFirstP2 == 2 &&
+    (gCAfterCombat.player opp).poison == 0 && (gCAfterSpell.player opp).poison == 0
 
 end Mtg.Engine.OneRulingTests.Part2

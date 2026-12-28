@@ -2394,12 +2394,14 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           arr.playerCountersOnEnter.foldl (fun g (p, k, n) =>
             if n == 0 || !g.stillInGame p then g
             else
-              let effN := g.modifyPlayerCountersToPut p k n (some p) resolvedFinalCause
+              let (effN, applied, _, capApplied) :=
+                g.resolvePlayerCounterReplacements p k n (some p) resolvedFinalCause (order := g.replacementOrder)
+              let g := g.consumeReplacementOrder applied
+              let g := if capApplied then g.applyPlayerCounterCapEffect p k resolvedFinalCause else g
               if effN == 0 then g
               else
                 (g.record (GameEvent.playerCounters g.turnNumber p k (.put effN)
                   (byPlayer := some p) (cause := resolvedFinalCause)))
-                  |>.applyPlayerCounterCapEffect p k resolvedFinalCause
                   |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effN}") g
         else g
       -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.

@@ -383,6 +383,8 @@ inductive InterpObjectsAction where
       (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
       (attachEquipmentTo? : Option ObjectExpr := none)
       (splitDestOptional : Bool := false)
+      (requireAtLeastOne : Bool := false)
+      (pendingFirstPicks : Array ObjectId := #[])
   /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile
   (or prompt controller to pick an opponent from `pileChooserOptions` first in multiplayer). -/
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
@@ -480,6 +482,7 @@ inductive InterpObjectsAction where
   then destroy all unchosen creatures in `allPoolIds` simultaneously. -/
   | onePerPlayerKeepDestroyRest (chooser : PlayerId) (remainingPlayers : Array PlayerId)
       (allPoolIds : Array ObjectId) (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause)
+      (isSacrifice : Bool := false)
   /-- Breach the Multiverse: for each player in `remainingPlayers`, choose 1 matching card from that player's
   slice of `allPoolIds`, then move all chosen cards simultaneously to `dest`. -/
   | onePerPlayerChooseAndMove (chooser : PlayerId) (remainingPlayers : Array PlayerId)
@@ -673,6 +676,7 @@ inductive InterpContExt where
       (secondTake : ObjectPred × ExprCountRange × DestZoneSpec × MoveMods)
       (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool)
       (answer? : Option Bool := none)
+      (requireAtLeastOne : Bool := false)
   /-- Intrude on the Mind (multiplayer, Ruling 11648): after controller splits cards into two piles,
   controller chooses which opponent chooses a pile. -/
   | chooseSplitPileChooser (pile1 pile2 : Array ObjectId)
@@ -812,6 +816,8 @@ inductive InterpCont where
   | afterInspectSecondTake (chooser : PlayerId) (ownersRem : Array (PlayerId × Array ObjectId))
       (filter : ObjectPred) (cnt : ExprCountRange) (dest : DestZoneSpec) (mods : MoveMods)
       (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
+      (requireAtLeastOne : Bool := false)
+      (pendingFirstPicks : Array ObjectId := #[])
   /-- Unified APNAP simultaneous multi-player choice collector (CR 101.4 / 701.9b / 701.21). -/
   | collectPlayersChoice (mode : MultiPlayerCollectMode) (currentPlayer? : Option PlayerId)
       (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))

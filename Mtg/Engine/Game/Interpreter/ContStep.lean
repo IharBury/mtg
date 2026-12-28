@@ -22,18 +22,30 @@ namespace Game
     (secondTake? : Option (ObjectPred × ExprCountRange × DestZoneSpec × MoveMods) := none)
     (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
     (attachEquipmentTo? : Option ObjectExpr := none)
-    (splitDestOptional : Bool := false) :
+    (splitDestOptional : Bool := false)
+    (requireAtLeastOne : Bool := false)
+    (pendingFirstPicks : Array ObjectId := #[]) :
     Game × Array InterpCont := Id.run do
   let mut g := g
   let mut stack := stack
   let env := interpEnv g ctx
-  let liveChosen := ids.filter fun id => (g.findObject? id).isSome
+  let liveChosen := (pendingFirstPicks ++ ids).filter fun id => (g.findObject? id).isSome
+  -- When a two-category take (`secondTake? = some ...`) moves both chosen cards to the same
+  -- destination with identical modifiers (e.g. Green Sun's Twilight), defer moving the first
+  -- pick until the second pick is also chosen so both enter/move simultaneously in one batch
+  -- (CR 614.12: e.g. Dryad Arbor + Hinterland Harbor).
+  match secondTake?, splitDest?, attachEquipmentTo? with
+  | some (f2, cnt2, dest2, mods2), none, none =>
+    if dest == dest2 && mods == mods2 && !mods.mayTransformOnEnter then
+      let ownersRem := ownersLooked.map fun (op, ls) => (op, ls.filter (!liveChosen.contains ·))
+      return (g, stack.push (.afterInspectSecondTake chooser ownersRem f2 cnt2 dest2 mods2 rest cause revealTaken requireAtLeastOne liveChosen))
+  | _, _, _ => pure ()
   let p := ownersLooked[0]?.map Prod.fst |>.getD ctx.controller
   let pushRests (st : Array InterpCont) (skipIds : Array ObjectId) : Array InterpCont :=
     match secondTake? with
     | some (f2, cnt2, dest2, mods2) =>
       let ownersRem := ownersLooked.map fun (op, ls) => (op, ls.filter (!skipIds.contains ·))
-      st.push (.afterInspectSecondTake chooser ownersRem f2 cnt2 dest2 mods2 rest cause revealTaken)
+      st.push (.afterInspectSecondTake chooser ownersRem f2 cnt2 dest2 mods2 rest cause revealTaken requireAtLeastOne #[])
     | none =>
       if rest == .leaveInPlace then st
       else
@@ -187,8 +199,8 @@ namespace Game
   let mut stack := stack
   let ids := chosen?.getD #[]
   match action with
-  | .putLookedAndRest chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? attachEquipmentTo? splitDestOptional =>
-    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? attachEquipmentTo? splitDestOptional
+  | .putLookedAndRest chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? attachEquipmentTo? splitDestOptional requireAtLeastOne pendingFirstPicks =>
+    let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack ids chooser ownersLooked dest mods rest cause revealTaken secondTake? splitDest? attachEquipmentTo? splitDestOptional requireAtLeastOne pendingFirstPicks
     g := g1; stack := st1
   | .excludeOneThenCast controller allExiled castPerm cause =>
     let env := interpEnv g ctx
@@ -685,9 +697,9 @@ namespace Game
       let (g3, st') := deliverStepOutcomeOverride g2 stack
         { objects := exiledIds, movedCount := exiledIds.size, chosenNumber := Int.ofNat minMv, succeeded := true }
       g := g3; stack := st'
-  | .onePerPlayerKeepDestroyRest chooser remainingPlayers allPoolIds kept filter? cause =>
+  | .onePerPlayerKeepDestroyRest chooser remainingPlayers allPoolIds kept filter? cause isSacrifice =>
     let kept' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) kept
-    let (g1, cs) := stepOnePerPlayerKeepDestroyRest g (interpEnv g ctx) ctx chooser remainingPlayers allPoolIds kept' filter? cause
+    let (g1, cs) := stepOnePerPlayerKeepDestroyRest g (interpEnv g ctx) ctx chooser remainingPlayers allPoolIds kept' filter? cause isSacrifice
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .onePerPlayerChooseAndMove chooser remainingPlayers allPoolIds picked dest verb mods cause =>
@@ -879,6 +891,8 @@ namespace Game
       else if ps.contains (.hasType .enchantment) then ("enchantment", "an enchantment")
       else if ps.contains (.hasType .planeswalker) then ("planeswalker", "a planeswalker")
       else ("permanent", "a permanent")
+    | .any #[.hasType .creature, .hasType .planeswalker] =>
+      ("creature or planeswalker", "a creature or planeswalker")
     | _ => ("permanent", "a permanent")
   while !prompted do
     let some pid := rem[0]? | break
@@ -3467,7 +3481,7 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
           execMoveLoopStep g env ctx allIds dest .put mods cause
         (g1, { ctx, queue, pc, stack := stack ++ mCs })
   | .inspectAltDestChoice chooser ownersLooked allHits filter cnt dest mods altDest altMods
-      (f2, cnt2, dest2, mods2) rest cause revealTaken answer? =>
+      (f2, cnt2, dest2, mods2) rest cause revealTaken answer? requireAtLeastOne =>
     let env := interpEnv g ctx
     let useAlt := answer?.getD false
     let (d1, m1) := if useAlt then (altDest, altMods) else (dest, mods)
@@ -3476,11 +3490,17 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
     let eligible := allHits.filter fun id =>
       (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
     if eligible.isEmpty || hi == 0 || !g.stillInGame chooser then
-      let st' := stack.push (.afterInspectSecondTake chooser ownersLooked f2 cnt2 d2 m2 rest cause revealTaken)
+      let st' := stack.push (.afterInspectSecondTake chooser ownersLooked f2 cnt2 d2 m2 rest cause revealTaken requireAtLeastOne #[])
       (g, { ctx, queue, pc, stack := st' })
     else
-      let (g1, _, conts) := promptInspectTakeMatching g chooser ownersLooked eligible lo hi d1 m1 rest
-        cause revealTaken (some (f2, cnt2, d2, m2))
+      let loEff :=
+        if requireAtLeastOne then
+          let hasSecondElig := allHits.any fun id =>
+            (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) f2
+          if hasSecondElig then lo else max lo 1
+        else lo
+      let (g1, _, conts) := promptInspectTakeMatching g chooser ownersLooked eligible loEff hi d1 m1 rest
+        cause revealTaken (some (f2, cnt2, d2, m2)) (requireAtLeastOne := requireAtLeastOne) (pendingFirstPicks := #[])
       (g1, { ctx, queue, pc, stack := stack ++ conts })
   | .chooseSplitPileChooser pile1 pile2 chosenDest otherDest cause chosenOpp? =>
     let opp? :=
@@ -3915,10 +3935,11 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
         (g.change (.nextEffectId (id.raw + 1)), { ctx with oneShotEffectId := id })
       else (g, ctx)
     (g, { ctx, queue := rest, pc := nextPc, stack })
-  | .afterInspectSecondTake chooser ownersRem filter cnt dest mods rest cause revealTaken =>
+  | .afterInspectSecondTake chooser ownersRem filter cnt dest mods rest cause revealTaken requireAtLeastOne pendingFirstPicks =>
     let env := interpEnv g ctx
     let allRem : Array ObjectId := ownersRem.foldl (fun acc (_, ls) => acc ++ ls) #[]
-    let (lo, hi) := evalInterpCountRange g env cnt
+    let (lo0, hi) := evalInterpCountRange g env cnt
+    let lo := if requireAtLeastOne && pendingFirstPicks.isEmpty then max lo0 1 else lo0
     let eligible := allRem.filter fun id =>
       (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
     let pushRests (st : Array InterpCont) (skipIds : Array ObjectId) : Array InterpCont :=
@@ -3932,9 +3953,14 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
             if pRest.isEmpty && !shuffle then acc
             else acc.push (.afterRevealUntil ownerP pRest shuffle #[] cause (some rest))) st
     if eligible.isEmpty || hi == 0 || !g.stillInGame chooser then
-      (g, { ctx, queue, pc, stack := pushRests stack #[] })
+      if pendingFirstPicks.isEmpty then
+        (g, { ctx, queue, pc, stack := pushRests stack #[] })
+      else
+        let (g1, st1) := stepInterpContPutLookedAndRest g ctx stack #[] chooser ownersRem dest mods rest cause revealTaken none none none false false pendingFirstPicks
+        (g1, { ctx, queue, pc, stack := st1 })
     else
       let (g1, _, conts) := promptInspectTakeMatching g chooser ownersRem eligible lo hi dest mods rest cause revealTaken none
+        (requireAtLeastOne := false) (pendingFirstPicks := pendingFirstPicks)
       (g1, { ctx, queue, pc, stack := stack ++ conts })
   | .afterExileUntilTotalMv p minMv totalMv exiled action chooser? cause pendingTop? =>
     let (g1, ov?, conts) := execExileUntilTotalMvLoop g ctx p minMv totalMv exiled action chooser? cause pendingTop?

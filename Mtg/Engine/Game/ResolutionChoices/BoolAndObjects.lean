@@ -316,6 +316,23 @@ namespace Game
               (cause := some (.costPayment .exile p forObj))
             g := g'
           | none => throw "The card is no longer in your graveyard"
+        | .exile (.count (.const 1)) zones (.filter (.sameAs .triggerSubject)) _ =>
+          if !zones.zones.contains .graveyard then
+            throw s!"{g.playerName p} cannot pay {cost.toNotation}"
+          let subjId? :=
+            (g.topInterp?.bind (·.ctx.triggerSubjectId)) <|>
+              (g.resolvingAbilityObject?.bind (·.triggerCauseId))
+          match subjId?.bind fun sid => g.followMovedToZone? sid (fun | .graveyard _ => true | _ => false) with
+          | some gySubj =>
+            if gySubj.printed.isToken then
+              throw "The card is no longer in a graveyard"
+            let forObj :=
+              if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+              else g.resolvingAbility <|> g.resolvingSpell
+            let (g', _) := g.move gySubj.id .exile none (verb := some .exile) (actor := some p)
+              (cause := some (.costPayment .exile p forObj))
+            g := g'
+          | none => throw "The card is no longer in a graveyard"
         | .returnToHand (.count (.const 1)) .self =>
           match sourceId.bind g.findObject? with
           | some o =>

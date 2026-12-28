@@ -149,8 +149,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.ext (.revealHandOrTopStep who pred cause (some ans) ch))
     | .ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause _) =>
       some (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause (some ans)))
-    | .ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev _) =>
-      some (.ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev (some ans)))
+    | .ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev _ req) =>
+      some (.ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev (some ans) req))
     | .ext (.sinProdderStep sId sSnap own cid ops idx cs dmg? _) =>
       some (.ext (.sinProdderStep sId sSnap own cid ops idx cs dmg? (some ans)))
     | _ => none
@@ -592,9 +592,9 @@ def deliverInterpDecline (g : Game) (departingPlayer? : Option PlayerId := none)
       | some (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause _)) =>
         g.updateTopInterp { st with
           stack := st.stack.pop.push (.ext (.optionalSplitDestChoice sIds mIds sDest sMods dest mods cause (some false))) }
-      | some (.ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev _)) =>
+      | some (.ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev _ req)) =>
         g.updateTopInterp { st with
-          stack := st.stack.pop.push (.ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev (some false))) }
+          stack := st.stack.pop.push (.ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev (some false) req)) }
       | some (.ext (.chooseSplitPileChooser ..))
       | some (.ext (.gainControlChosenPlayer ..))
       | some (.ext (.auraSwapAttachPlayer ..))

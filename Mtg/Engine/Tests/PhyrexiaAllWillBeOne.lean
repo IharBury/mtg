@@ -1,5 +1,8 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
+import Mtg.Engine.Catalog.MysteryBooster2
+import Mtg.Engine.Catalog.StarTrekCommander
+import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
 import Mtg.Engine.Game
 import Mtg.Engine.Agent
 import Mtg.Engine.Tests.Common
@@ -402,5 +405,93 @@ private def testMurderOneR : CardDef :=
   beasts.size == 2 && agentOk &&
     (g4.player ⟨0⟩).hand.size == handBefore + 2 &&
     replayMatchesOne g0 g4
+
+/-! ### 13. Green Sun's Twilight (X = 5) simultaneous CR 614.12 entry (Dryad Arbor + Hinterland Harbor) & replay -/
+
+#guard
+  -- CR 614.12: Dryad Arbor and Hinterland Harbor enter the battlefield simultaneously from
+  -- Green Sun's Twilight (X = 5). Because Dryad Arbor is NOT already on the battlefield when
+  -- Hinterland Harbor's replacement effect checks, Hinterland Harbor MUST enter tapped!
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop
+    oneReplayMain shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩) hinterlandHarbor ⟨0⟩) dryadArbor ⟨0⟩
+  let g0 := withGreenMana (addToHand g0 greenSunsTwilight ⟨0⟩) ⟨0⟩ 6
+  let gst := handCardNamed g0 ⟨0⟩ "Green Sun's Twilight"
+  let g1 := stepToChoiceOne (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gst.id)) ⟨0⟩ (.chooseX 5)) ⟨0⟩ .pay) 30
+  let gA := stepToChoiceOne (mustApply g1 ⟨0⟩ .accept) 20
+  let c1 := match gA.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates | _ => #[]
+  let gB := stepToChoiceOne (mustApply gA ⟨0⟩ (.choosePermanents c1)) 20
+  let c2 := match gB.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates | _ => #[]
+  let gEnd := Idle.settle (mustApply gB ⟨0⟩ (.choosePermanents c2)) 40
+  let harbor := namedPermanent gEnd "Hinterland Harbor"
+  let arbor := namedPermanent gEnd "Dryad Arbor"
+  onBattlefield gEnd "Dryad Arbor" &&
+    onBattlefield gEnd "Hinterland Harbor" &&
+    !arbor.status.tapped &&
+    harbor.status.tapped &&
+    replayMatchesOne g0 gEnd
+
+/-! ### 14. The Eternal Wanderer (-4) & Vraska's Fall simultaneous sacrifice timing (Blood Artist) & replay -/
+
+#guard
+  -- The Eternal Wanderer -4: all players' kept creatures are chosen first, then all unchosen
+  -- creatures are sacrificed simultaneously in ONE batch so Blood Artist sees BOTH its own
+  -- death and the other player's sacrificed creature's death (2 triggers -> P0 gains 2 life).
+  let g0 := insertObject oneReplayMain theEternalWanderer ⟨0⟩ .battlefield (some ⟨0⟩) { counters := #[(.loyalty, 5)] }
+  let g0 := addPermanent (addPermanent g0 bloodArtist ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent (addPermanent g0 grizzlyBears ⟨1⟩ ⟨1⟩) crawWurm ⟨1⟩ ⟨1⟩
+  let ewId := (namedPermanent g0 "The Eternal Wanderer").id
+  let hgId := (namedPermanent g0 "Hill Giant").id
+  let wurmId := (namedPermanent g0 "Craw Wurm").id
+  let g1 := stepToChoiceOne (mustApply g0 ⟨0⟩ (.activate ewId 2)) 30
+  let g2 := stepToChoiceOne (mustApply g1 ⟨0⟩ (.choosePermanents #[hgId])) 20
+  let g3 := stepToTargetOne (mustApply g2 ⟨0⟩ (.choosePermanents #[wurmId])) 30
+  -- Blood Artist triggered TWICE -> resolve both targeted triggers targeting P1!
+  let g4 := stepToTargetOne (mustApply g3 ⟨0⟩ (.target (.player ⟨1⟩))) 20
+  let g5 := Idle.settle (mustApply g4 ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  !onBattlefield g5 "Blood Artist" && !onBattlefield g5 "Grizzly Bears" &&
+    onBattlefield g5 "Hill Giant" && onBattlefield g5 "Craw Wurm" &&
+    (g5.player ⟨0⟩).life == 22 && (g5.player ⟨1⟩).life == 18 &&
+    replayMatchesOne g0 g5
+
+#guard
+  -- Vraska's Fall (3-player): opponents choose sacrifices in APNAP order on the unchanged
+  -- battlefield, then sacrifice simultaneously in ONE batch so P1's Blood Artist sees BOTH
+  -- its own death and P2's Grizzly Bears dying (2 triggers -> P1 gains 2 life, P0 loses 2 life).
+  let g0 := addPermanent (addPermanent oneReplay3p bloodArtist ⟨1⟩ ⟨1⟩) hillGiant ⟨1⟩ ⟨1⟩
+  let g0 := addPermanent (addPermanent g0 grizzlyBears ⟨2⟩ ⟨2⟩) crawWurm ⟨2⟩ ⟨2⟩
+  let g0 := withBlackMana (addToHand g0 vraskasFall ⟨0⟩) ⟨0⟩ 3
+  let baId := (namedPermanent g0 "Blood Artist").id
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let vf := handCardNamed g0 ⟨0⟩ "Vraska's Fall"
+  let g1 := stepToChoiceOne (mustApply (mustApply g0 ⟨0⟩ (.cast vf.id)) ⟨0⟩ .pay) 30
+  let p1Prompted := g1.pending.promptPlayer? == some ⟨1⟩
+  let g2 := stepToChoiceOne (mustApply g1 ⟨1⟩ (.choosePermanents #[baId])) 20
+  -- Blood Artist is STILL on the battlefield while P2 makes their choice!
+  let p2PromptedWhileAlive := g2.pending.promptPlayer? == some ⟨2⟩ && onBattlefield g2 "Blood Artist"
+  let g3 := stepToTargetOne (mustApply g2 ⟨2⟩ (.choosePermanents #[bearId])) 30
+  let g4 := stepToTargetOne (mustApply g3 ⟨1⟩ (.target (.player ⟨0⟩))) 20
+  let g5 := Idle.settle (mustApply g4 ⟨1⟩ (.target (.player ⟨0⟩))) 50
+  p1Prompted && p2PromptedWhileAlive &&
+    !onBattlefield g5 "Blood Artist" && !onBattlefield g5 "Grizzly Bears" &&
+    onBattlefield g5 "Hill Giant" && onBattlefield g5 "Craw Wurm" &&
+    (g5.player ⟨1⟩).life == 22 && (g5.player ⟨0⟩).life == 18 &&
+    (g5.player ⟨1⟩).poison == 1 && (g5.player ⟨2⟩).poison == 1 &&
+    replayMatchesOne g0 g5
+
+/-! ### 15. Melira + Vorinclex combat toxic CR 616.1 ordering & replay determinism -/
+
+#guard
+  let g0 := addPermanent (addPermanent (addPermanent oneReplayMain testPoisonDoublerOneR ⟨0⟩ ⟨0⟩) crawlingChorus ⟨0⟩ ⟨0⟩) meliraTheLivingCure ⟨1⟩ ⟨1⟩
+  let ccId := (namedPermanent g0 "Crawling Chorus").id
+  let gAtk := skipToPending g0 .declareAttackers 30
+  let gCh := stepToChoiceOne (mustApply gAtk ⟨0⟩ (.declareAttackers #[ccId])) 60
+  let agentOk := agentCanActOne gCh ⟨1⟩
+  let gA := Idle.settle (mustApply gCh ⟨1⟩ (.chooseMode 0)) 40
+  let gB := Idle.settle (mustApply gCh ⟨1⟩ (.chooseMode 1)) 40
+  let pA := (gA.player ⟨1⟩).poison
+  let pB := (gB.player ⟨1⟩).poison
+  agentOk &&
+    ((pA == 1 && pB == 2) || (pA == 2 && pB == 1)) &&
+    replayMatchesOne g0 gA && replayMatchesOne g0 gB
 
 end Mtg.Engine.Tests

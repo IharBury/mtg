@@ -420,6 +420,7 @@ inductive PreparedGroupConstraint where
   | sameController
   | distinctPowers
   | distinctManaValues
+  | atLeastOneCombined
   | minCardTypes (minTypes : Nat)
   | sameToughness
 
@@ -439,6 +440,7 @@ def prepareGroupConstraint (g : Game) (caster : PlayerId) (sourceId : Option Obj
   | .sameController => .sameController
   | .distinctPowers => .distinctPowers
   | .distinctManaValues => .distinctManaValues
+  | .atLeastOneCombined => .atLeastOneCombined
   | .minCardTypes n => .minCardTypes n
   | .sameToughness => .sameToughness
 
@@ -510,6 +512,7 @@ def buildTargetAttrCache (g : Game)
     | .shareCharacteristic .name | .distinctNames => needName := true
     | .distinctControllers | .sameController => needCtrl := true
     | .sameOwner => needOwner := true
+    | .atLeastOneCombined => pure ()
   let mut cache : Std.HashMap Target TargetAttrs := {}
   for t in targets do
     if !cache.contains t then
@@ -654,6 +657,7 @@ def satisfiesPreparedConstraintWith (attrOf : Target → TargetAttrs)
           if seen.contains a.manaValue then return false
           seen := seen.push a.manaValue
         return true
+    | .atLeastOneCombined => !targets.isEmpty
     | .sameToughness =>
       match targets[0]? with
       | none => true

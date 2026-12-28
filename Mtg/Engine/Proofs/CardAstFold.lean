@@ -240,7 +240,7 @@ theorem foldGroupTargetConstraint_rel {α : Type} {f : AstFold α} {R : α → �
   cases gc with
   | totalManaValueAtMost cap | totalPowerAtMost cap => exact ExprFold.foldValueExpr_rel h.expr acc cap
   | shareCharacteristic _ | distinctControllers | distinctNames | distinctCardTypes | sameOwner
-  | sameController | distinctPowers | distinctManaValues | minCardTypes _ | sameToughness =>
+  | sameController | distinctPowers | distinctManaValues | atLeastOneCombined | minCardTypes _ | sameToughness =>
     exact h.expr.refl acc
 
 theorem foldRecipientPred_rel {α : Type} {f : AstFold α} {R : α → α → Prop}

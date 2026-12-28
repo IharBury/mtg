@@ -2373,6 +2373,7 @@ private def lkiBeforeLeavingBattlefield (st : Game) (v : ObjectView) : ObjectVie
 private def predChecksMovedLki : ObjectPred → Bool
   | .controlledBy _ | .isToken _ => true
   | .hasSubtype (.literal s) => s == .aura
+  | .stat .manaValue _ _ _ => true
   | .all ps | .any ps => ps.any predChecksMovedLki
   | .not p | .unlessBracketRemoved _ p => predChecksMovedLki p
   | _ => false

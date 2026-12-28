@@ -1880,7 +1880,10 @@ private def applySplitRedirectsAux : Nat → Game → Array (ObjectId × Nat) �
                       | some pk =>
                         let effCause := g.resolveOptionalCause rep2.cause (fallbackSrc := some finalObj.id) (fallbackCtrl := ctrl)
                         g.livingPlayers.foldl (fun g pl =>
-                          let effN := g.modifyPlayerCountersToPut pl.id pk actualRem ctrl effCause
+                          let (effN, applied, _, capApplied) :=
+                            g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
+                          let g := g.consumeReplacementOrder applied
+                          let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
                           if effN == 0 then g
                           else
                             (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
@@ -1946,7 +1949,10 @@ private def applySplitRedirectsAux : Nat → Game → Array (ObjectId × Nat) �
                       | some pk =>
                         let effCause := g.resolveOptionalCause rep2.cause (fallbackSrc := some finalObj.id) (fallbackCtrl := ctrl)
                         g.livingPlayers.foldl (fun g pl =>
-                          let effN := g.modifyPlayerCountersToPut pl.id pk actualRem ctrl effCause
+                          let (effN, applied, _, capApplied) :=
+                            g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
+                          let g := g.consumeReplacementOrder applied
+                          let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
                           if effN == 0 then g
                           else
                             (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
@@ -2071,7 +2077,10 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
           | some pk =>
             let effCause := g.resolveOptionalCause rep.cause (fallbackSrc := some o.id) (fallbackCtrl := ctrl)
             g.livingPlayers.foldl (fun g pl =>
-              let effN := g.modifyPlayerCountersToPut pl.id pk actualRem ctrl effCause
+              let (effN, applied, _, capApplied) :=
+                g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
+              let g := g.consumeReplacementOrder applied
+              let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
               if effN == 0 then g
               else
                 (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
@@ -2165,7 +2174,10 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
         | some pk =>
           let effCause := g.resolveOptionalCause rep.cause (fallbackSrc := some o.id) (fallbackCtrl := ctrl)
           g.livingPlayers.foldl (fun g pl =>
-            let effN := g.modifyPlayerCountersToPut pl.id pk actualRem ctrl effCause
+            let (effN, applied, _, capApplied) :=
+              g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
+            let g := g.consumeReplacementOrder applied
+            let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
             if effN == 0 then g
             else
               (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
@@ -2563,6 +2575,34 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
     g.promptChooseReplacement chooser choices
       (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink reflectedFrom)
   | none =>
+  -- CR 616.1 (Melira + Vorinclex, ruling 15379): for noncombat infect damage to a player,
+  -- check player-counter replacement ordering BEFORE consuming `rep.applied` or recording damage
+  -- so resuming `.dealDamageToPlayer` re-runs cleanly with no duplicate events.
+  let infectCounterChoice? : Option (PlayerId × Array ReplacementId) :=
+    if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
+        g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
+      none
+    else
+      let srcEvent0 :=
+        ((srcSnap.map g.refreshOrKeepDamageSnapshot)
+          |>.orElse (fun _ => source.map g.snapshotDamageSource)
+          |>.orElse (fun _ => g.resolvingDamageSourceEvent?)).getD default
+      let effSrc0? := source.orElse (fun _ => g.damageSourceObjFromSnapshot? srcSnap)
+      if g.damageSourceHasInfect effSrc0? srcEvent0 || g.damageToPlayerAsInfect pid then
+        let dmgCause0 :=
+          g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent0.id)
+            (fallbackCtrl := (source.bind (fun src =>
+              if (g.findLiveSourceObject? src.id).isSome then g.controllerOf src else srcEvent0.controller)).orElse
+              (fun _ => srcEvent0.controller))
+        let counterPutter? :=
+          srcEvent0.controller.orElse (fun _ => srcEvent0.id.map fun _ => srcEvent0.owner)
+        (g.resolvePlayerCounterReplacements pid .poison rep.amount.toNat counterPutter? dmgCause0 (order := g.replacementOrder)).2.2.1
+      else none
+  match infectCounterChoice? with
+  | some (chooser, choices) =>
+    g.promptChooseReplacement chooser choices
+      (.dealDamageToPlayer pid n.toNat srcSnap (!preventable) cause suppressLifelink reflectedFrom)
+  | none =>
   let g := g.consumeReplacementOrder rep.applied
   let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
   let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)
@@ -2816,13 +2856,14 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       if hasInf && n > 0 then
         let counterPutter? :=
           srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-        let poisonAmt :=
-          g.modifyPlayerCountersToPut pid .poison n.toNat counterPutter? dmgCause
+        let (poisonAmt, applied, _, capApplied) :=
+          g.resolvePlayerCounterReplacements pid .poison n.toNat counterPutter? dmgCause (order := g.replacementOrder)
+        let g := g.consumeReplacementOrder applied
+        let g := if capApplied then g.applyPlayerCounterCapEffect pid .poison dmgCause else g
         let g :=
           if poisonAmt > 0 then
-            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := counterPutter?) (cause := dmgCause)))
-              |>.applyPlayerCounterCapEffect pid .poison dmgCause
+            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := counterPutter?) (cause := dmgCause))
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)"
       else if g.playerLifeTotalCantChange pid && n != 0 then

@@ -4085,6 +4085,21 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     printScopedSemiCore h ctx tgts instr seen (optWho? := some who)
   let base :=
     match who, cost?, onYes, onNo, maxTimes with
+    | .you, some { items := #[.discard (.count (.const 1)) .hand], bindVar? := some vOpt },
+      .queueReflexiveTrigger { effect := { targets := rTgts, body := .moveZone (.target 0) .graveyard .destroy mD }, .. },
+      .moveZone .this .graveyard .sacrifice mS, 1 =>
+      if mD == {} && mS == {} &&
+          rTgts == { slots := #[{ domain := .object .battlefield (.all #[.not (.hasType .land), .controlledBy .opponent, .stat .manaValue .le (.objectStat .manaValue (.stepObjects vOpt)) false]) }] } then
+        "sacrifice this permanent unless you discard a card. When you discard a card this way, destroy target nonland permanent an opponent controls with mana value less than or equal to the mana value of the discarded card"
+      else
+        "you may discard a card"
+    | .you, some { items := #[.payLife (.const 2), .exile (.count (.const 1)) zsEx (.filter (.sameAs .triggerSubject)) false], bindVar? := none },
+      .create (.tokens .you (.const 1) (.copyOf .triggerSubject #[.setBasePT 1 1, .addKeywords #[.toxic 1]]) mTok),
+      .noop, 1 =>
+      if zsEx == .anyGraveyard && mTok == {} then
+        "you may pay 2 life and exile it. If you do, create a token that's a copy of that creature, except it's 1/1 and has toxic 1"
+      else
+        "you may pay 2 life and exile it"
     | .you, none,
       .bind vSac (.moveZone (.inZones zs1 (.all #[sacPred, .controlledBy { relation := .you, pred := .any }])) .graveyard .sacrifice { choice? := some { chooser := .player .you, count := .exact (.const 1), .. }, .. })
         (.ifCond (.stepSucceeded vSac')

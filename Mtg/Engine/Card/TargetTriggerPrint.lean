@@ -231,6 +231,7 @@ private def renderGroupConstraintSuffix (ctx : PrintCtx) : GroupTargetConstraint
   | .sameController => " controlled by the same player"
   | .distinctPowers => " with different powers"
   | .distinctManaValues => " with different mana values"
+  | .atLeastOneCombined => ""
   | .minCardTypes n => s!" with {englishNumber n} or more card types among them"
   | .sameToughness => " with equal toughness"
 

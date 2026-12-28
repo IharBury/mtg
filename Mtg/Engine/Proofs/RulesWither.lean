@@ -1170,6 +1170,7 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoPrev : rep.prevented = false)
     (hpos : rep.amount > 0)
+    (hnoInfPre : g.damageSourceHasInfect (some src) srcSnap = false ∧ g.damageToPlayerAsInfect pid = false)
     (hnoInf : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
       let g0 := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }
       let srcEvent := g0.refreshOrKeepDamageSnapshot srcSnap
@@ -1227,17 +1228,18 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     simp [beq_false_of_ne, this]
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
+    hnoInfPre.1, hnoInfPre.2, Option.getD_some, Bool.false_or, ite_self,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
     consumeFiniteRedirects, Array.isEmpty_empty,
     Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
-    applyDrawHalfSpecs_empty, Array.foldl_empty, hnoPrev, hne0, Bool.false_or, Option.isSome_some,
+    applyDrawHalfSpecs_empty, Array.foldl_empty, hnoPrev, hne0, Option.isSome_some,
     Bool.and_false, Bool.false_and, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_wi
   intro cb ob q
   rcases hnoInf cb ob q with ⟨hinf, hplayerInf⟩
   rcases hlifeOk cb ob q with ⟨hcantCh, hcantLose, hnoClamp⟩
   dsimp only at hinf hplayerInf hcantCh hcantLose hnoClamp ⊢
-  simp only [Option.getD_some, Option.bind_some, hpos, ↓reduceIte, hinf, hplayerInf, Bool.false_or,
+  simp only [Option.bind_some, hpos, ↓reduceIte, hinf, hplayerInf, Bool.false_or,
     Bool.false_and, Bool.false_eq_true, hcantCh, hcantLose, hnoClamp, Bool.and_false,
     clampDamageLifeLossWithBase, Bool.not_false]
   let g0 : Game := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }

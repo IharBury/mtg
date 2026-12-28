@@ -298,6 +298,7 @@ def mapGroupTargetConstraint (tr : AstTransform) : GroupTargetConstraint → Gro
   | .sameController => .sameController
   | .distinctPowers => .distinctPowers
   | .distinctManaValues => .distinctManaValues
+  | .atLeastOneCombined => .atLeastOneCombined
   | .minCardTypes n => .minCardTypes n
   | .sameToughness => .sameToughness
 

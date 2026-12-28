@@ -1254,12 +1254,14 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
   if hasInf then
     if toPlayer > 0 then
-      let poisonAmt :=
-        g.modifyPlayerCountersToPut defn .poison toPlayer.toNat counterPutter? dealtCause
+      let (poisonAmt, applied, _, capApplied) :=
+        g.resolvePlayerCounterReplacements defn .poison toPlayer.toNat counterPutter? dealtCause (order := g.replacementOrder)
+      g := g.consumeReplacementOrder applied
+      if capApplied then
+        g := g.applyPlayerCounterCapEffect defn .poison dealtCause
       if poisonAmt > 0 then
         g := g.record (GameEvent.poisoned g.turnNumber defn poisonAmt
           (byPlayer := counterPutter?) (cause := dealtCause))
-        g := g.applyPlayerCounterCapEffect defn .poison dealtCause
       let defnPoison := (g.findPlayer? defn).map (·.poison) |>.getD 0
       g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnPoison} poison)"
   else if lifeCantChange then
@@ -1279,12 +1281,14 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         g := g.record (GameEvent.life g.turnNumber defn lossAmt0 false true true
           (cause := lossCause))
   if toPlayer > 0 && srcEvent.toxic > 0 then
-    let toxicAmt :=
-      g.modifyPlayerCountersToPut defn .poison srcEvent.toxic counterPutter? dealtCause
+    let (toxicAmt, applied, _, capApplied) :=
+      g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)
+    g := g.consumeReplacementOrder applied
+    if capApplied then
+      g := g.applyPlayerCounterCapEffect defn .poison dealtCause
     if toxicAmt > 0 then
       g := g.record (GameEvent.poisoned g.turnNumber defn toxicAmt
         (byPlayer := counterPutter?) (cause := dealtCause))
-      g := g.applyPlayerCounterCapEffect defn .poison dealtCause
       g := g.logMsg s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
   if !hasInf && !lifeCantChange then
     if cantLoseLife then
@@ -1354,6 +1358,29 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       if let some (chooser, choices) := rep.choice? then
         (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
       else
+        -- CR 616.1 (Melira + Vorinclex, ruling 15379): check player-counter replacement ordering
+        -- for combat infect and/or toxic BEFORE consuming `rep.applied` or recording combat damage,
+        -- so resuming `.dealAssignedCombatDamage k` cleanly re-runs step `k` with no duplicates.
+        let counterChoice? : Option (PlayerId × Array ReplacementId) :=
+          if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
+              g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
+            none
+          else
+            let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+            let hasInf := g.damageSourceHasInfect (some src) srcEvent || g.damageToPlayerAsInfectPreBatch defn
+            let counterPutter? :=
+              srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+            let infCh? :=
+              if hasInf then
+                (g.resolvePlayerCounterReplacements defn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+              else none
+            infCh?.orElse fun _ =>
+              if srcEvent.toxic > 0 then
+                (g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+              else none
+        if let some (chooser, choices) := counterChoice? then
+          (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+        else
         let g := g.consumeReplacementOrder rep.applied
         let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
         let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)

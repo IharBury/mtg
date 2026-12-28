@@ -211,7 +211,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
 def foldGroupTargetConstraint {α : Type} (f : AstFold α) (acc : α) : GroupTargetConstraint → α
   | .totalManaValueAtMost cap | .totalPowerAtMost cap => f.expr.foldValueExpr acc cap
   | .shareCharacteristic _ | .distinctControllers | .distinctNames | .distinctCardTypes
-  | .sameOwner | .sameController | .distinctPowers | .distinctManaValues | .minCardTypes _ | .sameToughness => acc
+  | .sameOwner | .sameController | .distinctPowers | .distinctManaValues | .atLeastOneCombined | .minCardTypes _ | .sameToughness => acc
 
 def foldRecipientPred {α : Type} (f : AstFold α) (acc : α) : RecipientPred → α
   | .any => acc

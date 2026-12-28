@@ -783,12 +783,73 @@ partial def finishProliferateTarget (g : Game) (p : PlayerId) (targetId : Object
       g.finishProliferateLoop p remainingTargets (permIds.push targetId) playerIds
         chosenEmpty remainingRounds cause
 
+/-- Put remaining counter kinds on player `targetPlayer` during proliferate (CR 701.34),
+pausing and chaining `.finishProliferatePlayerKinds` on CR 616.1 replacement choices
+(e.g. Melira + Vorinclex) and applying Melira's rest-of-turn cap even when halved to 0. -/
+partial def finishProliferatePlayerKinds (g : Game) (p : PlayerId) (targetPlayer : PlayerId)
+    (remainingKinds : Array CounterKind)
+    (remainingTargets : Array Target) (permIds : Array ObjectId)
+    (playerIds : Array PlayerId) (chosenEmpty : Bool)
+    (remainingRounds : Nat) (cause : Option EventCause)
+    (singleTargetMode : Bool := false) : Game :=
+  let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
+  match remainingKinds[0]? with
+  | some kind =>
+    let restKinds := remainingKinds.extract 1 remainingKinds.size
+    let (effN, applied, choice?, capApplied) :=
+      g.resolvePlayerCounterReplacements targetPlayer kind 1 (some p) effCause (order := g.replacementOrder)
+    match choice? with
+    | some (chooser, choices) =>
+      if !(g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay) then
+        g.promptChooseReplacement chooser choices
+          (.finishProliferatePlayerKinds p targetPlayer remainingKinds
+            remainingTargets permIds playerIds chosenEmpty remainingRounds cause singleTargetMode)
+      else
+        let g := g.consumeReplacementOrder applied
+        let g := if capApplied then g.applyPlayerCounterCapEffect targetPlayer kind effCause else g
+        let plName := g.playerName targetPlayer
+        let g :=
+          if effN > 0 then
+            if kind == .poison then
+              (g.record (GameEvent.poisoned g.turnNumber targetPlayer effN (byPlayer := some p) (cause := effCause)))
+                |>.logMsg (if singleTargetMode then s!"{plName} gets {CounterKind.poison.countersPhrase effN}"
+                  else s!"{g.playerName p} gives {plName} {if effN == 1 then "another poison counter" else s!"{effN} poison counters"}")
+            else
+              (g.record (GameEvent.playerCounters g.turnNumber targetPlayer kind (.put effN) (byPlayer := some p) (cause := effCause)))
+                |>.logMsg (if singleTargetMode then s!"{plName} gets {kind.countersPhrase effN}"
+                  else s!"{g.playerName p} gives {plName} {if effN == 1 then s!"another {kind.oracleName} counter" else kind.countersPhrase effN}")
+          else g
+        g.finishProliferatePlayerKinds p targetPlayer restKinds remainingTargets permIds playerIds
+          chosenEmpty remainingRounds cause singleTargetMode
+    | none =>
+      let g := g.consumeReplacementOrder applied
+      let g := if capApplied then g.applyPlayerCounterCapEffect targetPlayer kind effCause else g
+      let plName := g.playerName targetPlayer
+      let g :=
+        if effN > 0 then
+          if kind == .poison then
+            (g.record (GameEvent.poisoned g.turnNumber targetPlayer effN (byPlayer := some p) (cause := effCause)))
+              |>.logMsg (if singleTargetMode then s!"{plName} gets {CounterKind.poison.countersPhrase effN}"
+                else s!"{g.playerName p} gives {plName} {if effN == 1 then "another poison counter" else s!"{effN} poison counters"}")
+          else
+            (g.record (GameEvent.playerCounters g.turnNumber targetPlayer kind (.put effN) (byPlayer := some p) (cause := effCause)))
+              |>.logMsg (if singleTargetMode then s!"{plName} gets {kind.countersPhrase effN}"
+                else s!"{g.playerName p} gives {plName} {if effN == 1 then s!"another {kind.oracleName} counter" else kind.countersPhrase effN}")
+        else g
+      g.finishProliferatePlayerKinds p targetPlayer restKinds remainingTargets permIds playerIds
+        chosenEmpty remainingRounds cause singleTargetMode
+  | none =>
+    if singleTargetMode then
+      g.record (GameEvent.proliferated g.turnNumber p (players := #[targetPlayer]) (cause := effCause))
+    else
+      g.finishProliferateLoop p remainingTargets permIds (playerIds.push targetPlayer) chosenEmpty
+        remainingRounds cause
+
 /-- Process remaining proliferate targets and emit `GameEvent.proliferated`. -/
 partial def finishProliferateLoop (g : Game) (p : PlayerId)
     (remainingTargets : Array Target) (permIds : Array ObjectId)
     (playerIds : Array PlayerId) (chosenEmpty : Bool)
     (remainingRounds : Nat) (cause : Option EventCause) : Game :=
-  let effCause := g.resolveOptionalCause cause (fallbackCtrl := some p)
   match (remainingTargets[0]? : Option Target) with
   | some (Target.permanent id) =>
     let restTargets := remainingTargets.extract 1 remainingTargets.size
@@ -813,27 +874,13 @@ partial def finishProliferateLoop (g : Game) (p : PlayerId)
       | none =>
         g.finishProliferateLoop p restTargets permIds playerIds chosenEmpty remainingRounds cause
       | some pl =>
-        let g :=
-          if g.teamPoison pid > 0 && !playerIds.any (g.areTeammates pid ·) then
-            let nP := g.modifyPlayerCountersToPut pid .poison 1 (some p) effCause
-            if nP > 0 then
-              let g := g.record (GameEvent.poisoned g.turnNumber pid nP (byPlayer := some p) (cause := effCause))
-              let g := g.applyPlayerCounterCapEffect pid .poison effCause
-              g.logMsg s!"{g.playerName p} gives {pl.name} {if nP == 1 then "another poison counter" else s!"{nP} poison counters"}"
-            else g
-          else g
-        let g := pl.counters.foldl (fun acc (kind, cnt) =>
-          if kind != .poison && cnt > 0 then
-            let nK := acc.modifyPlayerCountersToPut pid kind 1 (some p) effCause
-            if nK > 0 then
-              let acc := acc.record (GameEvent.playerCounters acc.turnNumber pid kind (.put nK)
-                (byPlayer := some p) (cause := effCause))
-              let acc := acc.applyPlayerCounterCapEffect pid kind effCause
-              acc.logMsg s!"{acc.playerName p} gives {pl.name} {if nK == 1 then s!"another {kind.oracleName} counter" else kind.countersPhrase nK}"
-            else acc
-          else acc) g
-        g.finishProliferateLoop p restTargets permIds (playerIds.push pid) chosenEmpty
-          remainingRounds cause
+        let poisonKind : Array CounterKind :=
+          if g.teamPoison pid > 0 && !playerIds.any (g.areTeammates pid ·) then #[.poison] else #[]
+        let otherKinds : Array CounterKind :=
+          pl.counters.filterMap fun (kind, cnt) =>
+            if kind != .poison && cnt > 0 then some kind else none
+        g.finishProliferatePlayerKinds p pid (poisonKind ++ otherKinds) restTargets permIds playerIds
+          chosenEmpty remainingRounds cause false
   | some (.card _) =>
     let restTargets := remainingTargets.extract 1 remainingTargets.size
     g.finishProliferateLoop p restTargets permIds playerIds chosenEmpty remainingRounds cause
