@@ -354,7 +354,11 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     isFlashbackCast := false
     alternativeCost := altCostUsed
     payLifeWhenPerm := !isFree
-    extraChanges := #[.pending .none, .pendingFreeCopies (some (p, rest, budget - mv, castsLeft - 1))]
+    extraChanges := #[
+      .pending .none,
+      .pendingFreeCopies
+        (some (p, rest, budget - mv, castsLeft - 1))
+        (some (nextFreeCopiesSpec (some spec) rest (budget - mv) (castsLeft - 1)))]
     castLog? := some (if isFree then
       s!"{g.playerName p} casts a copy of {face.name} without paying its mana cost"
      else

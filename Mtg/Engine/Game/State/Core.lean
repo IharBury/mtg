@@ -318,6 +318,7 @@ def topInterp? (g : Game) : Option InterpState :=
 @[inline] def pendingDrawAfterScry (g : Game) := g.topFrame.pendingDrawAfterScry
 @[inline] def recentTokenIds (g : Game) := g.topFrame.recentTokenIds
 @[inline] def pendingFreeCopies (g : Game) := g.topFrame.pendingFreeCopies
+@[inline] def pendingFreeCopiesSpec (g : Game) := g.topFrame.pendingFreeCopiesSpec
 @[inline] def pendingMayCastFromExile (g : Game) := g.topFrame.pendingMayCastFromExile
 @[inline] def pendingMayCastSpec (g : Game) := g.topFrame.pendingMayCastSpec
 @[inline] def postCastCleanup (g : Game) := g.topFrame.postCastCleanup

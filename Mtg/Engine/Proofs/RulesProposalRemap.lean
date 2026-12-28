@@ -287,6 +287,10 @@ theorem remapProposalObjectChange_id (oc : ObjectChange) :
 theorem remapProposalContinuationChange_id (cc : ContinuationChange) :
     remapProposalContinuationChange id id cc = cc := by
   cases cc with
+  | pendingFreeCopies v spec? =>
+    have h2 : remapProposalResolutionCastSpec id = id :=
+      funext remapProposalResolutionCastSpec_id
+    simp [remapProposalContinuationChange, h2]
   | pendingMayCastFromExile v spec? =>
     have h2 : remapProposalResolutionCastSpec id = id :=
       funext remapProposalResolutionCastSpec_id

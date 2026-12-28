@@ -437,7 +437,10 @@ def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChange → Ob
 def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :
     ContinuationChange → ContinuationChange
   | .recentTokenIds v => .recentTokenIds (v.map ro)
-  | .pendingFreeCopies v => .pendingFreeCopies (v.map (fun (p, ids, a, b) => (p, ids.map ro, a, b)))
+  | .pendingFreeCopies v spec? =>
+    .pendingFreeCopies
+      (v.map (fun (p, ids, a, b) => (p, ids.map ro, a, b)))
+      (spec?.map (remapProposalResolutionCastSpec ro))
   | .pendingMayCastFromExile v spec? =>
     .pendingMayCastFromExile
       (v.map (fun (p, ids, n) => (p, ids.map ro, n)))

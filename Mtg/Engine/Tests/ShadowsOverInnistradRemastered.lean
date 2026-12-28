@@ -451,4 +451,112 @@ private def testFlickerSirR : CardDef :=
   crWhitelistOk && morphPrompted && faceUpRejected && agentAcceptsMorph && castFaceDownOk &&
     enWhitelistOk && noMorphOffered && castFaceUpOk
 
+#guard
+  -- Cascade enforces `maxManaValue? = maxMv - 1` on the resulting cast face (Ruling 13432),
+  -- while Gríma's shared `.bottomExiledRandom` path remains unrestricted:
+  -- (a) Cascade MV 3 hitting an MDFC (MV 2 front // MV 5 back): `.castBackFace` is rejected
+  --     while `.cast` (front) succeeds and deals 2 damage.
+  -- (b) Gríma's `exileUntilInstantOrSorceryLoop` hitting the same MDFC keeps `maxManaValue? = none`
+  --     so `.castBackFace` (MV 5) succeeds and deals 5 damage.
+  let cascadeMdfc : CardDef := fromOracle [
+    "Small Spark SIRR",
+    "{1}{R}",
+    "Instant",
+    "Small Spark SIRR deals 2 damage to target player.",
+    "//MDFC//",
+    "Big Blast SIRR",
+    "{4}{R}",
+    "Sorcery",
+    "Big Blast SIRR deals 5 damage to target player."
+  ]
+  let gC0 := addToLibraryTop (addToLibraryTop sirReplayMain plains ⟨0⟩) cascadeMdfc ⟨0⟩
+  let gC1 := gC0.resolveCascade ⟨0⟩ 3
+  let (cascCapOk, cascCardId) := match gC1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      (spec.maxManaValue? == some 2 && spec.eligible.size == 1, spec.eligible[0]!)
+    | _ => (false, ⟨0⟩)
+  let cascBackRejected := !(gC1.apply ⟨0⟩ (.castBackFace cascCardId)).isOk
+  let gC2 := mustApply gC1 ⟨0⟩ (.cast cascCardId)
+  let gC3 := Idle.settle (mustApply gC2 ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let cascFrontOk := (gC3.player ⟨1⟩).life == 18 && !gC3.objects.any (fun o => o.zone == .exile && o.id == cascCardId)
+  let gG0 := addToLibraryTop (addToLibraryTop sirReplayMain plains ⟨1⟩) cascadeMdfc ⟨1⟩
+  let gG1 := gG0.exileUntilInstantOrSorceryLoop ⟨1⟩ ⟨0⟩ none #[] none
+  let (grimaUnrestricted, grimaCardId) := match gG1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      (spec.maxManaValue?.isNone && spec.eligible.size == 1, spec.eligible[0]!)
+    | _ => (false, ⟨0⟩)
+  let gG2 := mustApply gG1 ⟨0⟩ (.castBackFace grimaCardId)
+  let gG3 := Idle.settle (mustApply gG2 ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let grimaBackOk := (gG3.player ⟨1⟩).life == 15
+  cascCapOk && cascBackRejected && cascFrontOk && grimaUnrestricted && grimaBackOk
+
+#guard
+  -- `finishCopyAndCastCopies` maps matching faces onto each new copy ID, enforces `allowedFaces`
+  -- in both single-copy (`.ceaseCopy`) and multi-copy (`.freeCopies`) offers, and preserves
+  -- `allowedFaces` when `reopenPendingFreeCopies` rebuilds remaining choices:
+  -- With `copyAndCast`, `freeCast`, instant-only filter, and Bofur // Concerted Care:
+  -- (a) Single-copy offer: `.cast` and `.accept` fail while `.castAdventure` succeeds.
+  -- (b) Multi-copy offer with Shock + Bofur: `.cast` on Bofur fails initially, casting Shock first
+  --     reopens Bofur with `allowedFaces` preserved so `.cast` still fails while `.castAdventure`
+  --     succeeds.
+  let gBase := addPermanent sirReplayMain grizzlyBears ⟨0⟩ ⟨0⟩
+  let bearId := (namedPermanent gBase "Grizzly Bears").id
+  let env0 : EvalEnv := { controller := ⟨0⟩ }
+  let ctx0 : InterpCtx := { controller := ⟨0⟩ }
+  let instCopyGp1 : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    freeCast := true
+    copyAndCast := true
+    castNow := true
+    maxCasts? := some 1
+    filter? := some (.hasType .instant)
+  }
+  let (gS0, bofEx1) := gBase.allocObject bofurReliableGuardian ⟨0⟩ .exile none {}
+  let gS1 := Game.finishCopyAndCastCopies gS0 env0 ctx0 #[bofEx1.id] instCopyGp1 (.gameRule .spellCast)
+  let (singleSpecOk, bofCopy1) : Bool × ObjectId := match gS1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      let cid := spec.eligible[0]!
+      (spec.cleanup == ResolutionCastCleanup.ceaseCopy && !spec.acceptSingle &&
+        spec.allowedFaces == some #[(cid, CastFaceKind.adventure)], cid)
+    | _ => (false, ⟨0⟩)
+  let singleFrontRejected := !(gS1.apply ⟨0⟩ (.cast bofCopy1)).isOk
+  let singleAcceptRejected := !(gS1.apply ⟨0⟩ .accept).isOk
+  let gS2 := mustApply gS1 ⟨0⟩ (.castAdventure bofCopy1)
+  let gS3 := Idle.settle (mustApply gS2 ⟨0⟩ (.target (.permanent bearId))) 40
+  let singleAdvOk :=
+    gS3.hasSimpleKeyword (gS3.object! bearId) .indestructible &&
+      !onBattlefield gS3 "Bofur, Reliable Guardian"
+  let instCopyGpMulti : GrantPlayPermSpec := { instCopyGp1 with maxCasts? := none }
+  let (gM0, shEx) := gBase.allocObject shock ⟨0⟩ .exile none {}
+  let (gM0, bofEx2) := gM0.allocObject bofurReliableGuardian ⟨0⟩ .exile none {}
+  let gM1 := Game.finishCopyAndCastCopies gM0 env0 ctx0 #[shEx.id, bofEx2.id] instCopyGpMulti (.gameRule .spellCast)
+  let (multiSpecOk, shCopy, bofCopy2) : Bool × ObjectId × ObjectId := match gM1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      let sc := (spec.eligible.find? fun id => (gM1.object! id).name == "Shock").getD ⟨0⟩
+      let bc := (spec.eligible.find? fun id => (gM1.object! id).name == "Bofur, Reliable Guardian").getD ⟨0⟩
+      (spec.allowedFaces == some #[(sc, CastFaceKind.front), (bc, CastFaceKind.adventure)], sc, bc)
+    | _ => (false, ⟨0⟩, ⟨0⟩)
+  let multiFrontRejectedInit := !(gM1.apply ⟨0⟩ (.cast bofCopy2)).isOk
+  let gM2 := mustApply gM1 ⟨0⟩ (.cast shCopy)
+  let gM3 := stepToChoiceSir (mustApply gM2 ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let reopenedSpecOk := match gM3.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      spec.eligible == #[bofCopy2] &&
+        spec.allowedFaces == some #[(bofCopy2, CastFaceKind.adventure)]
+    | _ => false
+  let multiFrontRejectedReopened := !(gM3.apply ⟨0⟩ (.cast bofCopy2)).isOk
+  let agentChoseAdvReopened := match Agent.choose gM3 ⟨0⟩ with
+    | some (.castAdventure id) => id == bofCopy2
+    | _ => false
+  let gM4 := mustApply gM3 ⟨0⟩ (.castAdventure bofCopy2)
+  let gM5 := Idle.settle (mustApply gM4 ⟨0⟩ (.target (.permanent bearId))) 40
+  let multiAdvOk :=
+    (gM5.player ⟨1⟩).life == 18 &&
+      gM5.hasSimpleKeyword (gM5.object! bearId) .indestructible &&
+      !onBattlefield gM5 "Bofur, Reliable Guardian"
+  singleSpecOk && singleFrontRejected && singleAcceptRejected && singleAdvOk &&
+    multiSpecOk && multiFrontRejectedInit && reopenedSpecOk &&
+    multiFrontRejectedReopened && agentChoseAdvReopened && multiAdvOk
+
 end Mtg.Engine.Tests

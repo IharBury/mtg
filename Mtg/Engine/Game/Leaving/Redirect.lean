@@ -1937,15 +1937,12 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     | .multiFreeCopies budget castsLeft =>
       let alive := spec.eligible.filter fun id => (g.findObject? id).any (·.zone == .exile)
       let castable := alive.filter fun id =>
-        (g.findObject? id).any fun o => g.hasCastableFaceWithinBudget o budget
+        (g.findObject? id).any fun o => g.hasCastableFaceWithinBudget o budget (some spec)
       if castable.isEmpty || castsLeft == 0 then
         let g := g.ceaseExiledCopies alive
         declineAndClearLocal g p q #[.pendingFreeCopies none] none
       else if alive != spec.eligible then
-        (g, .resolutionChoice q (.castDuringResolution {
-          spec with
-            eligible := alive
-            allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => alive.contains oid) }))
+        (g, .resolutionChoice q (.castDuringResolution (nextFreeCopiesSpec (some spec) alive budget castsLeft)))
       else (g, pending)
     | .multiExile castsLeft =>
       let liveIds := g.filterLiveResolutionCastIds spec

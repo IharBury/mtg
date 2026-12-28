@@ -1188,8 +1188,8 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   let reqSub? := resolvedPerm.requireSubtype
   let reqCond? := resolvedPerm.requireCondition?
   let maxMv? := gp.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
-  let (g, copies) := g.withBatchReturn (some cause) fun g =>
-    exiledIds.foldl (fun (acc : Game × Array ObjectId) id =>
+  let (g, copyPairs) := g.withBatchReturn (some cause) fun g =>
+    exiledIds.foldl (fun (acc : Game × Array (ObjectId × Array CastFaceKind)) id =>
       let (g, cs) := acc
       match g.findObject? id with
       | some card =>
@@ -1222,17 +1222,29 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             ignoreTiming := true
             landsAllowed := false
             extraGenericCost := gp.extraGenericCost }) (cause := some cause)
-          (g, cs.push copyId)
+          (g, cs.push (copyId, faces))
       | none => (g, cs)) (g, #[])
+  let copies := copyPairs.map Prod.fst
+  let needsFaceRestriction : Bool :=
+    gp.filter?.isSome || gp.asAdventureOnly || maxMv?.isSome
+  let allowedFaces : Option (Array (ObjectId × CastFaceKind)) :=
+    if needsFaceRestriction then
+      some (copyPairs.foldl (fun acc (cid, fs) => fs.foldl (fun a fk => a.push (cid, fk)) acc) #[])
+    else none
   if copies.isEmpty then g
   else if gp.maxCasts? == some 1 && gp.maxTotalManaValue?.isNone && copies.size == 1 then
     match copies[0]? with
     | none => g
     | some copyId =>
       let copyName := (g.findObject? copyId).map g.name |>.getD "the card"
+      let singleFrontAllowed : Bool :=
+        match allowedFaces with
+        | none => true
+        | some fs => fs.contains (copyId, .front) || fs.contains (copyId, .faceDown)
       g.beginResolutionChoice beneficiary
         (.castDuringResolution {
           eligible := #[copyId]
+          allowedFaces
           withoutPaying := gp.freeCast
           exileInstantSorceryInstead := gp.exileOnResolveInstead
           bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
@@ -1240,7 +1252,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           anyMana := gp.anyManaColor || gp.anyManaType
           extraGenericCost := gp.extraGenericCost
           grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice
-          acceptSingle := true
+          acceptSingle := singleFrontAllowed
           defaultTryCast := false
           agentTryCast := true
           cleanup := .ceaseCopy
@@ -1253,11 +1265,12 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
          else
           s!"{g.playerName beneficiary} may cast the copy of {copyName}")
   else
-    let maxMv := gp.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat) |>.getD 1000
+    let maxMv := maxMv?.getD 1000
     let maxCasts := gp.maxCasts?.getD copies.size
     let baseSpec := ResolutionCastSpec.freeCopies copies maxMv maxCasts
     g.beginResolutionChoice beneficiary
       (.castDuringResolution { baseSpec with
+        allowedFaces
         withoutPaying := gp.freeCast
         exileInstantSorceryInstead := gp.exileOnResolveInstead
         bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard

@@ -732,6 +732,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
           | none => (g, curPending)
         match g.pendingFreeCopies with
         | some (q, ids, budget, castsLeft) =>
+          let baseSpec? := g.pendingFreeCopiesSpec
           let alive := ids.filter (fun id =>
             (g.findObject? id).any (fun (o : GameObject) => o.zone == Zone.exile))
           if q == p || !g.stillInGame q then
@@ -743,8 +744,9 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
                     g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
             (g.change (.pendingFreeCopies none), curPending)
           else if wasAbortedProposal && !rewindAbortedProposal then
+            let spec := nextFreeCopiesSpec baseSpec? alive budget castsLeft
             let castable := alive.filter (fun id =>
-              (g.findObject? id).any (fun o => g.hasCastableFaceWithinBudget o budget))
+              (g.findObject? id).any (fun o => g.hasCastableFaceWithinBudget o budget (some spec)))
             if castable.isEmpty || castsLeft == 0 then
               let g :=
                 if alive.isEmpty then g
@@ -754,17 +756,18 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
                       g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))) g
               (g.change (.pendingFreeCopies none), curPending)
             else if curPending == Pending.none then
-              let nextP := Pending.resolutionChoice q (.castDuringResolution (.freeCopies alive budget castsLeft))
+              let nextP := Pending.resolutionChoice q (.castDuringResolution spec)
               let g := g.change (.pendingFreeCopies none)
               (g, nextP)
             else if alive != ids then
-              (g.change (.pendingFreeCopies (some (q, alive, budget, castsLeft))), curPending)
+              (g.change (.pendingFreeCopies (some (q, alive, budget, castsLeft)) (baseSpec?.map fun _ => spec)), curPending)
             else (g, curPending)
           else if !wasAbortedProposal then
             if alive.isEmpty then
               (g.change (.pendingFreeCopies none), curPending)
             else if alive != ids then
-              (g.change (.pendingFreeCopies (some (q, alive, budget, castsLeft))), curPending)
+              let nextSpec? := baseSpec?.map fun _ => nextFreeCopiesSpec baseSpec? alive budget castsLeft
+              (g.change (.pendingFreeCopies (some (q, alive, budget, castsLeft)) nextSpec?), curPending)
             else (g, curPending)
           else (g, curPending)
         | none => (g, curPending)

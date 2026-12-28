@@ -913,19 +913,36 @@ def ceaseExiledCopies (g : Game) (ids : Array ObjectId) (logEach : Bool := false
         let g := g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))
         if logEach then g.logMsg s!"The copy of {nm} ceases to exist" else g) g
 
-/-- Whether `o` has at least one castable face (front nonland, Adventure, Omen,
-modal spell back face, or prototype) with mana value ≤ `budget` (CR 712.8 /
-715.3 / 718.3 / 721.3). -/
-def hasCastableFaceWithinBudget (g : Game) (o : GameObject) (budget : Nat) : Bool :=
+/-- Whether `o` has at least one castable face (front nonland, face-down morph/disguise
+when paid, Adventure, Omen, modal spell back face, or prototype) allowed by `spec?` with
+mana value ≤ `budget` (CR 712.8 / 715.3 / 718.3 / 721.3). -/
+def hasCastableFaceWithinBudget (g : Game) (o : GameObject) (budget : Nat)
+    (spec? : Option ResolutionCastSpec := none) : Bool :=
+  let allows (fk : CastFaceKind) : Bool :=
+    match spec? with
+    | some spec => spec.allowsFace o.id fk
+    | none => true
+  let isFreeOrPayLife : Bool :=
+    match spec? with
+    | some spec => spec.withoutPaying || spec.payLifeInsteadOfMana
+    | none => true
   let evalO := unmaskExiledForPlay o
   let bc := g.playBaseCard o
-  (!g.isLand evalO && g.objectManaValue evalO ≤ budget) ||
-    bc.adventure.any (fun a => !a.toCardDef.isLand && a.toCardDef.manaCost.manaValue ≤ budget) ||
-    bc.omenFace.any (fun om => !om.toCardDef.isLand && om.toCardDef.manaCost.manaValue ≤ budget) ||
-    bc.otherFace.any (fun back =>
-      !back.isLand && !back.manaCost.symbols.isEmpty && back.manaCost.manaValue ≤ budget) ||
-    (bc.prototypeSpec?.map fun (mc, pw, tw) => bc.prototypedCardDef mc pw tw).any
-      (fun pf => !pf.isLand && pf.manaCost.manaValue ≤ budget)
+  let canFaceDown : Bool :=
+    allows .faceDown && !isFreeOrPayLife &&
+      ({ bc with keywords := g.currentKeywords evalO }).morphCost?.isSome
+  (allows .front && !g.isLand evalO && g.objectManaValue evalO ≤ budget) ||
+    canFaceDown ||
+    (allows .adventure &&
+      bc.adventure.any (fun a => !a.toCardDef.isLand && a.toCardDef.manaCost.manaValue ≤ budget)) ||
+    (allows .omen &&
+      bc.omenFace.any (fun om => !om.toCardDef.isLand && om.toCardDef.manaCost.manaValue ≤ budget)) ||
+    (allows .backFace &&
+      bc.otherFace.any (fun back =>
+        !back.isLand && !back.manaCost.symbols.isEmpty && back.manaCost.manaValue ≤ budget)) ||
+    (allows .prototyped &&
+      (bc.prototypeSpec?.map fun (mc, pw, tw) => bc.prototypedCardDef mc pw tw).any
+        (fun pf => !pf.isLand && pf.manaCost.manaValue ≤ budget))
 
 /-- Filter `ids` to objects still live and eligible under `spec` (`filter`, `landsAllowed`,
 `allowedFaces`, and `maxManaValue?`). -/
@@ -1053,9 +1070,25 @@ def reopenPendingMayCastFromExile (g : Game)
             s!"{g.playerName q} may {verb} up to {left} more cards{payDesc}"
         g.beginResolutionChoice q (.castDuringResolution spec) msg
 
-/-- Reopen a deferred `pendingFreeCopies` stash on `topFrame`, optionally
-restricted to `restrictToPlayer?`, ceasing any uncast exiled copies once no
-eligible casts remain (CR 704.5e / 707.10a / 800.4a). -/
+/-- Build the next `.multiFreeCopies` `ResolutionCastSpec` from an optional saved
+`baseSpec?` (preserving `allowedFaces`, payment modifiers, and replacement/haste
+flags across copy casts). -/
+def nextFreeCopiesSpec (baseSpec? : Option ResolutionCastSpec)
+    (ids : Array ObjectId) (budget castsLeft : Nat) : ResolutionCastSpec :=
+  let fresh := ResolutionCastSpec.freeCopies ids budget castsLeft
+  match baseSpec? with
+  | some base =>
+    { base with
+      eligible := ids
+      allowedFaces := base.allowedFaces.map (·.filter fun (oid, _) => ids.contains oid)
+      maxManaValue? := some (Int.ofNat budget)
+      cleanup := .multiFreeCopies budget castsLeft
+      prompt := fresh.prompt }
+  | none => fresh
+
+/-- Reopen a deferred `pendingFreeCopies` stash on `topFrame` (preserving any saved
+`pendingFreeCopiesSpec`), optionally restricted to `restrictToPlayer?`, ceasing any
+uncast exiled copies once no eligible casts remain (CR 704.5e / 707.10a / 800.4a). -/
 def reopenPendingFreeCopies (g : Game)
     (restrictToPlayer? : Option PlayerId := none) : Game :=
   match g.pendingFreeCopies with
@@ -1063,9 +1096,11 @@ def reopenPendingFreeCopies (g : Game)
   | some (q, ids, budget, castsLeft) =>
     if g.pending != .none || restrictToPlayer?.any (· != q) then g
     else
+      let baseSpec? := g.pendingFreeCopiesSpec
       let alive := ids.filter (fun id => (g.findObject? id).any (·.zone == .exile))
+      let spec := nextFreeCopiesSpec baseSpec? alive budget castsLeft
       let castable := alive.filter (fun id =>
-        (g.findObject? id).any (fun o => g.hasCastableFaceWithinBudget o budget))
+        (g.findObject? id).any (fun o => g.hasCastableFaceWithinBudget o budget (some spec)))
       if !g.stillInGame q || castable.isEmpty || castsLeft == 0 then
         let g :=
           if alive.isEmpty then g
@@ -1076,7 +1111,7 @@ def reopenPendingFreeCopies (g : Game)
         g.change (.pendingFreeCopies none)
       else
         (g.change (.pendingFreeCopies none)).beginResolutionChoice q
-          (.castDuringResolution (.freeCopies alive budget castsLeft))
+          (.castDuringResolution spec)
 
 /-- Alias of `apnapPlayers` (CR 101.4). -/
 def apnapOrder (g : Game) : Array PlayerId :=
