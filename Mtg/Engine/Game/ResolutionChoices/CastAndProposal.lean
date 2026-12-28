@@ -332,6 +332,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let altCostUsed :=
     isFree || origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
   let (allowFaceDown, mustCastFaceDown) := resolutionCastFaceDownFlags spec id isAltFace
+  let initialMv := if mustCastFaceDown then 0 else mv
   let (g', newId) ← gPre.beginSpellProposal {
     caster := p
     card
@@ -349,6 +350,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     resolutionIgnoreTiming := true
     allowFaceDown
     mustCastFaceDown
+    freeCopiesBudget? := some budget
     resolutionOnlyExplicitPerm := spec.onlyExplicitPerm
     maxCastManaValue? := some budget
     isFlashbackCast := false
@@ -357,8 +359,8 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     extraChanges := #[
       .pending .none,
       .pendingFreeCopies
-        (some (p, rest, budget - mv, castsLeft - 1))
-        (some (nextFreeCopiesSpec (some spec) rest (budget - mv) (castsLeft - 1)))]
+        (some (p, rest, budget - initialMv, castsLeft - 1))
+        (some (nextFreeCopiesSpec (some spec) rest (budget - initialMv) (castsLeft - 1)))]
     castLog? := some (if isFree then
       s!"{g.playerName p} casts a copy of {face.name} without paying its mana cost"
      else

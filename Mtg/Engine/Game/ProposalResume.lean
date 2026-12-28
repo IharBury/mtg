@@ -2939,6 +2939,7 @@ structure SpellProposalSpec where
   resolutionIgnoreTiming : Bool := true
   allowFaceDown : Bool := true
   mustCastFaceDown : Bool := false
+  freeCopiesBudget? : Option Nat := none
   resolutionOnlyExplicitPerm : Bool := false
   grantHasteWhileControlled : Bool := false
   grantCreatureHasteAndEndStepSacrifice : Bool := false
@@ -3234,6 +3235,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       resolutionIgnoreTiming := spec.resolutionIgnoreTiming
       allowFaceDown := spec.allowFaceDown
       mustCastFaceDown := spec.mustCastFaceDown
+      freeCopiesBudget? := spec.freeCopiesBudget?
       resolutionOnlyExplicitPerm := spec.resolutionOnlyExplicitPerm
       grantHasteWhileControlled := spec.grantHasteWhileControlled
       grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice

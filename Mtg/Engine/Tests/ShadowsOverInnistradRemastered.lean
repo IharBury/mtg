@@ -518,7 +518,8 @@ private def testFlickerSirR : CardDef :=
     | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
       let cid := spec.eligible[0]!
       (spec.cleanup == ResolutionCastCleanup.ceaseCopy && !spec.acceptSingle &&
-        spec.allowedFaces == some #[(cid, CastFaceKind.adventure)], cid)
+        spec.allowedFaces == some #[(cid, CastFaceKind.adventure)] &&
+        mentions spec.prompt "cast <id> adventure" && !mentions spec.prompt "accept", cid)
     | _ => (false, ⟨0⟩)
   let singleFrontRejected := !(gS1.apply ⟨0⟩ (.cast bofCopy1)).isOk
   let singleAcceptRejected := !(gS1.apply ⟨0⟩ .accept).isOk
@@ -558,5 +559,72 @@ private def testFlickerSirR : CardDef :=
   singleSpecOk && singleFrontRejected && singleAcceptRejected && singleAdvOk &&
     multiSpecOk && multiFrontRejectedInit && reopenedSpecOk &&
     multiFrontRejectedReopened && agentChoseAdvReopened && multiAdvOk
+
+#guard
+  -- Paid `.multiFreeCopies` debits the finalized spell's actual mana value once the morph/face-up
+  -- choice is made:
+  -- (a) Total MV 1 with MV 2 morph card + Shock (MV 1): casting morph face down leaves budget 1
+  --     and reopens Shock, which deals 2 damage.
+  -- (b) Total MV 3 with MV 2 morph card + Grizzly Bears (MV 2), where both `.front` and `.faceDown`
+  --     are initially allowed: casting face down debits 0 (leaves budget 3, reopens Grizzly Bears),
+  --     while casting face up debits 2 (leaves budget 1, ceases Grizzly Bears).
+  let testMorphCopy : CardDef := fromOracle [
+    "Veiled Ward SIRR",
+    "{1}{W}",
+    "Enchantment",
+    "Morph {3}"
+  ]
+  let env0 : EvalEnv := { controller := ⟨0⟩ }
+  let ctx0 : InterpCtx := { controller := ⟨0⟩ }
+  let gA0 := withRedMana (withWhiteMana sirReplayMain ⟨0⟩ 4) ⟨0⟩ 1
+  let (gA0, mExA) := gA0.allocObject testMorphCopy ⟨0⟩ .exile none {}
+  let (gA0, shExA) := gA0.allocObject shock ⟨0⟩ .exile none {}
+  let gp1 : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    freeCast := false
+    copyAndCast := true
+    castNow := true
+    maxTotalManaValue? := some (.const 1)
+  }
+  let gA1 := Game.finishCopyAndCastCopies gA0 env0 ctx0 #[mExA.id, shExA.id] gp1 (.gameRule .spellCast)
+  let (mCopyA, shCopyA) : ObjectId × ObjectId := match gA1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      ((spec.eligible.find? fun id => (gA1.object! id).name == "Veiled Ward SIRR").getD ⟨0⟩,
+       (spec.eligible.find? fun id => (gA1.object! id).name == "Shock").getD ⟨0⟩)
+    | _ => (⟨0⟩, ⟨0⟩)
+  let gA2 := mustApply gA1 ⟨0⟩ (.cast mCopyA)
+  let gA3 := stepToChoiceSir (mustApply (mustApply gA2 ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay) 40
+  let shockReopenedBudget1 := match gA3.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      spec.cleanup == ResolutionCastCleanup.multiFreeCopies 1 1 && spec.eligible == #[shCopyA]
+    | _ => false
+  let gA4 := Idle.settle (mustApply (mustApply (mustApply gA3 ⟨0⟩ (.cast shCopyA)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let caseAOk :=
+    shockReopenedBudget1 && (gA4.player ⟨1⟩).life == 18 &&
+      gA4.battlefield.any (fun o => o.status.faceDown && gA4.controlledBy o ⟨0⟩)
+  let gB0 := withGreenMana (withWhiteMana sirReplayMain ⟨0⟩ 4) ⟨0⟩ 2
+  let (gB0, mExB) := gB0.allocObject testMorphCopy ⟨0⟩ .exile none {}
+  let (gB0, brExB) := gB0.allocObject grizzlyBears ⟨0⟩ .exile none {}
+  let gp3 : GrantPlayPermSpec := { gp1 with maxTotalManaValue? := some (.const 3) }
+  let gB1 := Game.finishCopyAndCastCopies gB0 env0 ctx0 #[mExB.id, brExB.id] gp3 (.gameRule .spellCast)
+  let (bothFacesAllowed, mCopyB, brCopyB) : Bool × ObjectId × ObjectId := match gB1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      let mc := (spec.eligible.find? fun id => (gB1.object! id).name == "Veiled Ward SIRR").getD ⟨0⟩
+      let bc := (spec.eligible.find? fun id => (gB1.object! id).name == "Grizzly Bears").getD ⟨0⟩
+      (spec.allowsFace mc CastFaceKind.front && spec.allowsFace mc CastFaceKind.faceDown, mc, bc)
+    | _ => (false, ⟨0⟩, ⟨0⟩)
+  let gB2 := mustApply gB1 ⟨0⟩ (.cast mCopyB)
+  let gBDown := stepToChoiceSir (mustApply (mustApply gB2 ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay) 40
+  let bearsReopenedBudget3 := match gBDown.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      spec.cleanup == ResolutionCastCleanup.multiFreeCopies 3 1 && spec.eligible == #[brCopyB]
+    | _ => false
+  let gBDownEnd := Idle.settle (mustApply (mustApply gBDown ⟨0⟩ (.cast brCopyB)) ⟨0⟩ .pay) 40
+  let gBUp := Idle.settle (mustApply (mustApply gB2 ⟨0⟩ (.announceAlternativeCast false)) ⟨0⟩ .pay) 40
+  let caseBOk :=
+    bothFacesAllowed && bearsReopenedBudget3 && onBattlefield gBDownEnd "Grizzly Bears" &&
+      gBUp.pending == .none && (gBUp.findObject? brCopyB).isNone && onBattlefield gBUp "Veiled Ward SIRR"
+  caseAOk && caseBOk
 
 end Mtg.Engine.Tests

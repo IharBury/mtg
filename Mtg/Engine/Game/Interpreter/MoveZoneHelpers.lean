@@ -1048,6 +1048,42 @@ for `cards` under `permSpec` (CR 608.2g / 707.12). Supports arbitrary `maxCasts?
 (relaxing `.isKind .spell` for non-stack cards), `maxTotalManaValue?`,
 `exileOnResolveInstead`, payment modifiers (`payLifeInsteadOfMana`, `anyMana`,
 `extraGenericCost`), and uncast copy cleanup (`ceaseCopiesOnFinish`). -/
+private def castFacePromptCmd (fk : CastFaceKind) (isLandBack : Bool := false) : String :=
+  match fk with
+  | .front | .faceDown => "cast <id>"
+  | .adventure => "cast <id> adventure"
+  | .omen => "cast <id> omen"
+  | .backFace => if isLandBack then "play <id> back" else "cast <id> back"
+  | .prototyped => "cast <id> prototype"
+
+private def singleCopyCastPrompt (g : Game) (copyId : ObjectId)
+    (freeCast landsAllowed : Bool)
+    (allowedFaces : Option (Array (ObjectId × CastFaceKind))) : String :=
+  let payDesc := if freeCast then " without paying its mana cost" else ""
+  let singleFrontAllowed : Bool :=
+    match allowedFaces with
+    | none => true
+    | some fs => fs.contains (copyId, .front) || fs.contains (copyId, .faceDown)
+  if singleFrontAllowed then
+    s!"may cast the copy{payDesc} (accept/cast or decline)"
+  else
+    let isLandBack : Bool :=
+      landsAllowed && (g.findObject? copyId).any fun o =>
+        let bc := g.playBaseCard o
+        bc.isModalDfc && bc.otherFace.any (·.isLand)
+    let cmds : Array String :=
+      match allowedFaces with
+      | none => #["cast <id>"]
+      | some fs =>
+        fs.foldl (fun acc (oid, fk) =>
+          if oid == copyId then
+            let cmd := castFacePromptCmd fk isLandBack
+            if acc.contains cmd then acc else acc.push cmd
+          else acc) #[]
+    let cmdText :=
+      if cmds.isEmpty then "cast <id>" else String.intercalate " / " cmds.toList
+    s!"may cast the copy{payDesc} ({cmdText}, or decline)"
+
 def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cards : Array GameObject) (permSpec : GrantPlayPermSpec)
     (cause : EventCause) (ceaseCopiesOnFinish : Bool := false)
@@ -1125,8 +1161,11 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if useMulti then
             s!"may {verb} up to {castsAllowed} of {eligible.size} cards{payDescPl}: choose <id>, or decline"
           else if ceaseCopiesOnFinish && eligible.size == 1 then
-            if permSpec.freeCast then "may cast the copy without paying its mana cost (accept/cast or decline)"
-            else "may cast the copy (accept/cast or decline)"
+            match eligible[0]? with
+            | some cid => singleCopyCastPrompt g cid permSpec.freeCast permSpec.landsAllowed allowedFaces
+            | none =>
+              if permSpec.freeCast then "may cast the copy without paying its mana cost (accept/cast or decline)"
+              else "may cast the copy (accept/cast or decline)"
           else if permSpec.landsAllowed && anyLandEligible then
             s!"may play a card{payDesc}, or decline"
           else
@@ -1256,9 +1295,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           defaultTryCast := false
           agentTryCast := true
           cleanup := .ceaseCopy
-          prompt :=
-            if gp.freeCast then "may cast the copy without paying its mana cost (accept/cast or decline)"
-            else "may cast the copy (accept/cast or decline)"
+          prompt := singleCopyCastPrompt g copyId gp.freeCast false allowedFaces
         })
         (if gp.freeCast then
           s!"{g.playerName beneficiary} may cast the copy of {copyName} without paying its mana cost"
