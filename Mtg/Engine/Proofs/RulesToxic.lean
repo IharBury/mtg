@@ -227,6 +227,17 @@ theorem dealCombatStepToPlayerDealt_toxic_normal_life_and_poison (g : Game)
       let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
         (cause := dealtCause))
       g1.damageReducesLifeToAtLeastOne defn = false)
+    (hnoToxChoice :
+      let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+      let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
+        (cause := dealtCause))
+      let lossRes := g1.replaceLifeLossAmount defn rep.amount.toNat dealtCause
+      let g2 :=
+        if lossRes.1 > 0 then
+          g1.record (GameEvent.life g1.turnNumber defn lossRes.1 false true true (cause := lossRes.2))
+        else g1
+      let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      (g2.resolvePlayerCounterReplacements defn .poison srcEvent.toxic putter dealtCause (order := g2.replacementOrder)).2.2.1 = none)
     (hnoClampAfter :
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
       let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
@@ -273,29 +284,31 @@ theorem dealCombatStepToPlayerDealt_toxic_normal_life_and_poison (g : Game)
         g3.logMsg s!"{g3.name src} tramples for {rep.amount} to {defnName} ({defnLife} life)"
       else
         g3.logMsg s!"{g3.name src} deals {rep.amount} combat damage to {defnName} ({defnLife} life)" := by
-  dsimp only at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
+  dsimp only at hlifeCan hcanLose hnoClamp hnoToxChoice hnoClampAfter ⊢
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
     hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
-  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
-  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hnoClamp hnoClampAfter ⊢
+  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hnoClamp hnoToxChoice hnoClampAfter ⊢
+  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hnoClamp hnoToxChoice hnoClampAfter ⊢
   simp only [hlifeCan, hcanLose, hnoClamp, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
-  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt at hnoClampAfter ⊢
+  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt at hnoToxChoice hnoClampAfter ⊢
   by_cases hloss : (s1.replaceLifeLossAmount defn rep.amount.toNat dc).1 > 0
-  · simp only [hloss, ↓reduceIte] at hnoClampAfter ⊢
-    generalize s1.record (GameEvent.life s1.turnNumber defn (s1.replaceLifeLossAmount defn rep.amount.toNat dc).1 false true true (cause := (s1.replaceLifeLossAmount defn rep.amount.toNat dc).2)) = s2 at hnoClampAfter ⊢
-    generalize s2.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s2.replacementOrder = tres at hnoClampAfter ⊢
+  · simp only [hloss, ↓reduceIte] at hnoToxChoice hnoClampAfter ⊢
+    generalize s1.record (GameEvent.life s1.turnNumber defn (s1.replaceLifeLossAmount defn rep.amount.toNat dc).1 false true true (cause := (s1.replaceLifeLossAmount defn rep.amount.toNat dc).2)) = s2 at hnoToxChoice hnoClampAfter ⊢
+    generalize s2.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s2.replacementOrder = tres at hnoToxChoice hnoClampAfter ⊢
     rcases tres with ⟨toxicAmt, applied, ch?, capApplied⟩
-    dsimp only at hnoClampAfter ⊢
+    dsimp only at hnoToxChoice hnoClampAfter ⊢
+    rw [hnoToxChoice]
     cases capApplied <;> simp only [Bool.false_eq_true, ↓reduceIte] at hnoClampAfter ⊢ <;>
       (by_cases hta : toxicAmt > 0 <;>
         simp only [hta, ↓reduceIte] at hnoClampAfter ⊢ <;>
         simp only [hnoClampAfter, Bool.false_eq_true, ↓reduceIte, pure] <;>
         split <;> split <;> rfl)
-  · simp only [hloss, ↓reduceIte] at hnoClampAfter ⊢
-    generalize s1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s1.replacementOrder = tres at hnoClampAfter ⊢
+  · simp only [hloss, ↓reduceIte] at hnoToxChoice hnoClampAfter ⊢
+    generalize s1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s1.replacementOrder = tres at hnoToxChoice hnoClampAfter ⊢
     rcases tres with ⟨toxicAmt, applied, ch?, capApplied⟩
-    dsimp only at hnoClampAfter ⊢
+    dsimp only at hnoToxChoice hnoClampAfter ⊢
+    rw [hnoToxChoice]
     cases capApplied <;> simp only [Bool.false_eq_true, ↓reduceIte] at hnoClampAfter ⊢ <;>
       (by_cases hta : toxicAmt > 0 <;>
         simp only [hta, ↓reduceIte] at hnoClampAfter ⊢ <;>
@@ -314,8 +327,8 @@ private theorem dealCombatStepToPlayerDealt_prevAmt_pos (g : Game)
         dealtBySrc fs evBefore src srcEvent defn defnName { rep with preventedAmount := 0 } := by
   cases rep
   unfold dealCombatStepToPlayerDealt
-  conv => lhs; arg 1; simp only [hprevAmt, ↓reduceIte]
-  conv => rhs; arg 1; simp only [Nat.lt_irrefl, ↓reduceIte]
+  simp (config := { zeta := false }) only [hprevAmt, Nat.lt_irrefl, ↓reduceIte]
+  rfl
 
 /-- CR 702.164c / 108.4a / 120.3a,g / 122.6 / 614.1a / 615.1: Partial prevention
 (`rep.preventedAmount > 0` with remaining `rep.amount > 0`) dealt to a player by a non-Infect
@@ -372,6 +385,22 @@ theorem dealCombatStepToPlayerDealt_toxic_partial_prevention (g : Game)
       let g1 := gPrev.record (GameEvent.damagedPlayer gPrev.turnNumber srcEvent defn
         rep.amount.toNat true (cause := dealtCause))
       g1.damageReducesLifeToAtLeastOne defn = false)
+    (hnoToxChoice :
+      let prevCause :=
+        g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+          (fallbackCtrl := (g.controllerOf src).orElse (fun _ => some defn))
+      let gPrev := g.record (GameEvent.damagePrevented g.turnNumber srcEvent (.player defn)
+        rep.preventedAmount prevCause)
+      let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+      let g1 := gPrev.record (GameEvent.damagedPlayer gPrev.turnNumber srcEvent defn
+        rep.amount.toNat true (cause := dealtCause))
+      let lossRes := g1.replaceLifeLossAmount defn rep.amount.toNat dealtCause
+      let g2 :=
+        if lossRes.1 > 0 then
+          g1.record (GameEvent.life g1.turnNumber defn lossRes.1 false true true (cause := lossRes.2))
+        else g1
+      let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      (g2.resolvePlayerCounterReplacements defn .poison srcEvent.toxic putter dealtCause (order := g2.replacementOrder)).2.2.1 = none)
     (hnoClampAfter :
       let prevCause :=
         g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
@@ -431,7 +460,7 @@ theorem dealCombatStepToPlayerDealt_toxic_partial_prevention (g : Game)
   rw [dealCombatStepToPlayerDealt_prevAmt_pos g dealtBySrc fs evBefore src srcEvent defn defnName rep hprevAmt]
   cases rep
   exact dealCombatStepToPlayerDealt_toxic_normal_life_and_poison _ dealtBySrc fs evBefore src srcEvent defn defnName _
-    rfl hpos hnoInf.1 hnoInf.2 htox hlifeCan hcanLose hnoClamp hnoClampAfter
+    rfl hpos hnoInf.1 hnoInf.2 htox hlifeCan hcanLose hnoClamp hnoToxChoice hnoClampAfter
 
 /-- CR 702.164c / 101.2 / 108.4a / 120.3g / 122.1f / 614.1a: When `playerLifeTotalCantChange defn`
 holds (e.g., *Platinum Emperion*), positive unprevented combat damage dealt by a non-Infect creature
@@ -450,7 +479,14 @@ theorem dealCombatStepToPlayerDealt_toxic_lifeTotalCantChange (g : Game)
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
       let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
         (cause := dealtCause))
-      g1.playerLifeTotalCantChange defn = true) :
+      g1.playerLifeTotalCantChange defn = true)
+    (hnoToxChoice :
+      let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+      let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
+        (cause := dealtCause))
+      let g2 := g1.logMsg s!"{defnName}'s life total can't change"
+      let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      (g2.resolvePlayerCounterReplacements defn .poison srcEvent.toxic putter dealtCause (order := g2.replacementOrder)).2.2.1 = none) :
     let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
     let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
       (cause := dealtCause))
@@ -467,17 +503,19 @@ theorem dealCombatStepToPlayerDealt_toxic_lifeTotalCantChange (g : Game)
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g2c
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g3 := by
-  dsimp only at hlifeCant ⊢
+  dsimp only at hlifeCant hnoToxChoice ⊢
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
     hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
-  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCant ⊢
-  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCant ⊢
+  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCant hnoToxChoice ⊢
+  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCant hnoToxChoice ⊢
   simp only [hlifeCant, ↓reduceIte, Bool.not_true, Bool.false_eq_true, pure]
-  generalize (s1.logMsg s!"{defnName}'s life total can't change") = s2
-  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt
-  rcases s2.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s2.replacementOrder with ⟨toxicAmt, applied, ch?, capApplied⟩
-  dsimp only
+  generalize (s1.logMsg s!"{defnName}'s life total can't change") = s2 at hnoToxChoice ⊢
+  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt at hnoToxChoice ⊢
+  generalize s2.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s2.replacementOrder = tres at hnoToxChoice ⊢
+  rcases tres with ⟨toxicAmt, applied, ch?, capApplied⟩
+  dsimp only at hnoToxChoice ⊢
+  rw [hnoToxChoice]
   cases capApplied <;> by_cases hta : toxicAmt > 0 <;>
     simp only [hta, Bool.false_eq_true, ↓reduceIte] <;>
     split <;> rfl
@@ -504,7 +542,13 @@ theorem dealCombatStepToPlayerDealt_toxic_cantLoseLife (g : Game)
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
       let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
         (cause := dealtCause))
-      g1.playerCantLoseLife defn = true) :
+      g1.playerCantLoseLife defn = true)
+    (hnoToxChoice :
+      let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+      let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
+        (cause := dealtCause))
+      let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      (g1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic putter dealtCause (order := g1.replacementOrder)).2.2.1 = none) :
     let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
     let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
       (cause := dealtCause))
@@ -524,16 +568,18 @@ theorem dealCombatStepToPlayerDealt_toxic_cantLoseLife (g : Game)
         g2.logMsg s!"{g2.name src} tramples for {rep.amount} to {defnName} (can't lose life, CR 119.8)"
       else
         g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} (can't lose life, CR 119.8)" := by
-  dsimp only at hlifeCan hcantLose ⊢
+  dsimp only at hlifeCan hcantLose hnoToxChoice ⊢
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
     hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
-  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcantLose ⊢
-  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcantLose ⊢
+  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcantLose hnoToxChoice ⊢
+  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcantLose hnoToxChoice ⊢
   simp only [hlifeCan, hcantLose, Bool.false_eq_true, ↓reduceIte, Bool.not_false, pure]
-  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt
-  rcases s1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s1.replacementOrder with ⟨toxicAmt, applied, ch?, capApplied⟩
-  dsimp only
+  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt at hnoToxChoice ⊢
+  generalize s1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s1.replacementOrder = tres at hnoToxChoice ⊢
+  rcases tres with ⟨toxicAmt, applied, ch?, capApplied⟩
+  dsimp only at hnoToxChoice ⊢
+  rw [hnoToxChoice]
   cases capApplied <;> by_cases hta : toxicAmt > 0 <;>
     simp only [hta, Bool.false_eq_true, ↓reduceIte] <;>
     split <;> split <;> rfl
@@ -566,6 +612,12 @@ theorem dealCombatStepToPlayerDealt_toxic_clampedAtOne (g : Game)
       let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
         (cause := dealtCause))
       g1.damageReducesLifeToAtLeastOne defn = true)
+    (hnoToxChoice :
+      let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+      let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
+        (cause := dealtCause))
+      let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      (g1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic putter dealtCause (order := g1.replacementOrder)).2.2.1 = none)
     (hclampAfter :
       let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
       let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
@@ -601,17 +653,18 @@ theorem dealCombatStepToPlayerDealt_toxic_clampedAtOne (g : Game)
         g2.logMsg s!"{g2.name src} tramples for {rep.amount} to {defnName}"
       else
         g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName}" := by
-  dsimp only at hlifeCan hcanLose hclamp hclampAfter ⊢
+  dsimp only at hlifeCan hcanLose hclamp hnoToxChoice hclampAfter ⊢
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hnoInf, hnoPlayerInf, Bool.false_or,
     hpos, htox, decide_true, Bool.and_self, Bool.false_eq_true, Bool.not_false, Bool.true_and]
-  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hclamp hclampAfter ⊢
-  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hclamp hclampAfter ⊢
+  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hlifeCan hcanLose hclamp hnoToxChoice hclampAfter ⊢
+  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hlifeCan hcanLose hclamp hnoToxChoice hclampAfter ⊢
   simp only [hlifeCan, hcanLose, hclamp, Bool.false_eq_true, ↓reduceIte, Bool.not_false]
-  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt at hclampAfter ⊢
-  generalize s1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s1.replacementOrder = tres at hclampAfter ⊢
+  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt at hnoToxChoice hclampAfter ⊢
+  generalize s1.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s1.replacementOrder = tres at hnoToxChoice hclampAfter ⊢
   rcases tres with ⟨toxicAmt, applied, ch?, capApplied⟩
-  dsimp only at hclampAfter ⊢
+  dsimp only at hnoToxChoice hclampAfter ⊢
+  rw [hnoToxChoice]
   cases capApplied <;> simp only [Bool.false_eq_true, ↓reduceIte] at hclampAfter ⊢ <;>
     (by_cases hta : toxicAmt > 0 <;>
       simp only [hta, ↓reduceIte] at hclampAfter ⊢ <;>
@@ -630,13 +683,30 @@ theorem dealCombatStepToPlayerDealt_toxic_with_infect_additive (g : Game)
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hpos : rep.amount > 0)
     (hinf : g.damageSourceHasInfect (some src) srcEvent = true)
-    (htox : srcEvent.toxic > 0) :
+    (htox : srcEvent.toxic > 0)
+    (hnoToxChoice :
+      let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+      let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
+        (cause := dealtCause))
+      let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      let (poisonAmt, pApp, pCap) :=
+        g1.resolvePlayerCounterReplacementsSuppressed defn .poison rep.amount.toNat putter dealtCause (order := g1.replacementOrder)
+      let g1b := g1.consumeReplacementOrder pApp
+      let g1c := if pCap then g1b.applyPlayerCounterCapEffect defn .poison dealtCause else g1b
+      let g2 :=
+        if poisonAmt > 0 then
+          g1c.record (GameEvent.poisoned g1c.turnNumber defn poisonAmt
+            (byPlayer := putter) (cause := dealtCause))
+        else g1c
+      let defnPoison := (g2.findPlayer? defn).map (·.poison) |>.getD 0
+      let g3 := g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnPoison} poison)"
+      (g3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic putter dealtCause (order := g3.replacementOrder)).2.2.1 = none) :
     let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
     let g1 := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true
       (cause := dealtCause))
     let putter := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-    let (poisonAmt, pApp, _, pCap) :=
-      g1.resolvePlayerCounterReplacements defn .poison rep.amount.toNat putter dealtCause (order := g1.replacementOrder)
+    let (poisonAmt, pApp, pCap) :=
+      g1.resolvePlayerCounterReplacementsSuppressed defn .poison rep.amount.toNat putter dealtCause (order := g1.replacementOrder)
     let g1b := g1.consumeReplacementOrder pApp
     let g1c := if pCap then g1b.applyPlayerCounterCapEffect defn .poison dealtCause else g1b
     let g2 :=
@@ -657,40 +727,49 @@ theorem dealCombatStepToPlayerDealt_toxic_with_infect_additive (g : Game)
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g3c
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g4 := by
-  dsimp only
+  dsimp only at hnoToxChoice ⊢
   unfold dealCombatStepToPlayerDealt
   simp only [Id.run, hnoPrevAmt, Nat.lt_irrefl, ↓reduceIte, hinf, Bool.true_or, hpos, htox,
     decide_true, Bool.and_self, Bool.not_true, Bool.false_and, Bool.false_eq_true]
-  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc
-  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1
-  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt
-  rcases s1.resolvePlayerCounterReplacements defn .poison rep.amount.toNat pt dc s1.replacementOrder with ⟨poisonAmt, pApp, pCh?, pCap⟩
-  dsimp only
-  cases pCap <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  · by_cases hpa : poisonAmt > 0 <;> simp only [hpa, ↓reduceIte]
-    · generalize ((s1.consumeReplacementOrder pApp).record (GameEvent.poisoned (s1.consumeReplacementOrder pApp).turnNumber defn poisonAmt (byPlayer := pt) (cause := dc))) = s2
-      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
-      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
-      dsimp only
+  generalize rep.cause.getD (.turnBased (.dealCombatDamage fs)) = dc at hnoToxChoice ⊢
+  generalize g.record (GameEvent.damagedPlayer g.turnNumber srcEvent defn rep.amount.toNat true (cause := dc)) = s1 at hnoToxChoice ⊢
+  generalize (srcEvent.controller.orElse fun _ => srcEvent.id.map fun _ => srcEvent.owner) = pt at hnoToxChoice ⊢
+  generalize s1.resolvePlayerCounterReplacementsSuppressed defn .poison rep.amount.toNat pt dc s1.replacementOrder = pres at hnoToxChoice ⊢
+  rcases pres with ⟨poisonAmt, pApp, pCap⟩
+  dsimp only at hnoToxChoice ⊢
+  cases pCap <;> simp only [Bool.false_eq_true, ↓reduceIte] at hnoToxChoice ⊢
+  · by_cases hpa : poisonAmt > 0 <;> simp only [hpa, ↓reduceIte] at hnoToxChoice ⊢
+    · generalize ((s1.consumeReplacementOrder pApp).record (GameEvent.poisoned (s1.consumeReplacementOrder pApp).turnNumber defn poisonAmt (byPlayer := pt) (cause := dc))) = s2 at hnoToxChoice ⊢
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3 at hnoToxChoice ⊢
+      generalize s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder = tres at hnoToxChoice ⊢
+      rcases tres with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only at hnoToxChoice ⊢
+      rw [hnoToxChoice]
       cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
         (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
-    · generalize (s1.consumeReplacementOrder pApp) = s2
-      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
-      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
-      dsimp only
+    · generalize (s1.consumeReplacementOrder pApp) = s2 at hnoToxChoice ⊢
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3 at hnoToxChoice ⊢
+      generalize s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder = tres at hnoToxChoice ⊢
+      rcases tres with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only at hnoToxChoice ⊢
+      rw [hnoToxChoice]
       cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
         (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
-  · by_cases hpa : poisonAmt > 0 <;> simp only [hpa, ↓reduceIte]
-    · generalize (((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc).record (GameEvent.poisoned ((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc).turnNumber defn poisonAmt (byPlayer := pt) (cause := dc))) = s2
-      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
-      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
-      dsimp only
+  · by_cases hpa : poisonAmt > 0 <;> simp only [hpa, ↓reduceIte] at hnoToxChoice ⊢
+    · generalize (((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc).record (GameEvent.poisoned ((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc).turnNumber defn poisonAmt (byPlayer := pt) (cause := dc))) = s2 at hnoToxChoice ⊢
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3 at hnoToxChoice ⊢
+      generalize s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder = tres at hnoToxChoice ⊢
+      rcases tres with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only at hnoToxChoice ⊢
+      rw [hnoToxChoice]
       cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
         (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
-    · generalize ((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc) = s2
-      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3
-      rcases s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder with ⟨toxicAmt, tApp, tCh?, tCap⟩
-      dsimp only
+    · generalize ((s1.consumeReplacementOrder pApp).applyPlayerCounterCapEffect defn .poison dc) = s2 at hnoToxChoice ⊢
+      generalize (s2.logMsg s!"{s2.name src} deals {rep.amount} combat damage to {defnName} ({(s2.findPlayer? defn).map (·.poison) |>.getD 0} poison)") = s3 at hnoToxChoice ⊢
+      generalize s3.resolvePlayerCounterReplacements defn .poison srcEvent.toxic pt dc s3.replacementOrder = tres at hnoToxChoice ⊢
+      rcases tres with ⟨toxicAmt, tApp, tCh?, tCap⟩
+      dsimp only at hnoToxChoice ⊢
+      rw [hnoToxChoice]
       cases tCap <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
         (by_cases hta : toxicAmt > 0 <;> simp only [hta, ↓reduceIte, pure] <;> split <;> rfl)
 
@@ -856,14 +935,11 @@ theorem dealCombatStepToPlayerOrPw_player_dealt_uses_snapshot_toxic (g : Game)
           g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
         none
       else
-        let infCh? :=
-          if hasInf then
-            (g.resolvePlayerCounterReplacements defn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
-          else none
-        infCh?.orElse fun _ =>
-          if srcEvent.toxic > 0 then
-            (g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
-          else none) = none) :
+        if hasInf then
+          (g.resolvePlayerCounterReplacements defn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+        else if srcEvent.toxic > 0 then
+          (g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+        else none) = none) :
     let srcEvent := g.snapshot src
     let defn := g.defendingPlayerOf src
     let g1 := (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn

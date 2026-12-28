@@ -1819,6 +1819,29 @@ def gainLife (g : Game) (p : PlayerId) (n : Nat)
           (g.record happened).logMsg
             s!"{pl.name} gains {effN} life ({before + (effN : Int)} life)"
 
+/-- Apply `removeCounterCounts` side effects from damage prevention (e.g. Bloatfly Swarm):
+removes the counters immediately, then gives players any `giveEachKind?` counters with full
+CR 614.1a / 616.1 replacement ordering via `givePlayerCountersEntries` (preserving already
+removed counters when resuming after a replacement prompt). -/
+private def applyRemoveCounterCounts (g : Game) (targetId : ObjectId)
+    (removeCounterCounts : Array (CounterKind × Nat × Option CounterKind))
+    (cause : Option EventCause) : Game :=
+  removeCounterCounts.foldl (fun g (k, cnt, giveEachKind?) =>
+    match g.findObject? targetId with
+    | some cur =>
+      if cur.isOnBattlefield && cur.status.counters.count k > 0 && cnt > 0 then
+        let actualRem := min cnt (cur.status.counters.count k)
+        let ctrl := g.controllerOf cur
+        let g := g.recordRemoveCounters targetId k actualRem (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := cause)
+        match giveEachKind? with
+        | some pk =>
+          let effCause := g.resolveOptionalCause cause (fallbackSrc := some targetId) (fallbackCtrl := ctrl)
+          let entries := g.apnapPlayers.map fun pid => (pid, pk, actualRem, ctrl)
+          g.givePlayerCountersEntries entries effCause
+        | none => g
+      else g
+    | none => g) g
+
 /-- Synchronously apply partial damage redirects (`splitRedirectSpecs`, e.g. Carom)
 within the active damage batch so redirected damage shares the same batch, triggers
 combat-damage accounting, and contributes to lifelink (CR 614.5 / 614.9 / 702.15). -/
@@ -1869,29 +1892,7 @@ private def applySplitRedirectsAux : Nat → Game → Array (ObjectId × Nat) �
                     let ctrl := g.controllerOf finalObj
                     g.recordRemoveCounters finalObj.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
                   else g) g
-                let g := rep2.removeCounterCounts.foldl (fun g (k, cnt, giveEachKind?) =>
-                  match g.findObject? finalObj.id with
-                  | some cur =>
-                    if cur.isOnBattlefield && cur.status.counters.count k > 0 && cnt > 0 then
-                      let actualRem := min cnt (cur.status.counters.count k)
-                      let ctrl := g.controllerOf cur
-                      let g := g.recordRemoveCounters finalObj.id k actualRem (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
-                      match giveEachKind? with
-                      | some pk =>
-                        let effCause := g.resolveOptionalCause rep2.cause (fallbackSrc := some finalObj.id) (fallbackCtrl := ctrl)
-                        g.livingPlayers.foldl (fun g pl =>
-                          let (effN, applied, _, capApplied) :=
-                            g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
-                          let g := g.consumeReplacementOrder applied
-                          let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
-                          if effN == 0 then g
-                          else
-                            (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
-                              (byPlayer := ctrl) (cause := effCause)))
-                              |>.logMsg s!"{g.playerName pl.id} gets {pk.countersPhrase effN}") g
-                      | none => g
-                    else g
-                  | none => g) g
+                let g := applyRemoveCounterCounts g finalObj.id rep2.removeCounterCounts rep2.cause
                 let g := rep2.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
                   if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
                     g.recordPutCounters sid k cnt (byPlayer := sid |> g.findObject? |>.bind g.controllerOf) (cause := rep2.cause)
@@ -1938,29 +1939,7 @@ private def applySplitRedirectsAux : Nat → Game → Array (ObjectId × Nat) �
                     let ctrl := g.controllerOf finalObj
                     g.recordRemoveCounters finalObj.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
                   else g) g
-                let g := rep2.removeCounterCounts.foldl (fun g (k, cnt, giveEachKind?) =>
-                  match g.findObject? finalObj.id with
-                  | some cur =>
-                    if cur.isOnBattlefield && cur.status.counters.count k > 0 && cnt > 0 then
-                      let actualRem := min cnt (cur.status.counters.count k)
-                      let ctrl := g.controllerOf cur
-                      let g := g.recordRemoveCounters finalObj.id k actualRem (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep2.cause)
-                      match giveEachKind? with
-                      | some pk =>
-                        let effCause := g.resolveOptionalCause rep2.cause (fallbackSrc := some finalObj.id) (fallbackCtrl := ctrl)
-                        g.livingPlayers.foldl (fun g pl =>
-                          let (effN, applied, _, capApplied) :=
-                            g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
-                          let g := g.consumeReplacementOrder applied
-                          let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
-                          if effN == 0 then g
-                          else
-                            (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
-                              (byPlayer := ctrl) (cause := effCause)))
-                              |>.logMsg s!"{g.playerName pl.id} gets {pk.countersPhrase effN}") g
-                      | none => g
-                    else g
-                  | none => g) g
+                let g := applyRemoveCounterCounts g finalObj.id rep2.removeCounterCounts rep2.cause
                 let finalObj := (g.findObject? finalObj.id).getD finalObj
                 let ctrl := g.controllerOf finalObj
                 let shieldCause := g.resolveOptionalCause rep2.shieldRemoveCause (fallbackCtrl := ctrl)
@@ -2066,29 +2045,9 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
         let ctrl := g.controllerOf o
         g.recordRemoveCounters o.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep.cause)
       else g) g
-    let g := rep.removeCounterCounts.foldl (fun g (k, cnt, giveEachKind?) =>
-      match g.findObject? o.id with
-      | some cur =>
-        if cur.isOnBattlefield && cur.status.counters.count k > 0 && cnt > 0 then
-          let actualRem := min cnt (cur.status.counters.count k)
-          let ctrl := g.controllerOf cur
-          let g := g.recordRemoveCounters o.id k actualRem (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep.cause)
-          match giveEachKind? with
-          | some pk =>
-            let effCause := g.resolveOptionalCause rep.cause (fallbackSrc := some o.id) (fallbackCtrl := ctrl)
-            g.livingPlayers.foldl (fun g pl =>
-              let (effN, applied, _, capApplied) :=
-                g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
-              let g := g.consumeReplacementOrder applied
-              let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
-              if effN == 0 then g
-              else
-                (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
-                  (byPlayer := ctrl) (cause := effCause)))
-                  |>.logMsg s!"{g.playerName pl.id} gets {pk.countersPhrase effN}") g
-          | none => g
-        else g
-      | none => g) g
+    let g :=
+      if rep.removeCounterCounts.isEmpty then g
+      else applyRemoveCounterCounts g o.id rep.removeCounterCounts rep.cause
     let g := rep.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
       if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
         g.recordPutCounters sid k cnt (byPlayer := sid |> g.findObject? |>.bind g.controllerOf) (cause := rep.cause)
@@ -2163,29 +2122,9 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
       let ctrl := g.controllerOf o
       g.recordRemoveCounters o.id k 1 (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep.cause)
     else g) g
-  let g := rep.removeCounterCounts.foldl (fun g (k, cnt, giveEachKind?) =>
-    match g.findObject? o.id with
-    | some cur =>
-      if cur.isOnBattlefield && cur.status.counters.count k > 0 && cnt > 0 then
-        let actualRem := min cnt (cur.status.counters.count k)
-        let ctrl := g.controllerOf cur
-        let g := g.recordRemoveCounters o.id k actualRem (byPlayer := ctrl) (noActor := ctrl.isNone) (cause := rep.cause)
-        match giveEachKind? with
-        | some pk =>
-          let effCause := g.resolveOptionalCause rep.cause (fallbackSrc := some o.id) (fallbackCtrl := ctrl)
-          g.livingPlayers.foldl (fun g pl =>
-            let (effN, applied, _, capApplied) :=
-              g.resolvePlayerCounterReplacements pl.id pk actualRem ctrl effCause (order := g.replacementOrder)
-            let g := g.consumeReplacementOrder applied
-            let g := if capApplied then g.applyPlayerCounterCapEffect pl.id pk effCause else g
-            if effN == 0 then g
-            else
-              (g.record (GameEvent.playerCounters g.turnNumber pl.id pk (.put effN)
-                (byPlayer := ctrl) (cause := effCause)))
-                |>.logMsg s!"{g.playerName pl.id} gets {pk.countersPhrase effN}") g
-        | none => g
-      else g
-    | none => g) g
+  let g :=
+    if rep.removeCounterCounts.isEmpty then g
+    else applyRemoveCounterCounts g o.id rep.removeCounterCounts rep.cause
   let o := (g.findObject? o.id).getD o
   let oName := g.name o
   let ctrl := g.controllerOf o
@@ -2856,8 +2795,8 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
       if hasInf && n > 0 then
         let counterPutter? :=
           srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-        let (poisonAmt, applied, _, capApplied) :=
-          g.resolvePlayerCounterReplacements pid .poison n.toNat counterPutter? dmgCause (order := g.replacementOrder)
+        let (poisonAmt, applied, capApplied) :=
+          g.resolvePlayerCounterReplacementsSuppressed pid .poison n.toNat counterPutter? dmgCause (order := g.replacementOrder)
         let g := g.consumeReplacementOrder applied
         let g := if capApplied then g.applyPlayerCounterCapEffect pid .poison dmgCause else g
         let g :=

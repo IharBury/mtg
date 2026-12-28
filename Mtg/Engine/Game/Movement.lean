@@ -2391,18 +2391,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       -- CR 614.1c (Mariposa Military Base): give player counters when optional enters-tapped was chosen.
       let g :=
         if dest == .battlefield && !quietMove && !arr.playerCountersOnEnter.isEmpty then
-          arr.playerCountersOnEnter.foldl (fun g (p, k, n) =>
-            if n == 0 || !g.stillInGame p then g
-            else
-              let (effN, applied, _, capApplied) :=
-                g.resolvePlayerCounterReplacements p k n (some p) resolvedFinalCause (order := g.replacementOrder)
-              let g := g.consumeReplacementOrder applied
-              let g := if capApplied then g.applyPlayerCounterCapEffect p k resolvedFinalCause else g
-              if effN == 0 then g
-              else
-                (g.record (GameEvent.playerCounters g.turnNumber p k (.put effN)
-                  (byPlayer := some p) (cause := resolvedFinalCause)))
-                  |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effN}") g
+          let entries := arr.playerCountersOnEnter.map fun (p, k, n) => (p, k, n, some p)
+          g.givePlayerCountersEntries entries resolvedFinalCause
         else g
       -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.
       let g :=

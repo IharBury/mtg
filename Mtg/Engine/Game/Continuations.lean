@@ -1033,6 +1033,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishProliferateTarget p targetId remainingKinds hasPlusOne remainingTargets permIds playerIds chosenEmpty remainingRounds cause
   | .finishProliferatePlayerKinds p targetPlayer remainingKinds remainingTargets permIds playerIds chosenEmpty remainingRounds cause singleTargetMode =>
     g.finishProliferatePlayerKinds p targetPlayer remainingKinds remainingTargets permIds playerIds chosenEmpty remainingRounds cause singleTargetMode
+  | .finishGivePlayerCounters entries cause =>
+    g.givePlayerCountersEntries entries cause
   | .finishTimeTravelLoop p remainingAdd remainingRemove addedIds removedIds chosenEmpty cause =>
     g.finishTimeTravelLoop p remainingAdd remainingRemove addedIds removedIds chosenEmpty cause
   | .continueTimeTravel p remaining cause =>
@@ -1211,6 +1213,7 @@ def stepWorkStepWith (g : Game) (drain : TrampolineDrain) (step : WorkStep) : Ga
   | .continueEachMayPutPermanentFromHand ..
   | .surveilMoveLoop .. | .finishSurveilPostMove .. | .finishLibraryLook
   | .requestOrderInto .. | .finishProliferateEachKind .. | .finishProliferateTarget .. | .finishProliferatePlayerKinds ..
+  | .finishGivePlayerCounters ..
   | .finishTimeTravelLoop .. | .continueTimeTravel ..
   | .finishChooseDiscardCard .. | .finishRecruitDiscard .. | .finishBeginOnBattlefield ..
   | .loseLifeAfterDraw .. | .continueSpellModes .. | .empowerJace .. =>

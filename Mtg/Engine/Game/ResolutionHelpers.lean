@@ -629,6 +629,11 @@ def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target
                       let remKinds := allKinds.extract i allKinds.size
                       return g.promptChooseReplacement chooser choices
                         (.finishProliferatePlayerKinds controller pid remKinds #[] #[] #[] false 0 cause true)
+                  let (effN, applied, capApplied) :=
+                    match choice? with
+                    | some _ =>
+                      g.resolvePlayerCounterReplacementsSuppressed pid kind 1 (some controller) effCause (order := g.replacementOrder)
+                    | none => (effN, applied, capApplied)
                   g := g.consumeReplacementOrder applied
                   if capApplied then
                     g := g.applyPlayerCounterCapEffect pid kind effCause

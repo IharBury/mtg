@@ -805,19 +805,21 @@ partial def finishProliferatePlayerKinds (g : Game) (p : PlayerId) (targetPlayer
           (.finishProliferatePlayerKinds p targetPlayer remainingKinds
             remainingTargets permIds playerIds chosenEmpty remainingRounds cause singleTargetMode)
       else
-        let g := g.consumeReplacementOrder applied
-        let g := if capApplied then g.applyPlayerCounterCapEffect targetPlayer kind effCause else g
+        let (sEffN, sApplied, sCapApplied) :=
+          g.resolvePlayerCounterReplacementsSuppressed targetPlayer kind 1 (some p) effCause (order := g.replacementOrder)
+        let g := g.consumeReplacementOrder sApplied
+        let g := if sCapApplied then g.applyPlayerCounterCapEffect targetPlayer kind effCause else g
         let plName := g.playerName targetPlayer
         let g :=
-          if effN > 0 then
+          if sEffN > 0 then
             if kind == .poison then
-              (g.record (GameEvent.poisoned g.turnNumber targetPlayer effN (byPlayer := some p) (cause := effCause)))
-                |>.logMsg (if singleTargetMode then s!"{plName} gets {CounterKind.poison.countersPhrase effN}"
-                  else s!"{g.playerName p} gives {plName} {if effN == 1 then "another poison counter" else s!"{effN} poison counters"}")
+              (g.record (GameEvent.poisoned g.turnNumber targetPlayer sEffN (byPlayer := some p) (cause := effCause)))
+                |>.logMsg (if singleTargetMode then s!"{plName} gets {CounterKind.poison.countersPhrase sEffN}"
+                  else s!"{g.playerName p} gives {plName} {if sEffN == 1 then "another poison counter" else s!"{sEffN} poison counters"}")
             else
-              (g.record (GameEvent.playerCounters g.turnNumber targetPlayer kind (.put effN) (byPlayer := some p) (cause := effCause)))
-                |>.logMsg (if singleTargetMode then s!"{plName} gets {kind.countersPhrase effN}"
-                  else s!"{g.playerName p} gives {plName} {if effN == 1 then s!"another {kind.oracleName} counter" else kind.countersPhrase effN}")
+              (g.record (GameEvent.playerCounters g.turnNumber targetPlayer kind (.put sEffN) (byPlayer := some p) (cause := effCause)))
+                |>.logMsg (if singleTargetMode then s!"{plName} gets {kind.countersPhrase sEffN}"
+                  else s!"{g.playerName p} gives {plName} {if sEffN == 1 then s!"another {kind.oracleName} counter" else kind.countersPhrase sEffN}")
           else g
         g.finishProliferatePlayerKinds p targetPlayer restKinds remainingTargets permIds playerIds
           chosenEmpty remainingRounds cause singleTargetMode

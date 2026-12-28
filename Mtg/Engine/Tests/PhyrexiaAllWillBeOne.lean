@@ -1,5 +1,6 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
+import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.MysteryBooster2
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.SecretsOfStrixhavenCommander
@@ -682,5 +683,384 @@ private def testDoublePoisonEachOppOneR : CardDef :=
     gEnd.replacementOrder.isEmpty &&
     (gAfter2.player ⟨1⟩).poison == 2 && (gAfter2.player ⟨2⟩).poison == 3 &&
     replayMatchesOne g0 gEnd
+
+/-! ### 18. Phyrexian Vindicator + Solphim damage doubler CR 616.1 ordering (ruling 15347) -/
+
+#guard
+  -- P1 controls Solphim, Mayhem Dominus (doubles noncombat damage from P1's sources) and casts
+  -- Shock (2 damage) targeting P0's Phyrexian Vindicator. P0 chooses under CR 616.1 whether to
+  -- prevent 2 (Vindicator first -> reflexive trigger deals 2 to P1) or 4 (Solphim first ->
+  -- reflexive trigger deals 4 to P1), without P1's Solphim modifying P0's Vindicator trigger.
+  let g0 := addPermanent oneReplayMain phyrexianVindicator ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 solphimMayhemDominus ⟨1⟩ ⟨1⟩
+  let g0 := withRedMana (addToHand g0 shock ⟨1⟩) ⟨1⟩ 1
+  let pvId := (namedPermanent g0 "Phyrexian Vindicator").id
+  let g1 := mustApply g0 ⟨0⟩ .pass
+  let sh := handCardNamed g1 ⟨1⟩ "Shock"
+  let gCh := stepToChoiceOne (mustApply (mustApply (mustApply g1 ⟨1⟩ (.cast sh.id)) ⟨1⟩ (.target (.permanent pvId))) ⟨1⟩ .pay) 40
+  let (vindIdx, solphIdx, promptOk) :=
+    match gCh.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == ⟨0⟩ && choices.size == 2 &&
+        choices.any (·.kind == .preventDamageToPermanentReflexive) &&
+        choices.any (·.kind == .multiplyDamage)
+      if choices[0]?.any (·.kind == .preventDamageToPermanentReflexive) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  let agentOk := agentCanActOne gCh ⟨0⟩
+  let gVindTgt := stepToTargetOne (mustApply gCh ⟨0⟩ (.chooseMode vindIdx)) 30
+  let gVindEnd := Idle.settle (mustApply gVindTgt ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let gSolphTgt := stepToTargetOne (mustApply gCh ⟨0⟩ (.chooseMode solphIdx)) 30
+  let gSolphEnd := Idle.settle (mustApply gSolphTgt ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  promptOk && agentOk &&
+    (namedPermanent gVindEnd "Phyrexian Vindicator").status.damage == 0 &&
+    (gVindEnd.player ⟨1⟩).life == 18 &&
+    (namedPermanent gSolphEnd "Phyrexian Vindicator").status.damage == 0 &&
+    (gSolphEnd.player ⟨1⟩).life == 16 &&
+    replayMatchesOne g0 gVindEnd && replayMatchesOne g0 gSolphEnd
+
+/-! ### 19. Ria Ivor + damage doubler / Fog CR 616.1 ordering & one-shot consumption (ruling 15348) -/
+
+private def testDamageDoublerOneR : CardDef :=
+  fromOracle [
+    "Damage Doubler ONER",
+    "{2}{R}{R}",
+    "Enchantment",
+    "If a source you control would deal damage to a permanent or player, it deals double that damage instead."
+  ]
+
+private def testDoubleStrikeBearOneR : CardDef :=
+  fromOracle [
+    "Double Strike Bear ONER",
+    "{1}{W}",
+    "Creature — Bear",
+    "2/2",
+    "Double strike"
+  ]
+
+private def testFogOneR : CardDef :=
+  fromOracle [
+    "Fog ONER",
+    "{G}",
+    "Instant",
+    "Prevent all combat damage that would be dealt this turn."
+  ]
+
+#guard
+  testDamageDoublerOneR.modellingError?.isNone &&
+    testDoubleStrikeBearOneR.modellingError?.isNone &&
+    testFogOneR.modellingError?.isNone
+
+#guard
+  -- Ria Ivor + 2/2 Double Strike + damage doubler (ruling 15348):
+  -- On first-strike combat damage to P1, P1 chooses under CR 616.1:
+  -- (a) Ria Ivor first -> prevents 2 -> 2 Mites, consumes one-shot -> regular combat damage deals 4 (P1 at 16 life).
+  -- (b) Doubler first -> doubles to 4 -> Ria Ivor prevents 4 -> 4 Mites, consumes one-shot -> regular combat deals 4 (P1 at 16 life).
+  let g0 := addPermanent (addPermanent (addPermanent oneReplayMain riaIvorBaneOfBladehold ⟨0⟩ ⟨0⟩) testDoubleStrikeBearOneR ⟨0⟩ ⟨0⟩) testDamageDoublerOneR ⟨0⟩ ⟨0⟩
+  let bearId := (namedPermanent g0 "Double Strike Bear ONER").id
+  let g1 := stepToTargetOne g0 30
+  let g2 := Idle.settle (mustApply g1 ⟨0⟩ (.target (.permanent bearId))) 30
+  let gAtk := skipToPending g2 .declareAttackers 20
+  let gCh := stepToChoiceOne (mustApply gAtk ⟨0⟩ (.declareAttackers #[bearId])) 50
+  let (riaIdx, dblIdx, promptOk) :=
+    match gCh.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == ⟨1⟩ && choices.size == 2 &&
+        choices.any (·.kind == .preventDamageCreateTokens) &&
+        choices.any (·.kind == .multiplyDamage)
+      if choices[0]?.any (·.kind == .preventDamageCreateTokens) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  let agentOk := agentCanActOne gCh ⟨1⟩
+  let gRiaEnd := Idle.settle (skipTo (mustApply gCh ⟨1⟩ (.chooseMode riaIdx)) .postcombatMain 60) 30
+  let gDblEnd := Idle.settle (skipTo (mustApply gCh ⟨1⟩ (.chooseMode dblIdx)) .postcombatMain 60) 30
+  let mitesOf (g : Game) : Nat :=
+    (g.battlefield.filter fun o => g.controlledBy o ⟨0⟩ && g.hasSubtype o .mite).size
+  let hasActiveRiaShield (g : Game) : Bool :=
+    g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .prevention spec d =>
+        g.durationActive d &&
+          match spec.kind with | .preventDamageToPlayerCreateTokens .. => true | _ => false
+      | _ => false
+  promptOk && agentOk &&
+    mitesOf gRiaEnd == 2 && (gRiaEnd.player ⟨1⟩).life == 16 && !hasActiveRiaShield gRiaEnd &&
+    mitesOf gDblEnd == 4 && (gDblEnd.player ⟨1⟩).life == 16 && !hasActiveRiaShield gDblEnd &&
+    replayMatchesOne g0 gRiaEnd && replayMatchesOne g0 gDblEnd
+
+#guard
+  -- Ria Ivor vs Fog (competing full combat prevention):
+  -- Defending player chooses between Fog and Ria Ivor:
+  -- (a) Fog first -> 0 Mites AND Ria Ivor's one-shot effect is NOT consumed (still active!).
+  -- (b) Ria Ivor first -> 2 Mites AND Ria Ivor's one-shot effect IS consumed!
+  let g0 := addPermanent (addPermanent oneReplayMain riaIvorBaneOfBladehold ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let g0 := withGreenMana (addToHand g0 testFogOneR ⟨1⟩) ⟨1⟩ 1
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  -- P1 casts Fog in precombat main ("Prevent all combat damage that would be dealt this turn.")
+  let gP1Cast := mustApply g0 ⟨0⟩ .pass
+  let fog := handCardNamed gP1Cast ⟨1⟩ "Fog ONER"
+  let gFogged := Idle.settle (mustApply (mustApply gP1Cast ⟨1⟩ (.cast fog.id)) ⟨1⟩ .pay) 40
+  let g1 := stepToTargetOne gFogged 30
+  let g2 := Idle.settle (mustApply g1 ⟨0⟩ (.target (.permanent bearId))) 30
+  let gAtk := skipToPending g2 .declareAttackers 20
+  let gCh := stepToChoiceOne (mustApply gAtk ⟨0⟩ (.declareAttackers #[bearId])) 50
+  let (riaIdx, fogIdx, promptOk) :=
+    match gCh.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == (⟨1⟩ : PlayerId) && choices.size == 2 &&
+        choices.any (fun (c : ReplacementId) => c.kind == .preventDamageCreateTokens) &&
+        choices.any (fun (c : ReplacementId) => c.kind == .preventAllCombatDamage)
+      if choices[0]?.any (fun (c : ReplacementId) => c.kind == .preventDamageCreateTokens) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  -- Inspect right after combat damage (still in `.combatDamage`, before `.untilEndOfCombat` expires)
+  -- so we directly verify whether Ria Ivor's one-shot shield was consumed or preserved!
+  let gFogFirst := mustApply gCh ⟨1⟩ (.chooseMode fogIdx)
+  let gRiaFirst := mustApply gCh ⟨1⟩ (.chooseMode riaIdx)
+  let mitesOf (g : Game) : Nat :=
+    (g.battlefield.filter fun o => g.controlledBy o ⟨0⟩ && g.hasSubtype o .mite).size
+  let hasActiveRiaShield (g : Game) : Bool :=
+    g.activeEffects.any fun (_, eff) =>
+      match eff with
+      | .prevention spec d =>
+        g.durationActive d &&
+          match spec.kind with | .preventDamageToPlayerCreateTokens .. => true | _ => false
+      | _ => false
+  promptOk &&
+    gFogFirst.step == Step.combatDamage &&
+    mitesOf gFogFirst == 0 && (gFogFirst.player ⟨1⟩).life == 20 && hasActiveRiaShield gFogFirst &&
+    gRiaFirst.step == Step.combatDamage &&
+    mitesOf gRiaFirst == 2 && (gRiaFirst.player ⟨1⟩).life == 20 && !hasActiveRiaShield gRiaFirst &&
+    replayMatchesOne g0 gFogFirst && replayMatchesOne g0 gRiaFirst
+
+/-! ### 20. Bloatfly Swarm `removeCounterCounts` CR 616.1 per-player ordering (prevented & partial) -/
+
+private def testPing1OneR : CardDef :=
+  fromOracle [
+    "Ping One ONER",
+    "{R}",
+    "Instant",
+    "Ping One ONER deals 1 damage to target creature."
+  ]
+
+#guard
+  testPing1OneR.modellingError?.isNone
+
+#guard
+  -- Bloatfly Swarm with 2 +1/+1 counters and one Vorinclex, Monstrous Raider on each side:
+  -- Taking 1 damage removes 1 +1/+1 counter and prompts P0 then P1 independently for 0 or 1 rad
+  -- counter without double-removing counters on resume.
+  let g0 := insertObject oneReplayMain bloatflySwarm ⟨0⟩ .battlefield (some ⟨0⟩)
+    { counters := #[(.plusOnePlusOne, 2)] }
+  let g0 := addPermanent g0 testVorinclexMonstrousRaiderOneR ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 testVorinclexMonstrousRaiderOneR ⟨1⟩ ⟨1⟩
+  let g0 := withRedMana (addToHand g0 testPing1OneR ⟨0⟩) ⟨0⟩ 1
+  let swarmId := (namedPermanent g0 "Bloatfly Swarm").id
+  let vor0Id := (g0.battlefield.find? (fun o => o.owner == ⟨0⟩ && o.printed.name == "Vorinclex, Monstrous Raider")).map (·.id)
+  let ping := handCardNamed g0 ⟨0⟩ "Ping One ONER"
+  let gCh0 := stepToChoiceOne (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast ping.id)) ⟨0⟩ (.target (.permanent swarmId))) ⟨0⟩ .pay) 40
+  let findVorIdx (g : Game) (p : PlayerId) : Nat × Nat × Bool :=
+    match g.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == p && choices.size == 2 && choices.all (fun c => c.player == some p)
+      if choices[0]?.any (fun c => c.object == vor0Id) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  let (dbl0, halv0, p0Ok) := findVorIdx gCh0 ⟨0⟩
+  -- Branch A: P0 picks doubler (1 rad), P1 picks halver (0 rad)
+  let gCh1A := stepToChoiceOne (mustApply gCh0 ⟨0⟩ (.chooseMode dbl0)) 30
+  let (_, halv1A, p1AOk) := findVorIdx gCh1A ⟨1⟩
+  let gEndA := Idle.settle (mustApply gCh1A ⟨1⟩ (.chooseMode halv1A)) 40
+  -- Branch B: P0 picks halver (0 rad), P1 picks doubler (1 rad)
+  let gCh1B := stepToChoiceOne (mustApply gCh0 ⟨0⟩ (.chooseMode halv0)) 30
+  let (dbl1B, _, p1BOk) := findVorIdx gCh1B ⟨1⟩
+  let gEndB := Idle.settle (mustApply gCh1B ⟨1⟩ (.chooseMode dbl1B)) 40
+  -- Also test non-prevented partial branch: Bloatfly Swarm has 1 +1/+1 counter, takes 2 damage from Shock
+  let gP0 := insertObject oneReplayMain bloatflySwarm ⟨0⟩ .battlefield (some ⟨0⟩)
+    { counters := #[(.plusOnePlusOne, 1)] }
+  let gP0 := addPermanent gP0 testVorinclexMonstrousRaiderOneR ⟨0⟩ ⟨0⟩
+  let gP0 := addPermanent gP0 testVorinclexMonstrousRaiderOneR ⟨1⟩ ⟨1⟩
+  let gP0 := withRedMana (addToHand gP0 shock ⟨0⟩) ⟨0⟩ 1
+  let swarmPId := (namedPermanent gP0 "Bloatfly Swarm").id
+  let vorP0Id := (gP0.battlefield.find? (fun o => o.owner == ⟨0⟩ && o.printed.name == "Vorinclex, Monstrous Raider")).map (·.id)
+  let shP := handCardNamed gP0 ⟨0⟩ "Shock"
+  let gPCh0 := stepToChoiceOne (mustApply (mustApply (mustApply gP0 ⟨0⟩ (.cast shP.id)) ⟨0⟩ (.target (.permanent swarmPId))) ⟨0⟩ .pay) 40
+  let (pDbl0, pHalv0) :=
+    match gPCh0.pending with
+    | .chooseReplacement _ choices => if choices[0]?.any (fun (c : ReplacementId) => c.object == vorP0Id) then (0, 1) else (1, 0)
+    | _ => (0, 1)
+  let gPCh1 := stepToChoiceOne (mustApply gPCh0 ⟨0⟩ (.chooseMode pHalv0)) 30
+  let pDbl1 :=
+    match gPCh1.pending with
+    | .chooseReplacement _ choices => if choices[0]?.any (fun (c : ReplacementId) => c.object == vorP0Id) then 0 else 1
+    | _ => 0
+  let gPEnd := Idle.settle (mustApply gPCh1 ⟨1⟩ (.chooseMode pDbl1)) 40
+  let _ := pDbl0
+  p0Ok && p1AOk && p1BOk &&
+    (gEndA.player ⟨0⟩).counterCount .rad == 1 && (gEndA.player ⟨1⟩).counterCount .rad == 0 &&
+    (namedPermanent gEndA "Bloatfly Swarm").status.plusOnePlusOne == 1 &&
+    gEndA.replacementOrder.isEmpty &&
+    (gEndB.player ⟨0⟩).counterCount .rad == 0 && (gEndB.player ⟨1⟩).counterCount .rad == 1 &&
+    (namedPermanent gEndB "Bloatfly Swarm").status.plusOnePlusOne == 1 &&
+    gEndB.replacementOrder.isEmpty &&
+    (gPEnd.player ⟨0⟩).counterCount .rad == 0 && (gPEnd.player ⟨1⟩).counterCount .rad == 1 &&
+    !onBattlefield gPEnd "Bloatfly Swarm" &&
+    replayMatchesOne g0 gEndA && replayMatchesOne g0 gEndB && replayMatchesOne gP0 gPEnd
+
+/-! ### 21. Mariposa Military Base `playerCountersOnEnter` — commuting halvers & non-commuting prompt -/
+
+private def testCounterAdderOneR : CardDef :=
+  fromOracle [
+    "Counter Adder ONER",
+    "{2}{G}",
+    "Enchantment",
+    "If you would put one or more counters on a permanent or player, put that many plus one of each of those kinds of counters on that permanent or player instead."
+  ]
+
+#guard
+  -- (a) 3-player Mariposa Military Base entering tapped for 2 rad counters while BOTH opponents
+  -- control Vorinclex, Monstrous Raider: the two halvers commute ((2 / 2) / 2 = 0) with no tie,
+  -- landing tapped with 0 rad counters.
+  let g0 := addPermanent (addPermanent oneReplay3p testVorinclexMonstrousRaiderOneR ⟨1⟩ ⟨1⟩) testVorinclexMonstrousRaiderOneR ⟨2⟩ ⟨2⟩
+  let g0 := addToHand g0 mariposaMilitaryBase ⟨0⟩
+  let baseId := (handCardNamed g0 ⟨0⟩ "Mariposa Military Base").id
+  let gOpt := stepToChoiceOne (mustApply g0 ⟨0⟩ (.playLand baseId)) 20
+  let tapIdx :=
+    match gOpt.pending with
+    | .chooseReplacement _ choices =>
+      if choices[0]?.any (·.kind == .mayEnterTappedGetCounters) then 0 else 1
+    | _ => 0
+  let gEnd := Idle.settle (mustApply gOpt ⟨0⟩ (.chooseMode tapIdx)) 40
+  let entered := namedPermanent gEnd "Mariposa Military Base"
+  -- (b) Non-commuting order matters: P0 controls a +1 player-counter adder and P1 controls
+  -- Vorinclex, Monstrous Raider (halver). Accepting tapped entry for 2 rad counters preserves the
+  -- tapped battlefield entry and prompts P0:
+  -- Adder first: (2 + 1) / 2 = 1 rad counter; Halver first: (2 / 2) + 1 = 2 rad counters.
+  let gN0 := addPermanent (addPermanent oneReplayMain testCounterAdderOneR ⟨0⟩ ⟨0⟩) testVorinclexMonstrousRaiderOneR ⟨1⟩ ⟨1⟩
+  let gN0 := addToHand gN0 mariposaMilitaryBase ⟨0⟩
+  let baseNId := (handCardNamed gN0 ⟨0⟩ "Mariposa Military Base").id
+  let gNOpt := stepToChoiceOne (mustApply gN0 ⟨0⟩ (.playLand baseNId)) 20
+  let tapNIdx :=
+    match gNOpt.pending with
+    | .chooseReplacement _ choices =>
+      if choices[0]?.any (·.kind == .mayEnterTappedGetCounters) then 0 else 1
+    | _ => 0
+  let gNCh := stepToChoiceOne (mustApply gNOpt ⟨0⟩ (.chooseMode tapNIdx)) 30
+  let (addIdx, halvIdx, nPromptOk) :=
+    match gNCh.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == ⟨0⟩ && choices.size == 2 &&
+        choices.any (·.kind == .extraCounterOnPermanents) &&
+        choices.any (·.kind == .multiplyCountersPut)
+      if choices[0]?.any (·.kind == .extraCounterOnPermanents) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  let gAddFirst := Idle.settle (mustApply gNCh ⟨0⟩ (.chooseMode addIdx)) 40
+  let gHalvFirst := Idle.settle (mustApply gNCh ⟨0⟩ (.chooseMode halvIdx)) 40
+  testCounterAdderOneR.modellingError?.isNone &&
+    onBattlefield gEnd "Mariposa Military Base" && entered.status.tapped &&
+    (gEnd.player ⟨0⟩).counterCount .rad == 0 &&
+    nPromptOk &&
+    onBattlefield gAddFirst "Mariposa Military Base" &&
+    (namedPermanent gAddFirst "Mariposa Military Base").status.tapped &&
+    (gAddFirst.player ⟨0⟩).counterCount .rad == 1 &&
+    onBattlefield gHalvFirst "Mariposa Military Base" &&
+    (namedPermanent gHalvFirst "Mariposa Military Base").status.tapped &&
+    (gHalvFirst.player ⟨0⟩).counterCount .rad == 2 &&
+    replayMatchesOne g0 gEnd && replayMatchesOne gN0 gAddFirst && replayMatchesOne gN0 gHalvFirst
+
+/-! ### 22. Combined Infect + Toxic 3 attacker against defending Melira + Vorinclex -/
+
+private def testInfectToxic3OneR : CardDef :=
+  fromOracle [
+    "Blighted Mite ONER",
+    "{1}{G}",
+    "Creature — Phyrexian Mite",
+    "1/1",
+    "Infect",
+    "Toxic 3"
+  ]
+
+#guard
+  -- A 1/1 creature with BOTH Infect and Toxic 3 attacks P1, who controls Melira + Vorinclex:
+  -- (a) P1 chooses Vorinclex halver first on Infect (1 / 2 = 0, Melira does not apply yet).
+  --     Then Toxic 3 MUST prompt P1 again (cannot bypass Melira and give 3 poison!):
+  --     - Halver first again: 3 / 2 = 1 -> Melira caps 1 -> 1 + lockout -> 1 poison + lockout.
+  --     - Melira first: Melira caps 3 -> 1 + lockout -> halver 1 / 2 = 0 -> 0 poison + lockout.
+  -- (b) P1 chooses Melira first on Infect (caps 1 -> 1 + lockout, halver -> 0):
+  --     Toxic 3 is immediately blocked with no second prompt -> 0 poison + lockout.
+  let g0 := addPermanent oneReplayMain testInfectToxic3OneR ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent (addPermanent g0 meliraTheLivingCure ⟨1⟩ ⟨1⟩) testVorinclexMonstrousRaiderOneR ⟨1⟩ ⟨1⟩
+  let g0 := withBlackMana (addToHand g0 testGive2PoisonOneR ⟨0⟩) ⟨0⟩ 1
+  let atkId := (namedPermanent g0 "Blighted Mite ONER").id
+  let melId := (namedPermanent g0 "Melira, the Living Cure").id
+  let vorId := (namedPermanent g0 "Vorinclex, Monstrous Raider").id
+  let findMelHalv (g : Game) : Nat × Nat × Bool :=
+    match g.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == ⟨1⟩ && choices.size == 2 &&
+        choices.any (·.kind == .capPlayerCountersOncePerTurn) &&
+        choices.any (·.kind == .multiplyCountersPut)
+      if choices[0]?.any (·.kind == .capPlayerCountersOncePerTurn) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  let followUpAfterRemoval (gAfterCombat : Game) : Nat :=
+    let gMain := skipTo gAfterCombat .postcombatMain 30
+    let (gR1, _) := gMain.move melId (.graveyard ⟨1⟩) none
+    let (gR2, _) := gR1.move vorId (.graveyard ⟨1⟩) none
+    let sp := handCardNamed gR2 ⟨0⟩ "Infectious Bolt ONER"
+    let gDone := Idle.settle (mustApply (mustApply (mustApply gR2 ⟨0⟩ (.cast sp.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+    (gDone.player ⟨1⟩).poison
+  let gAtk := skipToPending g0 .declareAttackers 30
+  let gChInf := stepToChoiceOne (mustApply gAtk ⟨0⟩ (.declareAttackers #[atkId])) 60
+  let (melInfIdx, halvInfIdx, infPromptOk) := findMelHalv gChInf
+  -- (a) Halver first on Infect -> MUST open a second CR 616.1 prompt for Toxic 3!
+  let gChTox := stepToChoiceOne (mustApply gChInf ⟨1⟩ (.chooseMode halvInfIdx)) 40
+  let (melToxIdx, halvToxIdx, toxPromptOk) := findMelHalv gChTox
+  let gHalvThenHalv := Idle.settle (mustApply gChTox ⟨1⟩ (.chooseMode halvToxIdx)) 50
+  let gHalvThenMel := Idle.settle (mustApply gChTox ⟨1⟩ (.chooseMode melToxIdx)) 50
+  -- (b) Melira first on Infect -> locks out Toxic 3 immediately with no second prompt!
+  let gMelFirst := Idle.settle (mustApply gChInf ⟨1⟩ (.chooseMode melInfIdx)) 50
+  testInfectToxic3OneR.modellingError?.isNone &&
+    infPromptOk && toxPromptOk &&
+    (gHalvThenHalv.player ⟨1⟩).poison == 1 && followUpAfterRemoval gHalvThenHalv == 1 &&
+    (gHalvThenMel.player ⟨1⟩).poison == 0 && followUpAfterRemoval gHalvThenMel == 0 &&
+    (gMelFirst.player ⟨1⟩).poison == 0 && followUpAfterRemoval gMelFirst == 0 &&
+    replayMatchesOne g0 gHalvThenHalv && replayMatchesOne g0 gHalvThenMel && replayMatchesOne g0 gMelFirst
+
+/-! ### 23. Suppressed proliferate / infect / toxic still install Melira's rest-of-turn lockout -/
+
+#guard
+  -- With Melira under P1 and Vorinclex (doubler) under P0, running proliferate (both single-target
+  -- `ResolutionHelpers.proliferateTarget` and multi-target `ProposalResume.finishProliferatePlayerKinds`),
+  -- noncombat infect (`Damage.dealDamageToPlayer`), or combat toxic (`Combat.dealCombatStepToPlayerDealt`)
+  -- inside a suppressed batch MUST still apply Melira and install the rest-of-turn lockout!
+  let gBase := addPermanent (addPermanent oneReplayMain testVorinclexMonstrousRaiderOneR ⟨0⟩ ⟨0⟩) meliraTheLivingCure ⟨1⟩ ⟨1⟩
+  let gBase := withBlackMana (addToHand gBase testGive2PoisonOneR ⟨0⟩) ⟨0⟩ 1
+  let melId := (namedPermanent gBase "Melira, the Living Cure").id
+  let vorId := (namedPermanent gBase "Vorinclex, Monstrous Raider").id
+  let checkLockedAfterRemoval (gAfter : Game) : Bool :=
+    let beforeP := (gAfter.player ⟨1⟩).poison
+    let (gR1, _) := gAfter.move melId (.graveyard ⟨1⟩) none
+    let (gR2, _) := gR1.move vorId (.graveyard ⟨1⟩) none
+    let sp := handCardNamed gR2 ⟨0⟩ "Infectious Bolt ONER"
+    let gDone := Idle.settle (mustApply (mustApply (mustApply gR2 ⟨0⟩ (.cast sp.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+    gAfter.playerCantGetCounters ⟨1⟩ .poison && (gDone.player ⟨1⟩).poison == beforeP
+  -- (a) Suppressed single-target `proliferateTarget` (ResolutionHelpers.lean)
+  let gP0 := gBase.record (GameEvent.poisoned gBase.turnNumber ⟨1⟩ 1 (cause := .oneShotEffect none none none))
+  let gSupProlifSingle := gP0.withBatchCore none (suppressInteractive := true) fun g =>
+    g.proliferateTarget ⟨0⟩ #[.player ⟨1⟩]
+  -- (b) Suppressed `finishProliferatePlayerKinds` (ProposalResume.lean)
+  let gSupProlifMulti := gP0.withBatchCore none (suppressInteractive := true) fun g =>
+    g.finishProliferatePlayerKinds ⟨0⟩ ⟨1⟩ #[.poison] #[] #[] #[] false 0 none false
+  -- (c) Suppressed noncombat infect (`Damage.dealDamageToPlayer`)
+  let gInf0 := addPermanent gBase testInfectToxic3OneR ⟨0⟩ ⟨0⟩
+  let infSrc := namedPermanent gInf0 "Blighted Mite ONER"
+  let gSupNoncombatInf := gInf0.withBatchCore none (suppressInteractive := true) fun g =>
+    g.dealDamageToPlayer ⟨1⟩ 2 (source := some infSrc) (sourceSnap := some (g.snapshot infSrc))
+  -- (d) Suppressed combat toxic (`Combat.dealCombatStepToPlayerDealt`)
+  let gTox0 := addPermanent gBase crawlingChorus ⟨0⟩ ⟨0⟩
+  let ccSrc := namedPermanent gTox0 "Crawling Chorus"
+  let gSupCombatTox := gTox0.withBatchCore none (suppressInteractive := true) fun g =>
+    (g.dealCombatStepToPlayerDealt {} false g.events.size ccSrc (g.snapshot ccSrc) ⟨1⟩
+      (g.playerName ⟨1⟩) { amount := 1 }).1
+  checkLockedAfterRemoval gSupProlifSingle &&
+    checkLockedAfterRemoval gSupProlifMulti &&
+    checkLockedAfterRemoval gSupNoncombatInf &&
+    checkLockedAfterRemoval gSupCombatTox
 
 end Mtg.Engine.Tests
