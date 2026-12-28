@@ -1785,7 +1785,7 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"damage equal to twice {possOf obj} power"
       | .binary .mul (.const k) (.objectStat .power obj) =>
         s!"damage equal to {k} times {possOf obj} power"
-      | .aggregate .sum (.stat .manaValue) .costPaidObjects =>
+      | .aggregate .sum (.stat .manaValue) .costPaidDiscards =>
         "damage equal to the total mana value of the discarded cards"
       | .stepMetric .countersChanged _ => "that much damage"
       | _ => s!"{printVal ctx amt} damage"
@@ -5397,16 +5397,16 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
         if v == v1 && v == v2 then
           some "exile cards from the top of your library until you exile two nonland cards with mana value 4 or less. You may cast one of those two cards without paying its mana cost. Put one of them into your hand. Then put the other cards exiled this way on the bottom of your library in a random order"
         else none
-      | .damage (.deal .this (.targetSlot tIdx) .chosenX fl),
+      | .damage (.deal .this (.targetSlot _) .chosenX fl),
         .ifCond (.exists (.filter (.stepObjects v1) (.hasType .creature)))
-          (.seq #[.installEffect (.applyContinuous .untilEndOfTurn (.target tIdx1) (.loseKeywords #[.simple .indestructible])),
-                  .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := zsBf, pred := .sameAs (.target tIdx2) } none 0 true 0))])
+          (.seq #[.installEffect (.applyContinuous .untilEndOfTurn (.filter (.stepObjects v2) (.hasType .creature)) (.loseKeywords #[.simple .indestructible])),
+                  .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := zsBf, pred := .all #[.sameAs (.stepVar v3), .hasType .creature] } none 0 true 0))])
           .noop =>
-        if v == v1 && fl == {} && tIdx == tIdx1 && tIdx == tIdx2 && zsBf == .battlefield then
+        if v == v1 && v == v2 && v == v3 && fl == {} && zsBf == .battlefield then
           some s!"{ctx.selfRef} deals X damage to any target. If a creature is dealt damage this way, it loses indestructible until end of turn. If that creature would die this turn, exile it instead"
         else none
       | .moveZone (.union #[.target tIdx, .inZones zsBf (.all #[.otherThan (.target tIdx1), .hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.controllerOf (.target tIdx2)) }, .shares .name (.target tIdx3)])]) .exile .exile mEx,
-        .create (.tokens (.controllerOf (.target tIdx4)) (.aggregate .count .one (.filter (.stepObjects v1) (.all #[.isToken false, .hasType .creature]))) (.predefined .clue #[]) mTok) =>
+        .create (.tokens (.controllerOf (.target tIdx4)) (.aggregate .count .one (.filter (.filter (.stepObjects v1) (.inZone .exile)) (.all #[.isToken false, .hasType .creature]))) (.predefined .clue #[]) mTok) =>
         if v == v1 && tIdx == tIdx1 && tIdx == tIdx2 && tIdx == tIdx3 && tIdx == tIdx4 &&
             zsBf == .battlefield && mEx == {} && mTok == { isInvestigate := true } then
           some "exile target creature and all other creatures its controller controls with the same name as that creature. That player investigates for each nontoken creature exiled this way"

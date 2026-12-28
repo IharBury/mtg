@@ -921,28 +921,64 @@ def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
     match g.findObject? id with
     | none => false
     | some o =>
-      let zoneTypeOk : Bool :=
-        match spec.filter with
-        | .fromExileNonland =>
-          o.zone == .exile && isCastableObject o && (!g.isLand o || spec.landsAllowed)
-        | .fromLibrary owner => o.zone == .library owner
-        | .fromHandInstantOrSorcery owner => o.zone == .hand owner && g.isInstantOrSorcery o
-        | .fromGraveyardArtifactInstantOrSorcery =>
-          (match o.zone with | .graveyard _ => true | _ => false) &&
-            (g.isArtifact o || g.isInstantOrSorcery o)
-        | .any =>
-          !o.printed.isToken && (!g.isLand o || spec.landsAllowed)
-      let mvOk : Bool :=
+      let evalO := unmaskExiledForPlay o
+      let bc := g.playBaseCard o
+      let altFaces : Array (CastFaceKind × CardDef) := Id.run do
+        let mut fs : Array (CastFaceKind × CardDef) := #[]
+        if let some adv := bc.adventure then
+          fs := fs.push (.adventure, adv.toCardDef)
+        if let some om := bc.omenFace then
+          fs := fs.push (.omen, om.toCardDef)
+        if let some back := bc.otherFace then
+          if !back.isLand && !back.manaCost.symbols.isEmpty then
+            fs := fs.push (.backFace, back)
+          else if spec.landsAllowed && bc.isModalDfc && back.isLand then
+            fs := fs.push (.backFace, back)
+        if let some (mc, pw, tw) := bc.prototypeSpec? then
+          fs := fs.push (.prototyped, bc.prototypedCardDef mc pw tw)
+        return fs
+      let faceMvOk (face? : Option CardDef) (isLand : Bool) : Bool :=
         match spec.maxManaValue? with
         | none => true
         | some mx =>
-          if g.isLand o && spec.landsAllowed then true
-          else Int.ofNat (g.objectManaValue o) ≤ mx
-      zoneTypeOk && mvOk
+          if isLand && spec.landsAllowed then true
+          else
+            let mv := match face? with
+              | some f => f.manaCost.manaValue
+              | none => g.objectManaValue evalO
+            Int.ofNat mv ≤ mx
+      let frontTypeOk : Bool :=
+        spec.allowsFace id .front &&
+          (match spec.filter with
+           | .fromExileNonland => isCastableObject o && (!g.isLand evalO || spec.landsAllowed)
+           | .fromLibrary _ => true
+           | .fromHandInstantOrSorcery _ => g.isInstantOrSorcery evalO
+           | .fromGraveyardArtifactInstantOrSorcery => g.isArtifact evalO || g.isInstantOrSorcery evalO
+           | .any => !o.printed.isToken && (!g.isLand evalO || spec.landsAllowed)) &&
+          faceMvOk none (g.isLand evalO)
+      let altFaceOk : Bool :=
+        altFaces.any fun (fk, f) =>
+          spec.allowsFace id fk &&
+            (match spec.filter with
+             | .fromExileNonland => isCastableObject o && (!f.isLand || spec.landsAllowed)
+             | .fromLibrary _ => true
+             | .fromHandInstantOrSorcery _ => f.isInstant || f.isSorcery
+             | .fromGraveyardArtifactInstantOrSorcery => f.isArtifact || f.isInstant || f.isSorcery
+             | .any => !o.printed.isToken && (!f.isLand || spec.landsAllowed)) &&
+            faceMvOk (some f) f.isLand
+      let zoneOk : Bool :=
+        match spec.filter with
+        | .fromExileNonland => o.zone == .exile
+        | .fromLibrary owner => o.zone == .library owner
+        | .fromHandInstantOrSorcery owner => o.zone == .hand owner
+        | .fromGraveyardArtifactInstantOrSorcery =>
+          match o.zone with | .graveyard _ => true | _ => false
+        | .any => true
+      zoneOk && (frontTypeOk || altFaceOk)
 
 /-- Build the next `.multiExile` `ResolutionCastSpec` from an optional saved `baseSpec?`
-(preserving payment modifiers, `landsAllowed`, `filter`, `maxManaValue?`, and
-`ceaseCopiesOnFinish` across casts). -/
+(preserving payment modifiers, `landsAllowed`, `filter`, `maxManaValue?`,
+`allowedFaces`, and `ceaseCopiesOnFinish` across casts). -/
 def nextMultiExileSpec (baseSpec? : Option ResolutionCastSpec)
     (ids : Array ObjectId) (left : Nat) : ResolutionCastSpec :=
   match baseSpec? with
@@ -952,7 +988,7 @@ def nextMultiExileSpec (baseSpec? : Option ResolutionCastSpec)
         !base.onlyExplicitPerm && !base.grantHasteWhileControlled && !base.acceptSingle &&
         !base.defaultTryCast && base.agentTryCast && base.filter == .fromExileNonland &&
         !base.landsAllowed && !base.payLifeInsteadOfMana && !base.anyMana &&
-        base.extraGenericCost == 0 && !base.ceaseCopiesOnFinish
+        base.extraGenericCost == 0 && !base.ceaseCopiesOnFinish && base.allowedFaces.isEmpty
     if isStandardExileCasts then
       .exileCasts ids left
     else
@@ -960,6 +996,7 @@ def nextMultiExileSpec (baseSpec? : Option ResolutionCastSpec)
       let verb := if base.landsAllowed then "play" else "cast"
       { base with
         eligible := ids
+        allowedFaces := base.allowedFaces.filter (fun (oid, _) => ids.contains oid)
         cleanup := .multiExile left
         prompt := s!"may {verb} up to {left} of {ids.size} cards{payDesc}: choose <id>, or decline" }
   | none => .exileCasts ids left

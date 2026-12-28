@@ -705,9 +705,7 @@ def defaultChoiceAction (g : Game) (p : PlayerId) (choice : ResolutionChoice)
     if !shouldTry then .decline
     else
       let searchList := if spec.isLookedLibrary then spec.eligible.reverse else spec.eligible
-      match searchList.find? (canDefaultCastCard g p spec) with
-      | some id => if spec.acceptSingle && !forAgent && spec.cleanup != .none then .accept else .cast id
-      | none => .decline
+      (searchList.findSome? (defaultResolutionCastAction? g p spec · (forAgent := forAgent))).getD .decline
   | .retargetStackObjects targets slotIdx staged _ mustChange =>
     if !mustChange then .decline
     else

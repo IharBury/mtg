@@ -10302,12 +10302,13 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .anyTarget }
         let (vDmg, ctx2) := ctx1.allocVar
         let dmgI : Instruction := .damage (.deal .this (.targetSlot tIdx) .chosenX {})
+        let damagedCreatures : ObjectExpr := .filter (.stepObjects vDmg) (.hasType .creature)
         let loseI : Instruction :=
-          .installEffect (.applyContinuous .untilEndOfTurn (.target tIdx) (.loseKeywords #[.simple .indestructible]))
+          .installEffect (.applyContinuous .untilEndOfTurn damagedCreatures (.loseKeywords #[.simple .indestructible]))
         let exileI : Instruction :=
-          .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := .battlefield, pred := .sameAs (.target tIdx) } none))
+          .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := .battlefield, pred := .all #[.sameAs (.stepVar vDmg), .hasType .creature] } none))
         let condI : Instruction :=
-          .ifCond (.exists (.filter (.stepObjects vDmg) (.hasType .creature))) (.seq #[loseI, exileI]) .noop
+          .ifCond (.exists damagedCreatures) (.seq #[loseI, exileI]) .noop
         return some {
           ctx := { ctx2 with lastSubject? := some (.target tIdx), lastActionVar? := some vDmg }
           steps := steps.push (none, .bind vDmg dmgI condI)
@@ -10335,7 +10336,8 @@ cards and their canonical `PrintOracle` round-trip forms. -/
         ]
         let exI : Instruction := .moveZone exObjs .exile .exile {}
         let cntExpr : ValueExpr :=
-          .aggregate .count .one (.filter (.stepObjects vEx) (.all #[.isToken false, .hasType .creature]))
+          .aggregate .count .one
+            (.filter (.filter (.stepObjects vEx) (.inZone .exile)) (.all #[.isToken false, .hasType .creature]))
         let invI : Instruction :=
           .create (.tokens ctrlExpr cntExpr (.predefined .clue #[]) { isInvestigate := true })
         return some {

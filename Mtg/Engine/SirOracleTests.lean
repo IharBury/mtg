@@ -1,7 +1,10 @@
 import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.InnistradRemastered
+import Mtg.Engine.Catalog.RavnicaRemastered
 import Mtg.Engine.Catalog.ShadowsOfThePast
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
+import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Deck
 import Mtg.Engine.Game
 import Mtg.Engine.Agent
@@ -23,49 +26,52 @@ Live `Game` checks in `Part2` exercise official SIR rulings across:
   cost reduction, dies-return transformed attached to opponent, enchanted-player
   cost reduction & upkeep drain, and on-battlefield transform SBA without triggering
   creature-leaves-the-battlefield abilities.
-- **Avacyn's Judgment** (`15188`, `15270`): normal 2-damage division vs Madness
+- **Avacyn's Judgment** (`15188`, `15271`): normal 2-damage division vs Madness
   `{X}{R}` X-damage division (including `X = 0`) and partial illegal-target
   resolution preserving the original damage division.
-- **Brain in a Jar** (`15189`, `15214`, `15266`): counter-before-cast timing and
-  last-known charge counters when Brain in a Jar leaves the battlefield before resolution.
-- **Briarbridge Patrol** (`15177`, `15178`): single combat-damage-step trigger across
-  multiple blockers and turn-wide Clue-sacrifice count even before Patrol entered.
-- **Burn from Within** (`15190`, `15252`, `15275`): positive damage removes indestructible
-  and exiles on death for any reason; `X = 0` or prevented damage applies neither effect.
+- **Brain in a Jar** (`15189`, `15267`): counter-before-cast timing, last-known
+  charge counters when Brain in a Jar leaves the battlefield before resolution,
+  and face-aware Adventure spell casting (*Bofur, Reliable Guardian // Concerted Care*).
+- **Briarbridge Patrol** (`15178`): turn-wide Clue-sacrifice count even when
+  sacrificed to a non-Clue outlet and before Briarbridge Patrol entered.
+- **Burn from Within** (`15190`, `15253`): positive damage removes indestructible
+  and exiles on death for any reason; `X = 0` or prevented damage applies neither
+  effect; damage redirection (*Carom*) binds both effects only to creatures actually
+  dealt positive damage.
 - **Declaration in Stone** (`15164`, `15180`, `15207`, `15231`): single-target exile
   exiling hexproof same-name creatures, skipping face-down and noncreature same-name
-  permanents, investigating only for nontoken creatures exiled, and fizzling on illegal target.
-- **Goldnight Castigator** (`15202`, `15216`): two Castigators quadruple damage to you
-  while only doubling damage to each Castigator.
+  permanents, investigating only once per distinct nontoken permanent exiled
+  (including melded *Brisela, Voice of Nightmares*), and fizzling on illegal target.
 - **Invasive Surgery** (`15230`): Delirium checked after countering (counting your own
   countered sorcery) before searching graveyard, hand, and library.
 - **Pick the Brain** (`15211`): nonland exile + Delirium multi-zone search, including
   searching and shuffling when opponent has no nonland cards in hand.
-- **Nahiri's Wrath** (`15213`, `15217`, `15219`, `15238`, `15250`, `15278`): discard X
-  additional cost (including free cast and `{X}` = 0 MV), Madness-cast discarded card MV,
-  undivided damage to each target, and stack copy inheriting damage/targets.
-- **Sin Prodder** (`15183`): 3-player opponent turn order starting after you, immediate
-  MV damage on first acceptance stopping further prompts, and hand fallback on all-decline.
-- **Sorin, Grim Nemesis** (`15227`): `-9` highest life total among all players (ties
-  and 2HG team life).
-- **Startled Awake // Persistent Nightmare** (`15166`): graveyard transform activation,
-  blink staying face up in exile (sorcery can't enter battlefield), and transform ignored.
-- **Permeating Mass** (`15161`, `15163`, `15184`, `15195`, `15251`): combat damage copy
-  preserving prior pump, 3+ damage marked SBA death, lethal combat trade still triggering,
-  and copy-of-copy propagation.
+- **Nahiri's Wrath** (`15213`, `15217`, `15219`, `15238`, `15251`, `15279`): discard X
+  additional cost (including free cast, `{X}` = 0 MV, and excluding non-discard
+  Escape exile payments via *Underworld Breach*), Madness-cast discarded card MV,
+  undivided damage to each target without duplicate targeting, and stack copy
+  inheriting damage/targets.
+- **Sorin, Grim Nemesis** (`15227`): `-9` highest life total among all players
+  (2HG team life).
+- **Permeating Mass** (`15161`, `15163`, `15184`, `15252`): combat damage copy
+  preserving prior pump, 3+ damage marked SBA death, lethal combat trade still
+  triggering, and copying printed values.
 - **Prized Amalgam** (`15160`, `15244`): graveyard-only trigger ignoring Madness casts
   from exile and returning tapped at next end step.
 - **Relentless Dead** (`15246`, `15284`): dual dies trigger ordering, pay `{B}` return
   to hand, and pay `{X}` return Zombie with mana value X from graveyard.
-- **Assembled Alphas** (`15259`, `15260`): pre-combat-damage trigger still dealing 3 to
+- **Assembled Alphas** (`15260`, `15261`): pre-combat-damage trigger still dealing 3 to
   controller if blocking creature leaves before resolution.
-- **Dark Salvation** (`15208`, `15281`, `15287`), **Epiphany at the Drownyard** (`15269`),
+- **Dark Salvation** (`15208`, `15281`, `15287`), **Epiphany at the Drownyard** (`15270`),
   **Ever After** (`15199`), **Flameblade Angel** (`15197`), **Galvanic Bombardment**
   (`15172`) & **Take Inventory** (`15174`), **Lone Rider** (`15233`, `15234`),
-  **Mindwrack Demon** (`15237`), **Noosegraf Mob** (`15194`, `15240`),
-  **Olivia, Mobilized for War** (`15205`, `15220`), **Shreds of Sanity** (`15225`, `15288`),
-  **Terrarion** (`15249`, `15286`, `15290`), **Ulrich** (`15196`, `15264`, `15280`),
-  **Bygone Bishop** (`15179`), and **Curious Homunculus // Voracious Reader** (`15167`, `15201`).
+  **Mindwrack Demon** (`15237`), **Noosegraf Mob** (`15240`),
+  **Olivia, Mobilized for War** (`15220`), **Shreds of Sanity** (`15288`),
+  **Terrarion** (`15249`), **Ulrich** (`15265`), **Bygone Bishop** (`15179`), and
+  **Curious Homunculus // Voracious Reader** (`15201`).
+  (**Goldnight Castigator** (`15216`), **Sin Prodder** (`15183`), and
+  **Startled Awake // Persistent Nightmare** (`15166`) are exercised with replay
+  determinism and agent checks in `Mtg/Engine/Tests/ShadowsOverInnistradRemastered.lean`.)
 -/
 
 namespace Mtg.Engine.SirRulingTests.Part1
@@ -478,10 +484,10 @@ private def testSorcerySir : CardDef :=
     (g1.objects.any fun o => o.name == "Accursed Witch" && o.zone == .graveyard me) &&
     (g1.player me).life == 20
 
-/-! ### 2. Avacyn's Judgment (15188, 15270) -/
+/-! ### 2. Avacyn's Judgment (15188, 15271) -/
 
 #guard
-  -- Normal cast deals 2 damage divided (1 to bear, 1 to opp); partial illegal target
+  -- Normal cast deals 2 damage divided (1 to bear, 1 to opp; 15271); partial illegal target
   -- (bouncing the bear in response) still deals only 1 damage to opp (original division, 15188).
   let g0 := addPermanent sirMain grizzlyBears opp opp
   let g0 := withRedMana (addToHand g0 avacynsJudgment me) me 2
@@ -505,10 +511,10 @@ private def testSorcerySir : CardDef :=
   let g3 := Idle.settle (mustApply (mustApply (mustApply g2 me (.chooseX 0)) me (.divideDamage #[])) me .pay) 40
   (g3.player opp).life == 20 && (g3.objects.any fun o => o.name == "Avacyn's Judgment" && o.zone == .graveyard me)
 
-/-! ### 3. Brain in a Jar (15189, 15214, 15266) -/
+/-! ### 3. Brain in a Jar (15189, 15267) -/
 
 #guard
-  -- Ruling 15266: newly placed charge counter is counted (0 -> 1 charge counter casts MV 1 Shock free).
+  -- Ruling 15267: newly placed charge counter is counted (0 -> 1 charge counter casts MV 1 Shock free).
   let g0 := addPermanent sirMain brainInAJar me me
   let g0 := withRedMana (addToHand g0 shock me) me 1
   let jarId := (namedPermanent g0 "Brain in a Jar").id
@@ -532,7 +538,54 @@ private def testSorcerySir : CardDef :=
   let g4 := Idle.settle (mustApply (mustApply g3 me (.cast shockId)) me (.target (.player opp))) 40
   !onBattlefield g4 "Brain in a Jar" && (g4.player opp).life == 18
 
-/-! ### 4. Briarbridge Patrol (15177, 15178) -/
+#guard
+  -- Adventure face eligibility & face restriction: with 1 -> 2 charge counters on Brain in a Jar,
+  -- Bofur, Reliable Guardian ({W} Creature) // Concerted Care ({1}{W} Instant — Adventure) in hand
+  -- is eligible ONLY via Concerted Care (.castAdventure), NOT its creature front face (.cast)!
+  let g0 := insertObject sirMain brainInAJar me .battlefield (some me) { counters := #[(.charge, 1)] }
+  let g0 := addPermanent g0 grizzlyBears me me
+  let g0 := withWhiteMana (addToHand g0 bofurReliableGuardian me) me 1
+  let jarId := (namedPermanent g0 "Brain in a Jar").id
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let g1 := stepToChoiceSirT (mustApply (mustApply g0 me (.activate jarId 0)) me .pay) 30
+  let bofurId := (handCardNamed g1 me "Bofur, Reliable Guardian").id
+  let frontRejected := !(g1.apply me (.cast bofurId)).isOk
+  let g2 := Idle.settle (mustApply (mustApply g1 me (.castAdventure bofurId)) me (.target (.permanent bearId))) 40
+  let bearNow := namedPermanent g2 "Grizzly Bears"
+  -- With 0 -> 1 charge counter, neither Bofur (creature MV 1) nor Concerted Care (instant MV 2) matches.
+  let gLow0 := addPermanent (addPermanent sirMain brainInAJar me me) grizzlyBears me me
+  let gLow0 := withWhiteMana (addToHand gLow0 bofurReliableGuardian me) me 1
+  let jarLowId := (namedPermanent gLow0 "Brain in a Jar").id
+  let gLow1 := Idle.settle (mustApply (mustApply gLow0 me (.activate jarLowId 0)) me .pay) 30
+  let lowSkipped := gLow1.pending == .none && (gLow1.handObjects me).any (fun o => o.name == "Bofur, Reliable Guardian")
+  -- Conversely, when only the front face matches (MV 2 instant front // MV 3 instant Adventure),
+  -- the Adventure face is rejected while the front face casts cleanly.
+  let testFrontOnlyAdv : CardDef := fromOracle [
+    "Front Pulse SIR",
+    "{1}{R}",
+    "Instant",
+    "Front Pulse SIR deals 2 damage to any target.",
+    "//ADV//",
+    "Big Pulse SIR",
+    "{2}{R}",
+    "Instant — Adventure",
+    "Big Pulse SIR deals 3 damage to any target."
+  ]
+  let gF0 := insertObject sirMain brainInAJar me .battlefield (some me) { counters := #[(.charge, 1)] }
+  let gF0 := withRedMana (addToHand gF0 testFrontOnlyAdv me) me 1
+  let jarFId := (namedPermanent gF0 "Brain in a Jar").id
+  let gF1 := stepToChoiceSirT (mustApply (mustApply gF0 me (.activate jarFId 0)) me .pay) 30
+  let fpId := (handCardNamed gF1 me "Front Pulse SIR").id
+  let advRejected := !(gF1.apply me (.castAdventure fpId)).isOk
+  let gF2 := Idle.settle (mustApply (mustApply gF1 me (.cast fpId)) me (.target (.player opp))) 40
+  frontRejected &&
+    g2.hasKeyword bearNow (fun | .hexproof _ => true | _ => false) &&
+    g2.hasSimpleKeyword bearNow .indestructible &&
+    (g2.objects.any fun o => o.name == "Bofur, Reliable Guardian" && o.zone == .exile) &&
+    (namedPermanent g2 "Brain in a Jar").status.counterCount .charge == 2 &&
+    lowSkipped && advRejected && (gF2.player opp).life == 18
+
+/-! ### 4. Briarbridge Patrol (15178) -/
 
 #guard
   -- Ruling 15178: sacrificing 3 Clues (even to a non-Clue sac outlet and BEFORE Briarbridge Patrol
@@ -556,11 +609,11 @@ private def testSorcerySir : CardDef :=
   let g6 := Idle.settle (mustApply g5 me (.choosePermanents #[cwId])) 30
   onBattlefield g6 "Craw Wurm"
 
-/-! ### 5. Burn from Within (15190, 15252, 15275) -/
+/-! ### 5. Burn from Within (15190, 15253) -/
 
 #guard
   -- Ruling 15190 (positive damage): Burn from Within for X=1 on an indestructible 2/2 removes
-  -- indestructible AND exiles it when destroyed by Murder later in the turn (15252).
+  -- indestructible AND exiles it when destroyed by Murder later in the turn (15253).
   let g0 := addPermanent sirMain testIndestructibleBearSir opp opp
   let g0 := withBlackMana (withRedMana (addToHand (addToHand g0 burnFromWithin me) testMurderSir me) me 2) me 3
   let bearId := (namedPermanent g0 "Iron Bear SIR").id
@@ -594,6 +647,47 @@ private def testSorcerySir : CardDef :=
   let bfw := handCardNamed g2 me "Burn from Within"
   let g3 := Idle.settle (mustApply (mustApply (mustApply (mustApply g2 me (.cast bfw.id)) me (.chooseX 2)) me (.target (.permanent bearId))) me .pay) 40
   g3.hasSimpleKeyword (namedPermanent g3 "Iron Bear SIR") .indestructible
+
+#guard
+  -- Damage redirection (Carom): Burn from Within for X=1 targets indestructible creature A,
+  -- Carom redirects that 1 damage to indestructible creature B. Only B loses indestructible
+  -- and is exiled when it dies; A keeps indestructible and goes to graveyard when killed by -2/-2!
+  let testIndestructibleBearBSir : CardDef := fromOracle [
+    "Steel Bear SIR",
+    "{2}{W}",
+    "Creature — Bear",
+    "2/2",
+    "Indestructible"
+  ]
+  let testShrinkKillSir : CardDef := fromOracle [
+    "Disfigure SIR",
+    "{B}",
+    "Instant",
+    "Target creature gets -2/-2 until end of turn."
+  ]
+  let g0 := addPermanent (addPermanent sirMain testIndestructibleBearSir opp opp) testIndestructibleBearBSir opp opp
+  let g0 := addToHand (addToHand (addToHand (addToHand g0 carom me) burnFromWithin me) testMurderSir me) testShrinkKillSir me
+  let g0 := withBlackMana (withRedMana (withWhiteMana g0 me 2) me 2) me 4
+  let bearAId := (namedPermanent g0 "Iron Bear SIR").id
+  let bearBId := (namedPermanent g0 "Steel Bear SIR").id
+  let cm := handCardNamed g0 me "Carom"
+  let g1 := Idle.settle (mustApply (mustApply (mustApply (mustApply g0 me (.cast cm.id)) me (.target (.permanent bearAId))) me (.target (.permanent bearBId))) me .pay) 40
+  let bfw := handCardNamed g1 me "Burn from Within"
+  let g2 := Idle.settle (mustApply (mustApply (mustApply (mustApply g1 me (.cast bfw.id)) me (.chooseX 1)) me (.target (.permanent bearAId))) me .pay) 40
+  let aStillInd := g2.hasSimpleKeyword (namedPermanent g2 "Iron Bear SIR") .indestructible &&
+    (namedPermanent g2 "Iron Bear SIR").status.damage == 0
+  let bLostInd := !(g2.hasSimpleKeyword (namedPermanent g2 "Steel Bear SIR") .indestructible) &&
+    (namedPermanent g2 "Steel Bear SIR").status.damage == 1
+  -- Murder kills B -> B is exiled instead of dying!
+  let m := handCardNamed g2 me "Murder SIR"
+  let g3 := Idle.settle (mustApply (mustApply (mustApply g2 me (.cast m.id)) me (.target (.permanent bearBId))) me .pay) 40
+  -- -2/-2 kills A (0 toughness bypasses indestructible) -> A goes to graveyard, NOT exile!
+  let g3 := withBlackMana g3 me 1
+  let disf := handCardNamed g3 me "Disfigure SIR"
+  let g4 := Idle.settle (mustApply (mustApply (mustApply g3 me (.cast disf.id)) me (.target (.permanent bearAId))) me .pay) 40
+  aStillInd && bLostInd &&
+    (g4.objects.any fun o => o.name == "Steel Bear SIR" && o.zone == .exile) &&
+    (g4.objects.any fun o => o.name == "Iron Bear SIR" && o.zone == .graveyard opp)
 
 /-! ### 6. Declaration in Stone (15164, 15180, 15207, 15231) -/
 
@@ -629,6 +723,24 @@ private def testSorcerySir : CardDef :=
   let g3 := Idle.settle (mustApply (mustApply (mustApply g2 opp (.cast uns.id)) opp (.target (.permanent b0.id))) opp .pay) 40
   (g3.creaturesControlledBy opp).size == 1 &&
     (g3.battlefield.filter fun o => g3.hasSubtype o .clue).isEmpty
+
+#guard
+  -- Melded permanent (CR 713.8): exiling Brisela, Voice of Nightmares with Declaration in Stone
+  -- puts both Bruna and Gisela into exile but counts as 1 nontoken permanent -> exactly 1 Clue!
+  let g0 := addPermanent (addPermanent sirMain brunaTheFadingLight me me) giselaTheBrokenBlade me me
+  let gMeld := Idle.settle (skipTo g0 .end 60) 40
+  let meldedOk := onBattlefield gMeld "Brisela, Voice of Nightmares"
+  let gMain := skipTo (skipTo gMeld .upkeep 60) .precombatMain 80
+  let gMain := if gMain.activePlayer == me then gMain else skipTo (skipTo gMain .upkeep 60) .precombatMain 80
+  let g1 := withWhiteMana (addToHand gMain declarationInStone me) me 2
+  let briselaId := (namedPermanent g1 "Brisela, Voice of Nightmares").id
+  let dis := handCardNamed g1 me "Declaration in Stone"
+  let g2 := Idle.settle (mustApply (mustApply (mustApply g1 me (.cast dis.id)) me (.target (.permanent briselaId))) me .pay) 40
+  let clues := g2.battlefield.filter fun o => g2.controlledBy o me && g2.hasSubtype o .clue
+  meldedOk && !onBattlefield g2 "Brisela, Voice of Nightmares" &&
+    (g2.objects.any fun o => o.name == "Bruna, the Fading Light" && o.zone == .exile) &&
+    (g2.objects.any fun o => o.name == "Gisela, the Broken Blade" && o.zone == .exile) &&
+    clues.size == 1
 
 /-! ### 7. Invasive Surgery (15230) -/
 
@@ -681,10 +793,10 @@ private def testSorcerySir : CardDef :=
     | _ => false
   shufRecorded && (g1.handObjects opp).any (fun o => o.name == "Plains")
 
-/-! ### 9. Nahiri's Wrath (15213, 15217, 15219, 15238, 15250, 15278) -/
+/-! ### 9. Nahiri's Wrath (15213, 15217, 15219, 15238, 15251, 15279) -/
 
 #guard
-  -- Rulings 15219, 15250: discard Fireball SIR ({X}{R}, MV 1 with X=0) and Hill Giant (MV 4)
+  -- Rulings 15219, 15251: discard Fireball SIR ({X}{R}, MV 1 with X=0) and Hill Giant (MV 4)
   -- -> total MV = 5 dealt to EACH of 2 target creatures (undivided).
   let g0 := addPermanent (addPermanent sirMain crawWurm opp opp) rumblingBaloth opp opp
   let g0 := addToHand (addToHand (addToHand g0 nahirisWrath me) testXCardSir me) hillGiant me
@@ -749,6 +861,45 @@ private def testSorcerySir : CardDef :=
   let g5 := Idle.settle (mustApply g4 me (.choosePermanents #[rbId])) 40
   !onBattlefield g5 "Craw Wurm" && !onBattlefield g5 "Rumbling Baloth"
 
+#guard
+  -- Escape via Underworld Breach + Ruling 15279:
+  -- Escaping Nahiri's Wrath exiles three MV 2 cards from graveyard and discards one MV 1 card
+  -- (Shock). Nahiri's Wrath must sum ONLY the discarded card (1 damage, NOT 7 damage!), so opp's
+  -- 2/2 Grizzly Bears survives with 1 damage marked; also cannot target the same creature twice (15279).
+  let g0 := addPermanent (addPermanent sirMain underworldBreach me me) grizzlyBears opp opp
+  let g0 := addToGraveyard (addToGraveyard (addToGraveyard (addToGraveyard g0 nahirisWrath me) grizzlyBears me) grizzlyBears me) grizzlyBears me
+  let g0 := withRedMana (addToHand (addToHand g0 shock me) plains me) me 3
+  let nwGy := namedGraveyardCard g0 me "Nahiri's Wrath"
+  let escExiles := (g0.player me).graveyard.filter (· != nwGy.id)
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let shId := (handCardNamed g0 me "Shock").id
+  -- Ruling 15279: cannot target the same creature twice.
+  let dupTargetRejected :=
+    !((mustApply (mustApply g0 me (.cast nwGy.id)) me (.chooseX 2)).apply me (.targets #[.permanent bearId, .permanent bearId])).isOk
+  -- Now escape Nahiri's Wrath with X = 1, paying Escape (exile 3 MV 2 cards) + additional discard (MV 1 Shock).
+  let g1 := mustApply (mustApply (mustApply (mustApply g0 me (.cast nwGy.id)) me (.chooseX 1)) me (.targets #[.permanent bearId])) me .pay
+  let payCostPicks (cur : Game) : Game :=
+    let step1 :=
+      match cur.pending with
+      | .resolutionChoice p (.payProposalCost _ (.costPicks picks _)) =>
+        match (picks[0]? : Option CostPick) with
+        | some (.custom (.discard ..)) => mustApply cur p (.choosePermanents #[shId])
+        | some (.custom (.exile ..)) => mustApply cur p (.choosePermanents escExiles)
+        | _ => cur
+      | _ => cur
+    match step1.pending with
+    | .resolutionChoice p (.payProposalCost _ (.costPicks picks _)) =>
+      match (picks[0]? : Option CostPick) with
+      | some (.custom (.discard ..)) => mustApply step1 p (.choosePermanents #[shId])
+      | some (.custom (.exile ..)) => mustApply step1 p (.choosePermanents escExiles)
+      | _ => step1
+    | _ => step1
+  let g2 := Idle.settle (payCostPicks g1) 40
+  let oppBearSurvives := (g2.findObject? bearId).any fun o => o.isOnBattlefield && o.status.damage == 1
+  let exiledThree := (g2.objects.filter fun o => o.owner == me && o.name == "Grizzly Bears" && o.zone == .exile).size == 3
+  let discardedShock := g2.objects.any fun o => o.owner == me && o.name == "Shock" && o.zone == .graveyard me
+  dupTargetRejected && oppBearSurvives && exiledThree && discardedShock
+
 /-! ### 10. Sorin, Grim Nemesis — 2HG highest team life total (15227) -/
 
 #guard
@@ -759,10 +910,10 @@ private def testSorcerySir : CardDef :=
   let vamps := g1.battlefield.filter fun o => g1.controlledBy o ⟨0⟩ && g1.hasSubtype o .vampire && g1.hasSubtype o .knight
   vamps.size == 30
 
-/-! ### 11. Permeating Mass (15161, 15163, 15184, 15251) -/
+/-! ### 11. Permeating Mass (15161, 15163, 15184, 15252) -/
 
 #guard
-  -- Rulings 15163 & 15184: Permeating Mass (1/3) blocked by Craw Wurm (6/4) that had Giant Growth (+3/+3 -> 9/7).
+  -- Rulings 15161, 15184, 15252: Permeating Mass (1/3) blocked by Craw Wurm (6/4) that had Giant Growth (+3/+3 -> 9/7).
   -- Permeating Mass dies to lethal combat damage, yet its trigger still resolves turning Craw Wurm into
   -- a copy of Permeating Mass (base 1/3 + Giant Growth +3/+3 = 4/6, survives with 1 damage marked)!
   let g0 := addPermanent (addPermanent sirMain permeatingMass me me) crawWurm opp opp
@@ -867,11 +1018,11 @@ private def testSorcerySir : CardDef :=
   (g3.handObjects me).any (fun o => o.name == "Relentless Dead") &&
     onBattlefield g3 "Walking Corpse SIR"
 
-/-! ### 14. Assembled Alphas (15259, 15260) -/
+/-! ### 14. Assembled Alphas (15260, 15261) -/
 
 #guard
-  -- Ruling 15259: Assembled Alphas attacks, blocked by Grizzly Bears; opponent bounces Grizzly Bears
-  -- before Assembled Alphas's trigger resolves -> opponent STILL takes 3 damage!
+  -- Rulings 15260, 15261: Assembled Alphas attacks, blocked by Grizzly Bears; opponent bounces Grizzly Bears
+  -- before Assembled Alphas's pre-combat-damage trigger resolves -> opponent STILL takes 3 damage!
   let g0 := addPermanent (addPermanent sirMain assembledAlphas me me) grizzlyBears opp opp
   let g0 := withBlueMana (addToHand g0 testUnsummonSir opp) opp 1
   let g1 := passBoth (skipTo g0 .beginningOfCombat 80)
@@ -911,10 +1062,10 @@ private def testSorcerySir : CardDef :=
   let g4 := Idle.settle (mustApply (mustApply (mustApply g3 opp (.cast uns.id)) opp (.target (.permanent bearId))) opp .pay) 40
   (g4.battlefield.filter fun o => g4.controlledBy o me && g4.hasSubtype o .zombie).size == 2
 
-/-! ### 16. Epiphany at the Drownyard (15269) -/
+/-! ### 16. Epiphany at the Drownyard (15270) -/
 
 #guard
-  -- Ruling 15269: X = 0 reveals 1 card; P0 puts it in Pile 1 (Pile 2 empty); opp chooses Pile 2
+  -- Ruling 15270: X = 0 reveals 1 card; P0 puts it in Pile 1 (Pile 2 empty); opp chooses Pile 2
   -- (decline -> empty pile to hand, 1-card pile to graveyard)!
   let g0 := addToLibraryTop sirMain crawWurm me
   let g0 := withBlueMana (addToHand g0 epiphanyAtTheDrownyard me) me 1
@@ -987,11 +1138,11 @@ private def testSorcerySir : CardDef :=
   let g1 := Idle.settle (skipTo (skipTo (skipTo g0 .upkeep 60) .draw 40) .upkeep 80) 40
   (g1.player me).life == 16
 
-/-! ### 20. Noosegraf Mob (15194, 15240) & Olivia, Mobilized for War (15205, 15220) -/
+/-! ### 20. Noosegraf Mob (15240) & Olivia, Mobilized for War (15220) -/
 
 #guard
-  -- Ruling 15194 & 15240: casting Shock triggers Noosegraf Mob (resolves BEFORE Shock -> removes
-  -- 1 counter from 5 to 4 and creates a 2/2 Zombie token); destroying Mob before trigger resolves -> no token!
+  -- Ruling 15240: casting Shock triggers Noosegraf Mob (resolves BEFORE Shock -> removes
+  -- 1 counter from 5 to 4 and creates a 2/2 Zombie token).
   let g0 := enterPermanent sirMain noosegrafMob me
   let g0 := withRedMana (addToHand g0 shock me) me 1
   let sh := handCardNamed g0 me "Shock"
@@ -1016,8 +1167,8 @@ private def testSorcerySir : CardDef :=
   hasHasteNow && !g3.hasSimpleKeyword bearNext .haste && g3.hasSubtype bearNext .vampire &&
     bearNext.status.counterCount .plusOnePlusOne == 1
 
-/-! ### 21. Shreds of Sanity (15225, 15288), Terrarion (15249, 15286, 15290),
-    Bygone Bishop (15179), Curious Homunculus (15201), & Ulrich (15196, 15264) -/
+/-! ### 21. Shreds of Sanity (15288), Terrarion (15249),
+    Bygone Bishop (15179), Curious Homunculus (15201), & Ulrich (15265) -/
 
 #guard
   -- Ruling 15288: Shreds of Sanity cast with 0 targets still makes you discard a card and exiles itself.
@@ -1031,8 +1182,8 @@ private def testSorcerySir : CardDef :=
     (g3.objects.any fun o => o.name == "Shreds of Sanity" && o.zone == .exile)
 
 #guard
-  -- Rulings 15249, 15286, 15290: Terrarion's mana ability adds 2 mana before the draw trigger resolves,
-  -- and destroying Terrarion also triggers its draw ability!
+  -- Ruling 15249: Terrarion's last ability triggers no matter how it's put into a graveyard
+  -- from the battlefield (destroying Terrarion triggers its draw ability).
   let g0 := addPermanent sirMain terrarion me me
   let g0 := withGreenMana (addToHand g0 testNaturalizeSir me) me 2
   let tId := (namedPermanent g0 "Terrarion").id
@@ -1064,7 +1215,7 @@ private def testSorcerySir : CardDef :=
   (g2.battlefield.filter fun o => g2.controlledBy o me && g2.hasSubtype o .zombie).size == 2
 
 #guard
-  -- Ruling 15264: Ulrich, Uncontested Alpha's upkeep ability does NOT transform if two different
+  -- Ruling 15265: Ulrich, Uncontested Alpha's upkeep ability does NOT transform if two different
   -- players each cast 1 spell last turn (requires a single player to cast 2+ spells).
   let g0 := addPermanent sirMain ulrichOfTheKrallenhorde me me
   let ulId := (namedPermanent g0 "Ulrich of the Krallenhorde").id

@@ -793,7 +793,7 @@ def mkAbility (targets : TargetSpec) (body : Instruction) : Effect :=
 private def costPaidObjectsFold : AstFold Bool := {
   expr := {
     shortCircuit := id
-    onObjectExpr := fun o acc => acc || match o with | .costPaidObjects => true | _ => false
+    onObjectExpr := fun o acc => acc || match o with | .costPaidObjects | .costPaidDiscards => true | _ => false
   }
 }
 

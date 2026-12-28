@@ -224,7 +224,7 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("for each card put into your graveyard this way", .stepMetric .movedToGraveyardCount ⟨0⟩),
     ("the total mana value of the permanents this spell targets", .aggregate .sum (.stat .manaValue) .allTargets),
     ("the total mana value of each target", .aggregate .sum (.stat .manaValue) .allTargets),
-    ("the total mana value of the discarded cards", .aggregate .sum (.stat .manaValue) .costPaidObjects),
+    ("the total mana value of the discarded cards", .aggregate .sum (.stat .manaValue) .costPaidDiscards),
     ("the highest life total among all players", .maxPlayerMetric .life .any),
     ("the highest life total among players", .maxPlayerMetric .life .any),
     ("the highest life total among your opponents", .maxPlayerMetric .life .opponent),

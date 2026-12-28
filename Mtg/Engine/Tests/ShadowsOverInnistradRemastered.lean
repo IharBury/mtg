@@ -1,4 +1,5 @@
 import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Game
 import Mtg.Engine.Agent
@@ -32,6 +33,8 @@ and 3-player multiplayer scenarios:
   rejection staying face up in exile, and `Game.replayEvents` determinism.
 - **Goldnight Castigator**: dual Castigators quadrupling damage to controller while only
   doubling damage to each Castigator, and `Game.replayEvents` determinism.
+- **Brain in a Jar**: Adventure face selection (*Bofur, Reliable Guardian // Concerted Care*)
+  via `Agent.choose` and `Game.replayEvents` determinism.
 -/
 
 namespace Mtg.Engine.Tests
@@ -258,5 +261,25 @@ private def testFlickerSirR : CardDef :=
   (g4.player ⟨0⟩).life == 12 &&
     (g4.findObject? gc0.id).any (fun o => o.isOnBattlefield && o.status.damage == 4) &&
     replayMatchesSir g0 g4
+
+/-! ### 10. Brain in a Jar — Adventure face cast via Agent.choose & replay -/
+
+#guard
+  let g0 := insertObject sirReplayMain brainInAJar ⟨0⟩ .battlefield (some ⟨0⟩) { counters := #[(.charge, 1)] }
+  let g0 := addPermanent g0 grizzlyBears ⟨0⟩ ⟨0⟩
+  let g0 := withWhiteMana (addToHand g0 bofurReliableGuardian ⟨0⟩) ⟨0⟩ 1
+  let jarId := (namedPermanent g0 "Brain in a Jar").id
+  let g1 := stepToChoiceSir (mustApply (mustApply g0 ⟨0⟩ (.activate jarId 0)) ⟨0⟩ .pay) 30
+  let bofurId := (handCardNamed g1 ⟨0⟩ "Bofur, Reliable Guardian").id
+  let choseAdv := match Agent.choose g1 ⟨0⟩ with
+    | some (.castAdventure id) => id == bofurId
+    | _ => false
+  let (ok, g2) := drainAgentSir g1 40
+  let bearNow := namedPermanent g2 "Grizzly Bears"
+  choseAdv && ok &&
+    g2.hasKeyword bearNow (fun | .hexproof _ => true | _ => false) &&
+    g2.hasSimpleKeyword bearNow .indestructible &&
+    (g2.objects.any fun o => o.name == "Bofur, Reliable Guardian" && o.zone == .exile) &&
+    replayMatchesSir g0 g2
 
 end Mtg.Engine.Tests

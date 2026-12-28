@@ -399,9 +399,9 @@ private def collectBottomOfLibrary (st : Game) (owners : Array PlayerId) (n : Na
           out := out.push (.live o)
   return out
 
-private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : EvalEnv) :
-    Array ObjectView :=
-  if !env.costPaidObjects.isEmpty then
+private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : EvalEnv)
+    (discardOnly : Bool := false) : Array ObjectView :=
+  if !discardOnly && !env.costPaidObjects.isEmpty then
     dedupViews (env.costPaidObjects.filterMap (resolveObjectView? g env))
   else if ops.sourceObj?.isSome then #[]
   else
@@ -431,8 +431,8 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
       let (nonTapViews, tapViews) : Array ObjectView × Array ObjectView :=
         st.events.foldl (fun (nonTap, taps) e =>
           match e.cause?.map EventCause.unreplaced, e.change with
-          | some (.costPayment _ _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
-            if matchIds.contains forObj then
+          | some (.costPayment kind _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
+            if (!discardOnly || kind == .discard) && matchIds.contains forObj then
               if fromZ == .battlefield then
                 -- CR 400.7: objects moved from the battlefield as a cost (sacrifice, web-slinging
                 -- bounce, etc.) are inspected using last known battlefield characteristics.
@@ -448,19 +448,19 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
           | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _ _))
           | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _ _))
           | some (.costPayment .saddle _ (some forObj)), .rules (.permanent (.tapped eo _ _)) =>
-            if matchIds.contains forObj then
+            if !discardOnly && matchIds.contains forObj then
               match eo.id.bind (resolveObjectView? g env) with
               | some v => (nonTap, taps.push v)
               | none => (nonTap, taps)
             else (nonTap, taps)
           | some (.costPayment .unattach _ (some forObj)), .rules (.permanent (.unattached eo _)) =>
-            if matchIds.contains forObj then
+            if !discardOnly && matchIds.contains forObj then
               match eo.id.bind (resolveObjectView? g env) with
               | some v => (nonTap.push v, taps)
               | none => (nonTap, taps)
             else (nonTap, taps)
           | _, .rules (.cast (.announced obj _ _ costs)) =>
-            if matchIds.contains obj then
+            if !discardOnly && matchIds.contains obj then
               let nonTap' := costs.foldl (fun a c =>
                 match c with
                 | .chosenObject cid | .behold cid =>
@@ -471,7 +471,7 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
               (nonTap', taps)
             else (nonTap, taps)
           | _, _ => (nonTap, taps)) (#[], #[])
-      if !nonTapViews.isEmpty then
+      if discardOnly || !nonTapViews.isEmpty then
         -- When objects were moved/unattached/chosen as costs (e.g. `{T}, Sacrifice one or more
         -- artifacts` on Radiant Lotus), keep every such object including `self` and omit `{T}`
         -- self-tap noise.
@@ -1871,6 +1871,7 @@ first-time when evaluated right after the triggering counter placement). -/
           | none => a
         | .player _ => a) acc) #[])
   | .costPaidObjects => evalCostPaidObjects ops g st env
+  | .costPaidDiscards => evalCostPaidObjects ops g st env (discardOnly := true)
   | .convokedByThis =>
     let spellId? :=
       (env.sourceId.orElse (fun _ => env.sourceSnapshot.bind (·.id))).map
@@ -2369,8 +2370,20 @@ private def lkiBeforeLeavingBattlefield (st : Game) (v : ObjectView) : ObjectVie
       | some before => .lki before
       | none => v
 
+private def predChecksMovedLki : ObjectPred → Bool
+  | .controlledBy _ | .isToken _ => true
+  | .all ps | .any ps => ps.any predChecksMovedLki
+  | .not p | .unlessBracketRemoved _ p => predChecksMovedLki p
+  | _ => false
+
 private def objectExprUsesMovedLki : ObjectExpr → Bool
-  | .stepObjects _ | .costPaidObjects => true
+  | .stepObjects _ | .costPaidObjects | .costPaidDiscards => true
+  | .filter inner _ => objectExprUsesMovedLki inner
+  | _ => false
+
+private def objExprFiltersMovedLki : ObjectExpr → Bool
+  | .filter inner pred =>
+    (objectExprUsesMovedLki inner && predChecksMovedLki pred) || objExprFiltersMovedLki inner
   | _ => false
 
 @[noinline] def evalValueFromObjViews (ops : CharacteristicOps) (st : Game)
@@ -2416,8 +2429,11 @@ private def objectExprUsesMovedLki : ObjectExpr → Bool
     evalCounterKindCountViews ctrViews
   | .aggregate op metric objExpr =>
     let aggViews :=
-      if objectExprUsesMovedLki objExpr && (metric == .stat .power || metric == .stat .toughness) then
-        views.map (lkiBeforeLeavingBattlefield st)
+      if objectExprUsesMovedLki objExpr &&
+          (metric == .stat .power || metric == .stat .toughness) then
+        dedupViews (views.map (lkiBeforeLeavingBattlefield st))
+      else if metric == .one && objExprFiltersMovedLki objExpr then
+        dedupViews (views.map (lkiBeforeLeavingBattlefield st))
       else views
     evalAggregateViews ops st op metric aggViews
   | .basicLandTypeCount _ => evalBasicLandTypeCount st views
@@ -3447,12 +3463,7 @@ def evalObjectsFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
           let hoist :=
             if xs.size >= 2 && predHasHoistableRefs pred then buildHoistedPredCtxFuel ops g env pred fuel
             else {}
-          let rec predChecksController : ObjectPred → Bool
-            | .controlledBy _ | .isToken _ => true
-            | .all ps | .any ps => ps.any predChecksController
-            | .not p | .unlessBracketRemoved _ p => predChecksController p
-            | _ => false
-          let useMovedLki := objectExprUsesMovedLki inner && predChecksController pred
+          let useMovedLki := objectExprUsesMovedLki inner && predChecksMovedLki pred
           xs.filter fun v =>
             let v' := if useMovedLki then lkiBeforeLeavingBattlefield st v else v
             evalObjectPredFuel ops g env v' pred hoist fuel

@@ -353,6 +353,8 @@ inductive ObjectExpr where
   /-- Exiled cards used to craft `source` that are still in exile (CR 702.167c). -/
   | craftedWith (source : ObjectExpr)
   | costPaidObjects
+  /-- Cards specifically discarded as a cost for this spell/ability (excluding other cost payments like escape exiles). -/
+  | costPaidDiscards
   | convokedByThis
   | candidate
   | spellsCastThisTurn (who : PlayerFilter) (beforeTriggerSubject : Bool := false)

@@ -1050,7 +1050,9 @@ for `cards` under `permSpec` (CR 608.2g / 707.12). Supports arbitrary `maxCasts?
 `extraGenericCost`), and uncast copy cleanup (`ceaseCopiesOnFinish`). -/
 def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cards : Array GameObject) (permSpec : GrantPlayPermSpec)
-    (cause : EventCause) (ceaseCopiesOnFinish : Bool := false) : Game :=
+    (cause : EventCause) (ceaseCopiesOnFinish : Bool := false)
+    (extraPred? : Option ObjectPred := none)
+    (lesserRefMv? : Option Nat := none) : Game :=
   let _ := cause
   let cleanupCopies (g : Game) : Game :=
     if ceaseCopiesOnFinish then g.ceaseExiledCopies (cards.map (·.id)) else g
@@ -1063,38 +1065,23 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     cleanupCopies g
   else
     let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
-    let forcedPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
-    let canMorphObj (o : GameObject) : Bool :=
-      let evalO := Game.unmaskExiledForPlay o
-      ({ g.playBaseCard o with keywords := g.currentKeywords evalO }).morphCost?.isSome &&
-        !forcedPerm && !g.spellNameForbidden ""
-    let isEligibleCard (o : GameObject) : Bool :=
-      let evalO := Game.unmaskExiledForPlay o
-      let bc := g.playBaseCard o
-      let castableOrCopy :=
-        isCastableObject o ||
-          (o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
-      -- CR 715.3 / 712.8 / 721.3 / WOE *Beseech the Mirror* ruling: when checking a
-      -- cast-now max mana value cap, any castable face (front nonland, Adventure, Omen,
-      -- or modal DFC nonland back face) with MV ≤ m makes the exiled card eligible.
-      let altFaces : Array CardDef :=
-        (bc.adventure.map (·.toCardDef)).toArray ++
-        (bc.omenFace.map (·.toCardDef)).toArray ++
-        (g.modalBackFaceCardDef? o).toArray
-      let anyCastFaceWithinMv (m : Nat) : Bool :=
-        (!g.isLand evalO && g.faceManaValue o none ≤ m) ||
-          altFaces.any (fun f => !f.isLand && g.faceManaValue o (some f) ≤ m)
-      let landOrSpellOk :=
-        if g.isLand evalO then
-          (permSpec.landsAllowed && !o.isCopy && !o.printed.isToken) || canMorphObj o ||
-            (castableOrCopy && altFaces.any (!·.isLand))
-        else
-          castableOrCopy
-      landOrSpellOk &&
-        permSpec.filter?.all (evalCastFilter g env evalO) &&
-        maxMv?.all anyCastFaceWithinMv
-    let eligibleObjs := cards.filter isEligibleCard
+    -- CR 601.2 / 712.8 / 715.3 / 718.3 / 721.3 / WOE *Beseech the Mirror* ruling:
+    -- evaluate cast predicates and mana-value caps per castable face so cards with a
+    -- matching Adventure, Omen, modal back face, or prototype remain eligible and only
+    -- their matching faces can be cast.
+    let eligiblePairs : Array (GameObject × Array CastFaceKind) :=
+      cards.filterMap fun o =>
+        let fs := matchingCastFaces g env o extraPred? permSpec maxMv? lesserRefMv? (allowCopies := true)
+        if fs.isEmpty then none else some (o, fs)
+    let eligibleObjs := eligiblePairs.map Prod.fst
     let eligible := eligibleObjs.map (·.id)
+    let needsFaceRestriction : Bool :=
+      extraPred?.isSome || permSpec.filter?.isSome || permSpec.asAdventureOnly ||
+        maxMv?.isSome || lesserRefMv?.isSome
+    let allowedFaces : Array (ObjectId × CastFaceKind) :=
+      if needsFaceRestriction then
+        eligiblePairs.foldl (fun acc (o, fs) => fs.foldl (fun a fk => a.push (o.id, fk)) acc) #[]
+      else #[]
     let castsAllowed : Nat :=
       match permSpec.maxCasts? with
       | none => eligible.size
@@ -1108,7 +1095,10 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if ineligibleCopyIds.isEmpty then g else g.ceaseExiledCopies ineligibleCopyIds
         else g
       let allExile := eligibleObjs.all (·.zone == .exile)
-      let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (fun o => g.isLand (Game.unmaskExiledForPlay o))
+      let anyLandEligible :=
+        permSpec.landsAllowed && eligiblePairs.any fun (o, fs) =>
+          (fs.contains .front && g.isLand (Game.unmaskExiledForPlay o)) ||
+          (fs.contains .backFace && (g.modalLandBackFaceCardDef? o).isSome)
       let hasPayMods :=
         permSpec.payLifeInsteadOfMana || permSpec.anyManaColor || permSpec.anyManaType ||
           permSpec.extraGenericCost > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
@@ -1116,7 +1106,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
           !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
           !hasPayMods && maxMv?.isNone && allExile &&
-          permSpec.maxCasts?.isSome
+          permSpec.maxCasts?.isSome && allowedFaces.isEmpty
       if canUseLegacyExileUpTo then
         g.offerExileCasts beneficiary eligible castsAllowed
       else
@@ -1155,14 +1145,19 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if useMulti || ceaseCopiesOnFinish then false
           else if permSpec.freeCast then true
           else !allExile
+        let singleFrontAllowed : Bool :=
+          allowedFaces.isEmpty || eligible.all (fun id => allowedFaces.contains (id, .front))
         g.beginResolutionChoice beneficiary
           (.castDuringResolution {
             eligible
+            allowedFaces
             withoutPaying := permSpec.freeCast && permSpec.altCost?.isNone
             exileInstantSorceryInstead := permSpec.exileOnResolveInstead
             bottomOfLibraryOnGraveyard := permSpec.bottomOfLibraryOnGraveyard
             maxManaValue? := maxMv?.map Int.ofNat
-            acceptSingle := eligible.size == 1 && (!permSpec.freeCast || ceaseCopiesOnFinish || permSpec.landsAllowed)
+            acceptSingle :=
+              eligible.size == 1 && singleFrontAllowed &&
+                (!permSpec.freeCast || ceaseCopiesOnFinish || permSpec.landsAllowed)
             defaultTryCast
             agentTryCast := true
             filter

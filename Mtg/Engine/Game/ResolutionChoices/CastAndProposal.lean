@@ -35,7 +35,8 @@ namespace Game
   return o
 
 @[noinline] private def validateResolutionCastFilter (g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (id : ObjectId) (o : GameObject) : Except String Unit := do
+    (spec : ResolutionCastSpec) (id : ObjectId) (o : GameObject)
+    (rawFace : CardDef) (isAltFace : Bool) : Except String Unit := do
   if let .fromLibrary _ := spec.filter then
     if let some err := g.mayCastFromLookedError p spec.eligible spec.maxManaValue? id then
       throw err
@@ -51,6 +52,7 @@ namespace Game
     throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
+  let evalO := unmaskExiledForPlay o
   match spec.filter with
   | .any => pure ()
   | .fromLibrary owner =>
@@ -60,14 +62,19 @@ namespace Game
     if o.zone != .exile || !isCastableObject o then
       throw s!"{g.name o} can't be cast this way"
   | .fromHandInstantOrSorcery owner =>
-    if !isDiscardableCard o || o.zone != .hand owner || !g.isInstantOrSorcery o then
-      throw s!"{g.name o} is no longer an instant or sorcery in your hand"
+    let faceIsInstSorc := if isAltFace then rawFace.isInstant || rawFace.isSorcery else g.isInstantOrSorcery evalO
+    if !isDiscardableCard o || o.zone != .hand owner || !faceIsInstSorc then
+      throw s!"{rawFace.name} is no longer an instant or sorcery in your hand"
   | .fromGraveyardArtifactInstantOrSorcery =>
     if !isDiscardableCard o || o.zone != .graveyard o.owner then
       throw s!"{g.name o} is no longer in the graveyard"
-    if !(g.isArtifact o || g.isInstantOrSorcery o) then
-      throw s!"{g.name o} is not an artifact, instant, or sorcery"
-    if g.isLand o then throw s!"{g.name o} can't be cast this way"
+    let faceOk :=
+      if isAltFace then rawFace.isArtifact || rawFace.isInstant || rawFace.isSorcery
+      else g.isArtifact evalO || g.isInstantOrSorcery evalO
+    if !faceOk then
+      throw s!"{rawFace.name} is not an artifact, instant, or sorcery"
+    let faceIsLand := if isAltFace then rawFace.isLand else g.isLand evalO
+    if faceIsLand then throw s!"{rawFace.name} can't be cast this way"
   if !isCastableObject o && !(spec.filter == .any && o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
     throw s!"{g.name o} can't be cast"
 
@@ -118,14 +125,22 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let evalO := unmaskExiledForPlay o
   let bc := g.playBaseCard o
   let oName := bc.name
+  let fk : CastFaceKind :=
+    if asAdventure then .adventure
+    else if asOmen then .omen
+    else if asBackFace then .backFace
+    else if asPrototyped then .prototyped
+    else .front
+  if !spec.allowsFace id fk then
+    throw s!"That face of {oName} can't be cast this way"
   -- CR 305.2 / 305.3 / 608.2g: playing a land as part of resolution bypasses spell-cast
   -- restrictions but still obeys active-turn and land-play-per-turn rules.
   if !asBackFace && !asAdventure && !asOmen && !asPrototyped && spec.landsAllowed && g.isLand evalO then
     return (← validateResolutionPlayLand g p spec o)
   if asBackFace && !asAdventure && !asOmen && !asPrototyped && spec.landsAllowed && (g.modalLandBackFaceCardDef? o).isSome then
     return (← validateResolutionPlayLand g p spec o)
-  validateResolutionCastFilter g p spec id o
   let effBackFace := asBackFace || spec.castTransformed
+  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped
   let rawFace ←
     if spec.castTransformed then
       match g.transformedBackFaceCardDef? o with
@@ -149,6 +164,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       | none => throw s!"{oName} does not have prototype (CR 702.160a)"
     else
       pure bc
+  validateResolutionCastFilter g p spec id o rawFace isAltFace
   let kwFace := { rawFace with keywords := if effBackFace || asAdventure || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords evalO }
   let perms := g.playPermissionsFor p o
   let isFreeCopy :=
@@ -463,9 +479,11 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     return if g'.pending == .none then g'.finishResolutionChoice else g'
 
 @[noinline] private def canDefaultCastFaceTargets (g : Game) (p : PlayerId)
-    (o : GameObject) (face : CardDef) (allowCleanAlt : Bool := true) : Bool :=
+    (o : GameObject) (face : CardDef) (isAltFace : Bool := false)
+    (allowCleanAlt : Bool := true) : Bool :=
   let tcs := g.evalLayer3 o
-  !g.isLand o && !g.spellNameForbidden face.name &&
+  let isLandFace := if isAltFace then face.isLand else g.isLand o
+  !isLandFace && !g.spellNameForbidden face.name &&
     (g.spellCastRuleForbiddenError? p o face).isNone &&
     (g.castRestrictionError? p o.id face).isNone &&
     g.graveyardCastThresholdMet p o.id face &&
@@ -533,14 +551,51 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
                (faceOverride? := some impFace))
       | none => false
 
-@[noinline] private def canDefaultCastSpell (g : Game) (p : PlayerId)
-    (spec : ResolutionCastSpec) (o : GameObject) : Bool :=
+@[noinline] private def canDefaultCastSpellFace (g : Game) (p : PlayerId)
+    (spec : ResolutionCastSpec) (o : GameObject) (fk : CastFaceKind) : Bool :=
+  if !spec.allowsFace o.id fk then false
+  else
   let evalO := unmaskExiledForPlay o
   let bc := g.playBaseCard o
-  let rawFace :=
-    if spec.castTransformed then (g.transformedBackFaceCardDef? o).getD bc
-    else bc
-  let kwFace := { rawFace with keywords := if spec.castTransformed then rawFace.keywords else g.currentKeywords evalO }
+  let rawFace? : Option CardDef :=
+    match fk with
+    | .front =>
+      if spec.castTransformed then g.transformedBackFaceCardDef? o else some bc
+    | .adventure => bc.adventure.map (·.toCardDef)
+    | .omen => bc.omenFace.map (·.toCardDef)
+    | .backFace => g.modalBackFaceCardDef? o
+    | .prototyped => bc.prototypeSpec?.map fun (mc, pw, tw) => bc.prototypedCardDef mc pw tw
+  match rawFace? with
+  | none => false
+  | some rawFace =>
+  let isAltFace := fk != .front || spec.castTransformed
+  let filterOk :=
+    match spec.filter with
+    | .any => true
+    | .fromLibrary owner =>
+      o.zone == .library owner &&
+        (g.mayCastFromLookedError p spec.eligible spec.maxManaValue? o.id).isNone
+    | .fromExileNonland => o.zone == .exile
+    | .fromHandInstantOrSorcery owner =>
+      isDiscardableCard o && o.zone == .hand owner &&
+        (if isAltFace then rawFace.isInstant || rawFace.isSorcery else g.isInstantOrSorcery evalO)
+    | .fromGraveyardArtifactInstantOrSorcery =>
+      o.zone == .graveyard o.owner && isDiscardableCard o &&
+        (if isAltFace then rawFace.isArtifact || rawFace.isInstant || rawFace.isSorcery
+         else g.isArtifact evalO || g.isInstantOrSorcery evalO)
+  let castableObj :=
+    isCastableObject o || (spec.filter == .any && o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
+  if !filterOk || !castableObj then false
+  else
+  let evalFaceObj :=
+    if isAltFace then
+      { evalO with
+        printed := rawFace
+        status := { evalO.status with transformed := false, faceDown := false }
+        adventurerCard := if fk == .adventure || fk == .omen then some bc else none
+        unprototypedCard := if fk == .prototyped then some bc else none }
+    else evalO
+  let kwFace := { rawFace with keywords := if isAltFace then rawFace.keywords else g.currentKeywords evalO }
   let perms := g.playPermissionsFor p o
   let isFree :=
     match spec.cleanup with
@@ -585,33 +640,36 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
   let mvOk :=
     match spec.cleanup with
     | .multiFreeCopies budget _ => faceMv ≤ budget
-    | _ => spec.maxManaValue?.all fun mx => Int.ofNat (g.actualCastManaValue evalO rawFace) ≤ mx
-  let frontOk :=
-    !payLifeOnlyUnpayable && mvOk && canDefaultCastFaceTargets g p evalO rawFace (allowCleanAlt := !forcedPerm) &&
+    | _ => spec.maxManaValue?.all fun mx => Int.ofNat (g.actualCastManaValue evalFaceObj rawFace) ≤ mx
+  let faceOk :=
+    !payLifeOnlyUnpayable && mvOk &&
+      canDefaultCastFaceTargets g p evalFaceObj rawFace (isAltFace := isAltFace) (allowCleanAlt := !forcedPerm) &&
       (!origPerm.any (·.payLifeEqualManaValue) || g.canPayLife p faceMv) &&
-      g.canPaySpellCostFromSources p evalO
-        (g.playManaCost { evalO with controller := some p } rawFace
+      g.canPaySpellCostFromSources p evalFaceObj
+        (g.playManaCost { evalFaceObj with controller := some p } rawFace
           (origPerm := origPerm) (flashback := some false) (explicitAltCost := false)
           (useImplicitPermissions := false))
         (fromHand := fromHand) &&
-      g.canPayAnnouncedAdditionalFromSources p evalO (origPerm := origPerm)
+      g.canPayAnnouncedAdditionalFromSources p evalFaceObj (origPerm := origPerm)
         (flashback := some false) (useImplicitPermissions := false) (fromHand := fromHand)
-  frontOk || canDefaultCastAltFace g p spec o rawFace kwFace forcedPerm mvOk fromHand
+        (faceOverride? := if isAltFace then some rawFace else none)
+  faceOk || (fk == .front && canDefaultCastAltFace g p spec o rawFace kwFace forcedPerm mvOk fromHand)
 
-/-- Unified check whether `p` can legally and affordably cast `id` under `spec`
-for `defaultChoiceAction`. -/
-def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
-    (id : ObjectId) : Bool :=
+/-- Choose the first legal and affordable cast/play `Action` for `id` under
+`spec` (checking front face, Adventure, Omen, modal back face, and prototype
+in accordance with `spec.allowedFaces`). -/
+def defaultResolutionCastAction? (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
+    (id : ObjectId) (forAgent : Bool := false) : Option Action :=
   let castsOk :=
     match spec.cleanup with
     | .multiExile castsLeft | .multiFreeCopies _ castsLeft => castsLeft > 0
     | _ => true
-  if !castsOk then false
+  if !castsOk then none
   else match g.findObject? id with
-  | none => false
+  | none => none
   | some o =>
     let evalO := unmaskExiledForPlay o
-    if spec.landsAllowed && g.isLand evalO then
+    let canPlayLandZone :=
       let zoneOk :=
         match spec.filter with
         | .any => true
@@ -620,28 +678,39 @@ def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
         | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
       zoneOk && !o.printed.isToken && !o.isCopy && !g.cantPlayLandCardFromZone p o &&
         g.isOnActiveTeam p && g.loggedLandsPlayed p < g.landPlaysAllowed p
-    else if g.cantCastSpellsThisTurn p || g.castSpellsOnlyAsSorcery p ||
-        g.cantCastCardFromZone p o ||
-        g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
-        g.opponentsCantCastOnActiveTurn p then
-      false
-    else
-      let filterOk :=
-        match spec.filter with
-        | .any => true
-        | .fromLibrary owner =>
-          o.zone == .library owner &&
-            (g.mayCastFromLookedError p spec.eligible spec.maxManaValue? id).isNone
-        | .fromExileNonland => o.zone == .exile
-        | .fromHandInstantOrSorcery owner =>
-          isDiscardableCard o && o.zone == .hand owner && g.isInstantOrSorcery evalO
-        | .fromGraveyardArtifactInstantOrSorcery =>
-          o.zone == .graveyard o.owner && isDiscardableCard o &&
-            (g.isArtifact evalO || g.isInstantOrSorcery evalO)
-      let castableObj :=
-        isCastableObject o || (spec.filter == .any && o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
-      if !filterOk || !castableObj then false
-      else canDefaultCastSpell g p spec o
+    let landAct? : Option Action :=
+      if !spec.landsAllowed || !canPlayLandZone then none
+      else if spec.allowsFace id .front && g.isLand evalO then
+        some (if spec.acceptSingle && !forAgent && spec.cleanup != .none then .accept else .cast id)
+      else if spec.allowsFace id .backFace && (g.modalLandBackFaceCardDef? o).isSome then
+        some (.playBackFaceLand id)
+      else none
+    match landAct? with
+    | some act => some act
+    | none =>
+      if g.cantCastSpellsThisTurn p || g.castSpellsOnlyAsSorcery p ||
+          g.cantCastCardFromZone p o ||
+          g.splitSecondOnStack || g.combatLocksNonManaAbilities ||
+          g.opponentsCantCastOnActiveTurn p then
+        none
+      else
+        let faces : Array CastFaceKind := #[.front, .adventure, .omen, .backFace, .prototyped]
+        faces.findSome? fun fk =>
+          if canDefaultCastSpellFace g p spec o fk then
+            match fk with
+            | .front =>
+              some (if spec.acceptSingle && !forAgent && spec.cleanup != .none then .accept else .cast id)
+            | .adventure => some (.castAdventure id)
+            | .omen => some (.castOmen id)
+            | .backFace => some (.castBackFace id)
+            | .prototyped => some (.castPrototyped id)
+          else none
+
+/-- Unified check whether `p` can legally and affordably cast `id` under `spec`
+for `defaultChoiceAction`. -/
+def canDefaultCastCard (g : Game) (p : PlayerId) (spec : ResolutionCastSpec)
+    (id : ObjectId) : Bool :=
+  (defaultResolutionCastAction? g p spec id).isSome
 
 @[noinline] private def answerPayProposalCostPicks (gPre g : Game) (p : PlayerId)
     (sourceId : ObjectId) (kind : ProposalCostKind) (answer : ChoiceAnswer) :

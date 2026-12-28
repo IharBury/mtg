@@ -1389,6 +1389,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     let srcS := printObjectExpr { ctx with capitalize := false } src
     if ctx.plural then s!"the exiled cards used to craft {srcS}" else s!"an exiled card used to craft {srcS}"
   | .costPaidObjects => "those exiled cards"
+  | .costPaidDiscards => "the discarded cards"
   | .convokedByThis => s!"creatures that convoked {ctx.selfRef}"
   | .candidate => "it"
   | .spellsCastThisTurn pf beforeTrig =>
