@@ -1397,9 +1397,11 @@ def resolvePlayerCounterReplacements (g : Game) (targetPlayer : PlayerId) (kind 
                           if kindOk && putterOk && effOk && (addCnt > 0 || multFactor > 1 || divFactor > 1) then
                             let rid : ReplacementId :=
                               if multFactor > 1 || divFactor > 1 then
-                                { kind := .multiplyCountersPut, object := some o.id, counterKind := some kind }
+                                { kind := .multiplyCountersPut, object := some o.id,
+                                  player := some targetPlayer, counterKind := some kind }
                               else
-                                { kind := .extraCounterOnPermanents, object := some o.id, counterKind := some kind }
+                                { kind := .extraCounterOnPermanents, object := some o.id,
+                                  player := some targetPlayer, counterKind := some kind }
                             let rspec : ReplacementSpec := {
                               id := rid, source := some o.id, controller := some oCtrl,
                               affectedPlayer := targetPlayer,
@@ -1415,9 +1417,11 @@ def resolvePlayerCounterReplacements (g : Game) (targetPlayer : PlayerId) (kind 
                           if whoOk && kindOk && (addCnt > 0 || multFactor > 1) then
                             let rid : ReplacementId :=
                               if multFactor > 1 then
-                                { kind := .multiplyCountersPut, object := some o.id, counterKind := some kind }
+                                { kind := .multiplyCountersPut, object := some o.id,
+                                  player := some targetPlayer, counterKind := some kind }
                               else
-                                { kind := .extraCounterOnPermanents, object := some o.id, counterKind := some kind }
+                                { kind := .extraCounterOnPermanents, object := some o.id,
+                                  player := some targetPlayer, counterKind := some kind }
                             let rspec : ReplacementSpec := {
                               id := rid, source := some o.id, controller := some oCtrl,
                               affectedPlayer := targetPlayer,
@@ -1456,7 +1460,10 @@ def resolvePlayerCounterReplacements (g : Game) (targetPlayer : PlayerId) (kind 
                       | some pf => who.any (fun p => g.matchStaticPlayerFilterFull srcObj srcCtrl pf p)
                     let effOk := !effOnly || isEffectPut cause
                     if (k?.isNone || k? == some kind) && putterOk && effOk && (add > 0 || mult > 1) then
-                      let spec' := { spec with affectedPlayer := targetPlayer }
+                      let spec' :=
+                        { spec with
+                          id := { spec.id with player := some targetPlayer, counterKind := some kind }
+                          affectedPlayer := targetPlayer }
                       pairs := pairs.push ((ReplacementOrPrevention.replacement spec').toCandidate,
                         (add, mult, 1, none))
                   | _ => pure ()
@@ -1470,6 +1477,29 @@ def resolvePlayerCounterReplacements (g : Game) (targetPlayer : PlayerId) (kind 
             (nextN, capped))
         (applied := #[]) (order := order) (maxSteps := 16)
     (res.state.1, res.applied, res.choice?, res.state.2)
+
+/-- Deterministically resolve any non-commuting player-counter replacement tie when
+interactive prompts are suppressed (`openBatchSuppressInteractive`, `over`, or
+`suppressInteractiveReplay`) so applicable replacements are still applied instead of
+being discarded at the first tie. -/
+def resolvePlayerCounterReplacementsSuppressed (g : Game) (targetPlayer : PlayerId)
+    (kind : CounterKind) (count : Nat) (who : Option PlayerId := none) (cause : EventCause)
+    (order : Array ReplacementId := #[]) : Nat × Array ReplacementId × Bool :=
+  let rec go : Nat → Array ReplacementId → Nat × Array ReplacementId × Bool
+    | 0, ord =>
+      let (effN, applied, _, capApplied) :=
+        g.resolvePlayerCounterReplacements targetPlayer kind count who cause (order := ord)
+      (effN, applied, capApplied)
+    | fuel + 1, ord =>
+      let (effN, applied, ch?, capApplied) :=
+        g.resolvePlayerCounterReplacements targetPlayer kind count who cause (order := ord)
+      match ch? with
+      | some (_, choices) =>
+        match choices[0]? with
+        | some first => go fuel (ord.push first)
+        | none => (effN, applied, capApplied)
+      | none => (effN, applied, capApplied)
+  go 16 order
 
 /-- Apply battlefield static and active replacement effects that modify counters put on
 a player (`includePlayers := true`, e.g. *Innkeeper's Talent* Level 3, *Vorinclex,

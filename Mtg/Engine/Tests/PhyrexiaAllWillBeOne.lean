@@ -494,4 +494,193 @@ private def testMurderOneR : CardDef :=
     ((pA == 1 && pB == 2) || (pA == 2 && pB == 1)) &&
     replayMatchesOne g0 gA && replayMatchesOne g0 gB
 
+/-! ### 16. 3-player Prologue to Phyresis — independent per-opponent CR 616.1 ordering & lockouts -/
+
+private def testVorinclexMonstrousRaiderOneR : CardDef :=
+  fromOracle [
+    "Vorinclex, Monstrous Raider",
+    "{4}{G}{G}",
+    "Legendary Creature — Phyrexian Praetor",
+    "6/6",
+    "Trample, haste",
+    "If you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.",
+    "If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down."
+  ]
+
+private def testDoublePoisonTargetOneR : CardDef :=
+  fromOracle [
+    "Double Poison Target ONER",
+    "{B}",
+    "Sorcery",
+    "Double the number of poison counters target player has."
+  ]
+
+private def testDoublePoisonEachOppOneR : CardDef :=
+  fromOracle [
+    "Double Poison Opponents ONER",
+    "{1}{B}",
+    "Sorcery",
+    "Double the number of poison counters each opponent has."
+  ]
+
+#guard
+  testVorinclexMonstrousRaiderOneR.modellingError?.isNone &&
+    testDoublePoisonTargetOneR.modellingError?.isNone &&
+    testDoublePoisonEachOppOneR.modellingError?.isNone
+
+#guard
+  -- 3-player Prologue to Phyresis with Vorinclex, Monstrous Raider under P0 and a
+  -- Melira, the Living Cure under EACH opponent (P1 and P2):
+  -- Each opponent must receive an independent recipient-scoped CR 616.1 choice.
+  -- (a) P1 chooses Vorinclex first (1 poison + lockout) and P2 chooses Melira first
+  --     (2 poison + lockout); after removing both Meliras, a second Prologue to Phyresis
+  --     on the same turn gives neither opponent additional poison.
+  -- (b) Both opponents independently choose Vorinclex first -> both get 1 poison + lockout.
+  -- (c) Reverse order: P1 picks Melira first (2) and P2 picks Vorinclex first (1).
+  let g0 := addPermanent oneReplay3p testVorinclexMonstrousRaiderOneR ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 meliraTheLivingCure ⟨1⟩ ⟨1⟩
+  let g0 := addPermanent g0 meliraTheLivingCure ⟨2⟩ ⟨2⟩
+  let g0 := withBlueMana (addToHand (addToHand g0 prologueToPhyresis ⟨0⟩) prologueToPhyresis ⟨0⟩) ⟨0⟩ 4
+  let melIds := g0.battlefield.filter (·.printed.name == "Melira, the Living Cure") |>.map (·.id)
+  let p1MelId := (g0.battlefield.find? (fun o => o.printed.name == "Melira, the Living Cure" && o.owner == ⟨1⟩)).map (·.id)
+  let p2MelId := (g0.battlefield.find? (fun o => o.printed.name == "Melira, the Living Cure" && o.owner == ⟨2⟩)).map (·.id)
+  let findIndices (g : Game) : Nat × Nat :=
+    match g.pending with
+    | .chooseReplacement _ choices =>
+      if choices[0]?.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.capPlayerCountersOncePerTurn) then
+        (1, 0) -- (vorIdx, melIdx)
+      else (0, 1)
+    | _ => (0, 1)
+  let choicesScopedTo (g : Game) (p : PlayerId) : Bool :=
+    match g.pending with
+    | .chooseReplacement q choices =>
+      q == p && choices.size == 2 && choices.all (fun c => c.player == some p)
+    | _ => false
+  let sp1 := handCardNamed g0 ⟨0⟩ "Prologue to Phyresis"
+  let gCh1 := stepToChoiceOne (mustApply (mustApply g0 ⟨0⟩ (.cast sp1.id)) ⟨0⟩ .pay) 40
+  let p1PromptOk := choicesScopedTo gCh1 ⟨1⟩ && agentCanActOne gCh1 ⟨1⟩
+  let (vor1Idx, mel1Idx) := findIndices gCh1
+  -- (a) P1 chooses Vorinclex first -> P2 must STILL be prompted with P2-scoped choices!
+  let gCh2A := stepToChoiceOne (mustApply gCh1 ⟨1⟩ (.chooseMode vor1Idx)) 30
+  let p2PromptAOk := choicesScopedTo gCh2A ⟨2⟩ && agentCanActOne gCh2A ⟨2⟩
+  let (vor2IdxA, mel2IdxA) := findIndices gCh2A
+  -- P2 chooses Melira first -> P1 gets 1 poison, P2 gets 2 poison, both get lockouts!
+  let gEndA := Idle.settle (mustApply gCh2A ⟨2⟩ (.chooseMode mel2IdxA)) 50
+  let followUpBothLocked (gAfter : Game) : Nat × Nat :=
+    let gRem := melIds.foldl (fun acc mid =>
+      let owner := (acc.findObject? mid).map (·.owner) |>.getD ⟨0⟩
+      (acc.move mid (.graveyard owner) none).1) gAfter
+    let sp2 := handCardNamed gRem ⟨0⟩ "Prologue to Phyresis"
+    let gAfter2 := Idle.settle (mustApply (mustApply gRem ⟨0⟩ (.cast sp2.id)) ⟨0⟩ .pay) 50
+    ((gAfter2.player ⟨1⟩).poison, (gAfter2.player ⟨2⟩).poison)
+  let (lockA1, lockA2) := followUpBothLocked gEndA
+  -- (b) Both P1 and P2 choose Vorinclex first -> both get 1 poison AND both get lockouts!
+  let gEndB := Idle.settle (mustApply gCh2A ⟨2⟩ (.chooseMode vor2IdxA)) 50
+  let (lockB1, lockB2) := followUpBothLocked gEndB
+  -- (c) Reverse order: P1 chooses Melira first (2), P2 chooses Vorinclex first (1)!
+  let gCh2C := stepToChoiceOne (mustApply gCh1 ⟨1⟩ (.chooseMode mel1Idx)) 30
+  let p2PromptCOk := choicesScopedTo gCh2C ⟨2⟩
+  let (vor2IdxC, _) := findIndices gCh2C
+  let gEndC := Idle.settle (mustApply gCh2C ⟨2⟩ (.chooseMode vor2IdxC)) 50
+  p1MelId.isSome && p2MelId.isSome &&
+    p1PromptOk && p2PromptAOk && p2PromptCOk &&
+    (gEndA.player ⟨1⟩).poison == 1 && (gEndA.player ⟨2⟩).poison == 2 &&
+    gEndA.replacementOrder.isEmpty &&
+    lockA1 == 1 && lockA2 == 2 &&
+    (gEndB.player ⟨1⟩).poison == 1 && (gEndB.player ⟨2⟩).poison == 1 &&
+    lockB1 == 1 && lockB2 == 1 &&
+    (gEndC.player ⟨1⟩).poison == 2 && (gEndC.player ⟨2⟩).poison == 1 &&
+    replayMatchesOne g0 gEndA && replayMatchesOne g0 gEndB && replayMatchesOne g0 gEndC
+
+/-! ### 17. Vorinclex vs Vorinclex (NO Melira) CR 616.1 ordering for giveCounters & doubleCounters -/
+
+#guard
+  -- One Vorinclex, Monstrous Raider on each side and NO Melira:
+  -- Prologue to Phyresis must prompt P1 under CR 616.1.
+  -- Doubler first: 1 * 2 = 2, then 2 / 2 = 1 poison.
+  -- Halver first: 1 / 2 = 0 (doubler no longer applies) -> 0 poison.
+  let g0 := addPermanent oneReplayMain testVorinclexMonstrousRaiderOneR ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 testVorinclexMonstrousRaiderOneR ⟨1⟩ ⟨1⟩
+  let g0 := withBlueMana (addToHand g0 prologueToPhyresis ⟨0⟩) ⟨0⟩ 2
+  let vor0Id := (g0.battlefield.find? (fun o => o.owner == ⟨0⟩ && o.printed.name == "Vorinclex, Monstrous Raider")).map (·.id)
+  let vor1Id := (g0.battlefield.find? (fun o => o.owner == ⟨1⟩ && o.printed.name == "Vorinclex, Monstrous Raider")).map (·.id)
+  let sp := handCardNamed g0 ⟨0⟩ "Prologue to Phyresis"
+  let gCh := stepToChoiceOne (mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ .pay) 40
+  let (dblIdx, halvIdx, choicesOk) :=
+    match gCh.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == ⟨1⟩ && choices.size == 2 && choices.all (fun c => c.player == some ⟨1⟩)
+      if choices[0]?.any (fun c => c.object == vor0Id) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  let agentOk := agentCanActOne gCh ⟨1⟩
+  let gDbl := Idle.settle (mustApply gCh ⟨1⟩ (.chooseMode dblIdx)) 40
+  let gHalv := Idle.settle (mustApply gCh ⟨1⟩ (.chooseMode halvIdx)) 40
+  vor0Id.isSome && vor1Id.isSome && choicesOk && agentOk &&
+    (gDbl.player ⟨1⟩).poison == 1 && gDbl.replacementOrder.isEmpty &&
+    (gHalv.player ⟨1⟩).poison == 0 && gHalv.replacementOrder.isEmpty &&
+    replayMatchesOne g0 gDbl && replayMatchesOne g0 gHalv
+
+#guard
+  -- One Vorinclex, Monstrous Raider on each side and NO Melira with `.doubleCounters`:
+  -- P1 starts with 1 poison counter; P0 doubles P1's poison counters.
+  -- Doubler first: adds 1 * 2 / 2 = 1 poison -> P1 ends at 2 poison.
+  -- Halver first: adds 1 / 2 = 0 poison -> P1 ends at 1 poison.
+  let g0 := addPermanent oneReplayMain testVorinclexMonstrousRaiderOneR ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 testVorinclexMonstrousRaiderOneR ⟨1⟩ ⟨1⟩
+  let g0 := g0.record (GameEvent.poisoned g0.turnNumber ⟨1⟩ 1 (cause := .oneShotEffect none none none))
+  let g0 := withBlackMana (addToHand g0 testDoublePoisonTargetOneR ⟨0⟩) ⟨0⟩ 1
+  let vor0Id := (g0.battlefield.find? (fun o => o.owner == ⟨0⟩ && o.printed.name == "Vorinclex, Monstrous Raider")).map (·.id)
+  let sp := handCardNamed g0 ⟨0⟩ "Double Poison Target ONER"
+  let gCh := stepToChoiceOne (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ (.target (.player ⟨1⟩))) ⟨0⟩ .pay) 40
+  let (dblIdx, halvIdx, choicesOk) :=
+    match gCh.pending with
+    | .chooseReplacement q choices =>
+      let ok := q == ⟨1⟩ && choices.size == 2 && choices.all (fun c => c.player == some ⟨1⟩)
+      if choices[0]?.any (fun c => c.object == vor0Id) then (0, 1, ok) else (1, 0, ok)
+    | _ => (0, 1, false)
+  let agentOk := agentCanActOne gCh ⟨1⟩
+  let gDbl := Idle.settle (mustApply gCh ⟨1⟩ (.chooseMode dblIdx)) 40
+  let gHalv := Idle.settle (mustApply gCh ⟨1⟩ (.chooseMode halvIdx)) 40
+  choicesOk && agentOk &&
+    (gDbl.player ⟨1⟩).poison == 2 && gDbl.replacementOrder.isEmpty &&
+    (gHalv.player ⟨1⟩).poison == 1 && gHalv.replacementOrder.isEmpty &&
+    replayMatchesOne g0 gDbl && replayMatchesOne g0 gHalv
+
+#guard
+  -- 3-player `.doubleCounters` with Vorinclex under P0 and Melira under EACH opponent (P1, P2):
+  -- Each opponent starts with 1 poison counter; P1 chooses Vorinclex first (+1 -> 2 + lockout),
+  -- P2 is independently prompted and chooses Melira first (+2 -> 3 + lockout).
+  let g0 := addPermanent oneReplay3p testVorinclexMonstrousRaiderOneR ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 meliraTheLivingCure ⟨1⟩ ⟨1⟩
+  let g0 := addPermanent g0 meliraTheLivingCure ⟨2⟩ ⟨2⟩
+  let g0 := g0.record (GameEvent.poisoned g0.turnNumber ⟨1⟩ 1 (cause := .oneShotEffect none none none))
+  let g0 := g0.record (GameEvent.poisoned g0.turnNumber ⟨2⟩ 1 (cause := .oneShotEffect none none none))
+  let g0 := withBlueMana (withBlackMana (addToHand (addToHand g0 testDoublePoisonEachOppOneR ⟨0⟩) prologueToPhyresis ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 2
+  let melIds := g0.battlefield.filter (·.printed.name == "Melira, the Living Cure") |>.map (·.id)
+  let findIndices (g : Game) : Nat × Nat :=
+    match g.pending with
+    | .chooseReplacement _ choices =>
+      if choices[0]?.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.capPlayerCountersOncePerTurn) then
+        (1, 0)
+      else (0, 1)
+    | _ => (0, 1)
+  let sp := handCardNamed g0 ⟨0⟩ "Double Poison Opponents ONER"
+  let gCh1 := stepToChoiceOne (mustApply (mustApply g0 ⟨0⟩ (.cast sp.id)) ⟨0⟩ .pay) 40
+  let (vor1Idx, _) := findIndices gCh1
+  let gCh2 := stepToChoiceOne (mustApply gCh1 ⟨1⟩ (.chooseMode vor1Idx)) 30
+  let p2PromptOk := gCh2.pending.promptPlayer? == some ⟨2⟩
+  let (_, mel2Idx) := findIndices gCh2
+  let gEnd := Idle.settle (mustApply gCh2 ⟨2⟩ (.chooseMode mel2Idx)) 50
+  -- Remove both Meliras and cast Prologue to Phyresis same turn -> both lockouts hold!
+  let gRem := melIds.foldl (fun acc mid =>
+    let owner := (acc.findObject? mid).map (·.owner) |>.getD ⟨0⟩
+    (acc.move mid (.graveyard owner) none).1) gEnd
+  let sp2 := handCardNamed gRem ⟨0⟩ "Prologue to Phyresis"
+  let gAfter2 := Idle.settle (mustApply (mustApply gRem ⟨0⟩ (.cast sp2.id)) ⟨0⟩ .pay) 50
+  gCh1.pending.promptPlayer? == some ⟨1⟩ && p2PromptOk &&
+    (gEnd.player ⟨1⟩).poison == 2 && (gEnd.player ⟨2⟩).poison == 3 &&
+    gEnd.replacementOrder.isEmpty &&
+    (gAfter2.player ⟨1⟩).poison == 2 && (gAfter2.player ⟨2⟩).poison == 3 &&
+    replayMatchesOne g0 gEnd
+
 end Mtg.Engine.Tests

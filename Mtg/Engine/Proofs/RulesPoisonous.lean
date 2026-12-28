@@ -1587,8 +1587,8 @@ theorem execPlayer_poisonous_living (g : Game) (ctx : InterpCtx) (d : PlayerId) 
     (hn : n > 0)
     (heval : EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer) = #[d])
     (hlive : g.stillInGame d = true)
-    (hmod : g.modifyPlayerCountersToPut d .poison n (some ctx.controller) (interpCause g ctx) = n)
-    (hnoCap : g.hasCapPlayerCountersOncePerTurn d .poison = false := by rfl) :
+    (hres : g.resolvePlayerCounterReplacements d .poison n (some ctx.controller)
+      (interpCause g ctx) (order := g.replacementOrder) = (n, #[], none, false)) :
     execPlayer g ctx
       (.giveCounters (.triggerPlayer .damagedPlayer) .poison (.const (Int.ofNat n))) =
       let cause := interpCause g ctx
@@ -1601,17 +1601,18 @@ theorem execPlayer_poisonous_living (g : Game) (ctx : InterpCtx) (d : PlayerId) 
     intro h
     have := beq_iff_eq.mp h
     omega
-  have hnoCapArr : ((EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer)).filter g.stillInGame).any
-      (fun p => g.hasCapPlayerCountersOncePerTurn p .poison && !g.playerCantGetCounters p .poison) = false := by
-    simp [heval, hlive, hnoCap]
-  rw [execPlayer_giveCounters_const _ _ _ _ _ hnoCapArr]
+  rw [execPlayer_giveCounters_const]
   simp only [hne0, Bool.false_eq_true, ↓reduceIte, heval]
   have hfilt : (#[d] : Array PlayerId).filter g.stillInGame = #[d] := by
     simp [hlive]
   rw [hfilt]
   rw [← Array.foldl_toList]
-  simp only [List.foldl_cons, List.foldl_nil, hmod, hne0, Bool.false_eq_true, ↓reduceIte,
-    Nat.zero_add, decide_eq_true_eq.mpr hn]
+  simp only [List.foldl_cons, List.foldl_nil, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+    hres]
+  rw [← Array.foldl_toList]
+  simp only [Array.push_empty, List.foldl_cons, List.foldl_nil, consumeReplacementOrder,
+    Array.isEmpty_empty, Bool.or_true, ↓reduceIte, Bool.false_eq_true, hne0, Nat.zero_add,
+    decide_eq_true_eq.mpr hn]
 
 /-- CR 702.70a: Under the live-player filter (`g.stillInGame`), resolving `Poisonous n` (`n > 0`)
 when the damaged player `d` has already lost or left the game (`g.stillInGame d = false`) records
@@ -1628,10 +1629,7 @@ theorem execPlayer_poisonous_departed (g : Game) (ctx : InterpCtx) (d : PlayerId
     intro h
     have := beq_iff_eq.mp h
     omega
-  have hnoCapArr : ((EvalExpr.evalPlayer g (interpEnv g ctx) (.triggerPlayer .damagedPlayer)).filter g.stillInGame).any
-      (fun p => g.hasCapPlayerCountersOncePerTurn p .poison && !g.playerCantGetCounters p .poison) = false := by
-    simp [heval, hdep]
-  rw [execPlayer_giveCounters_const _ _ _ _ _ hnoCapArr]
+  rw [execPlayer_giveCounters_const]
   simp only [hne0, Bool.false_eq_true, ↓reduceIte, heval]
   have hfilt : (#[d] : Array PlayerId).filter g.stillInGame = #[] := by
     simp [hdep]

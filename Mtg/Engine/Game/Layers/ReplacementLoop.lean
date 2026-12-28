@@ -971,6 +971,18 @@ def runReplacementLoopPure {α β : Type} (g : Game) (init : α)
     (fun st chosen payload => (applyChosen st chosen payload, #[], false))
     (applied := applied) (order := order) (maxSteps := maxSteps)
 
+/-- Remove any `ReplacementId`s applied during an event from a pending
+`replacementOrder` array (pure mirror of `Game.consumeReplacementOrder` for
+threading remaining preferences across multi-recipient / multi-kind preview
+passes under CR 616.1). -/
+def filterConsumedReplacementOrder (order applied : Array ReplacementId) : Array ReplacementId :=
+  if order.isEmpty || applied.isEmpty then order
+  else
+    order.filter fun prefId =>
+      !applied.contains prefId &&
+        !(prefId.counterKind.isNone &&
+          applied.any (fun cid => { cid with counterKind := none } == prefId))
+
 
 /-- Legal players, planeswalkers, and battles that a creature put onto the
 battlefield attacking under `controller`'s control may be chosen to attack

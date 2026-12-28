@@ -4124,52 +4124,41 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
     if n == 0 then (g, none, #[])
     else
       let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-      let anyCap := ps.any fun p =>
-        g.hasCapPlayerCountersOncePerTurn p kind && !g.playerCantGetCounters p kind
-      if anyCap then
-        let needChoice? := ps.findSome? fun p =>
-          if g.hasCapPlayerCountersOncePerTurn p kind && !g.playerCantGetCounters p kind then
-            (g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := g.replacementOrder)).2.2.1
-          else none
-        match needChoice? with
-        | some (chooser, choices) =>
-          if !(g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay) then
-            let g1 := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-            let g1 := g1.change (.pending (.chooseReplacement chooser choices))
-            (g1, none, #[.seqRest #[.player (.giveCounters whoExpr kind (.const (Int.ofNat n)))]])
+      let suppress := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
+      let (needChoice?, _, resolved) :=
+        ps.foldl (fun (acc : Option (PlayerId × Array ReplacementId) × Array ReplacementId ×
+            Array (PlayerId × Nat × Array ReplacementId × Bool)) p =>
+          let (ch?, remOrder, out) := acc
+          if ch?.isSome then acc
           else
-            let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
-              let (g, tot) := acc
-              let (effN, applied, _, capApplied) :=
-                g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := g.replacementOrder)
-              let g := g.consumeReplacementOrder applied
-              let g := if capApplied then g.applyPlayerCounterCapEffect p kind cause else g
-              if effN == 0 then (g, tot)
+            let (effN, applied, c?, capApplied) :=
+              g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := remOrder)
+            match c? with
+            | some ch =>
+              if !suppress then (some ch, remOrder, out)
               else
-                let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
-                  |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
-                (g', tot + effN)) (g, 0)
-            (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
-        | none =>
-          let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
-            let (g, tot) := acc
-            let (effN, applied, _, capApplied) :=
-              g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := g.replacementOrder)
-            let g := g.consumeReplacementOrder applied
-            let g := if capApplied then g.applyPlayerCounterCapEffect p kind cause else g
-            if effN == 0 then (g, tot)
-            else
-              let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
-                |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
-              (g', tot + effN)) (g, 0)
-          (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
-      else
-        let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
+                let (sEffN, sApplied, sCapApplied) :=
+                  g.resolvePlayerCounterReplacementsSuppressed p kind n (some ctx.controller) cause (order := remOrder)
+                (none, filterConsumedReplacementOrder remOrder sApplied,
+                  out.push (p, sEffN, sApplied, sCapApplied))
+            | none =>
+              (none, filterConsumedReplacementOrder remOrder applied,
+                out.push (p, effN, applied, capApplied)))
+          (none, g.replacementOrder, #[])
+      match needChoice? with
+      | some (chooser, choices) =>
+        let g1 := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
+        let g1 := g1.change (.pending (.chooseReplacement chooser choices))
+        (g1, none, #[.seqRest #[.player (.giveCounters whoExpr kind (.const (Int.ofNat n)))]])
+      | none =>
+        let (g, totalPut) := resolved.foldl (fun (acc : Game × Nat) (p, effN, applied, capApplied) =>
           let (g, tot) := acc
-          let effN := g.modifyPlayerCountersToPut p kind n (some ctx.controller) cause
+          let g := g.consumeReplacementOrder applied
+          let g := if capApplied then g.applyPlayerCounterCapEffect p kind cause else g
           if effN == 0 then (g, tot)
           else
-            let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
+            let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN)
+              (byPlayer := some ctx.controller) (cause := cause)))
               |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
             (g', tot + effN)) (g, 0)
         (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
@@ -4190,59 +4179,50 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
     (g1, some { players := ps, countersChanged := Int.ofNat totalRemoved, succeeded := totalRemoved > 0 }, #[])
   | .doubleCounters whoExpr kind? =>
     let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-    let needChoice? := ps.findSome? fun p =>
-      match g.findPlayer? p with
-      | none => none
-      | some pl =>
-        pl.counters.findSome? fun (k, cnt) =>
-          if cnt > 0 && kind?.all (· == k) && g.hasCapPlayerCountersOncePerTurn p k && !g.playerCantGetCounters p k then
-            (g.resolvePlayerCounterReplacements p k cnt (some ctx.controller) cause (order := g.replacementOrder)).2.2.1
-          else none
-    match needChoice? with
-    | some (chooser, choices) =>
-      if !(g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay) then
-        let g1 := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
-        let g1 := g1.change (.pending (.chooseReplacement chooser choices))
-        (g1, none, #[.seqRest #[.player (.doubleCounters whoExpr kind?)]])
-      else
-        let (g1, totalAdded) := ps.foldl (fun (acc : Game × Nat) p =>
-          let (g, tot) := acc
+    let suppress := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
+    let (needChoice?, _, resolved) :=
+      ps.foldl (fun (acc : Option (PlayerId × Array ReplacementId) × Array ReplacementId ×
+          Array (PlayerId × CounterKind × Nat × Array ReplacementId × Bool)) p =>
+        if acc.1.isSome then acc
+        else
           let matching :=
             match g.findPlayer? p with
             | some pl => pl.counters.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
             | none => #[]
-          matching.foldl (fun (acc2 : Game × Nat) (k, cnt) =>
-            let (g, tot) := acc2
-            let (effCnt, applied, _, capApplied) :=
-              g.resolvePlayerCounterReplacements p k cnt (some ctx.controller) cause (order := g.replacementOrder)
-            let g := g.consumeReplacementOrder applied
-            let g := if capApplied then g.applyPlayerCounterCapEffect p k cause else g
-            if effCnt == 0 then (g, tot)
+          matching.foldl (fun acc2 (k, cnt) =>
+            let (ch?, remOrder, out) := acc2
+            if ch?.isSome then acc2
             else
-              let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.put effCnt)
-                (byPlayer := some ctx.controller) (cause := cause)))
-                |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effCnt}"
-              (g, tot + effCnt)) (g, tot)) (g, 0)
-        (g1, some { players := ps, countersChanged := Int.ofNat totalAdded, succeeded := totalAdded > 0 }, #[])
+              let (effCnt, applied, c?, capApplied) :=
+                g.resolvePlayerCounterReplacements p k cnt (some ctx.controller) cause (order := remOrder)
+              match c? with
+              | some ch =>
+                if !suppress then (some ch, remOrder, out)
+                else
+                  let (sEffCnt, sApplied, sCapApplied) :=
+                    g.resolvePlayerCounterReplacementsSuppressed p k cnt (some ctx.controller) cause (order := remOrder)
+                  (none, filterConsumedReplacementOrder remOrder sApplied,
+                    out.push (p, k, sEffCnt, sApplied, sCapApplied))
+              | none =>
+                (none, filterConsumedReplacementOrder remOrder applied,
+                  out.push (p, k, effCnt, applied, capApplied))) acc)
+        (none, g.replacementOrder, #[])
+    match needChoice? with
+    | some (chooser, choices) =>
+      let g1 := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
+      let g1 := g1.change (.pending (.chooseReplacement chooser choices))
+      (g1, none, #[.seqRest #[.player (.doubleCounters whoExpr kind?)]])
     | none =>
-      let (g1, totalAdded) := ps.foldl (fun (acc : Game × Nat) p =>
+      let (g1, totalAdded) := resolved.foldl (fun (acc : Game × Nat) (p, k, effCnt, applied, capApplied) =>
         let (g, tot) := acc
-        let matching :=
-          match g.findPlayer? p with
-          | some pl => pl.counters.filter fun (k, cnt) => cnt > 0 && kind?.all (· == k)
-          | none => #[]
-        matching.foldl (fun (acc2 : Game × Nat) (k, cnt) =>
-          let (g, tot) := acc2
-          let (effCnt, applied, _, capApplied) :=
-            g.resolvePlayerCounterReplacements p k cnt (some ctx.controller) cause (order := g.replacementOrder)
-          let g := g.consumeReplacementOrder applied
-          let g := if capApplied then g.applyPlayerCounterCapEffect p k cause else g
-          if effCnt == 0 then (g, tot)
-          else
-            let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.put effCnt)
-              (byPlayer := some ctx.controller) (cause := cause)))
-              |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effCnt}"
-            (g, tot + effCnt)) (g, tot)) (g, 0)
+        let g := g.consumeReplacementOrder applied
+        let g := if capApplied then g.applyPlayerCounterCapEffect p k cause else g
+        if effCnt == 0 then (g, tot)
+        else
+          let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.put effCnt)
+            (byPlayer := some ctx.controller) (cause := cause)))
+            |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effCnt}"
+          (g, tot + effCnt)) (g, 0)
       (g1, some { players := ps, countersChanged := Int.ofNat totalAdded, succeeded := totalAdded > 0 }, #[])
   | .secretNumberBid biddersExpr trackAllExtremes =>
     let ordered := g.apnapOrder.filter fun q =>
@@ -5553,35 +5533,63 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     execPlayerCountersAndMisc g env ctx op cause
 
 /-- Tier-A contract for `execPlayer` on `.giveCounters whoExpr kind (.const (Int.ofNat n))`
-(e.g. CR 702.70a Poisonous): when `n = 0`, returns `(g, none, #[])` with zero events emitted;
-when `n > 0`, evaluates `whoExpr`, filters to living players (`stillInGame`), applies player-counter
-replacement effects (`modifyPlayerCountersToPut`, CR 614.1a / 122.6), records
-`GameEvent.playerCounters g.turnNumber p kind (.put effN)` for each player with `effN > 0`,
-and returns the `StepOutcome` summary with no continuation frames. -/
+(e.g. CR 702.70a Poisonous / CR 616.1): when `n = 0`, returns `(g, none, #[])` with zero events
+emitted; when `n > 0`, evaluates `whoExpr`, filters to living players (`stillInGame`), resolves
+CR 614.1a / 616.1 player-counter replacement effects (`resolvePlayerCounterReplacements`)
+threading consumed preferences across recipients, pauses for `Pending.chooseReplacement` when an
+interactive non-commuting tie opens, and otherwise consumes applied orders, installs any
+once-per-turn cap lockout, records `GameEvent.playerCounters g.turnNumber p kind (.put effN)` for
+each recipient with `effN > 0`, and returns the `StepOutcome` summary with no continuation frames. -/
 theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
-    (whoExpr : PlayerExpr) (kind : CounterKind) (n : Nat)
-    (hnoCap : ((EvalExpr.evalPlayer g (interpEnv g ctx) whoExpr).filter g.stillInGame).any
-      (fun p => g.hasCapPlayerCountersOncePerTurn p kind && !g.playerCantGetCounters p kind) = false) :
+    (whoExpr : PlayerExpr) (kind : CounterKind) (n : Nat) :
     execPlayer g ctx (.giveCounters whoExpr kind (.const (Int.ofNat n))) =
       if n == 0 then (g, none, #[])
       else
         let env := interpEnv g ctx
         let cause := interpCause g ctx
         let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-        let (g', totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
-          let (g, tot) := acc
-          let effN := g.modifyPlayerCountersToPut p kind n (some ctx.controller) cause
-          if effN == 0 then (g, tot)
-          else
-            let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN)
-              (byPlayer := some ctx.controller) (cause := cause)))
-              |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
-            (g', tot + effN)) (g, 0)
-        (g', some { players := ps, countersChanged := Int.ofNat totalPut,
-                    succeeded := totalPut > 0 }, #[]) := by
+        let suppress := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
+        let (needChoice?, _, resolved) :=
+          ps.foldl (fun (acc : Option (PlayerId × Array ReplacementId) × Array ReplacementId ×
+              Array (PlayerId × Nat × Array ReplacementId × Bool)) p =>
+            let (ch?, remOrder, out) := acc
+            if ch?.isSome then acc
+            else
+              let (effN, applied, c?, capApplied) :=
+                g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := remOrder)
+              match c? with
+              | some ch =>
+                if !suppress then (some ch, remOrder, out)
+                else
+                  let (sEffN, sApplied, sCapApplied) :=
+                    g.resolvePlayerCounterReplacementsSuppressed p kind n (some ctx.controller) cause (order := remOrder)
+                  (none, filterConsumedReplacementOrder remOrder sApplied,
+                    out.push (p, sEffN, sApplied, sCapApplied))
+              | none =>
+                (none, filterConsumedReplacementOrder remOrder applied,
+                  out.push (p, effN, applied, capApplied)))
+            (none, g.replacementOrder, #[])
+        match needChoice? with
+        | some (chooser, choices) =>
+          let g1 := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
+          let g1 := g1.change (.pending (.chooseReplacement chooser choices))
+          (g1, none, #[.seqRest #[.player (.giveCounters whoExpr kind (.const (Int.ofNat n)))]])
+        | none =>
+          let (g', totalPut) := resolved.foldl (fun (acc : Game × Nat) (p, effN, applied, capApplied) =>
+            let (g, tot) := acc
+            let g := g.consumeReplacementOrder applied
+            let g := if capApplied then g.applyPlayerCounterCapEffect p kind cause else g
+            if effN == 0 then (g, tot)
+            else
+              let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN)
+                (byPlayer := some ctx.controller) (cause := cause)))
+                |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
+              (g', tot + effN)) (g, 0)
+          (g', some { players := ps, countersChanged := Int.ofNat totalPut,
+                      succeeded := totalPut > 0 }, #[]) := by
   unfold execPlayer execPlayerCountersAndMisc
   have hev : (EvalExpr.evalValue g (g.interpEnv ctx) (.const (Int.ofNat n))).toNat = n := rfl
-  simp only [hev, hnoCap, Bool.false_eq_true, ↓reduceIte]
+  simp only [hev]
 
 /-- Tier-A contract for `execPlayer` on `.emptyManaPool whoExpr transferTo?` (CR 106.4 /
 CR 106.13): evaluates `whoExpr` (filtered to living players in APNAP order) and optional
