@@ -100,13 +100,18 @@ def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (
           if cond?.all (EvalExpr.evalCondition g env) then
             for r in rm.flatten do
               match r with
-              | .player (.cantCastSpells who pred (some allowedZ)) =>
+              | .player (.cantCastSpells who pred (some allowedZ) _) =>
                 if card.zone.kind != allowedZ &&
                     EvalExpr.matchesPlayerFilter g env who p &&
                     (pred == .anyObject || EvalExpr.evalObjectPred g env spellView pred) then
                   return some s!"{face.name} can't be cast from that zone ({g.name o})"
-              | .player (.cantCastSpells who pred none) =>
-                if pred != .anyObject && pred != .named .chosenOnSource &&
+              | .player (.cantCastSpells who pred none fromZones) =>
+                if !fromZones.isEmpty then
+                  if fromZones.contains card.zone.kind &&
+                      EvalExpr.matchesPlayerFilter g env who p &&
+                      (pred == .anyObject || EvalExpr.evalObjectPred g env spellView pred) then
+                    return some s!"{face.name} can't be cast from that zone ({g.name o})"
+                else if pred != .anyObject && pred != .named .chosenOnSource &&
                     EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env spellView pred then
                   return some s!"{face.name} can't be cast ({g.name o})"

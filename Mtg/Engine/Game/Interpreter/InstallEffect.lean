@@ -557,7 +557,8 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     | .not (.hasKeyword (.simple .haste)) =>
       g.createEffect (.cantBeBlockedExceptByHasteUntilEot o.id) (cause := some cause)
     | _ =>
-      g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none rule] } .none) dur)
+      let resolvedRule := (resolveFromStepTransform env).mapRuleModification rule
+      g.createEffect (.layered (.objects #[o.id]) (.abilities { staticAbilities := #[.ruleModifying none resolvedRule] } .none) dur)
         (cause := some cause)
   | .combat (.goaded _) =>
     g.createEffect (.gameRule (.goaded o.id ctx.controller) dur) (cause := some cause)
@@ -837,6 +838,10 @@ termination_by p => sizeOf p
       (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
         (g.createEffect (.playerRule p .cantDrawCards dur) (cause := some cause)).logMsg
           s!"{g.playerName p} can't draw cards") g
+    | .cantGetCounters who kind? =>
+      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+        (g.createEffect (.playerRule p (.cantGetCounters kind?) dur) (cause := some cause)).logMsg
+          s!"{g.playerName p} can't get counters") g
     | .cantSacrifice who pred _ =>
       let ids : Array ObjectId :=
         match pred with
@@ -850,7 +855,7 @@ termination_by p => sizeOf p
           (g.createEffect (.playerRule p (.cantSacrificeObjects ids) dur) (cause := some cause)).logMsg
             s!"{g.playerName p} can't sacrifice those permanent(s)") g
     | .extraAbilityActivation tag sc n setMax =>
-      (g.createEffect (.playerRule ctx.controller (.extraAbilityActivation tag sc n setMax) dur) (cause := some cause)).logMsg
+      (g.createEffect (.playerRule ctx.controller (.extraAbilityActivation tag sc n setMax ctx.sourceId) dur) (cause := some cause)).logMsg
         s!"{g.playerName ctx.controller} may activate additional abilities"
     | _ => g
   | .play pr =>
@@ -1726,22 +1731,36 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         kind := .entersWithExtraCounters targetId? kind cnt
       }
       g.createEffect (.replacement rspec dur) (cause := some cause)
-  | .preventDamageCreateTokens who combatOnly tokSpec =>
+  | .preventDamageCreateTokens who combatOnly tokSpec srcObj? nextTimeOnly =>
     let tokCard? := g.resolveTokenPrinted? tokSpec ctx.chosenX env.toStored
       (controller := ctx.controller)
     match tokCard? with
     | none => g
     | some tokCard =>
-      (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
-        let pspec : PreventionSpec := {
-          id := { kind := .preventDamageCreateTokens, player := some p, grantor := ctx.sourceId }
-          source := ctx.sourceId
-          controller := some ctx.controller
-          affectedPlayer := p
-          kind := .preventDamageToPlayerCreateTokens p combatOnly ctx.controller tokCard
-        }
-        (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
-          s!"Prevent all {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p} and create tokens for each 1 damage prevented") g
+      match srcObj? with
+      | some sExpr =>
+        let srcIds := resolveObjectIds g env sExpr
+        srcIds.foldl (fun g sid =>
+          let pspec : PreventionSpec := {
+            id := { kind := .preventDamageCreateTokens, object := some sid, grantor := ctx.sourceId }
+            source := ctx.sourceId
+            controller := some ctx.controller
+            affectedPlayer := ctx.controller
+            kind := .preventDamageToPlayerCreateTokens none combatOnly ctx.controller tokCard (some sid) nextTimeOnly
+          }
+          (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+            s!"Prevent {if nextTimeOnly then "the next" else "all"} {if combatOnly then "combat " else ""}damage that creature would deal to one or more players and create tokens for each 1 damage prevented") g
+      | none =>
+        (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
+          let pspec : PreventionSpec := {
+            id := { kind := .preventDamageCreateTokens, player := some p, grantor := ctx.sourceId }
+            source := ctx.sourceId
+            controller := some ctx.controller
+            affectedPlayer := p
+            kind := .preventDamageToPlayerCreateTokens (some p) combatOnly ctx.controller tokCard none nextTimeOnly
+          }
+          (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+            s!"Prevent all {if combatOnly then "combat " else ""}damage that would be dealt to {g.playerName p} and create tokens for each 1 damage prevented") g
   | .preventDamageToPlayerReflexive who _ combatOnly srcPred? nextTimeOnly reflEff =>
     let chosenSrcId? : Option ObjectId :=
       match srcPred? with

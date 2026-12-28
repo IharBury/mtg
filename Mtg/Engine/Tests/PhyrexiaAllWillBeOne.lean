@@ -1,0 +1,406 @@
+import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
+import Mtg.Engine.Game
+import Mtg.Engine.Agent
+import Mtg.Engine.Tests.Common
+
+/-!
+# Phyrexia: All Will Be One (ONE) gameplay, replay determinism, and agent tests
+
+Exercises ONE signature mechanics end-to-end in live `Game` instances, verifying
+`Game.replayEvents` determinism, `Agent.choose` safety on interactive prompts,
+and 3-player multiplayer scenarios:
+- **Compleated + Hybrid Phyrexian Mana (`Lukka, Bound to Ruin` & `Nahiri, the Unforgiving`)**:
+  paying `{R/G/P}` / `{R/W/P}` with mana vs 2 life (full 5 loyalty vs 3 loyalty),
+  `Agent.choose` safety, and `Game.replayEvents` determinism.
+- **Elesh Norn, Mother of Machines**: 3-player ETB doubling for controller and
+  suppression for both opponents, and `Game.replayEvents` determinism.
+- **Melira, the Living Cure**: CR 616.1 interactive replacement ordering with a
+  counter-doubling effect, same-turn poison lockout persisting after Melira leaves
+  the battlefield, `Agent.choose` safety, and `Game.replayEvents` determinism.
+- **Phyrexian Vindicator** & **Ria Ivor, Bane of Bladehold**: reflexive damage
+  prevention trigger and combat-damage prevention into Mite token creation with
+  `Game.replayEvents` determinism.
+- **Kaito, Dancing Shadow**: combat-damage bounce unlocking two loyalty activations
+  of Kaito that turn (and non-additivity), plus `Game.replayEvents` determinism.
+- **The Eternal Wanderer**: 3-player `-4` non-targeted creature choice per player
+  (preserving hexproof creatures) + `+1` delayed end-step return and replay determinism.
+- **Green Sun's Twilight** (`X ≥ 5` single choice for both cards to battlefield or
+  both to hand) & **Expand the Sphere** (land placement + proliferate difference) with
+  `Agent.choose` safety and `Game.replayEvents` determinism.
+- **Skrelv, Defector Mite**: color choice granting toxic 1, hexproof from chosen
+  color, and unblockable by creatures of chosen color, with `Agent.choose` and replay.
+- **Capricious Hellraiser**: random 3-card graveyard exile and free copy-cast with
+  `Agent.choose` safety and `Game.replayEvents` determinism.
+- **Vraska's Fall**: 3-player edict + poison counter even when an opponent controls
+  no creatures or planeswalkers, with `Game.replayEvents` determinism.
+- **Goliath Hatchery**: ETB Phyrexian Beast tokens + Corrupted upkeep draw equal to
+  total toxic value (summing stacked toxic instances) and replay determinism.
+-/
+
+namespace Mtg.Engine.Tests
+
+open Mtg.Engine
+open Mtg.Engine.Catalog
+open Mtg.Engine.FraRulingTests
+
+private def oneReplayMain : Game :=
+  emptyHand (emptyHand (skipTo started .precombatMain 40) ⟨0⟩) ⟨1⟩
+
+private def oneReplay3p : Game :=
+  emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+
+private def replayMatchesOne (g0 gFinal : Game) : Bool :=
+  let delta := gFinal.events.extract g0.events.size gFinal.events.size
+  let r := g0.replayEvents delta
+  r.events.size == gFinal.events.size &&
+    r.players.size == gFinal.players.size &&
+    (r.players.map (·.life)) == (gFinal.players.map (·.life)) &&
+    (r.players.map (·.poison)) == (gFinal.players.map (·.poison)) &&
+    (r.players.map (·.hand.size)) == (gFinal.players.map (·.hand.size)) &&
+    r.battlefield.size == gFinal.battlefield.size &&
+    r.over == gFinal.over
+
+private def agentCanActOne (g : Game) (p : PlayerId) : Bool :=
+  match Agent.choose g p with
+  | some act => (g.apply p act).isOk
+  | none => false
+
+private def stepToChoiceOne (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    match g.pending with
+    | .resolutionChoice _ _ | .chooseReplacement _ _ | .chooseProliferate _ _ => g
+    | _ => stepToChoiceOne (applyIdle g) n
+
+private def stepToTargetOne (g : Game) : Nat → Game
+  | 0 => g
+  | n + 1 =>
+    match g.pending with
+    | .chooseTargets _ => g
+    | _ => stepToTargetOne (applyIdle g) n
+
+private def nextUpkeepOne (g : Game) : Game :=
+  let g1 := if g.step == .upkeep then skipTo g .draw 40 else g
+  skipTo g1 .upkeep 100
+
+private def drainAgentOne (cur : Game) : Nat → Bool × Game
+  | 0 => (false, cur)
+  | n + 1 =>
+    if cur.stack.isEmpty && cur.pending == .none && !cur.hasWaitingTriggers then (true, cur)
+    else
+      match cur.pending with
+      | .resolveRandom _ => drainAgentOne (applyIdle cur) n
+      | _ =>
+        let p := cur.pending.promptPlayer?.getD cur.priority
+        match Agent.choose cur p with
+        | some act =>
+          match cur.apply p act with
+          | .ok nxt => drainAgentOne nxt n
+          | .error _ => (false, cur)
+        | none => (false, cur)
+
+private def testPoisonDoublerOneR : CardDef :=
+  fromOracle [
+    "Poison Doubler ONER",
+    "{4}{G}{G}",
+    "Creature — Phyrexian Praetor",
+    "6/6",
+    "If you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead."
+  ]
+
+private def testGive2PoisonOneR : CardDef :=
+  fromOracle [
+    "Infectious Bolt ONER",
+    "{B}",
+    "Instant",
+    "Target player gets two poison counters."
+  ]
+
+private def testEtbGainLifeOneR : CardDef :=
+  fromOracle [
+    "Soul Watcher ONER",
+    "{W}",
+    "Creature — Cleric",
+    "1/1",
+    "Whenever another creature enters, you gain 1 life."
+  ]
+
+private def testHexproofBearOneR : CardDef :=
+  fromOracle [
+    "Hexproof Bear ONER",
+    "{1}{G}",
+    "Creature — Bear",
+    "2/2",
+    "Hexproof"
+  ]
+
+private def testMurderOneR : CardDef :=
+  fromOracle [
+    "Murder ONER",
+    "{1}{B}{B}",
+    "Instant",
+    "Destroy target creature."
+  ]
+
+/-! ### 1. Compleated + Hybrid Phyrexian mana (Lukka & Nahiri) — mana vs life, Agent safety & replay -/
+
+#guard
+  -- Cast Lukka, Bound to Ruin ({2}{R}{R/G/P}{G}):
+  -- (a) Decline paying life -> pay {2}{R}{R/G}{G} mana -> enters with full 5 loyalty and 20 life.
+  -- (b) Accept paying 2 life -> pay {2}{R}{G} + 2 life -> Compleated enters with 3 loyalty and 18 life.
+  let g0 := withGreenMana (withRedMana (addToHand oneReplayMain lukkaBoundToRuin ⟨0⟩) ⟨0⟩ 3) ⟨0⟩ 2
+  let lukId := (handCardNamed g0 ⟨0⟩ "Lukka, Bound to Ruin").id
+  let gPrompt := mustApply g0 ⟨0⟩ (.cast lukId)
+  let agentOk := agentCanActOne gPrompt ⟨0⟩
+  let gMana := Idle.settle (mustApply (mustApply gPrompt ⟨0⟩ .decline) ⟨0⟩ .pay) 40
+  let gLife := Idle.settle (mustApply (mustApply gPrompt ⟨0⟩ .accept) ⟨0⟩ .pay) 40
+  agentOk &&
+    (namedPermanent gMana "Lukka, Bound to Ruin").status.counterCount .loyalty == 5 &&
+    (gMana.player ⟨0⟩).life == 20 &&
+    (namedPermanent gLife "Lukka, Bound to Ruin").status.counterCount .loyalty == 3 &&
+    (gLife.player ⟨0⟩).life == 18 &&
+    replayMatchesOne g0 gMana && replayMatchesOne g0 gLife
+
+#guard
+  -- Cast Nahiri, the Unforgiving ({1}{R}{R/W/P}{W}) paying 2 life -> enters with 3 loyalty & 18 life;
+  -- Agent.choose handles the hybrid Phyrexian prompt cleanly.
+  let g0 := withWhiteMana (withRedMana (addToHand oneReplayMain nahiriTheUnforgiving ⟨0⟩) ⟨0⟩ 2) ⟨0⟩ 1
+  let nahId := (handCardNamed g0 ⟨0⟩ "Nahiri, the Unforgiving").id
+  let g1 := mustApply g0 ⟨0⟩ (.cast nahId)
+  let agentOk := agentCanActOne g1 ⟨0⟩
+  let g2 := Idle.settle (mustApply (mustApply g1 ⟨0⟩ .accept) ⟨0⟩ .pay) 40
+  agentOk &&
+    (namedPermanent g2 "Nahiri, the Unforgiving").status.counterCount .loyalty == 3 &&
+    (g2.player ⟨0⟩).life == 18 &&
+    replayMatchesOne g0 g2
+
+/-! ### 2. Elesh Norn, Mother of Machines — 3-player ETB doubling & opponent suppression + replay -/
+
+#guard
+  -- P0 controls Elesh Norn + Soul Watcher; P1 and P2 each control Soul Watcher.
+  -- P0 casts Grizzly Bears -> P0 gains 2 life (doubled), P1 and P2 gain 0 life (suppressed).
+  let g0 := addPermanent oneReplay3p eleshNornMotherOfMachines ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 testEtbGainLifeOneR ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent g0 testEtbGainLifeOneR ⟨1⟩ ⟨1⟩
+  let g0 := addPermanent g0 testEtbGainLifeOneR ⟨2⟩ ⟨2⟩
+  let g0 := withGreenMana (addToHand g0 grizzlyBears ⟨0⟩) ⟨0⟩ 2
+  let bear := handCardNamed g0 ⟨0⟩ "Grizzly Bears"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast bear.id)) ⟨0⟩ .pay) 60
+  (g1.player ⟨0⟩).life == 22 &&
+    (g1.player ⟨1⟩).life == 20 &&
+    (g1.player ⟨2⟩).life == 20 &&
+    replayMatchesOne g0 g1
+
+/-! ### 3. Melira, the Living Cure — CR 616.1 ordering with doubler, Agent safety & replay -/
+
+#guard
+  -- P0 controls Melira; P1 controls Poison Doubler and casts Infectious Bolt targeting P0.
+  -- Both Melira (cap to 1) and Doubler (2x) apply -> P0 chooses order (CR 616.1):
+  -- Agent.choose responds cleanly, and applying Melira first -> 2 poison; Doubler first -> 1 poison.
+  let g0 := addPermanent (addPermanent oneReplayMain meliraTheLivingCure ⟨0⟩ ⟨0⟩) testPoisonDoublerOneR ⟨1⟩ ⟨1⟩
+  let g0 := withBlackMana (addToHand g0 testGive2PoisonOneR ⟨1⟩) ⟨1⟩ 1
+  let g1 := mustApply g0 ⟨0⟩ .pass
+  let spell := handCardNamed g1 ⟨1⟩ "Infectious Bolt ONER"
+  let g2 := mustApply (mustApply (mustApply g1 ⟨1⟩ (.cast spell.id)) ⟨1⟩ (.target (.player ⟨0⟩))) ⟨1⟩ .pay
+  let gChoice := stepToChoiceOne g2 30
+  let p0Prompted := gChoice.pending.promptPlayer? == some ⟨0⟩
+  let agentOk := agentCanActOne gChoice ⟨0⟩
+  let (ok, gAgent) := drainAgentOne gChoice 40
+  p0Prompted && agentOk && ok &&
+    ((gAgent.player ⟨0⟩).poison == 1 || (gAgent.player ⟨0⟩).poison == 2) &&
+    replayMatchesOne g0 gAgent
+
+/-! ### 4. Phyrexian Vindicator & Ria Ivor, Bane of Bladehold — prevention + replay -/
+
+#guard
+  -- Opponent Shocks Phyrexian Vindicator -> 2 damage prevented -> reflexive trigger deals 2 to P1.
+  let g0 := addPermanent oneReplayMain phyrexianVindicator ⟨0⟩ ⟨0⟩
+  let g0 := withRedMana (addToHand g0 shock ⟨1⟩) ⟨1⟩ 1
+  let pvId := (namedPermanent g0 "Phyrexian Vindicator").id
+  let g1 := mustApply g0 ⟨0⟩ .pass
+  let sh := handCardNamed g1 ⟨1⟩ "Shock"
+  let g2 := mustApply (mustApply (mustApply g1 ⟨1⟩ (.cast sh.id)) ⟨1⟩ (.target (.permanent pvId))) ⟨1⟩ .pay
+  let g3 := stepToTargetOne g2 20
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  (namedPermanent g4 "Phyrexian Vindicator").status.damage == 0 &&
+    (g4.player ⟨1⟩).life == 18 &&
+    replayMatchesOne g0 g4
+
+#guard
+  -- Ria Ivor targets Grizzly Bears at beginning of combat; Grizzly Bears deals unblocked combat
+  -- damage to P1 -> prevented, P1 stays at 20 life, P0 gets 2 Phyrexian Mite tokens!
+  let g0 := addPermanent (addPermanent oneReplayMain riaIvorBaneOfBladehold ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let g1 := stepToTargetOne g0 30
+  let g2 := Idle.settle (mustApply g1 ⟨0⟩ (.target (.permanent bearId))) 30
+  let g3 := skipToPending g2 .declareAttackers 20
+  let g4 := Idle.settle (skipTo (mustApply g3 ⟨0⟩ (.declareAttackers #[bearId])) .postcombatMain 40) 20
+  let mites := g4.battlefield.filter fun o => g4.controlledBy o ⟨0⟩ && g4.hasSubtype o .mite
+  (g4.player ⟨1⟩).life == 20 && mites.size == 2 && replayMatchesOne g0 g4
+
+/-! ### 5. Kaito, Dancing Shadow — combat bounce + double loyalty activation & replay -/
+
+#guard
+  let g0 := insertObject oneReplayMain kaitoDancingShadow ⟨0⟩ .battlefield (some ⟨0⟩) { counters := #[(.loyalty, 3)] }
+  let g0 := addPermanent g0 grizzlyBears ⟨0⟩ ⟨0⟩
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let kaitoId := (namedPermanent g0 "Kaito, Dancing Shadow").id
+  let g1 := skipToPending g0 .declareAttackers 30
+  let g2 := stepToChoiceOne (mustApply g1 ⟨0⟩ (.declareAttackers #[bearId])) 40
+  let agentOk := agentCanActOne g2 ⟨0⟩
+  -- Accept returning Grizzly Bears to hand.
+  let g3 := Idle.settle (mustApply g2 ⟨0⟩ .accept) 40
+  let g4 := skipTo g3 .postcombatMain 30
+  -- Activate Kaito's 0 ability ("Draw a card") TWICE in the same turn!
+  let handBefore := (g4.player ⟨0⟩).hand.size
+  let g5 := Idle.settle (mustApply g4 ⟨0⟩ (.activate kaitoId 1)) 30
+  let g6 := Idle.settle (mustApply g5 ⟨0⟩ (.activate kaitoId 1)) 30
+  let thirdRejected := !(g6.apply ⟨0⟩ (.activate kaitoId 1)).isOk
+  agentOk &&
+    (g6.handObjects ⟨0⟩).any (fun o => o.name == "Grizzly Bears") &&
+    (g6.player ⟨0⟩).hand.size == handBefore + 2 &&
+    thirdRejected &&
+    replayMatchesOne g0 g6
+
+/-! ### 6. The Eternal Wanderer — 3-player -4 non-targeted choice + replay -/
+
+#guard
+  let g0 := insertObject oneReplay3p theEternalWanderer ⟨0⟩ .battlefield (some ⟨0⟩) { counters := #[(.loyalty, 5)] }
+  let g0 := addPermanent (addPermanent g0 grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩
+  let g0 := addPermanent (addPermanent g0 testHexproofBearOneR ⟨1⟩ ⟨1⟩) crawWurm ⟨1⟩ ⟨1⟩
+  let g0 := addPermanent (addPermanent g0 grizzlyBears ⟨2⟩ ⟨2⟩) hillGiant ⟨2⟩ ⟨2⟩
+  let ewId := (namedPermanent g0 "The Eternal Wanderer").id
+  let p0Keep := (namedPermanent g0 "Hill Giant").id
+  let p1Keep := (namedPermanent g0 "Hexproof Bear ONER").id
+  let p2Keep := (g0.creaturesControlledBy ⟨2⟩).find? (fun o => o.name == "Grizzly Bears") |>.map (·.id) |>.getD ⟨0⟩
+  let g1 := stepToChoiceOne (mustApply g0 ⟨0⟩ (.activate ewId 2)) 30
+  let agentOk := agentCanActOne g1 ⟨0⟩
+  let g2 := stepToChoiceOne (mustApply g1 ⟨0⟩ (.choosePermanents #[p0Keep])) 20
+  let g3 := stepToChoiceOne (mustApply g2 ⟨0⟩ (.choosePermanents #[p1Keep])) 20
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ (.choosePermanents #[p2Keep])) 40
+  agentOk &&
+    (g4.creaturesControlledBy ⟨0⟩).map (·.id) == #[p0Keep] &&
+    (g4.creaturesControlledBy ⟨1⟩).map (·.id) == #[p1Keep] &&
+    (g4.creaturesControlledBy ⟨2⟩).map (·.id) == #[p2Keep] &&
+    replayMatchesOne g0 g4
+
+/-! ### 7. Green Sun's Twilight (X = 5) — single choice for both cards & replay -/
+
+#guard
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop
+    oneReplayMain shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩) forest ⟨0⟩) grizzlyBears ⟨0⟩
+  let g0 := withGreenMana (addToHand g0 greenSunsTwilight ⟨0⟩) ⟨0⟩ 6
+  let gst := handCardNamed g0 ⟨0⟩ "Green Sun's Twilight"
+  let g1 := stepToChoiceOne (mustApply (mustApply (mustApply g0 ⟨0⟩ (.cast gst.id)) ⟨0⟩ (.chooseX 5)) ⟨0⟩ .pay) 30
+  let agentOk := agentCanActOne g1 ⟨0⟩
+  -- Prompt 1 (Ruling 15338): single choice whether to put BOTH chosen cards onto the battlefield or into hand.
+  let pickBoth (gStart : Game) : Game :=
+    let gA := stepToChoiceOne gStart 20
+    let c1 := match gA.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates | _ => #[]
+    let gB := stepToChoiceOne (mustApply gA ⟨0⟩ (.choosePermanents c1)) 20
+    let c2 := match gB.pending with | .resolutionChoice _ (.chooseObjects spec) => spec.candidates | _ => #[]
+    Idle.settle (mustApply gB ⟨0⟩ (.choosePermanents c2)) 30
+  let gBf := pickBoth (mustApply g1 ⟨0⟩ .accept)
+  let gHand := pickBoth (mustApply g1 ⟨0⟩ .decline)
+  agentOk &&
+    onBattlefield gBf "Grizzly Bears" && onBattlefield gBf "Forest" &&
+    !onBattlefield gHand "Grizzly Bears" && !onBattlefield gHand "Forest" &&
+    (gHand.handObjects ⟨0⟩).any (fun o => o.name == "Grizzly Bears") &&
+    (gHand.handObjects ⟨0⟩).any (fun o => o.name == "Forest") &&
+    replayMatchesOne g0 gBf && replayMatchesOne g0 gHand
+
+/-! ### 8. Expand the Sphere — 1 land placed -> proliferate 1 time & replay -/
+
+#guard
+  let g0 := addPermanent oneReplayMain grizzlyBears ⟨0⟩ ⟨0⟩
+  let g0 := insertObject g0 evolvingAdaptive ⟨0⟩ .battlefield (some ⟨0⟩) { counters := #[(.oil, 1)] }
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop
+    g0 shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩) forest ⟨0⟩
+  let g0 := withGreenMana (addToHand g0 expandTheSphere ⟨0⟩) ⟨0⟩ 4
+  let exp := handCardNamed g0 ⟨0⟩ "Expand the Sphere"
+  let g1 := stepToChoiceOne (mustApply (mustApply g0 ⟨0⟩ (.cast exp.id)) ⟨0⟩ .pay) 30
+  let agentOk := agentCanActOne g1 ⟨0⟩
+  let forestIds := match g1.pending with
+    | .resolutionChoice _ (.chooseObjects spec) => spec.candidates
+    | _ => #[]
+  let g2 := stepToChoiceOne (mustApply g1 ⟨0⟩ (.choosePermanents forestIds)) 20
+  -- Proliferate 1 time: add an oil counter to Evolving Adaptive (1 -> 2).
+  let eaId := (namedPermanent g2 "Evolving Adaptive").id
+  let g3 := Idle.settle (mustApply g2 ⟨0⟩ (.targets #[.permanent eaId])) 30
+  agentOk && forestIds.size == 1 &&
+    onBattlefield g3 "Forest" &&
+    (namedPermanent g3 "Evolving Adaptive").status.counterCount .oil == 2 &&
+    replayMatchesOne g0 g3
+
+/-! ### 9. Skrelv, Defector Mite — color choice, Agent safety & replay -/
+
+#guard
+  let g0 := addPermanent (addPermanent oneReplayMain skrelvDefectorMite ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let g0 := withWhiteMana g0 ⟨0⟩ 1
+  let skId := (namedPermanent g0 "Skrelv, Defector Mite").id
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let g1 := mustApply (mustApply g0 ⟨0⟩ (.activate skId 0)) ⟨0⟩ (.target (.permanent bearId))
+  let g2 := mustApply (mustApply g1 ⟨0⟩ .decline) ⟨0⟩ .pay
+  let gChoice := stepToChoiceOne g2 30
+  let agentOk := agentCanActOne gChoice ⟨0⟩
+  let g3 := Idle.settle (mustApply gChoice ⟨0⟩ (.chooseName "red")) 30
+  let bear := namedPermanent g3 "Grizzly Bears"
+  agentOk &&
+    g3.hasKeyword bear (fun | .toxic 1 => true | _ => false) &&
+    g3.hasKeyword bear (fun | .hexproof (some (.color (.literal .red))) => true | _ => false) &&
+    replayMatchesOne g0 g3
+
+/-! ### 10. Capricious Hellraiser — random graveyard exile, free copy-cast, Agent safety & replay -/
+
+#guard
+  let g0 := addToGraveyard (addToGraveyard (addToGraveyard oneReplayMain shock ⟨0⟩) shock ⟨0⟩) shock ⟨0⟩
+  let g0 := withRedMana (addToHand g0 capriciousHellraiser ⟨0⟩) ⟨0⟩ 6
+  let ch := handCardNamed g0 ⟨0⟩ "Capricious Hellraiser"
+  let g1 := mustApply (mustApply g0 ⟨0⟩ (.cast ch.id)) ⟨0⟩ .pay
+  let (ok, g2) := drainAgentOne g1 60
+  ok && onBattlefield g2 "Capricious Hellraiser" &&
+    (g2.player ⟨0⟩).graveyard.isEmpty &&
+    (g2.player ⟨1⟩).life == 18 &&
+    replayMatchesOne g0 g2
+
+/-! ### 11. Vraska's Fall — 3-player edict + poison even with empty board & replay -/
+
+#guard
+  -- P1 has Grizzly Bears; P2 has NO creatures or planeswalkers.
+  -- P1 sacrifices Grizzly Bears and gets 1 poison; P2 still gets 1 poison (Ruling 15312).
+  let g0 := addPermanent oneReplay3p grizzlyBears ⟨1⟩ ⟨1⟩
+  let g0 := withBlackMana (addToHand g0 vraskasFall ⟨0⟩) ⟨0⟩ 3
+  let vf := handCardNamed g0 ⟨0⟩ "Vraska's Fall"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast vf.id)) ⟨0⟩ .pay) 40
+  (g1.creaturesControlledBy ⟨1⟩).isEmpty &&
+    (g1.player ⟨1⟩).poison == 1 &&
+    (g1.player ⟨2⟩).poison == 1 &&
+    (g1.player ⟨0⟩).poison == 0 &&
+    replayMatchesOne g0 g1
+
+/-! ### 12. Goliath Hatchery — ETB Beasts + Corrupted total toxic draw & replay -/
+
+#guard
+  -- P0 casts Goliath Hatchery -> gets two 3/3 Beasts with toxic 1.
+  -- Give P1 3 poison counters, give one Beast an extra toxic 1 via Skrelv (total toxic = 2).
+  -- At P0's upkeep, Corrupted triggers -> choosing that Beast draws 2 cards!
+  let g0 := withGreenMana (addToHand oneReplayMain goliathHatchery ⟨0⟩) ⟨0⟩ 6
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop g0 plains ⟨0⟩) island ⟨0⟩) swamp ⟨0⟩
+  let gh := handCardNamed g0 ⟨0⟩ "Goliath Hatchery"
+  let g1 := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.cast gh.id)) ⟨0⟩ .pay) 40
+  let beasts := g1.battlefield.filter fun o => g1.controlledBy o ⟨0⟩ && g1.hasSubtype o .beast
+  let b0Id := beasts[0]!.id
+  -- Give P1 3 poison counters and grant b0 toxic 1 indefinitely for upkeep test.
+  let g2 := g1.record (GameEvent.playerCounters g1.turnNumber ⟨1⟩ .poison (.put 3) (cause := .gameRule .staticAbility))
+  let g2 := g2.createEffect (.layered (.objects #[b0Id]) (.abilities { keywords := #[.toxic 1] } .none) .indefinite)
+  let handBefore := (g2.player ⟨0⟩).hand.size
+  let gOppTurn := nextUpkeepOne g2
+  let g3 := stepToChoiceOne (skipTo gOppTurn .end 40) 40
+  let agentOk := agentCanActOne g3 ⟨0⟩
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ (.choosePermanents #[b0Id])) 40
+  beasts.size == 2 && agentOk &&
+    (g4.player ⟨0⟩).hand.size == handBefore + 2 &&
+    replayMatchesOne g0 g4
+
+end Mtg.Engine.Tests

@@ -173,6 +173,11 @@ inductive StaticReplacementSpec where
   or any kind when `none`), they get `multFactor * n + addCount` instead (e.g. Aether Refinery). -/
   | modifyPlayerCounters (who : PlayerFilter := .you) (kind? : Option CounterKind := none)
       (addCount : Nat := 0) (multFactor : Nat := 2)
+  /-- CR 122.6 / 614.1a (*Melira, the Living Cure*): If a player matching `who` would get one or
+  more counters of `kind`, instead they get `cap` counters of `kind` and can't get additional
+  counters of `kind` this turn. -/
+  | capPlayerCountersOncePerTurn (who : PlayerFilter := .you) (kind : CounterKind := .poison)
+      (cap : Nat := 1)
   | preventDamage (subject : StaticSubject := .self) (amount? : Option ValueExpr := none)
       (sourcePred? : Option ObjectPred := none) (combatOnly : Bool := false)
       (allBut? : Option Nat := none) (putCountersKind? : Option CounterKind := none)
@@ -192,9 +197,17 @@ inductive StaticReplacementSpec where
   | preventDamageToPlayerReflexive (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (nextTimeOnly : Bool := false) (reflexiveEffect : Effect)
-  /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt to `who`;
-  for each 1 damage prevented this way, create a `token` (e.g. Inkshield). -/
+  /-- CR 615 / 603.12: Prevent damage that would be dealt to `subject` and create a reflexive
+  trigger executing `reflexiveEffect` with `eventAmount` set to the damage prevented
+  (e.g. Phyrexian Vindicator). -/
+  | preventDamageToPermanentReflexive (subject : StaticSubject := .self)
+      (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
+      (reflexiveEffect : Effect)
+  /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt to `who`
+  (optionally from `sourceObj?`, and optionally only the next time when `nextTimeOnly`, e.g.
+  Ria Ivor, Bane of Bladehold); for each 1 damage prevented this way, create a `token` (e.g. Inkshield). -/
   | preventDamageCreateTokens (who : PlayerFilter) (combatOnly : Bool := true) (token : TokenSpec)
+      (sourceObj? : Option ObjectExpr := none) (nextTimeOnly : Bool := false)
   /-- CR 614.9: Redirect all damage (or the next `amount` damage when `amount? := some amount`)
   that would be dealt to `fromRecipient` to `toObj` instead (if `toObj` is still on the battlefield,
   e.g. Heroic Sacrifice, Nomads en-Kor). -/

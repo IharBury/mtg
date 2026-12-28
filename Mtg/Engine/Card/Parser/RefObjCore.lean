@@ -99,6 +99,16 @@ partial def parsePlayerWithCtx (ctx : DiscourseCtx) (raw : String) : Option (Pla
       return some (.matching rel (.metric .speed .ge (.const 4)), ctx)
     if rwLow == "has a full party" || rwLow == "have a full party" then
       return some (.matching rel .hasFullParty, ctx)
+    if let some pRest := (dropPrefixCI? restWho "has ").orElse (fun _ => dropPrefixCI? restWho "have ") then
+      if let some nStr := dropSuffixCI? pRest " or more poison counters" then
+        if let some n := parseNatWord? nStr then
+          return some (.matching rel (.metric .poisonCounters .ge (.const (Int.ofNat n))), ctx)
+      if let some nStr := dropSuffixCI? pRest " poison counters" then
+        if let some (op, v) := parseCmpBound? nStr then
+          return some (.matching rel (.metric .poisonCounters op v), ctx)
+      if let some opStr := dropPrefixCI? pRest "poison counters " then
+        if let some (op, v) := parseCmpBound? opStr then
+          return some (.matching rel (.metric .poisonCounters op v), ctx)
     if rwLow == "doesn't control a legendary creature or planeswalker" ||
         rwLow == "doesn't control a legendary creature or a planeswalker" ||
         rwLow == "doesn't control a legendary creature or planeswalker permanent" then

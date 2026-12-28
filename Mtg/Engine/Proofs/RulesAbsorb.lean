@@ -2864,6 +2864,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
     (hnoSrcPut : rep.putCountersOnSource = #[])
     (hnoBack : rep.dealBackSpecs = #[])
     (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
+    (hnoReflPrev : rep.reflexivePreventSpecs = #[] := by rfl)
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
@@ -2886,7 +2887,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
     hredir, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons, hnoConsRedir,
     hnoSplitRedir, hnoShuf, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack, hnoGain,
-    Bool.and_true, decide_true]
+    hnoReflPrev, queuePreventedDamageReflexive, Bool.and_true, decide_true]
 
 /-- CR 702.64a / CR 615.6 / CR 120.3c–e,h / CR 702.2b / CR 702.80a / CR 702.90c: When
 `Game.markDamageOn` receives a clean partially-prevented Absorb `DamageReplacementResult`

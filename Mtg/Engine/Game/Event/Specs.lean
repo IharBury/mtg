@@ -479,6 +479,12 @@ inductive ReplacementKind where
   | replaceDrawInstr (player : PlayerId) (sourceId : ObjectId) (controller : PlayerId) (repl : Instruction)
   /-- CR 614.1a / 111: replace tokens created under `player`'s control with copies of creature `targetId`. -/
   | replaceTokensWithChosenCreatureCopy (player : PlayerId) (targetId : ObjectId)
+  /-- CR 614.1a / 616.1 (Melira, the Living Cure): cap counters of `kind` put on a player at `cap`
+  once per turn (non-commuting with counter multipliers/adders/dividers). -/
+  | capPlayerCountersOncePerTurn (kind : CounterKind) (cap : Nat)
+  /-- CR 614.1a / 616.1 (Vorinclex, Monstrous Raider): divide counters put by `divFactor` rounded
+  down (non-commuting with counter adders/multipliers/caps). -/
+  | divideCountersPut (kind? : Option CounterKind) (divFactor : Nat)
 deriving Inhabited, BEq
 
 /-- Priority tier of a `ReplacementKind` under CR 616.1a–e. -/
@@ -542,9 +548,16 @@ inductive PreventionKind where
   /-- CR 615: Prevent damage (or combat damage when `combatOnly`) to battlefield permanents matching `targetFilter` from matching sources, optionally dealing back to source/controller (Comeuppance). -/
   | preventDamageToMatchingDealBack (targetFilter : ObjectFilter) (sourcePred? : Option ObjectPred := none)
       (controller : PlayerId) (dealBack : Bool := true) (combatOnly : Bool := false)
-  /-- CR 615: Prevent all damage (or combat damage) that would be dealt to `player` and create that many `token`s under `controller`'s control (Inkshield). -/
-  | preventDamageToPlayerCreateTokens (player : PlayerId) (combatOnly : Bool := true)
+  /-- CR 615: Prevent all damage (or combat damage) that would be dealt to `player?` (`none` = any
+  player, optionally restricted to damage from `sourceId?`, and one-shot when `nextTimeOnly`) and
+  create that many `token`s under `controller`'s control (Inkshield, Ria Ivor, Bane of Bladehold). -/
+  | preventDamageToPlayerCreateTokens (player? : Option PlayerId) (combatOnly : Bool := true)
       (controller : PlayerId) (token : CardDef)
+      (sourceId? : Option ObjectId := none) (nextTimeOnly : Bool := false)
+  /-- CR 615 / 603.12: Prevent all damage that would be dealt to permanent `target` and queue
+  reflexive `reflexiveEffect` when prevented (Phyrexian Vindicator). -/
+  | preventDamageToPermanentReflexive (target : ObjectId) (controller : PlayerId)
+      (reflexiveEffect : Effect)
   /-- CR 615.10 / 702.64a–c: Static partial damage prevention on `target` (such as Absorb `amount`):
   prevents up to `amount` damage from a single source in this damage event without consuming a finite shield. -/
   | preventStaticDamageToPermanent (target : ObjectId) (amount : Nat)
@@ -865,11 +878,16 @@ inductive PlayerRule where
   | grantForetell (cardPred : ObjectPred) (reduceGeneric : Nat := 2)
   /-- The Dining Car: activated abilities of matching permanents cost `{n}` less to activate. -/
   | abilityCostLess (scope : ObjectFilter) (n : Nat)
-  /-- CR 606.3 (The Chain Veil, Oath of Teferi): allow `extra` additional activations per turn of
-  `tag` abilities on permanents matching `scope` (non-stacking max `1 + extra` when `setMaxPerTurn`,
-  cumulative `+extra` otherwise). -/
+  /-- CR 606.3 (The Chain Veil, Oath of Teferi, Kaito, Dancing Shadow): allow `extra` additional
+  activations per turn of `tag` abilities on permanents matching `scope` (non-stacking max
+  `extra` when `setMaxPerTurn`, cumulative `+extra` otherwise). When `sourceId?` is set,
+  `.sameAs .this` in `scope` refers to that specific object. -/
   | extraAbilityActivation (tag : ActivationMechanicTag) (scope : ObjectFilter)
       (extra : Nat := 1) (setMaxPerTurn : Bool := false)
+      (sourceId? : Option ObjectId := none)
+  /-- CR 122.1 / 101.2 (Melira, the Living Cure / Solemnity): this player can't get counters of
+  `kind?` (`none` = any kind). -/
+  | cantGetCounters (kind? : Option CounterKind := none)
 deriving Inhabited, BEq
 
 /-- Continuous rule or restriction effect affecting game rules or objects (CR 611.2c / 613.11). -/

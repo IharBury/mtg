@@ -1583,11 +1583,22 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
             else
               let spS := toOracleStr sp { ctx with capitalize := false }
               s!"reveal {whatS}{gcS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}{attachEqS}"
-      match sec? with
-      | none => firstS
-      | some (p2, c2, d2, m2) =>
+      match sec?, altDest? with
+      | some (p2, c2, d2, m2), some (ac, ad, am) =>
+        if d2 == dest && m2 == mods && cnt == .upTo (.const 1) && c2 == .upTo (.const 1) && !rev && !rand && gc?.isNone && attachEq?.isNone then
+          let p1S := toOracleStr pred { ctx with plural := false, capitalize := false }
+          let p2S := toOracleStr p2 { ctx with plural := false, capitalize := false }
+          let condS := toOracleStr ac { ctx with capitalize := false }
+          let mainDestS := s!"{printDestZone ctx targets dest}{sfx}"
+          let altDestS := s!"{printDestZone ctx targets ad}{printMoveSuffix ctx targets am}"
+          s!"choose {indefinite p1S} {p1S} card and/or {indefinite p2S} {p2S} card from among them. Put those cards {mainDestS}. If {condS}, instead put the chosen cards {altDestS} or {mainDestS}"
+        else
+          let what2 := renderTakeWhat p2 c2
+          s!"{firstS}. You may put {what2} from among them {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
+      | some (p2, c2, d2, m2), none =>
         let what2 := renderTakeWhat p2 c2
         s!"{firstS}. You may put {what2} from among them {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
+      | none, _ => firstS
     | .sequentialPicks picks byOpp =>
       if !byOpp.isEmpty && byOpp.any id then
         Id.run do

@@ -1263,6 +1263,18 @@ def cantPlayLandCardFromZone (g : Game) (p : PlayerId) (card : GameObject) : Boo
     g.cantPlayCardFromZoneByRule p card ||
     g.cantPlayCardFromZoneStatic p card
 
+/-- Whether a battlefield static `GameRuleMod.cantEnterFromZones` rule (e.g. *Soulless Jailer*,
+*Grafdigger's Cage*, *Weathered Runestone*, CR 101.2) prevents `card` from entering the
+battlefield from its current zone. -/
+def cantEnterBattlefieldFromZone (g : Game) (card : GameObject) : Bool :=
+  !card.printed.isToken &&
+    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+      outerScope?.isNone &&
+        match r with
+        | .game (.cantEnterFromZones cardPred zones) =>
+          zones.contains card.zone.kind && g.evalStaticPredFull src srcCtrl card cardPred
+        | _ => false
+
 /-- Whether `target` can't be targeted by `source` (controlled by `sourceCtrl`, `isAbility` indicating an ability vs spell, CR 115). -/
 def cantBeTargetedBySource (g : Game) (target source : GameObject) (sourceCtrl : PlayerId)
     (isAbility : Bool) : Bool :=
@@ -1459,9 +1471,14 @@ def loyaltyActivationLimit (g : Game) (p : PlayerId) (o : GameObject) : Nat := I
       | _ => pure ()
   for (_, eff) in g.activeEffects do
     match eff with
-    | .playerRule q (.extraAbilityActivation .loyalty sc n setMax) d =>
+    | .playerRule q (.extraAbilityActivation .loyalty sc n setMax srcId?) d =>
+      let evalSrc : GameObject :=
+        match srcId? with
+        | some sid =>
+          (g.findObject? sid).getD { (default : GameObject) with id := sid, owner := q, controller := some q }
+        | none => o
       if q == p && g.durationActive d &&
-          sc.zones.zones.contains o.zone.kind && g.evalStaticPredFull o q o sc.pred then
+          sc.zones.zones.contains o.zone.kind && g.evalStaticPredFull evalSrc q o sc.pred then
         if setMax then baseMax := max baseMax n
         else bonus := bonus + n
     | _ => pure ()

@@ -1127,7 +1127,7 @@ theorem types_notOnBattlefield_no_livingMetal (g : Game) (o : GameObject)
     g.types o = (g.baseCard o).types := by
   unfold types
   simp only [hlki, hnotBestow, hnotBf, hnoPeerStack, Array.isEmpty_empty, Bool.not_true,
-    Bool.and_false, Bool.or_false, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
+    Bool.or_false, Bool.false_eq_true, Bool.not_false, ↓reduceIte]
   split
   · rename_i hcda
     exfalso

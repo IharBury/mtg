@@ -350,6 +350,19 @@ this, and do not record a change they replace (CR 614.6). -/
 def record (g : Game) (e : GameEvent) : Game :=
   g.applyEvent e
 
+/-- Install the rest-of-turn `"you can't get additional <kind> counters this turn"`
+rule-modifying effect when a `capPlayerCountersOncePerTurn` replacement effect
+(Melira, the Living Cure; ruling 15384) has applied. -/
+def applyPlayerCounterCapEffect (g : Game) (targetPlayer : PlayerId) (kind : CounterKind)
+    (cause : EventCause) : Game :=
+  if g.hasCapPlayerCountersOncePerTurn targetPlayer kind &&
+      !g.playerCantGetCounters targetPlayer kind then
+    let eid : EffectId := ⟨g.nextEffectId⟩
+    g.record (GameEvent.effectCreated g.turnNumber eid
+      (.playerRule targetPlayer (.cantGetCounters (some kind)) .untilEndOfTurn)
+      (cause := cause))
+  else g
+
 /-- Close a synchronous (non-paused) outermost rules-event batch `batchId` that
 started at `startIdx`, reconstructing its pre-batch `GameSnapshot` from
 `g.openBatch` without emitting extra engine events. -/

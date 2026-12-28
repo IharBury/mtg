@@ -1317,12 +1317,170 @@ def replaceCountersPutChoice (g : Game) (target : GameObject) (kind : CounterKin
         | none => res.state.1
     (finalN, res.applied, res.state.2, res.choice?, res.remainingOrder)
 
+/-- True when `p` currently can't get counters of `kind` due to an active player rule
+(e.g. Melira, the Living Cure's rest-of-turn restriction, CR 122.1 / 101.2) or a
+battlefield/emblem static `StaticPlayerRule.cantGetCounters` ability (e.g. Solemnity). -/
+def playerCantGetCounters (g : Game) (p : PlayerId) (kind : CounterKind) : Bool :=
+  g.activeEffects.any (fun (_, eff) =>
+    match eff with
+    | .playerRule q (.cantGetCounters k?) d =>
+      q == p && g.durationActive d && k?.all (· == kind)
+    | _ => false) ||
+  g.battlefieldAndEmblems.any (fun o =>
+    !o.status.faceDown &&
+      let oCtrl := (g.controllerOf o).getD o.owner
+      (g.staticAbilities o).any fun ab =>
+        match ab with
+        | .ruleModifying cond? rm =>
+          cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) &&
+            rm.flatten.any fun
+              | .player (.cantGetCounters whoPf k?) =>
+                g.matchStaticPlayerFilterFull o oCtrl whoPf p && k?.all (· == kind)
+              | _ => false
+        | _ => false)
+
+/-- True when any battlefield/emblem permanent carries an active
+`capPlayerCountersOncePerTurn` replacement effect (e.g. Melira, the Living Cure)
+matching `targetPlayer` and `kind`. -/
+def hasCapPlayerCountersOncePerTurn (g : Game) (targetPlayer : PlayerId)
+    (kind : CounterKind) : Bool :=
+  g.battlefieldAndEmblems.any fun o =>
+    !o.status.faceDown &&
+      let oCtrl := (g.controllerOf o).getD o.owner
+      (g.staticAbilities o).any fun ab =>
+        match ab with
+        | .replacement cond? spec =>
+          cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) &&
+            spec.flatten.any fun
+              | .capPlayerCountersOncePerTurn whoPf k cap =>
+                k == kind && cap > 0 && g.matchStaticPlayerFilterFull o oCtrl whoPf targetPlayer
+              | _ => false
+        | _ => false
+
+/-- CR 614.1a / 616.1 orderable player-counter replacement resolution (handling
+Melira, the Living Cure's cap alongside Vorinclex, Monstrous Raider and Innkeeper's
+Talent; Gatherer rulings 15379, 15384). Returns `(finalCount, applied, choice?, capApplied)`. -/
+def resolvePlayerCounterReplacements (g : Game) (targetPlayer : PlayerId) (kind : CounterKind)
+    (count : Nat) (who : Option PlayerId := none) (cause : EventCause)
+    (order : Array ReplacementId := #[]) :
+    Nat × Array ReplacementId × Option (PlayerId × Array ReplacementId) × Bool :=
+  if count == 0 || g.playerCantGetCounters targetPlayer kind then
+    (0, #[], none, false)
+  else
+    let isEffectPut (c : EventCause) : Bool :=
+      match c with
+      | .costPayment .. | .turnBased .. => false
+      | _ => true
+    -- Payload: `(add, mult, div, cap?)`
+    let res :=
+      g.runReplacementLoopPure (count, false)
+        (fun (curN, _capped) =>
+          if curN == 0 then #[]
+          else Id.run do
+            let mut pairs : Array (ReplacementCandidate × (Nat × Nat × Nat × Option Nat)) := #[]
+            for o in g.battlefieldAndEmblems do
+              if !o.status.faceDown then
+                let oCtrl := (g.controllerOf o).getD o.owner
+                for ab in g.staticAbilities o do
+                  match ab with
+                  | .replacement cond? spec =>
+                    if cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) then
+                      for sp in spec.flatten do
+                        match sp with
+                        | .modifyCountersPut _sc k? byPl? addCnt multFactor effOnly divFactor true =>
+                          let kindOk := match k? with | none => true | some k => k == kind
+                          let putterOk :=
+                            match byPl? with
+                            | none => true
+                            | some pf => who.any (fun p => g.matchStaticPlayerFilterFull o oCtrl pf p)
+                          let effOk := !effOnly || isEffectPut cause
+                          if kindOk && putterOk && effOk && (addCnt > 0 || multFactor > 1 || divFactor > 1) then
+                            let rid : ReplacementId :=
+                              if multFactor > 1 || divFactor > 1 then
+                                { kind := .multiplyCountersPut, object := some o.id, counterKind := some kind }
+                              else
+                                { kind := .extraCounterOnPermanents, object := some o.id, counterKind := some kind }
+                            let rspec : ReplacementSpec := {
+                              id := rid, source := some o.id, controller := some oCtrl,
+                              affectedPlayer := targetPlayer,
+                              kind :=
+                                if divFactor > 1 then .divideCountersPut (some kind) divFactor
+                                else .modifyCountersPut none (some kind) addCnt multFactor none byPl? effOnly true
+                            }
+                            pairs := pairs.push ((ReplacementOrPrevention.replacement rspec).toCandidate,
+                              (addCnt, multFactor, divFactor, none))
+                        | .modifyPlayerCounters whoPf k? addCnt multFactor =>
+                          let whoOk := g.matchStaticPlayerFilterFull o oCtrl whoPf targetPlayer
+                          let kindOk := match k? with | none => true | some k => k == kind
+                          if whoOk && kindOk && (addCnt > 0 || multFactor > 1) then
+                            let rid : ReplacementId :=
+                              if multFactor > 1 then
+                                { kind := .multiplyCountersPut, object := some o.id, counterKind := some kind }
+                              else
+                                { kind := .extraCounterOnPermanents, object := some o.id, counterKind := some kind }
+                            let rspec : ReplacementSpec := {
+                              id := rid, source := some o.id, controller := some oCtrl,
+                              affectedPlayer := targetPlayer,
+                              kind := .modifyCountersPut none (some kind) addCnt multFactor none none false true
+                            }
+                            pairs := pairs.push ((ReplacementOrPrevention.replacement rspec).toCandidate,
+                              (addCnt, multFactor, 1, none))
+                        | .capPlayerCountersOncePerTurn whoPf k cap =>
+                          if k == kind && cap > 0 && g.matchStaticPlayerFilterFull o oCtrl whoPf targetPlayer then
+                            let rid : ReplacementId :=
+                              { kind := .capPlayerCountersOncePerTurn, object := some o.id,
+                                player := some targetPlayer, counterKind := some kind }
+                            let rspec : ReplacementSpec := {
+                              id := rid, source := some o.id, controller := some oCtrl,
+                              affectedPlayer := targetPlayer,
+                              kind := .capPlayerCountersOncePerTurn kind cap
+                            }
+                            pairs := pairs.push ((ReplacementOrPrevention.replacement rspec).toCandidate,
+                              (0, 1, 1, some cap))
+                        | _ => pure ()
+                  | _ => pure ()
+            for (_, eff) in g.activeEffects do
+              match eff with
+              | .replacement spec d =>
+                if g.durationActive d then
+                  match spec.kind with
+                  | .modifyCountersPut none k? add mult _scope? byPl? effOnly true =>
+                    let srcCtrl := spec.controller.getD targetPlayer
+                    let srcObj :=
+                      spec.source.bind g.findObject?
+                        |>.orElse (fun _ => spec.source.bind g.damageSourceById?)
+                        |>.getD { (default : GameObject) with id := noSourceSentinelId, owner := srcCtrl, controller := some srcCtrl }
+                    let putterOk :=
+                      match byPl? with
+                      | none => true
+                      | some pf => who.any (fun p => g.matchStaticPlayerFilterFull srcObj srcCtrl pf p)
+                    let effOk := !effOnly || isEffectPut cause
+                    if (k?.isNone || k? == some kind) && putterOk && effOk && (add > 0 || mult > 1) then
+                      let spec' := { spec with affectedPlayer := targetPlayer }
+                      pairs := pairs.push ((ReplacementOrPrevention.replacement spec').toCandidate,
+                        (add, mult, 1, none))
+                  | _ => pure ()
+              | _ => pure ()
+            return pairs)
+        (fun (curN, capped) _ (add, mult, div, cap?) =>
+          match cap? with
+          | some cap => (min curN cap, true)
+          | none =>
+            let nextN := if div > 1 then curN / div else curN * mult + add
+            (nextN, capped))
+        (applied := #[]) (order := order) (maxSteps := 16)
+    (res.state.1, res.applied, res.choice?, res.state.2)
+
 /-- Apply battlefield static and active replacement effects that modify counters put on
-a player (`includePlayers := true`, e.g. *Innkeeper's Talent* Level 3, CR 122.6 / 614.1a). -/
+a player (`includePlayers := true`, e.g. *Innkeeper's Talent* Level 3, *Vorinclex,
+Monstrous Raider*, *Melira, the Living Cure*, CR 122.6 / 614.1a). -/
 def modifyPlayerCountersToPut (g : Game) (targetPlayer : PlayerId) (kind : CounterKind)
     (count : Nat) (who : Option PlayerId := none)
     (cause : EventCause) : Nat :=
   if count == 0 then 0
+  else if g.playerCantGetCounters targetPlayer kind then 0
+  else if g.hasCapPlayerCountersOncePerTurn targetPlayer kind then
+    (g.resolvePlayerCounterReplacements targetPlayer kind count who cause (order := g.replacementOrder)).1
   else Id.run do
     let isEffectPut (c : EventCause) : Bool :=
       match c with
@@ -1338,15 +1496,18 @@ def modifyPlayerCountersToPut (g : Game) (targetPlayer : PlayerId) (kind : Count
             if cond?.all (fun cd => g.evalStaticCondFull o oCtrl cd) then
               for sp in spec.flatten do
                 match sp with
-                | .modifyCountersPut _sc k? byPl? addCnt multFactor effOnly _divFactor true =>
+                | .modifyCountersPut _sc k? byPl? addCnt multFactor effOnly divFactor true =>
                   let kindOk := match k? with | none => true | some k => k == kind
                   let putterOk :=
                     match byPl? with
                     | none => true
                     | some pf => who.any (fun p => g.matchStaticPlayerFilterFull o oCtrl pf p)
                   let effOk := !effOnly || isEffectPut cause
-                  if kindOk && putterOk && effOk && (addCnt > 0 || multFactor > 1) then
-                    cur := cur * multFactor + addCnt
+                  if kindOk && putterOk && effOk then
+                    if divFactor > 1 then
+                      cur := cur / divFactor
+                    else if addCnt > 0 || multFactor > 1 then
+                      cur := cur * multFactor + addCnt
                 | .modifyPlayerCounters whoPf k? addCnt multFactor =>
                   let whoOk := g.matchStaticPlayerFilterFull o oCtrl whoPf targetPlayer
                   let kindOk := match k? with | none => true | some k => k == kind

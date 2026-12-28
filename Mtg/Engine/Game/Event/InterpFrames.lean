@@ -404,10 +404,12 @@ inductive InterpObjectsAction where
   | extrapolateReveal (p : PlayerId) (chooserExpr : PlayerExpr := .opponents)
   /-- Remove a counter from one chosen creature (prompting for counter kind if multiple), then draw. -/
   | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
-  /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards). -/
+  /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards).
+  When `invertPool? = some pool`, moves the objects in `pool` NOT selected (`invertSelection`). -/
   | moveObjects (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
       (linkedExileSrcIds : Array ObjectId := #[]) (cause : EventCause)
       (discardChooser? : Option PlayerId := none)
+      (invertPool? : Option (Array ObjectId) := none)
   /-- Sacrifice the chosen permanents in one simultaneous batch. -/
   | sacrificeObjects (chooser : PlayerId) (cause : EventCause)
   /-- Tap (`tapped := true`) or untap (`tapped := false`) the chosen battlefield permanents. -/
@@ -660,6 +662,16 @@ inductive InterpContExt where
   | optionalSplitDestChoice (splitIds mainIds : Array ObjectId)
       (sDest : DestZoneSpec) (sMods : MoveMods)
       (dest : DestZoneSpec) (mods : MoveMods) (cause : EventCause)
+      (answer? : Option Bool := none)
+  /-- Green Sun's Twilight (Ruling 15338): when X ≥ 5, controller chooses once whether to put
+  both chosen cards onto the battlefield (`some true`) or into their hand (`some false`). -/
+  | inspectAltDestChoice (chooser : PlayerId)
+      (ownersLooked : Array (PlayerId × Array ObjectId)) (allHits : Array ObjectId)
+      (filter : ObjectPred) (cnt : ExprCountRange)
+      (dest : DestZoneSpec) (mods : MoveMods)
+      (altDest : DestZoneSpec) (altMods : MoveMods)
+      (secondTake : ObjectPred × ExprCountRange × DestZoneSpec × MoveMods)
+      (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool)
       (answer? : Option Bool := none)
   /-- Intrude on the Mind (multiplayer, Ruling 11648): after controller splits cards into two piles,
   controller chooses which opponent chooses a pile. -/

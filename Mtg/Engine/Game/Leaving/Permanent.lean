@@ -436,6 +436,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .chooseRepeatableCost q _ | .chooseGift q | .chooseTeamwork q
   | .resolutionChoice q (.payProposalCost ..)
   | .resolutionChoice q (.chooseBool _ _ _ _ (.phyrexian _) _ _)
+  | .resolutionChoice q (.chooseBool _ _ _ _ (.phyrexianHybrid _ _) _ _)
   | .resolutionChoice q (.chooseBool _ _ _ _ .phyrexianColorless _ _)
   | .resolutionChoice q (.chooseObjects { action := .chooseAdditionalSacrifice _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseCasualtySacrifice _ _, .. })

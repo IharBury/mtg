@@ -841,7 +841,11 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       toughness? := some v
       tailClean := ""
   if let some powRest := dropPrefixCI? tailClean "with power equal to " then
-    if let some (pStr, tStr) := splitFirstUnquotedCI? powRest " and toughness equal to " then
+    if let some (pStr, tStr0) := splitFirstUnquotedCI? powRest " and toughness equal to " then
+      let (tStr, afterTail) :=
+        match splitFirstUnquotedCI? tStr0 " with " with
+        | some (tPre, kwRest) => (tPre, "with " ++ kwRest)
+        | none => (tStr0, "")
       let pNorm := (pStr.replace "that card's power" "that permanent's power").trimAscii.copy
       let tNorm := (tStr.replace "that card's toughness" "that permanent's toughness").trimAscii.copy
       let parseTokStat (s : String) (k : StatKind) : Option ValueExpr :=
@@ -857,7 +861,7 @@ private def parseTokenTailWithNamed (qp : QuotedAbilityParsers) (tail : String)
       | some pv, some tv =>
         power? := some pv
         toughness? := some tv
-        tailClean := ""
+        tailClean := afterTail
       | _, _ => pure ()
   let some (kws, abs, finalName?) := parseTokenTailWithNamed qp tailClean leadingName? creatorCardName
     | return none

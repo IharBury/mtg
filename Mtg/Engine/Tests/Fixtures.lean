@@ -58,6 +58,7 @@ import Mtg.Engine.Tests.MarchOfTheMachineMultiverseLegends
 import Mtg.Engine.Tests.MarchOfTheMachine
 import Mtg.Engine.Tests.ShadowsOfThePast
 import Mtg.Engine.Tests.ShadowsOverInnistradRemastered
+import Mtg.Engine.Tests.PhyrexiaAllWillBeOne
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

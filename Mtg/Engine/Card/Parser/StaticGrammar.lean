@@ -1970,6 +1970,10 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
     if let some amtStr := dropSuffixCI? r " less to activate" then
       if let some mc := parseManaCost? amtStr then
         return some #[.costModifier cond? (.abilities .you (some (.equip none)) { zones := .battlefield, pred := .anyObject } none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
+  if let some r := b1Sl.dropPrefixLow? "equip abilities you activate of other equipment cost " then
+    if let some amtStr := dropSuffixCI? r " less to activate" then
+      if let some mc := parseManaCost? amtStr then
+        return some #[.costModifier cond? (.abilities .you (some (.equip none)) { zones := .battlefield, pred := .all #[.otherThan .this, .hasSubtype (.literal .equipment)] } none none) (.reduceGeneric (.const (Int.ofNat mc.genericCount)))]
   if let some r := b1Sl.dropPrefixLow? "equip abilities you activate that target " then
     if let some (subjStr, rest) := splitFirstUnquotedCI? r " cost " then
       if let some amtStr := dropSuffixCI? rest " less to activate" then
@@ -2372,9 +2376,33 @@ private def parseContinuousTailStatic? (qp : QuotedAbilityParsers) (cond? : Opti
         | none => (srcStr0, false)
       if let some srcObj := parseObjectExpr? srcStr then
         return some #[.continuous cond? scope (.copyActivatedFromExpr srcObj onceEachTurn)]
+  -- `Phyrexian Vindicator`: `"If [combat] damage would be dealt to <self>, prevent that damage. When damage is prevented this way, <eff>."`
+  if let some (headPrev, reflRest) := normSl.splitFirstLow? ". when damage is prevented this way, " false then
+    let hSl := LowerSlice.of headPrev
+    let (combatOnly, subjTail?) :=
+      if let some r := hSl.dropPrefixLow? "if combat damage would be dealt to " then (true, some r)
+      else if let some r := hSl.dropPrefixLow? "if damage would be dealt to " then (false, some r)
+      else (false, none)
+    if let some subjTail := subjTail? then
+      if let some subjStr := dropSuffixCI? subjTail ", prevent that damage" then
+        if isSelfObjectPhrase subjStr then
+          if let some reflEff := qp.parseEffect reflRest cardName then
+            return some #[.replacement cond? (.preventDamageToPermanentReflexive .self combatOnly none reflEff)]
+  -- `Viral Spawning`: `"As long as <cond> and this card is in your graveyard, it has flashback <cost>."` / `"As long as <cond>, this card in your graveyard has flashback <cost>."`
+  if let some (condPart, fbCostRaw) := normSl.splitFirstLow? " and this card is in your graveyard, it has flashback " false then
+    if let some cStr := dropPrefixCI? condPart "as long as " then
+      if let (some c, some cost) := (parseStaticCondition? cStr, parseCostSpec (cleanClause fbCostRaw)) then
+        return some #[.ruleModifying (some c) (.play (.grantFlashback .you (.sameAs .this) (some cost)))]
+  if let some fbCostRaw := b1Sl.dropPrefixLow? "this card in your graveyard has flashback " then
+    if let some cost := parseCostSpec (cleanClause fbCostRaw) then
+      return some #[.ruleModifying cond? (.play (.grantFlashback .you (.sameAs .this) (some cost)))]
   if let some (subjStr, srcStr00) := (normSl.splitFirstLow? " has all activated abilities of ").orElse
       (fun _ => normSl.splitFirstLow? " have all activated abilities of ") then
-    if let some scope := parseStaticScope? subjStr cardName then
+    let subjClean :=
+      ((dropPrefixCI? subjStr "as long as this artifact is on the battlefield, ").orElse fun _ =>
+       (dropPrefixCI? subjStr "as long as this permanent is on the battlefield, ").orElse fun _ =>
+       dropPrefixCI? subjStr "as long as this creature is on the battlefield, ").getD subjStr
+    if let some scope := parseStaticScope? subjClean cardName then
       let (srcStr0, spendAnyForThose) : String × Bool :=
         match splitFirstCI? srcStr00 ". you may spend mana as though it were mana of any color to activate those abilities" with
         | some (pre, _) => (pre, true)
@@ -2788,6 +2816,11 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
         if let some (cm, _) := parseContinuousMod? qp { cardName } bClean then
           let offBfCond : Condition := .not (.exists (.inZones .battlefield (.sameAs .this)))
           return some #[.continuous (some offBfCond) { zones := .allZones, pred := .sameAs .this } cm]
+  -- `Encroaching Mycosynth`: `"Nonland permanents you control are artifacts in addition to their other types. The same is true for permanent spells you control and nonland permanent cards you own that aren't on the battlefield."`
+  if normSl.low == "nonland permanents you control are artifacts in addition to their other types. the same is true for permanent spells you control and nonland permanent cards you own that aren't on the battlefield" then
+    return some #[.continuous none
+      { zones := .allZones, pred := .all #[.not (.hasType .land), .controlledBy .you] }
+      (.modifyTypes { mode := .add, types := #[.artifact] })]
   -- `Maskwood Nexus`: `"Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."`
   if normSl.low == "creatures you control are every creature type. the same is true for creature spells you control and creature cards you own that aren't on the battlefield" then
     return some #[.continuous none { zones := .allZones, pred := .all #[.hasType .creature, .controlledBy .you] } .addAllCreatureTypes]
@@ -2888,7 +2921,8 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   let normForPeel :=
     if let some rest := (normSl.dropPrefixLow? "as long as this permanent is on the battlefield, ").orElse
         (fun _ => (normSl.dropPrefixLow? "as long as this creature is on the battlefield, ").orElse
-          (fun _ => normSl.dropPrefixLow? "as long as ~ is on the battlefield, ")) then
+          (fun _ => (normSl.dropPrefixLow? "as long as this artifact is on the battlefield, ").orElse
+            (fun _ => normSl.dropPrefixLow? "as long as ~ is on the battlefield, "))) then
       rest
     else if (normSl.startsWithLow "equipped creature " || normSl.startsWithLow "enchanted creature " ||
         normSl.startsWithLow "enchanted permanent ") && !norm.contains '"' && normSl.low.contains " attached to it" then

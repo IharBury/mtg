@@ -818,6 +818,7 @@ partial def finishProliferateLoop (g : Game) (p : PlayerId)
             let nP := g.modifyPlayerCountersToPut pid .poison 1 (some p) effCause
             if nP > 0 then
               let g := g.record (GameEvent.poisoned g.turnNumber pid nP (byPlayer := some p) (cause := effCause))
+              let g := g.applyPlayerCounterCapEffect pid .poison effCause
               g.logMsg s!"{g.playerName p} gives {pl.name} {if nP == 1 then "another poison counter" else s!"{nP} poison counters"}"
             else g
           else g
@@ -827,6 +828,7 @@ partial def finishProliferateLoop (g : Game) (p : PlayerId)
             if nK > 0 then
               let acc := acc.record (GameEvent.playerCounters acc.turnNumber pid kind (.put nK)
                 (byPlayer := some p) (cause := effCause))
+              let acc := acc.applyPlayerCounterCapEffect pid kind effCause
               acc.logMsg s!"{acc.playerName p} gives {pl.name} {if nK == 1 then s!"another {kind.oracleName} counter" else kind.countersPhrase nK}"
             else acc
           else acc) g
@@ -1947,11 +1949,11 @@ private def ProposalStage.rank : ProposalStage → Nat
   if stage == .afterTargets then
     g := g.lockInTargetCostReduction
   let mut prop := g.proposedSpell.getD prop
-  -- CR 107.4f: Resolve any Phyrexian mana symbols (`{c/P}` and `{C/P}`) before mana payment.
+  -- CR 107.4f: Resolve any Phyrexian mana symbols (`{c/P}`, `{a/b/P}`, and `{C/P}`) before mana payment.
   while prop.cost.hasPhyrexian do
-    match prop.cost.firstPhyrexianSymbol? with
+    match prop.cost.firstPhyrexianSym? with
     | none => break
-    | some (some col) =>
+    | some (.phyrexian col) =>
       if !g.canPayLife p (prop.payLife + 2) then
         let nextCost := prop.cost.resolveFirstPhyrexian false
         g := g.changeProposals #[.cost nextCost]
@@ -1962,7 +1964,18 @@ private def ProposalStage.rank : ProposalStage → Nat
         return (g.change (.pending (.resolutionChoice p
           (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexian col))))).logMsg
           s!"{pName} chooses how to pay \{{col.letter}/P} (CR 107.4f)"
-    | some none =>
+    | some (.hybridPhyrexian a b) =>
+      if !g.canPayLife p (prop.payLife + 2) then
+        let nextCost := prop.cost.resolveFirstPhyrexian false
+        g := g.changeProposals #[.cost nextCost]
+        prop := g.proposedSpell.getD { prop with cost := nextCost }
+      else
+        g := match beginCastingLog? with | some l => g.logMsg l | none => g
+        let prompt := s!"pay 2 life instead of \{{a.letter}/{b.letter}} (Phyrexian mana): accept to pay 2 life, or decline to pay \{{a.letter}/{b.letter}}"
+        return (g.change (.pending (.resolutionChoice p
+          (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexianHybrid a b))))).logMsg
+          s!"{pName} chooses how to pay \{{a.letter}/{b.letter}/P} (CR 107.4f)"
+    | some .phyrexianColorless =>
       if !g.canPayLife p (prop.payLife + 2) then
         let nextCost := prop.cost.resolveFirstPhyrexian false
         g := g.changeProposals #[.cost nextCost]
@@ -1973,6 +1986,7 @@ private def ProposalStage.rank : ProposalStage → Nat
         return (g.change (.pending (.resolutionChoice p
           (.chooseBool prompt (defaultAns := .accept) (kind := .phyrexianColorless))))).logMsg
           s!"{pName} chooses how to pay \{C/P} (CR 107.4f)"
+    | some _ => break
   -- Static colored-mana life substitution (e.g. K'rrik, Son of Yawgmoth: pay 2 life instead of {B},
   -- including hybrid symbols containing {B}; never generic/colorless/X, and never emits `.phyrexianLife`).
   while prop.lifeSubCursor < prop.cost.symbols.size do

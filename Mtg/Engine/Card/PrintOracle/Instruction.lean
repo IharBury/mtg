@@ -922,10 +922,31 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
         let prevS := printReplPreventDamageToPlayer ctx isStatic w amt? combatOnly srcPred? none false none nextTimeOnly false
         if prevS.endsWith "." then (prevS.dropEnd 1).copy else prevS
     fin s!"{head}. When damage is prevented this way, {effS}"
-  | .preventDamageCreateTokens w combatOnly tok =>
+  | .preventDamageToPermanentReflexive subj combatOnly srcPred? eff =>
     let dmgW := if combatOnly then "combat damage" else "damage"
-    let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
-    fin s!"prevent all {dmgW} that would be dealt to {wS}. For each 1 damage prevented this way, {h.printTokenCreatePhrase tok 1 false}"
+    let subjS := match subj with
+      | .self => ctx.selfRef
+      | .matching f => toOracleStr f { ctx with capitalize := false }
+    let byS := match srcPred? with
+      | some sp => s!" by {toOracleStr sp { ctx with plural := true, capitalize := false }}"
+      | none => ""
+    let effS := h.printEffect { ctx with capitalize := false } eff
+    fin s!"if {dmgW} would be dealt to {subjS}{byS}, prevent that damage. When damage is prevented this way, {effS}"
+  | .preventDamageCreateTokens w combatOnly tok srcObj? nextTimeOnly =>
+    let dmgW := if combatOnly then "combat damage" else "damage"
+    if let some srcO := srcObj? then
+      let srcS := printObjRef ctx targets srcO anaphor0
+      let wS := if w == .any then "one or more players" else if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
+      let lead := if nextTimeOnly then s!"the next time {srcS} would deal {dmgW} to {wS} this combat" else s!"if {srcS} would deal {dmgW} to {wS}"
+      let tokS := h.printTokenCreatePhrase tok 1 false
+      let tokPlural :=
+        if tokS.startsWith "create a " then "create that many " ++ (tokS.drop 9).copy
+        else if tokS.startsWith "create an " then "create that many " ++ (tokS.drop 10).copy
+        else tokS
+      fin s!"{lead}, prevent that damage. If damage is prevented this way, {tokPlural}"
+    else
+      let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
+      fin s!"prevent all {dmgW} that would be dealt to {wS}. For each 1 damage prevented this way, {h.printTokenCreatePhrase tok 1 false}"
   | .redirectDamage fromRec toObj amt? =>
     let (fromS, seen1, isTgtFrom) := match fromRec with
       | .object { zones := .battlefield, pred := .sameAs (.target i) } =>
@@ -1018,6 +1039,11 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
     else
       let addS := if add == 1 then "one" else englishNumber add
       fin s!"if one or more {kS}counters would be put on {onTargetS}, that many plus {addS} {kS}counters are put on it instead"
+  | .capPlayerCountersOncePerTurn who k cap =>
+    let whoS := if who == .you then "you" else toOracleStr who { ctx with capitalize := false }
+    let getV := if who == .you then "get" else "gets"
+    let capS := if cap == 1 then s!"one {k.oracleName} counter" else s!"{englishNumber cap} {k.oracleName} counters"
+    fin s!"if {whoS} would get one or more {k.oracleName} counters, instead {whoS} {getV} {capS} and {whoS} can't get additional {k.oracleName} counters this turn"
   | .modifyPlayerCounters who k? add mult =>
     let whoS := if who == .you then "you" else toOracleStr who { ctx with capitalize := false }
     let getV := if who == .you then "get" else "gets"
@@ -1126,12 +1152,13 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
   | .planeswalkLookTopTwo .. | .planeswalkBecomesChaos .. | .rollPlanarDieExtraIgnore .. =>
     printReplDeathTokensDraw h ctx targets spec anaphor0 isStatic
   | .preventDamage .. | .preventDamageToPlayer .. | .preventDamageToPlayerReflexive ..
+  | .preventDamageToPermanentReflexive ..
   | .preventDamageCreateTokens .. | .redirectDamage .. | .modifyDamage ..
   | .healOtherDamageWhenDealt .. | .preventCombatDamageToPlayerDrawHalf ..
   | .preventCombatDamageToCreatureShuffle ..
   | .preventHalfDamage .. | .replaceDamageWithCounters .. | .keepOneLoyaltyOnFatalDamage .. =>
     printReplDamage h ctx targets spec anaphor0 isStatic
-  | .modifyCountersPut .. | .modifyPlayerCounters .. | .skipExtraTurn .. | .modifyProliferate ..
+  | .modifyCountersPut .. | .modifyPlayerCounters .. | .capPlayerCountersOncePerTurn .. | .skipExtraTurn .. | .modifyProliferate ..
   | .replaceLearnReturnSelf ..
   | .unspentManaBecomesColorless .. | .modifyLifeGain ..
   | .modifyLifeLoss .. | .modifyMill .. =>
@@ -1572,7 +1599,12 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         if va != vb then (s!"the objects from step {va.idx}", s!"the objects from step {vb.idx}")
         else (printObjRef ctx targets a anaphor0, printObjRef ctx targets b anaphor0)
       | _, _ => (printObjRef ctx targets a anaphor0, printObjRef ctx targets b anaphor0)
-    let base := if chooseFromPool then s!"attach {aS} (chosen) to {bS}" else s!"attach {aS} to {bS}"
+    let aPrinted :=
+      if !chooseFromPool && (match a with | .inZones _ _ => true | _ => false) &&
+          !(aS.toLower.startsWith "all ") then
+        s!"all {aS}"
+      else aS
+    let base := if chooseFromPool then s!"attach {aS} (chosen) to {bS}" else s!"attach {aPrinted} to {bS}"
     applyCap ctx base
   | .unattach objs =>
     applyCap ctx s!"unattach {printObjRef ctx targets objs anaphor0}"
@@ -1893,7 +1925,7 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
       | .const _ | .chosenX | .eventAmount => s!"{printVal ctx amt} life"
       | .objectStat sk (.target i) =>
         if !anaphor0.contains i && !targets.isEmpty then
-          let skS := match sk with | .power => "power" | .toughness => "toughness" | .manaValue => "mana value" | .loyalty => "loyalty" | .defense => "defense" | .powerPlusToughness => "power plus toughness"
+          let skS := match sk with | .power => "power" | .toughness => "toughness" | .manaValue => "mana value" | .loyalty => "loyalty" | .defense => "defense" | .powerPlusToughness => "power plus toughness" | .toxicTotal => "total toxic value"
           s!"life equal to the {skS} of {printSlotRef targets i "target"}"
         else s!"life equal to {printVal ctx amt}"
       | _ => s!"life equal to {printVal ctx amt}"
@@ -2352,6 +2384,8 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
       applyCap ctx s!"{chS} {cntS}{randS}{gcS}{linkS}"
     | .stepObjects _, .exact (.const 1) =>
       applyCap ctx s!"{chS} a card exiled this way{linkS}"
+    | .filter (.stepObjects _) (.all #[.not (.hasType .creature), .not (.hasType .land)]), .exact (.const 1) =>
+      applyCap ctx s!"{chS} a noncreature, nonland card from among them{linkS}"
     | .craftedWith src, .exact (.const 1) =>
       let srcS := if src == .this then ctx.selfRef else printObjRef ctx targets src anaphor0
       applyCap ctx s!"{chS} an exiled card used to craft {srcS}{randS}{linkS}"
@@ -3132,8 +3166,10 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     else s!"{if isPlural then "attack or block" else "attacks or blocks"} if able"
   | .applyRule (.combat (.attacksEachCombatIfAble .self (some who) none none none)) =>
     s!"{if isPlural then "attack" else "attacks"} {printPlayerRef ctx targets who anaphor0} each combat if able"
-  | .applyRule (.combat (.attacksEachCombatIfAble .self none none none none)) =>
+  | .applyRule (.combat (.attacksEachCombatIfAble .self none none none none false)) =>
     s!"{if isPlural then "attack" else "attacks"} each combat if able"
+  | .applyRule (.combat (.attacksEachCombatIfAble .self none none none none true)) =>
+    s!"{if isPlural then "attack" else "attacks"} a player each combat if able"
   | .applyRule (.combat (.attackDespiteDefender .self false)) =>
     s!"can attack as though {if isPlural then "they" else "it"} didn't have defender"
   | .applyRule (.combat (.assignCombatDamageByToughness _ false)) =>
@@ -4402,6 +4438,20 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
           | some n => s!"{englishNumber n} cards"
           | none => s!"{printVal ctx amt} cards"
         some (applyCap ctx s!"{who} discards a card. For {who} who can't, you draw {drawS}")
+      else none
+    | .eachPlayer pf false,
+      .bind vD (.moveZone (.inZones zs .anyObject) .graveyard .discard { choice? := some { chooser := .player (.stepPlayers v1), count := .exact (.const 1), .. }, .. })
+        (.ifCond (.not (.stepSucceeded vD')) (.life (.gain .you amt)) .noop) =>
+      if v == v1 && vD == vD' && zs == .handOf (.stepPlayers v) &&
+          (pf == .opponent || pf == .any) then
+        let who := if pf == .opponent then "each opponent" else "each player"
+        some (applyCap ctx s!"{who} discards a card. For {who} who can't, you gain {printVal ctx amt} life")
+      else none
+    | .eachPlayer { relation := .anyPlayer, pred := .any } false,
+      .moveZone (.inZones zs (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v1) }]))
+        .graveyard .sacrifice { choice? := some { chooser := .controller, count := .exact (.const 1), invertSelection := true, onePerType := #[], .. }, .. } =>
+      if v == v1 && zs == .battlefield then
+        some (applyCap ctx "for each player, choose a creature that player controls. Each player sacrifices all creatures they control not chosen this way")
       else none
     | .eachPlayer pf false,
       .bind vS (.moveZone (.inZones zs (.all ps)) .graveyard .sacrifice { choice? := some { chooser := .player (.stepPlayers v1), count := .exact (.const 1), .. }, .. })

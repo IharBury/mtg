@@ -457,6 +457,18 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     let subj? : Option StaticSubject :=
       if isSelfObjectPhrase subjStr then some .self
       else (parseNounPhrase subjStr).map fun np => .matching np.filter
+    if let some subj := subj? then
+      if let some restNon := rSl.dropPrefixLow? "non" then
+        if let some (colWord, afterCol) := splitFirstCI? restNon " spells " then
+          if let some c := parseColorWord? colWord then
+            let aLow := lower (cleanClause afterCol)
+            if aLow == s!"your opponents control or abilities from non{c.englishName} sources your opponents control" ||
+                aLow == s!"opponents control or abilities from non{c.englishName} sources opponents control" then
+              return some #[.ruleModifying none (.game (.cantBeTargetedBy subj (.not (.hasColor (.literal c))) .opponent false))]
+            else if aLow == s!"you control or abilities from non{c.englishName} sources you control" then
+              return some #[.ruleModifying none (.game (.cantBeTargetedBy subj (.not (.hasColor (.literal c))) .you false))]
+            else if aLow == s!"or abilities from non{c.englishName} sources" then
+              return some #[.ruleModifying none (.game (.cantBeTargetedBy subj (.not (.hasColor (.literal c))) .any false))]
     let (abOnly, fromPart?) :=
       if let some r := rSl.dropPrefixLow? "abilities from " then (true, some r)
       else if let some r := rSl.dropPrefixLow? "spells or abilities from " then (false, some r)
@@ -891,6 +903,14 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           if let some amt := parseValueExpr amtStr then
             return some #[.replacement none (.preventDamage .self (some amt))]
   if let some rest := sl.dropPrefixLow? "if you would get one or more " then
+    if let some (ctrPart, afterInstead) := splitFirstCI? rest ", instead you get " then
+      if let some kStr := dropSuffixCI? ctrPart " counters" then
+        let kWords := (splitWordsRaw kStr).toList.map lower
+        if let some (k, consumed) := CounterKind.ofPrefix kWords then
+          if consumed == kWords.length then
+            let aLow := lower (cleanClause afterInstead)
+            if aLow == s!"one {k.oracleName} counter and you can't get additional {k.oracleName} counters this turn" then
+              return some #[.replacement none (.capPlayerCountersOncePerTurn .you k 1)]
     if let some (ctrPart, afterComma) := splitFirstCI? rest ", you get " then
       let kOpt? : Option (Option CounterKind) :=
         let cLow := lower (cleanClause ctrPart)

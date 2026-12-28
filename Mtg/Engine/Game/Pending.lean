@@ -904,8 +904,9 @@ inductive BoolChoiceKind where
   | optionalGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
   /-- Opponent pile choice for Riddles in the Dark (CR 800.4h redirects if opponent leaves). -/
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
-  /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}`). -/
+  /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}` / `{a/b}` / `{C}`). -/
   | phyrexian (color : Color)
+  | phyrexianHybrid (a b : Color)
   | phyrexianColorless
   /-- Static life-for-colored-mana substitution during proposal (e.g. K'rrik, Son of Yawgmoth;
   `accept` = pay `lifeAmount` life instead of `{color}`, `decline` = keep symbol in `cost` and advance cursor). -/

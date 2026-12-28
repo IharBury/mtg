@@ -74,6 +74,7 @@ import Mtg.Engine.Catalog.MarchOfTheMachineMultiverseLegends
 import Mtg.Engine.Catalog.MarchOfTheMachine
 import Mtg.Engine.Catalog.ShadowsOfThePast
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
+import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2430,5 +2431,29 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := sorinGrimNemesis; c.hasType .planeswalker && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
   (let c := startledAwake; c.isSorcery && c.otherFace.isSome && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := ulrichOfTheKrallenhorde; c.otherFace.isSome && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
+
+#guard
+  (let c := eleshNornMotherOfMachines; c.hasSimpleKeyword .vigilance && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := encroachingMycosynth; c.hasType .artifact && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := jaceThePerfectedMind; c.hasType .planeswalker && c.hasSimpleKeyword (.mechanic .compleated) && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := lukkaBoundToRuin; c.hasType .planeswalker && c.hasSimpleKeyword (.mechanic .compleated) && c.manaValue == 5 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := nahiriTheUnforgiving; c.hasType .planeswalker && c.hasSimpleKeyword (.mechanic .compleated) && c.manaValue == 4 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := nissaAscendedAnimist; c.hasType .planeswalker && c.hasSimpleKeyword (.mechanic .compleated) && c.manaValue == 7 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := meliraTheLivingCure; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := phyrexianVindicator; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := phyrexianObliterator; c.hasSimpleKeyword .trample && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := theEternalWanderer; c.hasType .planeswalker && c.subtypes.isEmpty && c.staticAbilities.size == 1 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := kaitoDancingShadow; c.hasType .planeswalker && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := kayaIntangibleSlayer; c.hasType .planeswalker && c.keywords.contains (.hexproof none) && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := skrelvDefectorMite; c.keywords.contains (.toxic 1) && c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := riaIvorBaneOfBladehold; c.hasSimpleKeyword (.mechanic .battleCry) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := mondrakGloryDominus; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := greenSunsTwilight; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := expandTheSphere; c.isSorcery && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := goliathHatchery; c.hasType .enchantment && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := kinzuOfTheBleakCoven; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := bladeholdWarWhip; c.isEquipment && c.hasSimpleKeyword (.mechanic .forMirrodin) && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := mirranSafehouse; c.hasType .artifact && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := monumentToPerfection; c.hasType .artifact && c.activatedAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

@@ -534,6 +534,7 @@ def mapStaticPlayerRule (tr : AstTransform) : StaticPlayerRule → StaticPlayerR
   | .cantGainLife w => .cantGainLife (tr.expr.mapPlayerFilter w)
   | .cantLoseLife w => .cantLoseLife (tr.expr.mapPlayerFilter w)
   | .cantDrawCards w => .cantDrawCards (tr.expr.mapPlayerFilter w)
+  | .cantGetCounters w k? => .cantGetCounters (tr.expr.mapPlayerFilter w) k?
   | .cantLoseGame w => .cantLoseGame (tr.expr.mapPlayerFilter w)
   | .dontLoseForZeroLife w => .dontLoseForZeroLife (tr.expr.mapPlayerFilter w)
   | .cantWinGame w => .cantWinGame (tr.expr.mapPlayerFilter w)
@@ -655,10 +656,10 @@ def mapStaticCombatRule (tr : AstTransform) : StaticCombatRule → StaticCombatR
   | .cantAttackPlayer ap df pw? incl =>
     .cantAttackPlayer (tr.expr.mapObjectPred ap) (tr.expr.mapPlayerFilter df)
       (pw?.map tr.expr.mapObjectPred) incl
-  | .attacksEachCombatIfAble s tgt? unless? otherThan? tgtObj? =>
+  | .attacksEachCombatIfAble s tgt? unless? otherThan? tgtObj? pOnly =>
     .attacksEachCombatIfAble (tr.mapStaticSubject s)
       (tgt?.map tr.expr.mapPlayerExpr) (unless?.map tr.expr.mapCondition)
-      (otherThan?.map tr.expr.mapPlayerExpr) (tgtObj?.map tr.expr.mapObjectExpr)
+      (otherThan?.map tr.expr.mapPlayerExpr) (tgtObj?.map tr.expr.mapObjectExpr) pOnly
   | .goaded s => .goaded (tr.mapStaticSubject s)
   | .mayExertAsItAttacks s once => .mayExertAsItAttacks (tr.mapStaticSubject s) once
   | .attackDespiteDefender s pOnly => .attackDespiteDefender (tr.mapStaticSubject s) pOnly
@@ -702,7 +703,8 @@ def mapStaticTriggerRule (tr : AstTransform) : StaticTriggerRule → StaticTrigg
   | .extraTrigger sc n ev? incEmb spellPred? =>
     .extraTrigger (tr.expr.mapObjectFilter sc) n (ev?.map tr.expr.mapEventPattern) incEmb
       (spellPred?.map tr.expr.mapObjectPred)
-  | .suppressEnteringTriggers sc => .suppressEnteringTriggers (tr.expr.mapObjectFilter sc)
+  | .suppressEnteringTriggers sc trigSc? =>
+    .suppressEnteringTriggers (tr.expr.mapObjectFilter sc) (trigSc?.map tr.expr.mapObjectFilter)
 
 def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
   | .doesntUntapDuringUntapStep s c? =>
@@ -1315,6 +1317,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .modifyCountersPut (tr.expr.mapObjectFilter sc) k? (byP?.map tr.expr.mapPlayerFilter) add mult effOnly div inclP
   | .modifyPlayerCounters w k? add mult =>
     .modifyPlayerCounters (tr.expr.mapPlayerFilter w) k? add mult
+  | .capPlayerCountersOncePerTurn w k cap =>
+    .capPlayerCountersOncePerTurn (tr.expr.mapPlayerFilter w) k cap
   | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? nco gepc? =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
       (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck? nco gepc?
@@ -1471,8 +1475,12 @@ def mapStaticReplacementSpec (tr : AstTransform)
   | .exileInsteadOfDying sc tok? gl refl cll =>
     let tok'? := match tok? with | none => none | some tok => some (mapTokenSpec tr tok)
     .exileInsteadOfDying (tr.expr.mapObjectFilter sc) tok'? gl refl cll
-  | .preventDamageCreateTokens w co tok =>
+  | .preventDamageCreateTokens w co tok srcObj? nto =>
     .preventDamageCreateTokens (tr.expr.mapPlayerFilter w) co (mapTokenSpec tr tok)
+      (srcObj?.map tr.expr.mapObjectExpr) nto
+  | .preventDamageToPermanentReflexive subj co srcPred? eff =>
+    .preventDamageToPermanentReflexive (tr.mapStaticSubject subj) co
+      (srcPred?.map tr.expr.mapObjectPred) (mapEffect tr eff)
   | .preventDamageToPlayerReflexive w amt? co srcPred? nto eff =>
     .preventDamageToPlayerReflexive (tr.expr.mapPlayerFilter w) (amt?.map tr.expr.mapValueExpr) co
       (srcPred?.map tr.expr.mapObjectPred) nto (mapEffect tr eff)

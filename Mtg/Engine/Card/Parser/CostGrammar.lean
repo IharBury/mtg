@@ -43,6 +43,10 @@ def parseManaSymbol? (s : String) : Option (ManaSymbol × String) :=
       else if sym == "L" then some (.legendary, after)
       else
         match sym.splitOn "/" with
+        | [a, b, "P"] =>
+          match color? a, color? b with
+          | some ca, some cb => some (.hybridPhyrexian ca cb, after)
+          | _, _ => none
         | [a, b] =>
           if a == "C" && b == "P" then some (.phyrexianColorless, after)
           else

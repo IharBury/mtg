@@ -150,6 +150,13 @@ namespace Game
         let (g1, cs) := g.withBatchReturn (some cause) fun g =>
           execMoveLoopStep g env ctx liveChosen dest .put mods cause
         g := g1; moveCs := cs
+      if secondTake?.isNone && moveCs.isEmpty then
+        let movedBfIds := liveChosen.filterMap fun id =>
+          (g.followMovedToZone? id (· == .battlefield)).map (·.id)
+        let (g2, st') := deliverStepOutcomeOverride g stack
+          { objects := movedBfIds, movedCount := movedBfIds.size,
+            movedCardsCount? := some movedBfIds.size, succeeded := !movedBfIds.isEmpty }
+        g := g2; stack := st'
       let attachCs : Array InterpCont :=
         match attachEquipmentTo? with
         | some ae =>
@@ -372,7 +379,10 @@ namespace Game
       if let some cur := g.findObject? id then
         if cur.isOnBattlefield then
           g := g.removeOneCounterFrom p cur cause
-  | .moveObjects dest verb mods linkedExileSrcIds cause discardChooser? =>
+  | .moveObjects dest verb mods linkedExileSrcIds cause discardChooser? invertPool? =>
+    let ids := match invertPool? with
+      | some pool => pool.filter (!ids.contains ·)
+      | none => ids
     if !ids.isEmpty then
       let env := interpEnv g ctx
       let (effMods, upkeepBatchRet?) : MoveMods × Option (TurnOwnerSpec × Bool × DestOwnerSpec) :=
@@ -3456,6 +3466,22 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
         let (g1, mCs) := g.withBatchReturn (some cause) fun g =>
           execMoveLoopStep g env ctx allIds dest .put mods cause
         (g1, { ctx, queue, pc, stack := stack ++ mCs })
+  | .inspectAltDestChoice chooser ownersLooked allHits filter cnt dest mods altDest altMods
+      (f2, cnt2, dest2, mods2) rest cause revealTaken answer? =>
+    let env := interpEnv g ctx
+    let useAlt := answer?.getD false
+    let (d1, m1) := if useAlt then (altDest, altMods) else (dest, mods)
+    let (d2, m2) := if useAlt then (altDest, altMods) else (dest2, mods2)
+    let (lo, hi) := evalInterpCountRange g env cnt
+    let eligible := allHits.filter fun id =>
+      (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
+    if eligible.isEmpty || hi == 0 || !g.stillInGame chooser then
+      let st' := stack.push (.afterInspectSecondTake chooser ownersLooked f2 cnt2 d2 m2 rest cause revealTaken)
+      (g, { ctx, queue, pc, stack := st' })
+    else
+      let (g1, _, conts) := promptInspectTakeMatching g chooser ownersLooked eligible lo hi d1 m1 rest
+        cause revealTaken (some (f2, cnt2, d2, m2))
+      (g1, { ctx, queue, pc, stack := stack ++ conts })
   | .chooseSplitPileChooser pile1 pile2 chosenDest otherDest cause chosenOpp? =>
     let opp? :=
       chosenOpp?.filter g.stillInGame

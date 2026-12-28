@@ -1769,6 +1769,10 @@ private def printEventHistory (ctx : PrintCtx) : EventHistoryPred → String
     "you've been dealt combat damage since your last turn"
   | .dealtCombatDamageSinceLastTurn pf =>
     s!"{printPlayerFilter { ctx with capitalize := false } pf} has been dealt combat damage since their last turn"
+  | .counterRemovedFromControlledThisTurn { relation := .you, pred := .any } k =>
+    s!"{indefinite k.oracleName} {k.oracleName} counter was removed from a permanent you controlled this turn"
+  | .counterRemovedFromControlledThisTurn pf k =>
+    s!"{indefinite k.oracleName} {k.oracleName} counter was removed from a permanent {printPlayerFilter { ctx with capitalize := false } pf} controlled this turn"
 where
   printEventAtTurn (ctx : PrintCtx) (who : PlayerFilter) (pat : EventPattern) (whenS : String) : String :=
     let whoS :=
@@ -2142,6 +2146,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"an opponent cast {printValueExpr { ctx with capitalize := false } n} or more spells this turn"
   | .playerPred (.matching .opponent (.metric .handSize .gt (.playerMetric .handSize .you))) .any =>
     "an opponent has more cards in hand than you"
+  | .playerPred (.matching .opponent (.metric .poisonCounters .ge (.const n))) .any =>
+    s!"an opponent has {englishNumber n.toNat} or more poison counters"
   | .playerPred (.matching .opponent (.metric .life op v)) .any =>
     s!"an opponent has {renderCmpBound op (printValueExpr { ctx with capitalize := false } v)} life"
   | .playerPred (.matching .anyPlayer (.metric .life op v)) .any =>

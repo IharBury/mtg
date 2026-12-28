@@ -133,7 +133,7 @@ theorem modifyPlayerCountersToPut_unmodified (g : Game) (targetPlayer : PlayerId
   | succ k =>
     unfold modifyPlayerCountersToPut
     have hne : (Nat.succ k == 0) = false := rfl
-    simp [hne, battlefieldAndEmblems, hbf, hcmd, heff, Id.run, pure]
+    simp [hne, playerCantGetCounters, hasCapPlayerCountersOncePerTurn, battlefieldAndEmblems, hbf, hcmd, heff, Id.run, pure]
     rfl
 
 /-- CR 120.3g / 122.6 / 614.1a / 702.164c: A single active non-effect-only (`effOnly = false`)
@@ -164,7 +164,7 @@ theorem modifyPlayerCountersToPut_active_nonEffOnly_combat (g : Game) (targetPla
       · exact Or.inl rfl
       · exact Or.inr rfl
     have hmod' : 0 < add ∨ 1 < mult := hmod
-    simp [hne, battlefieldAndEmblems, hbf, hcmd, heff, hdur, hkind, hmatch', hmod', Id.run, pure]
+    simp [hne, playerCantGetCounters, hasCapPlayerCountersOncePerTurn, battlefieldAndEmblems, hbf, hcmd, heff, hdur, hkind, hmatch', hmod', Id.run, pure]
     rfl
 
 /-- CR 120.3g / 510.2 / 609.1 / 614.1a / 702.164c: Because dealing combat damage is a turn-based
@@ -187,7 +187,7 @@ theorem modifyPlayerCountersToPut_active_effOnly_combat_unchanged (g : Game)
   | succ n =>
     unfold modifyPlayerCountersToPut
     have hne : (Nat.succ n == 0) = false := rfl
-    simp [hne, battlefieldAndEmblems, hbf, hcmd, heff, hkind, Id.run, pure]
+    simp [hne, playerCantGetCounters, hasCapPlayerCountersOncePerTurn, battlefieldAndEmblems, hbf, hcmd, heff, hkind, Id.run, pure]
     rfl
 
 /-! ### 7. CR 702.164c / CR 101.2 / CR 108.4a / CR 119.8 / CR 120.3a,b,g / CR 120.4c / CR 120.8 / CR 122.1f / CR 122.6 / CR 614.1a / CR 615.1 — Combat Damage to a Player -/
@@ -240,8 +240,9 @@ theorem dealCombatStepToPlayerDealt_toxic_normal_life_and_poison (g : Game)
       let toxicAmt := g2.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
       let g3 :=
         if toxicAmt > 0 then
-          (g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
-            (byPlayer := putter) (cause := dealtCause))).logMsg
+          ((g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
+            (byPlayer := putter) (cause := dealtCause)))
+            |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
             s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
         else g2
       g3.damageReducesLifeToAtLeastOne defn = false) :
@@ -257,8 +258,9 @@ theorem dealCombatStepToPlayerDealt_toxic_normal_life_and_poison (g : Game)
     let toxicAmt := g2.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
     let g3 :=
       if toxicAmt > 0 then
-        (g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause))).logMsg
+        ((g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g2
     let defnLife := (g3.findPlayer? defn).map (·.life) |>.getD 0
@@ -367,8 +369,9 @@ theorem dealCombatStepToPlayerDealt_toxic_partial_prevention (g : Game)
       let toxicAmt := g2.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
       let g3 :=
         if toxicAmt > 0 then
-          (g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
-            (byPlayer := putter) (cause := dealtCause))).logMsg
+          ((g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
+            (byPlayer := putter) (cause := dealtCause)))
+            |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
             s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
         else g2
       g3.damageReducesLifeToAtLeastOne defn = false) :
@@ -389,8 +392,9 @@ theorem dealCombatStepToPlayerDealt_toxic_partial_prevention (g : Game)
     let toxicAmt := g2.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
     let g3 :=
       if toxicAmt > 0 then
-        (g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause))).logMsg
+        ((g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g2
     let defnLife := (g3.findPlayer? defn).map (·.life) |>.getD 0
@@ -456,8 +460,9 @@ theorem dealCombatStepToPlayerDealt_toxic_lifeTotalCantChange (g : Game)
     let toxicAmt := g2.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
     let g3 :=
       if toxicAmt > 0 then
-        (g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause))).logMsg
+        ((g2.record (GameEvent.poisoned g2.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g2
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g3 := by
@@ -504,8 +509,9 @@ theorem dealCombatStepToPlayerDealt_toxic_cantLoseLife (g : Game)
     let toxicAmt := g1.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
     let g2 :=
       if toxicAmt > 0 then
-        (g1.record (GameEvent.poisoned g1.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause))).logMsg
+        ((g1.record (GameEvent.poisoned g1.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g1
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 =
@@ -561,8 +567,9 @@ theorem dealCombatStepToPlayerDealt_toxic_clampedAtOne (g : Game)
       let toxicAmt := g1.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
       let g2 :=
         if toxicAmt > 0 then
-          (g1.record (GameEvent.poisoned g1.turnNumber defn toxicAmt
-            (byPlayer := putter) (cause := dealtCause))).logMsg
+          ((g1.record (GameEvent.poisoned g1.turnNumber defn toxicAmt
+            (byPlayer := putter) (cause := dealtCause)))
+            |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
             s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
         else g1
       g2.damageReducesLifeToAtLeastOne defn = true) :
@@ -573,8 +580,9 @@ theorem dealCombatStepToPlayerDealt_toxic_clampedAtOne (g : Game)
     let toxicAmt := g1.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
     let g2 :=
       if toxicAmt > 0 then
-        (g1.record (GameEvent.poisoned g1.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause))).logMsg
+        ((g1.record (GameEvent.poisoned g1.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g1
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 =
@@ -615,16 +623,18 @@ theorem dealCombatStepToPlayerDealt_toxic_with_infect_additive (g : Game)
     let poisonAmt := g1.modifyPlayerCountersToPut defn .poison rep.amount.toNat putter dealtCause
     let g2 :=
       if poisonAmt > 0 then
-        g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt
-          (byPlayer := putter) (cause := dealtCause))
+        (g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause
       else g1
     let defnPoison := (g2.findPlayer? defn).map (·.poison) |>.getD 0
     let g3 := g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnPoison} poison)"
     let toxicAmt := g3.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
     let g4 :=
       if toxicAmt > 0 then
-        (g3.record (GameEvent.poisoned g3.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause))).logMsg
+        ((g3.record (GameEvent.poisoned g3.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g3
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g4 := by

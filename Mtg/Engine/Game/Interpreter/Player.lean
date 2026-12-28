@@ -2481,11 +2481,26 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     | _ =>
       (g, none, restContsFor hits ++ moveCs)
   | .takeMatching filter cnt dest mods revealTaken _ secondTake? splitDest? groupConstraint? attachEqPred? altDestIf? splitDestOptional =>
-    let (dest, mods) :=
+    let altMatchesCond : Option (DestZoneSpec × MoveMods) :=
       match altDestIf? with
       | some (cond, altDest, altMods) =>
-        if EvalExpr.evalCondition g env cond then (altDest, altMods) else (dest, mods)
-      | none => (dest, mods)
+        if EvalExpr.evalCondition g env cond then some (altDest, altMods) else none
+      | none => none
+    match altMatchesCond, secondTake?, chooser?.filter g.stillInGame with
+    | some (altDest, altMods), some st2@(f2, _, _, _), some ch =>
+      let hasAnyElig := allHits.any fun id =>
+        (g.findObject? id).any fun o =>
+          EvalExpr.evalObjectPred g env (.live o) filter || EvalExpr.evalObjectPred g env (.live o) f2
+      if hasAnyElig then
+        let g1 := g.beginResolutionChoice ch
+          (.chooseBool "put the chosen card(s) onto the battlefield instead of into your hand?"
+            (defaultAns := .accept) (kind := .interp))
+          s!"{g.playerName ch} chooses whether to put the chosen cards onto the battlefield or into their hand"
+        (g1, none, #[.ext (.inspectAltDestChoice ch ownersLooked allHits filter cnt dest mods altDest altMods st2 rest effCause revealTaken none)])
+      else
+        (g, some { objects := #[], movedCount := 0, movedCardsCount? := some 0, succeeded := false }, restContsFor #[])
+    | _, _, _ =>
+    let (dest, mods) := altMatchesCond.getD (dest, mods)
     let (lo, hi) := evalInterpCountRange g env cnt
     let eligible := allHits.filter fun id =>
       (g.findObject? id).any fun o => EvalExpr.evalObjectPred g env (.live o) filter
@@ -2504,11 +2519,16 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if skipIds.isEmpty then #[]
           else #[.afterInspectAttachEquipment (chooser?.getD ctx.controller) skipIds ae effCause]
         | _, _ => #[]
+      let ov? : Option StepOutcome :=
+        if secondTake?.isNone && moveCs.isEmpty then
+          some { objects := skipIds, movedCount := skipIds.size,
+                 movedCardsCount? := some skipIds.size, succeeded := !skipIds.isEmpty }
+        else none
       match secondTake?, chooser?.filter g0.stillInGame with
       | some (f2, cnt2, dest2, mods2), some ch =>
         let ownersRem := ownersLooked.map fun (op, ls) => (op, ls.filter (!skipIds.contains ·))
         (g0, none, #[.afterInspectSecondTake ch ownersRem f2 cnt2 dest2 mods2 rest effCause revealTaken] ++ attachCs ++ moveCs)
-      | _, _ => (g0, none, restContsFor skipIds ++ attachCs ++ moveCs)
+      | _, _ => (g0, ov?, restContsFor skipIds ++ attachCs ++ moveCs)
     if eligible.isEmpty || hi == 0 then
       finishOrSecond g #[] #[]
     else if lo > 0 && eligible.size ≤ lo && splitDest?.isNone && maxTotalMv?.isNone then
@@ -2965,11 +2985,29 @@ any leftover cards via `rest`. -/
         else
           (g.finishInspectLibraryRest p spec.rest rest cause, none, #[])
       | .takeMatching filter cnt dest mods revealTaken chooseRandom secondTake? splitDest? groupConstraint? attachEqPred? altDestIf? splitDestOptional =>
-        let (dest, mods) :=
+        let altMatchesCond : Option (DestZoneSpec × MoveMods) :=
           match altDestIf? with
           | some (cond, altDest, altMods) =>
-            if EvalExpr.evalCondition g env cond then (altDest, altMods) else (dest, mods)
-          | none => (dest, mods)
+            if EvalExpr.evalCondition g env cond then some (altDest, altMods) else none
+          | none => none
+        match altMatchesCond, secondTake?, chooser?.filter g.stillInGame with
+        | some (altDest, altMods), some st2@(f2, _, _, _), some ch =>
+          let hasAnyElig := looked.any fun id =>
+            (g.findObject? id).any fun o =>
+              EvalExpr.evalObjectPred g env (.live o) filter || EvalExpr.evalObjectPred g env (.live o) f2
+          if hasAnyElig then
+            let g1 := g.beginResolutionChoice ch
+              (.chooseBool "put the chosen card(s) onto the battlefield instead of into your hand?"
+                (defaultAns := .accept) (kind := .interp))
+              s!"{g.playerName ch} chooses whether to put the chosen cards onto the battlefield or into their hand"
+            (g1, none, #[.ext (.inspectAltDestChoice ch #[(p, looked)] looked filter cnt dest mods altDest altMods st2 spec.rest cause revealTaken none)])
+          else
+            let g :=
+              if spec.rest == .leaveInPlace then g
+              else g.finishInspectLibraryRest p spec.rest looked cause
+            (g, some { objects := #[], movedCount := 0, movedCardsCount? := some 0, succeeded := false }, #[])
+        | _, _, _ =>
+        let (dest, mods) := altMatchesCond.getD (dest, mods)
         execInspectTopCardsTakeMatching g env chooser? p looked spec.rest
           filter cnt dest mods revealTaken chooseRandom secondTake? splitDest? groupConstraint? attachEqPred? cause splitDestOptional
       | .splitIntoPiles splitterExpr pileChooserExpr _ chosenDest otherDest faceDownAndFaceUp =>
@@ -4071,15 +4109,55 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
     if n == 0 then (g, none, #[])
     else
       let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
-      let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
-        let (g, tot) := acc
-        let effN := g.modifyPlayerCountersToPut p kind n (some ctx.controller) cause
-        if effN == 0 then (g, tot)
-        else
-          let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
-            |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
-          (g', tot + effN)) (g, 0)
-      (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
+      let anyCap := ps.any fun p =>
+        g.hasCapPlayerCountersOncePerTurn p kind && !g.playerCantGetCounters p kind
+      if anyCap then
+        let needChoice? := ps.findSome? fun p =>
+          if g.hasCapPlayerCountersOncePerTurn p kind && !g.playerCantGetCounters p kind then
+            (g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := g.replacementOrder)).2.2.1
+          else none
+        match needChoice? with
+        | some (chooser, choices) =>
+          if !(g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay) then
+            let g1 := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
+            let g1 := g1.change (.pending (.chooseReplacement chooser choices))
+            (g1, none, #[.seqRest #[.player (.giveCounters whoExpr kind (.const (Int.ofNat n)))]])
+          else
+            let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
+              let (g, tot) := acc
+              let (effN, applied, _, capApplied) :=
+                g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := g.replacementOrder)
+              let g := g.consumeReplacementOrder applied
+              if effN == 0 then (g, tot)
+              else
+                let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
+                  |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
+                let g' := if capApplied then g'.applyPlayerCounterCapEffect p kind cause else g'
+                (g', tot + effN)) (g, 0)
+            (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
+        | none =>
+          let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
+            let (g, tot) := acc
+            let (effN, applied, _, capApplied) :=
+              g.resolvePlayerCounterReplacements p kind n (some ctx.controller) cause (order := g.replacementOrder)
+            let g := g.consumeReplacementOrder applied
+            if effN == 0 then (g, tot)
+            else
+              let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
+                |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
+              let g' := if capApplied then g'.applyPlayerCounterCapEffect p kind cause else g'
+              (g', tot + effN)) (g, 0)
+          (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
+      else
+        let (g, totalPut) := ps.foldl (fun (acc : Game × Nat) p =>
+          let (g, tot) := acc
+          let effN := g.modifyPlayerCountersToPut p kind n (some ctx.controller) cause
+          if effN == 0 then (g, tot)
+          else
+            let g' := (g.record (GameEvent.playerCounters g.turnNumber p kind (.put effN) (byPlayer := some ctx.controller) (cause := cause)))
+              |>.logMsg s!"{g.playerName p} gets {kind.countersPhrase effN}"
+            (g', tot + effN)) (g, 0)
+        (g, some { players := ps, countersChanged := Int.ofNat totalPut, succeeded := totalPut > 0 }, #[])
   | .removeCounters whoExpr kind? =>
     let ps := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
     let (g1, totalRemoved) := ps.foldl (fun (acc : Game × Nat) p =>
@@ -4110,6 +4188,7 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
         else
           let g := (g.record (GameEvent.playerCounters g.turnNumber p k (.put effCnt)
             (byPlayer := some ctx.controller) (cause := cause)))
+            |>.applyPlayerCounterCapEffect p k cause
             |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effCnt}"
           (g, tot + effCnt)) (g, tot)) (g, 0)
     (g1, some { players := ps, countersChanged := Int.ofNat totalAdded, succeeded := totalAdded > 0 }, #[])
@@ -5428,7 +5507,9 @@ replacement effects (`modifyPlayerCountersToPut`, CR 614.1a / 122.6), records
 `GameEvent.playerCounters g.turnNumber p kind (.put effN)` for each player with `effN > 0`,
 and returns the `StepOutcome` summary with no continuation frames. -/
 theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
-    (whoExpr : PlayerExpr) (kind : CounterKind) (n : Nat) :
+    (whoExpr : PlayerExpr) (kind : CounterKind) (n : Nat)
+    (hnoCap : ((EvalExpr.evalPlayer g (interpEnv g ctx) whoExpr).filter g.stillInGame).any
+      (fun p => g.hasCapPlayerCountersOncePerTurn p kind && !g.playerCantGetCounters p kind) = false) :
     execPlayer g ctx (.giveCounters whoExpr kind (.const (Int.ofNat n))) =
       if n == 0 then (g, none, #[])
       else
@@ -5447,7 +5528,8 @@ theorem execPlayer_giveCounters_const (g : Game) (ctx : InterpCtx)
         (g', some { players := ps, countersChanged := Int.ofNat totalPut,
                     succeeded := totalPut > 0 }, #[]) := by
   unfold execPlayer execPlayerCountersAndMisc
-  rfl
+  have hev : (EvalExpr.evalValue g (g.interpEnv ctx) (.const (Int.ofNat n))).toNat = n := rfl
+  simp only [hev, hnoCap, Bool.false_eq_true, ↓reduceIte]
 
 /-- Tier-A contract for `execPlayer` on `.emptyManaPool whoExpr transferTo?` (CR 106.4 /
 CR 106.13): evaluates `whoExpr` (filtered to living players in APNAP order) and optional

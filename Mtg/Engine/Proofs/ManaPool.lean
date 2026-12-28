@@ -120,6 +120,7 @@ private def symbolManaValue : ManaSymbol → Nat
   | .colorlessHybrid _ => 1
   | .twobrid _ => 2
   | .phyrexian _ => 1
+  | .hybridPhyrexian _ _ => 1
   | .phyrexianColorless => 1
   | .snow => 1
   | .landDrop => 0
@@ -483,7 +484,7 @@ private theorem payFixedPass_conservation (syms : Array ManaSymbol) (idx : Nat)
           (all_push_usable hunits hsound.2.1) p' units' h
         simp only [Array.size_push] at hrec
         exact ⟨by omega, hrec.2⟩
-    | hybrid a b =>
+    | hybrid a b | hybridPhyrexian a b =>
       rw [hsym] at h
       dsimp only at h
       split at h
@@ -543,7 +544,7 @@ private theorem payFlexiblePass_conservation (syms : Array ManaSymbol) (idx : Na
             pool units tbRem hybARem hybBRem htb hhybA hhybB hunits p' units' h
       · exact payFlexiblePass_conservation syms (idx + 1) twobrids hybrids spend
           pool units tbRem hybARem hybBRem htb hhybA hhybB hunits p' units' h
-    | hybrid a b =>
+    | hybrid a b | hybridPhyrexian a b =>
       rw [hsym] at h
       dsimp only at h
       split at h
@@ -688,7 +689,7 @@ private theorem payColorlessPass_conservation (syms : Array ManaSymbol) (idx : N
           (all_push_usable hunits hsound.2.1) p' units' h
         simp only [Array.size_push] at hrec
         exact ⟨by omega, hrec.2⟩
-    | snow | legendary | generic _ | colored _ | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _ | landDrop | x =>
+    | snow | legendary | generic _ | colored _ | hybrid _ _ | hybridPhyrexian _ _ | colorlessHybrid _ | twobrid _ | phyrexian _ | landDrop | x =>
       rw [hsym] at h; dsimp only at h
       exact payColorlessPass_conservation syms (idx + 1) spend pool units hunits p' units' h
   · cases h
@@ -800,7 +801,7 @@ private theorem payWildFixedPass_conservation (syms : Array ManaSymbol) (idx : N
             wildNeed (all_push_usable hunits hsound.2.1) p' units' wildNeed' h
           simp only [Array.size_push] at hrec
           exact ⟨by omega, hrec.2⟩
-    | hybrid a b =>
+    | hybrid a b | hybridPhyrexian a b =>
       rw [hsym] at h; dsimp only at h
       split at h
       · split at h
@@ -1325,12 +1326,12 @@ theorem canPay_iff_pay?_isSome (p : ManaPool) (cost : ManaCost) (spend : ManaSpe
 
 private def fixedSymbolValue : ManaSymbol → Nat
   | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary => 1
-  | .hybrid a b => if a == b then 1 else 0
+  | .hybrid a b | .hybridPhyrexian a b => if a == b then 1 else 0
   | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x => 0
 
 private def flexSymbolValue : ManaSymbol → Nat
   | .twobrid _ => 2
-  | .hybrid a b => if a != b then 1 else 0
+  | .hybrid a b | .hybridPhyrexian a b => if a != b then 1 else 0
   | .colorlessHybrid _ => 1
   | .generic n => n
   | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary | .landDrop | .x => 0
@@ -1338,7 +1339,7 @@ private def flexSymbolValue : ManaSymbol → Nat
 private theorem fixed_add_flex_eq_manaValue (s : ManaSymbol) :
     fixedSymbolValue s + flexSymbolValue s = ManaCost.symbolManaValue s := by
   cases s with
-  | hybrid a b =>
+  | hybrid a b | hybridPhyrexian a b =>
     unfold fixedSymbolValue flexSymbolValue ManaCost.symbolManaValue
     by_cases hab : a = b
     · subst hab; simp
@@ -1361,7 +1362,7 @@ private theorem listSum_fixed_add_flex (syms : List ManaSymbol) :
 
 private def fixedNonSlValue : ManaSymbol → Nat
   | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless => 1
-  | .hybrid a b => if a == b then 1 else 0
+  | .hybrid a b | .hybridPhyrexian a b => if a == b then 1 else 0
   | .snow | .legendary | .colorlessHybrid _ | .twobrid _ | .generic _ | .landDrop | .x => 0
 
 private def slSymbolValue : ManaSymbol → Nat
@@ -1639,7 +1640,7 @@ private theorem coverFixedPass_le (syms : Array ManaSymbol) (idx : Nat) (spend :
         dsimp only
         have hrec := coverFixedPass_le syms (idx + 1) spend p' (fixedPaid + 1)
         omega
-    | hybrid a b =>
+    | hybrid a b | hybridPhyrexian a b =>
       dsimp only
       simp only [fixedNonSlValue]
       split
@@ -1678,7 +1679,7 @@ private def groupFlexibleStep
       let (_, k) := twobrids[i]'hi
       (twobrids.set i (c, k + 1) hi, hybrids, genericNeed)
     | none => (twobrids.push (c, 1), hybrids, genericNeed)
-  | .hybrid a b =>
+  | .hybrid a b | .hybridPhyrexian a b =>
     if a != b then
       match h : hybrids.findIdx? (fun (a', b', _) => a' == .colored a && b' == .colored b) with
       | some i =>
@@ -1730,7 +1731,7 @@ private theorem groupFlexibleSymbols_fold_sum (syms : List ManaSymbol)
         dsimp only at hrec ⊢
         simp only [Array.toList_push, listSum_append, listSum, flexSymbolValue] at hrec ⊢
         omega
-    | hybrid a b =>
+    | hybrid a b | hybridPhyrexian a b =>
       simp only [groupFlexibleStep]
       by_cases hne : (a != b) = true
       · simp only [hne, ↓reduceIte, flexSymbolValue]
@@ -1818,7 +1819,7 @@ private theorem groupFlexibleSymbols_eq_fold (cost : ManaCost) :
         have hcontra := h1.symm.trans h2
         cases hcontra
       · rfl
-  | hybrid a b =>
+  | hybrid a b | hybridPhyrexian a b =>
     simp only [groupFlexibleStep]
     by_cases hne : (a != b) = true
     · simp only [hne, ↓reduceIte]

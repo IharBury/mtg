@@ -545,6 +545,15 @@ def viewStatWith? (ops : CharacteristicOps) (st : Game) (v : ObjectView) (kind :
     match p?, t? with
     | some p, some t => some (p + t)
     | _, _ => none
+  | .live o, .toxicTotal =>
+    let kws :=
+      if o.isLkiSnapshot then o.printed.keywords
+      else match ops.kwOf? with
+        | some f => f st o
+        | none => st.baseKeywordsWithCounters o
+    some (Int.ofNat (KeywordAbility.toxicTotal kws))
+  | .lki eo, .toxicTotal =>
+    some (Int.ofNat eo.toxic)
 
 /-- Mana cost of `v` for devotion / mana-symbol counting (CR 202.1 / 700.5 / 708.2a). -/
 def viewManaCost (st : Game) : ObjectView → ManaCost

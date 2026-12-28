@@ -478,7 +478,7 @@ theorem foldStaticPlayerRule_rel {α : Type} {f : AstFold α} {R : α → α →
     (h : f.Preserves R) (acc : α) (r : StaticPlayerRule) :
     R acc (f.foldStaticPlayerRule acc r) := by
   cases r with
-  | maxHandSize w _ | maxHandSizeDelta w _ | additionalLands w _ | cantGainLife w | cantLoseLife w | cantDrawCards w | cantLoseGame w
+  | maxHandSize w _ | maxHandSizeDelta w _ | additionalLands w _ | cantGainLife w | cantLoseLife w | cantDrawCards w | cantGetCounters w _ | cantLoseGame w
   | dontLoseForZeroLife w | cantWinGame w | cantAttack w | lifeTotalCantChange w
   | gainDesignation w _ | controlPlayer w _ _ | cantActivateAbilities w
   | playWithHandRevealed w | skipStep w _ | cantPlayLands w
@@ -627,7 +627,9 @@ theorem foldStaticTriggerRule_rel {α : Type} {f : AstFold α} {R : α → α �
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldEventPattern_rel h.expr) _ ev?)
     exact h.expr.trans _ _ _ h1
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ incSp?)
-  | suppressEnteringTriggers sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
+  | suppressEnteringTriggers sc trigSc? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectFilter_rel h.expr acc sc)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectFilter_rel h.expr) _ trigSc?)
 
 theorem foldStaticGameRule_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (r : StaticGameRule) :
@@ -1338,7 +1340,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | multiplyTappedMana w _ sp? =>
     exact h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ sp?)
-  | modifyPlayerCounters w _ _ _ | replacePayLifeWithExileTop w =>
+  | modifyPlayerCounters w _ _ _ | capPlayerCountersOncePerTurn w _ _ | replacePayLifeWithExileTop w =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | exileIfNotCast sc | asEntersExileTwoCopyAndCounters sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
   | replaceTappedMana p _ | preventDamageFrom p _ | asEntersExileAsBackFace _ p _ _ =>
@@ -1482,8 +1484,14 @@ theorem foldStaticReplacementSpec_rel {α : Type} {f : AstFold α} {R : α → �
     cases tok? with
     | none => exact h1
     | some tok => exact step_if h.expr.trans h1 (foldTokenSpec_rel h _ tok)
-  · rename_i w _ tok
-    exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc w) (foldTokenSpec_rel h _ tok)
+  · rename_i w _ tok srcObj? _
+    have h1 := h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ srcObj?)
+    exact step_if h.expr.trans h1 (foldTokenSpec_rel h _ tok)
+  · rename_i subj _ srcPred? eff
+    have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc subj)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)
+    exact step_if h.expr.trans h1 (foldEffect_rel h _ eff)
   · rename_i w amt? _ srcPred? _ eff
     have h1 := h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc w)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)

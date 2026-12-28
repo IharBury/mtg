@@ -283,6 +283,7 @@ theorem id_mapStaticCombatRule (r : StaticCombatRule) :
 theorem id_mapStaticTriggerRule (r : StaticTriggerRule) :
     ({} : AstTransform).mapStaticTriggerRule r = r := by
   cases r <;> simp [mapStaticTriggerRule, ExprTransform.id_mapObjectFilter,
+    option_map_id_of ExprTransform.id_mapObjectFilter,
     option_map_id_of ExprTransform.id_mapEventPattern,
     option_map_id_of ExprTransform.id_mapObjectPred]
 
@@ -618,8 +619,13 @@ theorem id_mapStaticReplacementSpec (sr : StaticReplacementSpec) :
     cases tok? with
     | none => rfl
     | some tok => dsimp only [id]; rw [id_mapTokenSpec tok]
-  · rename_i w _ tok
-    rw [ExprTransform.id_mapPlayerFilter w, id_mapTokenSpec tok]
+  · rename_i w _ tok srcObj? _
+    rw [ExprTransform.id_mapPlayerFilter w, id_mapTokenSpec tok,
+        option_map_id_of ExprTransform.id_mapObjectExpr]
+  · rename_i subj _ srcPred? eff
+    rw [id_mapStaticSubject subj,
+        option_map_id_of ExprTransform.id_mapObjectPred,
+        id_mapEffect eff]
   · rename_i w amt? _ srcPred? _ eff
     rw [ExprTransform.id_mapPlayerFilter w,
         option_map_id_of ExprTransform.id_mapValueExpr,

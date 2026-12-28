@@ -355,6 +355,20 @@ def evalEventHistoryWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
     (evalHistPlayersWith ops g env who).any fun p => GameEvent.scried st.events turn p lo hi
   | .surveilledThisTurn who =>
     (evalHistPlayersWith ops g env who).any fun p => GameEvent.surveilled st.events turn p lo hi
+  | .counterRemovedFromControlledThisTurn who kind =>
+    let pids := evalHistPlayersWith ops g env who
+    let hi' := min hi st.events.size
+    Id.run do
+      for h : i in [lo:hi'] do
+        let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+        if e.turn == turn then
+          match e.change with
+          | .rules (.permanent (.counters (.object eo) k (.removed n) _)) =>
+            if k == kind && n > 0 then
+              if let some c := eo.controller.orElse (fun _ => some eo.owner) then
+                if pids.contains c then return true
+          | _ => pure ()
+      return false
   | .eventOccurredThisTurn who pat =>
     evalEventPatternOnTurnWith ops g env turn who pat
   | .eventOccurredLastTurn who pat =>

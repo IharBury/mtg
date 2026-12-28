@@ -402,6 +402,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
   let selfLow := sl.low
   if sl.low == "players can't cast spells from graveyards or libraries" then
     return some #[.ruleModifying none (.player (.cantCastSpells .any .anyObject (fromZones := #[.graveyard, .library])))]
+  if sl.low == "players can't cast noncreature spells from graveyards or exile" then
+    return some #[.ruleModifying none (.player (.cantCastSpells .any (.not (.hasType .creature)) (fromZones := #[.graveyard, .exile])))]
   if let some maxLRest := sl.dropPrefixLow? "your life total can't be greater than " then
     if let some n := parseNatWord? maxLRest then
       return some #[.ruleModifying none (.player (.maxLifeTotal .you n))]

@@ -320,7 +320,8 @@ theorem morphFaceDownProbe_nonBattlefield_not_historic (g : Game) (orig : GameOb
     (hlki : orig.isLkiSnapshot = false)
     (hnb : isBestowAura orig = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
-    (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true) :
+    (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true)
+    (hnoPeerTypes : (g.nonBfPeerAddedNonCreatureTypes (g.morphFaceDownProbe orig) #[.creature]).isEmpty = true) :
     g.isArtifact (g.morphFaceDownProbe orig) = false ∧
     g.isLegendary (g.morphFaceDownProbe orig) = false ∧
     g.hasSubtype (g.morphFaceDownProbe orig) .saga = false := by
@@ -358,8 +359,8 @@ theorem morphFaceDownProbe_nonBattlefield_not_historic (g : Game) (orig : GameOb
   refine ⟨?_, ?_, ?_⟩
   · unfold isArtifact hasType types
     simp only [hlkiProbe, hnbProbe, hbfProbe, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
-      hbc, hstProbe, Bool.false_and, Bool.or_false]
-    simp only [morphCharacteristicFace, hAnyEmpty, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      hbc, morphCharacteristicFace, hnoPeerTypes, Bool.not_true, Bool.or_false]
+    simp only [hAnyEmpty, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     exact creature_not_contains_artifact
   · unfold isLegendary hasSupertype supertypes
     simp only [hlkiProbe, hbfProbe, Bool.not_false, Bool.false_eq_true, ↓reduceIte, hbc]
@@ -386,13 +387,14 @@ theorem evalObjectPred_morphFaceDownProbe_historic_false (g : Game) (env : EvalE
     (hlki : orig.isLkiSnapshot = false)
     (hnb : isBestowAura orig = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
-    (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true) :
+    (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true)
+    (hnoPeerTypes : (g.nonBfPeerAddedNonCreatureTypes (g.morphFaceDownProbe orig) #[.creature]).isEmpty = true) :
     EvalExpr.evalObjectPred g env (.live (g.morphFaceDownProbe orig)) ObjectPred.historic = false := by
   unfold EvalExpr.evalObjectPred
   rw [EvalExpr.evalObjectPredWith_live_historic_no_lookBack EvalExpr.fullOps g env
     (g.morphFaceDownProbe orig) hnoLb {}]
   have ⟨hA, hL, hS⟩ :=
-    g.morphFaceDownProbe_nonBattlefield_not_historic orig hzoneBf hzoneSt hlki hnb hnoCopy hnoPeer
+    g.morphFaceDownProbe_nonBattlefield_not_historic orig hzoneBf hzoneSt hlki hnb hnoCopy hnoPeer hnoPeerTypes
   rw [hA, hL, hS]
   rfl
 
@@ -431,6 +433,7 @@ theorem controlsStaticPlayFromZone_library_morphFaceDownProbe_historic_false (g 
     (hnb : isBestowAura orig = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true)
+    (hnoPeerTypes : (g.nonBfPeerAddedNonCreatureTypes (g.morphFaceDownProbe orig) #[.creature]).isEmpty = true)
     (honlyHist :
       ∀ src ∈ g.permanentsOf p, ∀ ab ∈ g.staticAbilities src,
         g.staticAbilityLibraryPlayOnlyHistoric p src ab) :
@@ -446,7 +449,7 @@ theorem controlsStaticPlayFromZone_library_morphFaceDownProbe_historic_false (g 
         EvalExpr.evalObjectPred g env (.live (g.morphFaceDownProbe orig)) ObjectPred.historic = false :=
     fun env hlb =>
       g.evalObjectPred_morphFaceDownProbe_historic_false env orig hlb hzoneBf hzoneSt hlki hnb
-        hnoCopy hnoPeer
+        hnoCopy hnoPeer hnoPeerTypes
   unfold controlsStaticPlayFromZone controlsNonOneShotStaticPlayFromZone anyControlledPlayRule
   have hlibNeGy : (ZoneKind.library == .graveyard) = false := rfl
   simp only [hlibNeGy, Bool.false_and, Bool.false_or, Bool.or_false]
@@ -552,6 +555,7 @@ theorem canPlayFaceDownFromOrigin_library_historic_only_false (g : Game) (p : Pl
     (hnb : isBestowAura orig = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true)
+    (hnoPeerTypes : (g.nonBfPeerAddedNonCreatureTypes (g.morphFaceDownProbe orig) #[.creature]).isEmpty = true)
     (hnoCreatTop : g.controlsCastCreaturesFromTop p = false)
     (hpermsHist :
       ∀ pm ∈ g.libraryTopPlayPermissionsFor p orig,
@@ -564,7 +568,7 @@ theorem canPlayFaceDownFromOrigin_library_historic_only_false (g : Game) (p : Pl
       EvalExpr.evalObjectPred g { controller := p } (.live (g.morphFaceDownProbe orig))
         ObjectPred.historic = false :=
     g.evalObjectPred_morphFaceDownProbe_historic_false { controller := p } orig rfl
-      hzoneBf hzoneSt hlki hnb hnoCopy hnoPeer
+      hzoneBf hzoneSt hlki hnb hnoCopy hnoPeer hnoPeerTypes
   unfold canPlayFaceDownFromOrigin
   have hlibEq : (orig.zone == .library p) = true := by
     rw [hlib]
@@ -590,6 +594,7 @@ theorem canCastMorphFaceDown_library_historic_only_false (g : Game) (p : PlayerI
     (hnb : isBestowAura orig = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true)
+    (hnoPeerTypes : (g.nonBfPeerAddedNonCreatureTypes (g.morphFaceDownProbe orig) #[.creature]).isEmpty = true)
     (hnoCreatTop : g.controlsCastCreaturesFromTop p = false)
     (hpermsHist :
       ∀ pm ∈ g.libraryTopPlayPermissionsFor p orig,
@@ -599,7 +604,7 @@ theorem canCastMorphFaceDown_library_historic_only_false (g : Game) (p : PlayerI
   unfold canCastMorphFaceDown
   have hfd :=
     g.canPlayFaceDownFromOrigin_library_historic_only_false p orig hlib hlki hnb hnoCopy
-      hnoPeer hnoCreatTop hpermsHist hnoStatic
+      hnoPeer hnoPeerTypes hnoCreatTop hpermsHist hnoStatic
   simp [hfd]
 
 /-- CR 700.6 / 702.37a / 702.168a / 708.2a (end-to-end *Crystal Skull, Isu Spyglass* Gatherer
@@ -613,6 +618,7 @@ theorem canCastMorphFaceDown_library_crystalSkull_false (g : Game) (p : PlayerId
     (hnb : isBestowAura orig = false)
     (hnoCopy : g.layerSummary.hasCopy = false)
     (hnoPeer : (g.nonBfPeerCreatureSubtypeEntries (g.morphFaceDownProbe orig)).isEmpty = true)
+    (hnoPeerTypes : (g.nonBfPeerAddedNonCreatureTypes (g.morphFaceDownProbe orig) #[.creature]).isEmpty = true)
     (hnoCreatTop : g.controlsCastCreaturesFromTop p = false)
     (hpermsHist :
       ∀ pm ∈ g.libraryTopPlayPermissionsFor p orig,
@@ -621,10 +627,10 @@ theorem canCastMorphFaceDown_library_crystalSkull_false (g : Game) (p : PlayerId
       ∀ src ∈ g.permanentsOf p, ∀ ab ∈ g.staticAbilities src,
         g.staticAbilityLibraryPlayOnlyHistoric p src ab) :
     g.canCastMorphFaceDown p orig = false :=
-  g.canCastMorphFaceDown_library_historic_only_false p orig hlib hlki hnb hnoCopy hnoPeer
+  g.canCastMorphFaceDown_library_historic_only_false p orig hlib hlki hnb hnoCopy hnoPeer hnoPeerTypes
     hnoCreatTop hpermsHist
     (g.controlsStaticPlayFromZone_library_morphFaceDownProbe_historic_false p orig hlib hlki hnb
-      hnoCopy hnoPeer honlyHist)
+      hnoCopy hnoPeer hnoPeerTypes honlyHist)
 
 /-! ### 3. Targeting Legality (`Targeting.lean`, CR 115.1 / 115.5 / 700.6) -/
 

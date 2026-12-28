@@ -621,6 +621,7 @@ def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target
                 let nP := g.modifyPlayerCountersToPut pid .poison 1 (some controller) effCause
                 if nP > 0 then
                   (g.record (GameEvent.poisoned g.turnNumber pid nP (byPlayer := some controller) (cause := effCause)))
+                    |>.applyPlayerCounterCapEffect pid .poison effCause
                     |>.logMsg s!"{pl.name} gets {CounterKind.poison.countersPhrase nP}"
                 else g
               else g
@@ -630,6 +631,7 @@ def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target
                 if nK > 0 then
                   (g.record (GameEvent.playerCounters g.turnNumber pid kind (.put nK)
                     (byPlayer := some controller) (cause := effCause)))
+                    |>.applyPlayerCounterCapEffect pid kind effCause
                     |>.logMsg s!"{pl.name} gets {kind.countersPhrase nK}"
                 else g) g
             g.record (GameEvent.proliferated g.turnNumber controller (players := #[pid]) (cause := effCause))

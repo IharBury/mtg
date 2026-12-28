@@ -250,7 +250,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             g.moveCardsToGraveyardLoop faceDown
         (g, g.pending)
     else (g, pending)
-  | .phyrexian _ | .phyrexianColorless | .colorLifeSubstitute .. =>
+  | .phyrexian _ | .phyrexianHybrid _ _ | .phyrexianColorless | .colorLifeSubstitute .. =>
     if q == p || abortedProp then (clearPendingAndLocal g clearProp, .none)
     else (g, pending)
   | .demonstrateCopy spellId =>

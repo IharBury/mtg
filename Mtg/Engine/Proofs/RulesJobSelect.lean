@@ -628,7 +628,7 @@ def jobSelectEnterHitAt (post : Game) (board : Game) (src : GameObject) (eIdx : 
     (e : GameEvent) : Option TriggerMatchPayload :=
   match e.change with
   | .rules (.zone (.created obj ctrl)) =>
-    if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e then
+    if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e (some src) then
       let enterCtrl := obj.controller.getD ctrl
       let entered := findTriggerEventObj board { obj with controller := some enterCtrl }
       if src.id == entered.id then
@@ -642,7 +642,7 @@ def jobSelectEnterHitAt (post : Game) (board : Game) (src : GameObject) (eIdx : 
       else none
     else none
   | .rules (.zone (.moved _ after evFrom .battlefield _ _ _ _ _)) =>
-    if evFrom != .battlefield && !after.phasedOut && !post.eventSuppressedByKarn e then
+    if evFrom != .battlefield && !after.phasedOut && !post.eventSuppressedByKarn e (some src) then
       let subjObj := findTriggerEventObj post after
       let subjCtrl :=
         (after.controller.orElse (fun _ => board.controllerOf subjObj)).getD after.owner
@@ -693,7 +693,7 @@ private theorem matchZoneAndResourcePattern_jobSelect_eq_foldl (pre : GameSnapsh
       have hhit :
           (match e.change with
           | .rules (.zone (.created obj ctrl)) =>
-            if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e then
+            if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e (some src) then
               let enterCtrl := obj.controller.getD ctrl
               let zOk :=
                 zoneEndpointMatches board src srcCtrl (.notIn .battlefield) (.outside ctrl) matchCtx? &&
@@ -711,7 +711,7 @@ private theorem matchZoneAndResourcePattern_jobSelect_eq_foldl (pre : GameSnapsh
           | .rules (.zone (.moved before after evFrom evTo evVerb evActor _ _ meldSec)) =>
             let isEnter := evFrom != .battlefield && evTo == .battlefield
             let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
-            let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e)
+            let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e (some src))
             let phasedLeave := isLeaveBf && before.phasedOut
             let skipMeldLookBack := meldSec &&
               (TriggerPattern.zoneChange (.sameAs .this) (.notIn .battlefield) .battlefield).usesLookBack
@@ -832,7 +832,7 @@ theorem matchAtomicPattern_jobSelect_moved_enter_hit (pre : GameSnapshot) (post 
     (hnotBf : evFrom ≠ .battlefield)
     (hph : after.phasedOut = false)
     (hnotSup : post.eventSuppressedByKarn
-      (GameEvent.rules turn (.zone (.moved before after evFrom .battlefield evVerb evActor ew lp meldSec)) cause) = false)
+      (GameEvent.rules turn (.zone (.moved before after evFrom .battlefield evVerb evActor ew lp meldSec)) cause) (some src) = false)
     (hid : (findTriggerEventObj post after).id = src.id) :
     let ev := GameEvent.rules turn
       (.zone (.moved before after evFrom .battlefield evVerb evActor ew lp meldSec)) cause
@@ -863,7 +863,7 @@ theorem matchAtomicPattern_jobSelect_created_hit (pre : GameSnapshot) (post : Ga
     (matchCtx? : Option TriggerMatchCtx)
     (hbf : obj.zone = .battlefield)
     (hph : obj.phasedOut = false)
-    (hnotSup : post.eventSuppressedByKarn (GameEvent.rules turn (.zone (.created obj ctrl)) cause) = false)
+    (hnotSup : post.eventSuppressedByKarn (GameEvent.rules turn (.zone (.created obj ctrl)) cause) (some src) = false)
     (hid : (findTriggerEventObj board { obj with controller := some (obj.controller.getD ctrl) }).id = src.id) :
     let ev := GameEvent.rules turn (.zone (.created obj ctrl)) cause
     let enterCtrl := obj.controller.getD ctrl
@@ -893,7 +893,7 @@ theorem matchAtomicPattern_jobSelect_created_hit (pre : GameSnapshot) (post : Ga
     unfold jobSelectEnterHitAt
     dsimp only [GameEvent.change]
     have hcond : (obj.zone == .battlefield && !obj.phasedOut &&
-        !post.eventSuppressedByKarn (GameEvent.rules turn (.zone (.created obj ctrl)) cause)) = true := by
+        !post.eventSuppressedByKarn (GameEvent.rules turn (.zone (.created obj ctrl)) cause) (some src)) = true := by
       rw [hbf, hph, hnotSup]
       rfl
     rw [hcond]
@@ -943,7 +943,7 @@ theorem matchAtomicPattern_jobSelect_moved_suppressed_empty (pre : GameSnapshot)
     (ew : CounterBag) (lp : Option LibraryPosition) (meldSec : Bool) (cause : EventCause)
     (controlLostList : Array (GameObject × PlayerId)) (matchCtx? : Option TriggerMatchCtx)
     (hsup : post.eventSuppressedByKarn
-      (GameEvent.rules turn (.zone (.moved before after evFrom .battlefield evVerb evActor ew lp meldSec)) cause) = true) :
+      (GameEvent.rules turn (.zone (.moved before after evFrom .battlefield evVerb evActor ew lp meldSec)) cause) (some src) = true) :
     let ev := GameEvent.rules turn
       (.zone (.moved before after evFrom .battlefield evVerb evActor ew lp meldSec)) cause
     matchAtomicPattern pre post #[ev] board src srcCtrl
@@ -960,7 +960,7 @@ theorem matchAtomicPattern_jobSelect_created_suppressed_empty (pre : GameSnapsho
     (board : Game) (src : GameObject) (srcCtrl : PlayerId) (turn : Nat) (obj : EventObject)
     (ctrl : PlayerId) (cause : EventCause) (controlLostList : Array (GameObject × PlayerId))
     (matchCtx? : Option TriggerMatchCtx)
-    (hsup : post.eventSuppressedByKarn (GameEvent.rules turn (.zone (.created obj ctrl)) cause) = true) :
+    (hsup : post.eventSuppressedByKarn (GameEvent.rules turn (.zone (.created obj ctrl)) cause) (some src) = true) :
     let ev := GameEvent.rules turn (.zone (.created obj ctrl)) cause
     matchAtomicPattern pre post #[ev] board src srcCtrl
         KeywordAbility.jobSelectTrigger KeywordAbility.jobSelectTrigger.pattern

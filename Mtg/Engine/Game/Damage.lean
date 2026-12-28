@@ -651,6 +651,21 @@ def collectBattlefieldDamageReplacements (g : Game) (effSrc? : Option GameObject
                       affectedPlayer := curAffected
                       kind := .replaceDamageWithCounters perm.id k
                     })
+              | .preventDamageToPermanentReflexive subj combatOnly srcPred? reflEff =>
+                if !unpreventable && (!combatOnly || combat) then
+                  if let some perm := curPerm? then
+                    if g.ruleScopeMatches bObj bCtrl perm none subj &&
+                        srcPred?.all (fun pred =>
+                          match srcView? with
+                          | some sv => EvalExpr.evalObjectPred g bEnv sv pred
+                          | none => false) then
+                      items := items.push (.prevention {
+                        id := { kind := .preventDamageToPermanentReflexive, object := some bObj.id }
+                        source := some bObj.id
+                        controller := some bCtrl
+                        affectedPlayer := curAffected
+                        kind := .preventDamageToPermanentReflexive perm.id bCtrl reflEff
+                      })
               | _ => pure ()
         | _ => pure ()
   return items
@@ -754,8 +769,12 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
                 match srcView? with
                 | some sv => EvalExpr.evalObjectPred g pEnv sv pred
                 | none => false
-          | .preventDamageToPlayerCreateTokens pid combatOnly _ _ =>
-            curPlayer? == some pid && (!combatOnly || combat)
+          | .preventDamageToPlayerCreateTokens pid? combatOnly _ _ srcId? _ =>
+            curPlayer?.isSome && pid?.all (fun pid => curPlayer? == some pid) &&
+              (!combatOnly || combat) &&
+              srcId?.all (fun sid => effSrc?.any (·.id == sid) || srcView?.any (·.id? == some sid))
+          | .preventDamageToPermanentReflexive tid _ _ =>
+            curPerm?.any (·.id == tid)
           | .preventDamageToPlayerReflexive pid srcPred? combatOnly _ _ _ chosenSrcId? =>
             curPlayer? == some pid && (!combatOnly || combat) &&
               chosenSrcId?.all (fun cid => srcView?.any (·.id? == some cid)) &&
@@ -794,6 +813,8 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             | .preventDamageToPlayerWith _ _ _ _ _ true _ _ =>
               { spec.id with effectId := some eid }
             | .preventDamageToPlayerReflexive _ _ _ true _ _ _ =>
+              { spec.id with effectId := some eid }
+            | .preventDamageToPlayerCreateTokens _ _ _ _ _ true =>
               { spec.id with effectId := some eid }
             | _ => spec.id
           items := items.push (.prevention { spec with id := specId, controller := ctrl, affectedPlayer := curAffected })
@@ -1009,16 +1030,36 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
         preventedAmount := st.preventedAmount + prevAmt
         gainLifeSpecs := gainSpecs'
         cause := curCause }
-    | .preventDamageToPlayerCreateTokens _ _ ctrl tok =>
+    | .preventDamageToPlayerCreateTokens _ _ ctrl tok _ nextTimeOnly =>
       let prevAmt := if st.amount > 0 then st.amount.toNat else 0
       let tokSpecs' :=
         if prevAmt > 0 then st.createTokenSpecs.push (ctrl, tok, prevAmt, pspec.source)
         else st.createTokenSpecs
+      let consumed' :=
+        if nextTimeOnly then
+          match pspec.id.effectId with
+          | some eid => st.consumedPreventions.push (eid, 1)
+          | none => st.consumedPreventions
+        else st.consumedPreventions
       { st with
         amount := 0
         prevented := true
         preventedAmount := st.preventedAmount + prevAmt
+        consumedPreventions := consumed'
         createTokenSpecs := tokSpecs'
+        cause := curCause }
+    | .preventDamageToPermanentReflexive _ ctrl reflEff =>
+      let prevAmt := if st.amount > 0 then st.amount.toNat else 0
+      let dmgSrcId? := effSrc?.map (·.id) |>.orElse (fun _ => srcEvent.id)
+      let reflSpecs' :=
+        if prevAmt > 0 then
+          st.reflexivePreventSpecs.push (ctrl, pspec.source, reflEff, prevAmt, dmgSrcId?)
+        else st.reflexivePreventSpecs
+      { st with
+        amount := 0
+        prevented := true
+        preventedAmount := st.preventedAmount + prevAmt
+        reflexivePreventSpecs := reflSpecs'
         cause := curCause }
     | .preventDamageToPlayerReflexive _ _ _ nextTimeOnly ctrl reflEff _ =>
       let prevAmt := if st.amount > 0 then st.amount.toNat else 0
@@ -2067,6 +2108,7 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
       if glAmt > 0 && g.stillInGame glCtrl then
         g.gainLife glCtrl glAmt (cause := some (.oneShotEffect none glSrcId? (some glCtrl)))
       else g) g
+    let g := g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
     let g := g.logMsg s!"Damage that would be dealt to {g.name o} is prevented"
     let g := rep.shuffleCreatureTargets.foldl (fun g (tid, srcId?) =>
       match g.findObject? tid with
@@ -2243,6 +2285,7 @@ def dealDamageToPermanentCore (g : Game) (o : GameObject) (n : Int)
             let ctrl := (srcEvent?.bind (·.controller)).orElse (fun _ => g.controllerOf o)
             (ev, ctrl, sourceName)
         let g := g.recordDamagePrevented prevSrc (.permanent (g.snapshot o)) rep.preventedAmount rep.cause fallbackCtrl
+        let g := g.queuePreventedDamageReflexive rep.reflexivePreventSpecs rep.cause
         g.logMsg s!"damage from {preventedLabel} is prevented"
       else
         let dealtAmt := rep.amount
@@ -2777,8 +2820,9 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
           g.modifyPlayerCountersToPut pid .poison n.toNat counterPutter? dmgCause
         let g :=
           if poisonAmt > 0 then
-            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := counterPutter?) (cause := dmgCause))
+            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := counterPutter?) (cause := dmgCause)))
+              |>.applyPlayerCounterCapEffect pid .poison dmgCause
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)"
       else if g.playerLifeTotalCantChange pid && n != 0 then

@@ -468,7 +468,8 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
           (EvalExpr.evalObjects g env .triggerSubject).isEmpty then
         (ctx.lastKnownPower.getD 0).toNat
       else rawAmt
-    if !perPlayerAmt && amt == 0 then (g, none)
+    let hasLockedDivision := flags.divided && g.resolvingDivision.any (· > 0)
+    if !perPlayerAmt && !hasLockedDivision && amt == 0 then (g, none)
     else
       let srcView? : Option ObjectView :=
         match (EvalExpr.evalObjects g env srcExpr)[0]? with

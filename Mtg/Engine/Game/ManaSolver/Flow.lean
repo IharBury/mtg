@@ -558,7 +558,7 @@ private def reduceCostByNonGenPoolAux (spend : ManaSpend) :
           | some (p', _) => reduceCostByNonGenPoolAux spend rest p' acc
           | none => reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
         else reduceCostByNonGenPoolAux spend rest cPool (acc.push sym)
-    | .hybrid a b =>
+    | .hybrid a b | .hybridPhyrexian a b =>
       let tryA := (cPool.spendOneUnit? (.colored a) spend).map Prod.fst
       let tryB := (cPool.spendOneUnit? (.colored b) spend).map Prod.fst
       match tryA, tryB with
@@ -613,7 +613,7 @@ def reduceCostByNonGenPool (cPool : ManaPool) (cost : ManaCost) (spend : ManaSpe
     let fixed := cost.symbols.filter fun
       | .colored _ | .phyrexian _ | .colorless | .phyrexianColorless | .snow | .legendary => true | _ => false
     let flex := cost.symbols.filter fun
-      | .hybrid _ _ | .colorlessHybrid _ | .twobrid _ => true | _ => false
+      | .hybrid _ _ | .hybridPhyrexian _ _ | .colorlessHybrid _ | .twobrid _ => true | _ => false
     let gen := cost.symbols.filter fun
       | .generic _ | .landDrop | .x => true | _ => false
     reduceCostByNonGenPoolAux spend (fixed ++ flex ++ gen).toList cPool #[]

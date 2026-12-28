@@ -564,6 +564,10 @@ private theorem parseManaSymbol?_eval_mt (s tail head sym after : String) (rest 
       else if sym == "L" then some (.legendary, after)
       else
         match splitOnCharFuel sym '/' 0 0 [] (sym.utf8ByteSize + 1) with
+        | [a, b, "P"] =>
+          match color? a, color? b with
+          | some ca, some cb => some (.hybridPhyrexian ca cb, after)
+          | _, _ => none
         | [a, b] =>
           if a == "C" && b == "P" then some (.phyrexianColorless, after)
           else
@@ -617,6 +621,10 @@ private theorem parseManaSymbol_eval_mt (s tail head sym after : String) (rest :
       else if sym == "C/P" then some (.phyrexianColorless, after)
       else
         match splitOnCharFuel sym '/' 0 0 [] (sym.utf8ByteSize + 1) with
+        | [a, b, "P"] =>
+          match color? a, color? b with
+          | some ca, some cb => some (.hybridPhyrexian ca cb, after)
+          | _, _ => none
         | [a, b] =>
           match color? a, color? b with
           | some ca, some cb => some (.hybrid ca cb, after)
@@ -666,6 +674,10 @@ private theorem parseManaSymbol?_single_token (s tail head sym : String)
       else if sym == "L" then some (.legendary, "")
       else
         match splitOnCharFuel sym '/' 0 0 [] (sym.utf8ByteSize + 1) with
+        | [a, b, "P"] =>
+          match color? a, color? b with
+          | some ca, some cb => some (.hybridPhyrexian ca cb, "")
+          | _, _ => none
         | [a, b] =>
           if a == "C" && b == "P" then some (.phyrexianColorless, "")
           else
@@ -718,6 +730,10 @@ private theorem parseManaSymbol_single_token (s tail head sym : String)
       else if sym == "C/P" then some (.phyrexianColorless, "")
       else
         match splitOnCharFuel sym '/' 0 0 [] (sym.utf8ByteSize + 1) with
+        | [a, b, "P"] =>
+          match color? a, color? b with
+          | some ca, some cb => some (.hybridPhyrexian ca cb, "")
+          | _, _ => none
         | [a, b] =>
           match color? a, color? b with
           | some ca, some cb => some (.hybrid ca cb, "")

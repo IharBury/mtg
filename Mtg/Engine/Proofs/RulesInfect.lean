@@ -818,6 +818,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoBack : rep.dealBackSpecs = #[])
     (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
+    (hnoReflPrev : rep.reflexivePreventSpecs = #[] := by rfl)
     (hnoShuffle : rep.shuffleCreatureTargets = #[]) :
     g.markDamageOn o n msg deathtouch combat false (source := some srcSnap)
         (sourceObj := srcObj?) (replaced := some rep) (consumeOrder := false) (cause := cause)
@@ -838,7 +839,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
     Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
-    hnoGain, hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
+    hnoGain, hnoReflPrev, queuePreventedDamageReflexive, hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
 
 /-- CR 122.1c / 702.90c: When preventable damage (`n > 0`, `!unpreventable`) is prevented by a
 shield counter (`rep.shieldRemoved = true`), `Game.markDamageOn` removes one shield counter and
@@ -1024,7 +1025,8 @@ theorem dealCombatStepToPlayerDealt_infect_gives_poison_no_life_loss (g : Game)
     let poisonAmt := g1.modifyPlayerCountersToPut defn .poison rep.amount.toNat putter dealtCause
     let g2 :=
       if poisonAmt > 0 then
-        g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause))
+        (g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause
       else g1
     let defnPoison := (g2.findPlayer? defn).map (·.poison) |>.getD 0
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 =
@@ -1064,15 +1066,17 @@ theorem dealCombatStepToPlayerDealt_infect_with_toxic_additive (g : Game)
     let poisonAmt := g1.modifyPlayerCountersToPut defn .poison rep.amount.toNat putter dealtCause
     let g2 :=
       if poisonAmt > 0 then
-        g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause))
+        (g1.record (GameEvent.poisoned g1.turnNumber defn poisonAmt (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause
       else g1
     let defnPoison := (g2.findPlayer? defn).map (·.poison) |>.getD 0
     let g3 := g2.logMsg s!"{g2.name src} deals {rep.amount} combat damage to {defnName} ({defnPoison} poison)"
     let toxicAmt := g3.modifyPlayerCountersToPut defn .poison srcEvent.toxic putter dealtCause
     let g4 :=
       if toxicAmt > 0 then
-        (g3.record (GameEvent.poisoned g3.turnNumber defn toxicAmt
-          (byPlayer := putter) (cause := dealtCause))).logMsg
+        ((g3.record (GameEvent.poisoned g3.turnNumber defn toxicAmt
+          (byPlayer := putter) (cause := dealtCause)))
+          |>.applyPlayerCounterCapEffect defn .poison dealtCause).logMsg
           s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
       else g3
     (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src srcEvent defn defnName rep).1 = g4 := by
@@ -1242,8 +1246,9 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
         let poisonAmt := g.modifyPlayerCountersToPut pid .poison rep.amount.toNat putter dmgCause
         let g :=
           if poisonAmt > 0 then
-            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := putter) (cause := dmgCause))
+            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := putter) (cause := dmgCause)))
+              |>.applyPlayerCounterCapEffect pid .poison dmgCause
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)" := by
   unfold dealDamageToPlayer
@@ -1322,8 +1327,9 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
         let poisonAmt := g.modifyPlayerCountersToPut pid .poison rep.amount.toNat (some srcSnap.owner) dmgCause
         let g :=
           if poisonAmt > 0 then
-            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := some srcSnap.owner) (cause := dmgCause))
+            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := some srcSnap.owner) (cause := dmgCause)))
+              |>.applyPlayerCounterCapEffect pid .poison dmgCause
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)" := by
   have hmain := dealDamageToPlayer_infect_gives_poison_no_life_loss g pid n src srcSnap cause pl rep
@@ -1400,8 +1406,9 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
         let poisonAmt := g.modifyPlayerCountersToPut pid .poison rep.amount.toNat putter dmgCause
         let g :=
           if poisonAmt > 0 then
-            g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
-              (byPlayer := putter) (cause := dmgCause))
+            (g.record (GameEvent.poisoned g.turnNumber pid poisonAmt
+              (byPlayer := putter) (cause := dmgCause)))
+              |>.applyPlayerCounterCapEffect pid .poison dmgCause
           else g
         let g := g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)"
         g.gainLife llCtrl rep.amount.toNat (cause := some dmgCause) := by

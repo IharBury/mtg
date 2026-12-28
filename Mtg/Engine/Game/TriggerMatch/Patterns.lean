@@ -156,9 +156,10 @@ def enqueueWaitingTriggers (g : Game) (wts : Array WaitingTrigger) : Game :=
     let e := GameEvent.engine g.turnNumber (.enqueueWaitingTriggers wts)
     (g.pushEvent e).applyEngineChange (.enqueueWaitingTriggers wts)
 
-/-- Karn, Argent Defender: an artifact or creature entering doesn't cause
-abilities to trigger (CR 603.2 / 101.2; rulings 891–893). -/
-def eventSuppressedByKarn (g : Game) (e : GameEvent) : Bool :=
+/-- Karn, Argent Defender / Elesh Norn, Mother of Machines: matching permanent(s)
+entering don't cause abilities (optionally restricted to permanents matching `trigSc?`)
+to trigger (CR 603.2 / 101.2; rulings 891–893, 15316–15318, 15395). -/
+def eventSuppressedByKarn (g : Game) (e : GameEvent) (trigSrc? : Option GameObject := none) : Bool :=
   let enteringObj? : Option EventObject :=
     match e.change with
     | .rules (.zone (.moved _ after fromZone .battlefield ..)) =>
@@ -176,8 +177,9 @@ def eventSuppressedByKarn (g : Game) (e : GameEvent) : Bool :=
         ab.anyRule fun cond? r =>
           cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
             match r with
-            | .trigger (.suppressEnteringTriggers sc) =>
-              g.evalStaticPredFull src srcCtrl eoObj sc.pred
+            | .trigger (.suppressEnteringTriggers sc trigSc?) =>
+              g.evalStaticPredFull src srcCtrl eoObj sc.pred &&
+                trigSc?.all (fun ts => trigSrc?.any (fun tsrc => g.evalStaticPredFull src srcCtrl tsrc ts.pred))
             | _ => false
 
 /-- True when any CR 603.4 intervening `"if"` clause (and optional-once-per-turn
@@ -651,7 +653,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
     Option TriggerMatchPayload :=
   match e.change with
   | .rules (.zone (.created obj ctrl)) =>
-    if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e then
+    if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e (some src) then
       let enterCtrl := obj.controller.getD ctrl
       let zOk :=
         zoneEndpointMatches board src srcCtrl fromZ (.outside ctrl) matchCtx? &&
@@ -674,7 +676,7 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
   | .rules (.zone (.moved before after evFrom evTo evVerb evActor _ _ meldSec)) =>
     let isEnter := evFrom != .battlefield && evTo == .battlefield
     let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
-    let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e)
+    let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e (some src))
     let phasedLeave := isLeaveBf && before.phasedOut
     -- CR 713.8: A melded permanent leaving the battlefield is one permanent leaving
     -- (look-back dies/LTB/sacrifice triggers fire once) and two cards entering the

@@ -67,7 +67,7 @@ def printGrantedAbilityQuoteCore? (h : PrintOracleHooks) : GrantedAbility → Op
         some "This token can't block or be blocked by non-Spirit creatures."
       else
         some (h.printStaticAbility { selfRef := "this token" } sa)
-    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none none none)) =>
+    | .ruleModifying none (.combat (.attacksEachCombatIfAble .self none none none none false)) =>
       some "This token attacks each combat if able."
     | .ruleModifying none (.combat (.maxBlockers .self n)) =>
       let w := if n == 1 then "one creature" else s!"{englishNumber n} creatures"
@@ -944,7 +944,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     (["can't become tapped unless they're being declared as attackers"], [])
   | .combat (.mustBlockIfAble .self) => (["blocks each combat if able"], [])
   | .combat (.mustAttackOrBlockIfAble .self) => (["attacks or blocks each combat if able"], [])
-  | .combat (.attacksEachCombatIfAble .self none none none none) => (["attacks each combat if able"], [])
+  | .combat (.attacksEachCombatIfAble .self none none none none false) => (["attacks each combat if able"], [])
   | .combat (.canBlockAnyNumber .self) => (["can block any number of creatures"], [])
   | .player (.cantSacrifice .any (.sameAs .this) false) => (["can't be sacrificed"], [])
   | .player (.hexproof { relation := .you, pred := .any } none) =>
@@ -1202,6 +1202,17 @@ def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | [.modifyTypes tm] => match tm.subtypes[0]? with | some s => pluralizeName s.englishName | none => ""
       | _ => ""
     s!"Lands you control and land cards you own that aren't on the battlefield are {subStr} in addition to their other types."
+  else if cond?.isNone && sc.zones == ZoneSetSpec.allZones &&
+      sc.pred == .all #[.not (.hasType .land), .controlledBy .you] &&
+      (match flat.toList with
+       | [.modifyTypes tm] =>
+         tm.mode == .add && tm.types.size == 1 && tm.subtypes.isEmpty && tm.supertypes.isEmpty &&
+           tm.removeTypes.isEmpty && !tm.removeAllCreatureTypes
+       | _ => false) then
+    let typeStr := match flat.toList with
+      | [.modifyTypes tm] => match tm.types[0]? with | some t => pluralizeName t.oracleWord | none => ""
+      | _ => ""
+    s!"Nonland permanents you control are {typeStr} in addition to their other types. The same is true for permanent spells you control and nonland permanent cards you own that aren't on the battlefield."
   else if cond?.isNone && sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&
       sc.zones.zones.contains .graveyard &&
       (match flat.toList with

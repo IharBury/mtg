@@ -310,7 +310,7 @@ private def attacksIfAbleReqCount (g : Game) (ids : Array ObjectId) (o : GameObj
       (r : RuleModification) : Bool :=
     cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
       match r with
-      | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none) =>
+      | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none false) =>
         let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
         g.ruleScopeMatches src srcCtrl o outerScope? rs &&
           !(unlessCond?.any (EvalExpr.evalCondition g env))
@@ -1259,6 +1259,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       if poisonAmt > 0 then
         g := g.record (GameEvent.poisoned g.turnNumber defn poisonAmt
           (byPlayer := counterPutter?) (cause := dealtCause))
+        g := g.applyPlayerCounterCapEffect defn .poison dealtCause
       let defnPoison := (g.findPlayer? defn).map (·.poison) |>.getD 0
       g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnPoison} poison)"
   else if lifeCantChange then
@@ -1283,6 +1284,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     if toxicAmt > 0 then
       g := g.record (GameEvent.poisoned g.turnNumber defn toxicAmt
         (byPlayer := counterPutter?) (cause := dealtCause))
+      g := g.applyPlayerCounterCapEffect defn .poison dealtCause
       g := g.logMsg s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
   if !hasInf && !lifeCantChange then
     if cantLoseLife then
