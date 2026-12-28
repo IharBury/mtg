@@ -187,10 +187,69 @@ theorem remapProposalStepOutcome_id (o : StepOutcome) :
 
 theorem remapProposalResolutionCastSpec_id (spec : ResolutionCastSpec) :
     remapProposalResolutionCastSpec id spec = spec := by
-  cases spec
-  unfold remapProposalResolutionCastSpec
-  dsimp only
-  split <;> simp_all
+  cases spec with
+  | mk eligible allowedFaces withoutPaying exileInst bottomLib maxMv grantHaste grantCrHaste
+      onlyExp acceptS defTry agTry isLooked lands payLife anyM extraG altCost cease filter cleanup
+      castXform madOwner castSpells prompt =>
+    unfold remapProposalResolutionCastSpec
+    dsimp only
+    have haf : allowedFaces.map (·.map fun (x : ObjectId × CastFaceKind) => (id x.1, x.2)) = allowedFaces := by
+      cases allowedFaces with
+      | none => rfl
+      | some fs =>
+        simp only [Option.map_some, Option.some.injEq]
+        have hpair : (fun (x : ObjectId × CastFaceKind) => (id x.1, x.2)) = id :=
+          funext fun ⟨_, _⟩ => rfl
+        rw [hpair, Array.map_id]
+    rw [haf]
+    cases cleanup <;> simp
+
+/-- Non-identity object-ID remapping preserves `ResolutionCastSpec.allowedFaces`
+and `ResolutionCastSpec.allowsFace` on remapped IDs when `ro` is injective. -/
+theorem remapProposalResolutionCastSpec_allowsFace_iff {ro : ObjectId → ObjectId}
+    (hinj : Function.Injective ro) (spec : ResolutionCastSpec) (oid : ObjectId) (fk : CastFaceKind) :
+    (remapProposalResolutionCastSpec ro spec).allowsFace (ro oid) fk = spec.allowsFace oid fk := by
+  cases h : spec.allowedFaces with
+  | none =>
+    simp [remapProposalResolutionCastSpec, ResolutionCastSpec.allowsFace, h]
+  | some fs =>
+    simp only [remapProposalResolutionCastSpec, ResolutionCastSpec.allowsFace, h, Option.map_some]
+    have hoid : ∀ x y : ObjectId, (ro x == ro y) = (x == y) := by
+      intro x y
+      cases hx : ro x with
+      | mk rx =>
+        cases hy : ro y with
+        | mk ry =>
+          cases x with
+          | mk nx =>
+            cases y with
+            | mk ny =>
+              change (rx == ry) = (nx == ny)
+              by_cases hxy : nx = ny
+              · subst hxy
+                have : ObjectId.mk rx = ObjectId.mk ry := hx.symm.trans hy
+                cases this
+                simp
+              · have hne : rx ≠ ry := by
+                  intro hrx
+                  subst hrx
+                  exact hxy (ObjectId.mk.inj (hinj (hx.trans hy.symm)))
+                rw [Bool.eq_iff_iff]
+                simp [hxy, hne]
+    have hmap : ∀ (l : List (ObjectId × CastFaceKind)),
+        (l.map fun (x : ObjectId × CastFaceKind) => (ro x.1, x.2)).contains (ro oid, fk) =
+          l.contains (oid, fk) := by
+      intro l
+      induction l with
+      | nil => rfl
+      | cons hd tl ih =>
+        rcases hd with ⟨a, f⟩
+        simp only [List.map_cons, List.contains_cons, ih]
+        congr 1
+        change ((ro oid == ro a) && (fk == f)) = ((oid == a) && (fk == f))
+        rw [hoid]
+    rw [← Array.contains_toList, ← Array.contains_toList, Array.toList_map]
+    exact hmap fs.toList
 
 theorem remapProposalDelayedKind_id (k : DelayedTriggerKind) :
     remapProposalDelayedKind id k = k := by

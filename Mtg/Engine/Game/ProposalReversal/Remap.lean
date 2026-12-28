@@ -380,6 +380,8 @@ def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
     (spec : ResolutionCastSpec) : ResolutionCastSpec :=
   { spec with
     eligible := spec.eligible.map ro
+    allowedFaces := spec.allowedFaces.map (·.map fun (oid, fk) => (ro oid, fk))
+    castSpellIds := spec.castSpellIds.map ro
     cleanup :=
       match spec.cleanup with
       | .bottomExiledRandom o others => .bottomExiledRandom o (others.map ro)

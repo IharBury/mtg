@@ -913,8 +913,22 @@ def ceaseExiledCopies (g : Game) (ids : Array ObjectId) (logEach : Bool := false
         let g := g.ceaseToExist id (cause := some (.stateBased .copyOutsideStackOrBf))
         if logEach then g.logMsg s!"The copy of {nm} ceases to exist" else g) g
 
+/-- Whether `o` has at least one castable face (front nonland, Adventure, Omen,
+modal spell back face, or prototype) with mana value ≤ `budget` (CR 712.8 /
+715.3 / 718.3 / 721.3). -/
+def hasCastableFaceWithinBudget (g : Game) (o : GameObject) (budget : Nat) : Bool :=
+  let evalO := unmaskExiledForPlay o
+  let bc := g.playBaseCard o
+  (!g.isLand evalO && g.objectManaValue evalO ≤ budget) ||
+    bc.adventure.any (fun a => !a.toCardDef.isLand && a.toCardDef.manaCost.manaValue ≤ budget) ||
+    bc.omenFace.any (fun om => !om.toCardDef.isLand && om.toCardDef.manaCost.manaValue ≤ budget) ||
+    bc.otherFace.any (fun back =>
+      !back.isLand && !back.manaCost.symbols.isEmpty && back.manaCost.manaValue ≤ budget) ||
+    (bc.prototypeSpec?.map fun (mc, pw, tw) => bc.prototypedCardDef mc pw tw).any
+      (fun pf => !pf.isLand && pf.manaCost.manaValue ≤ budget)
+
 /-- Filter `ids` to objects still live and eligible under `spec` (`filter`, `landsAllowed`,
-and `maxManaValue?`). -/
+`allowedFaces`, and `maxManaValue?`). -/
 def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
     (ids : Array ObjectId := spec.eligible) : Array ObjectId :=
   ids.filter fun id =>
@@ -956,6 +970,16 @@ def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
            | .fromGraveyardArtifactInstantOrSorcery => g.isArtifact evalO || g.isInstantOrSorcery evalO
            | .any => !o.printed.isToken && (!g.isLand evalO || spec.landsAllowed)) &&
           faceMvOk none (g.isLand evalO)
+      let faceDownOk : Bool :=
+        spec.allowsFace id .faceDown &&
+          !spec.withoutPaying && !spec.payLifeInsteadOfMana &&
+          ({ bc with keywords := g.currentKeywords evalO }).morphCost?.isSome &&
+          (match spec.filter with
+           | .fromExileNonland => isCastableObject o
+           | .fromLibrary _ => true
+           | .fromHandInstantOrSorcery _ | .fromGraveyardArtifactInstantOrSorcery => false
+           | .any => !o.printed.isToken) &&
+          spec.maxManaValue?.all (0 ≤ ·)
       let altFaceOk : Bool :=
         altFaces.any fun (fk, f) =>
           spec.allowsFace id fk &&
@@ -974,7 +998,7 @@ def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
         | .fromGraveyardArtifactInstantOrSorcery =>
           match o.zone with | .graveyard _ => true | _ => false
         | .any => true
-      zoneOk && (frontTypeOk || altFaceOk)
+      zoneOk && (frontTypeOk || faceDownOk || altFaceOk)
 
 /-- Build the next `.multiExile` `ResolutionCastSpec` from an optional saved `baseSpec?`
 (preserving payment modifiers, `landsAllowed`, `filter`, `maxManaValue?`,
@@ -988,7 +1012,7 @@ def nextMultiExileSpec (baseSpec? : Option ResolutionCastSpec)
         !base.onlyExplicitPerm && !base.grantHasteWhileControlled && !base.acceptSingle &&
         !base.defaultTryCast && base.agentTryCast && base.filter == .fromExileNonland &&
         !base.landsAllowed && !base.payLifeInsteadOfMana && !base.anyMana &&
-        base.extraGenericCost == 0 && !base.ceaseCopiesOnFinish && base.allowedFaces.isEmpty
+        base.extraGenericCost == 0 && !base.ceaseCopiesOnFinish && base.allowedFaces.isNone
     if isStandardExileCasts then
       .exileCasts ids left
     else
@@ -996,7 +1020,7 @@ def nextMultiExileSpec (baseSpec? : Option ResolutionCastSpec)
       let verb := if base.landsAllowed then "play" else "cast"
       { base with
         eligible := ids
-        allowedFaces := base.allowedFaces.filter (fun (oid, _) => ids.contains oid)
+        allowedFaces := base.allowedFaces.map (·.filter fun (oid, _) => ids.contains oid)
         cleanup := .multiExile left
         prompt := s!"may {verb} up to {left} of {ids.size} cards{payDesc}: choose <id>, or decline" }
   | none => .exileCasts ids left
@@ -1041,7 +1065,7 @@ def reopenPendingFreeCopies (g : Game)
     else
       let alive := ids.filter (fun id => (g.findObject? id).any (·.zone == .exile))
       let castable := alive.filter (fun id =>
-        (g.findObject? id).any (fun o => g.objectManaValue o ≤ budget))
+        (g.findObject? id).any (fun o => g.hasCastableFaceWithinBudget o budget))
       if !g.stillInGame q || castable.isEmpty || castsLeft == 0 then
         let g :=
           if alive.isEmpty then g

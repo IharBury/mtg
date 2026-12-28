@@ -458,6 +458,9 @@ def matchingCastFaces (g : Game) (env : EvalEnv) (o : GameObject)
       let frontLand := g.isLand evalO
       let frontPlayLand := frontLand && permSpec.landsAllowed && !o.isCopy && !o.printed.isToken
       let frontCastSpell := !frontLand && castableOrCopy && spellMvOk none
+      if (frontPlayLand && faceMatchesPreds evalO) ||
+          (frontCastSpell && faceMatchesPreds evalO) then
+        out := out.push .front
       let frontMorph :=
         castableOrCopy && canMorph &&
           maxMv?.all (0 ≤ ·) && lesserRefMv?.all (0 < ·) &&
@@ -465,10 +468,8 @@ def matchingCastFaces (g : Game) (env : EvalEnv) (o : GameObject)
            faceMatchesPreds { evalO with
              printed := fd
              status := { evalO.status with transformed := false, faceDown := false } })
-      if (frontPlayLand && faceMatchesPreds evalO) ||
-          (frontCastSpell && faceMatchesPreds evalO) ||
-          frontMorph then
-        out := out.push .front
+      if frontMorph then
+        out := out.push .faceDown
     if castableOrCopy then
       if let some adv := bc.adventure then
         let f := adv.toCardDef

@@ -1,4 +1,5 @@
 import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.DuskmournCommander
 import Mtg.Engine.Catalog.Hobbit
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Game
@@ -281,5 +282,173 @@ private def testFlickerSirR : CardDef :=
     g2.hasSimpleKeyword bearNow .indestructible &&
     (g2.objects.any fun o => o.name == "Bofur, Reliable Guardian" && o.zone == .exile) &&
     replayMatchesSir g0 g2
+
+/-! ### 11. Resolution cast-face handling regressions (looked-at, free copies, back-face cleanup, remap, morph) -/
+
+#guard
+  -- Looked-at library cast (max MV 3) with Beanstalk Giant (MV 7 front) // Fertile Footsteps (MV 3 Adventure):
+  -- front face is rejected, while Agent.choose picks .castAdventure and casts Fertile Footsteps cleanly!
+  let g0 := addToLibraryTop (addToLibraryTop sirReplayMain plains ⟨0⟩) beanstalkGiant ⟨0⟩
+  let g1 := g0.beginMayCastFromLooked ⟨0⟩ 1 (some 3)
+  let bgId := match g1.pending with
+    | .resolutionChoice _ (.castDuringResolution spec) => spec.eligible[0]!
+    | _ => ⟨0⟩
+  let frontRejected := !(g1.apply ⟨0⟩ (.cast bgId)).isOk
+  let choseAdv := match Agent.choose g1 ⟨0⟩ with
+    | some (.castAdventure id) => id == bgId
+    | _ => false
+  let (ok, g2) := drainAgentSir g1 40
+  frontRejected && choseAdv && ok &&
+    (g2.objects.any fun o => o.name == "Beanstalk Giant" && o.zone == .exile) &&
+    g2.battlefield.size == g0.battlefield.size + 1 &&
+    (g2.battlefield.any fun o => g2.isLand o && g2.controlledBy o ⟨0⟩)
+
+#guard
+  -- `.multiFreeCopies` carries chosen Adventure face through validation, proposal, and budget deduction:
+  -- (a) With budget 2 and only a copy of Velvetwing Butterflies (MV 3) // Gaze in Wonder (MV 2),
+  --     Agent.choose selects .castAdventure, validation succeeds, and Gaze in Wonder taps the target.
+  -- (b) With budget 3 and copies of Velvetwing Butterflies + Shock (MV 1), casting Gaze in Wonder
+  --     deducts 2 (leaving budget 1), so Shock is still offered and castable!
+  let g0 := addPermanent sirReplayMain grizzlyBears ⟨1⟩ ⟨1⟩
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let (g0, vbTmp) := g0.allocObject velvetwingButterflies ⟨0⟩ (.hand ⟨0⟩) none {}
+  let (g0, vbCopyId) := g0.move vbTmp.id .exile none (isCopy := some true)
+  let gA1 := g0.beginResolutionChoice ⟨0⟩ (.castDuringResolution (.freeCopies #[vbCopyId] 2 1)) "free copy"
+  let frontRejected := !(gA1.apply ⟨0⟩ (.cast vbCopyId)).isOk
+  let choseAdv := match Agent.choose gA1 ⟨0⟩ with
+    | some (.castAdventure id) => id == vbCopyId
+    | _ => false
+  let gA2 := mustApply gA1 ⟨0⟩ (.castAdventure vbCopyId)
+  let gA3 := Idle.settle (mustApply gA2 ⟨0⟩ (.targets #[.permanent bearId])) 40
+  let tappedBear := (gA3.findObject? bearId).any (·.status.tapped)
+  let (gB0, shTmp) := g0.allocObject shock ⟨0⟩ (.hand ⟨0⟩) none {}
+  let (gB0, shCopyId) := gB0.move shTmp.id .exile none (isCopy := some true)
+  let gB1 := gB0.beginResolutionChoice ⟨0⟩ (.castDuringResolution (.freeCopies #[vbCopyId, shCopyId] 3 2)) "free copies"
+  let gB2 := mustApply gB1 ⟨0⟩ (.castAdventure vbCopyId)
+  let gB3 := stepToChoiceSir (mustApply gB2 ⟨0⟩ (.targets #[.permanent bearId])) 40
+  let leftBudgetOk := match gB3.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      spec.cleanup == .multiFreeCopies 1 1 && spec.eligible.contains shCopyId
+    | _ => false
+  let gB4 := Idle.settle (mustApply (mustApply gB3 ⟨0⟩ (.cast shCopyId)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  frontRejected && choseAdv && tappedBear && leftBudgetOk && (gB4.player ⟨1⟩).life == 18
+
+#guard
+  -- Modal back face routed through shared cleanup helpers (`.bottomLookedRandom` and `.multiExile`):
+  -- (a) Looked-at library with max MV 3 and [Plains, MDFC (MV 5 creature // MV 2 burn instant)]:
+  --     Agent.choose selects .castBackFace, casts the MV 2 instant (dealing 2 damage), and bottoms Plains.
+  -- (b) `.multiExile` with 2 casts allowed and [MDFC, Shock]: casting the modal back face preserves
+  --     `pendingMayCastFromExile` so Shock is still offered and castable!
+  let testMdfc : CardDef := fromOracle [
+    "Big Beast SIRR",
+    "{4}{R}",
+    "Creature — Beast",
+    "5/5",
+    "//MDFC//",
+    "Small Bolt SIRR",
+    "{1}{R}",
+    "Instant",
+    "Small Bolt SIRR deals 2 damage to target player."
+  ]
+  let gL0 := addToLibraryTop (addToLibraryTop sirReplayMain plains ⟨0⟩) testMdfc ⟨0⟩
+  let gL1 := gL0.beginMayCastFromLooked ⟨0⟩ 2 (some 3)
+  let mdfcLibId := (gL1.objects.find? fun o => o.name == "Big Beast SIRR").get!.id
+  let choseBack := match Agent.choose gL1 ⟨0⟩ with
+    | some (.castBackFace id) => id == mdfcLibId
+    | _ => false
+  let gL2 := mustApply gL1 ⟨0⟩ (.castBackFace mdfcLibId)
+  let gL3 := Idle.settle (mustApply gL2 ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let lookedBackOk :=
+    choseBack && (gL3.player ⟨1⟩).life == 18 && !onBattlefield gL3 "Big Beast SIRR" &&
+      (gL3.player ⟨0⟩).library[0]?.any (fun id => (gL3.object! id).name == "Plains")
+  let (gE0, mdfcEx) := sirReplayMain.allocObject testMdfc ⟨0⟩ .exile none {}
+  let (gE0, shEx) := gE0.allocObject shock ⟨0⟩ .exile none {}
+  let gE1 := gE0.offerExileCasts ⟨0⟩ #[mdfcEx.id, shEx.id] 2
+  let gE2 := mustApply gE1 ⟨0⟩ (.castBackFace mdfcEx.id)
+  let gE3 := stepToChoiceSir (mustApply gE2 ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  let secondOfferOk := match gE3.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      spec.cleanup == .multiExile 1 && spec.eligible == #[shEx.id]
+    | _ => false
+  let gE4 := Idle.settle (mustApply (mustApply gE3 ⟨0⟩ (.cast shEx.id)) ⟨0⟩ (.target (.player ⟨1⟩))) 40
+  lookedBackOk && secondOfferOk && (gE4.player ⟨1⟩).life == 16
+
+#guard
+  -- Non-identity `remapProposalResolutionCastSpec` preserves `allowedFaces` and filtered stale
+  -- whitelists never degrade into unrestricted `none`.
+  let origSpec : ResolutionCastSpec := {
+    eligible := #[⟨10⟩]
+    allowedFaces := some #[(⟨10⟩, .adventure)]
+    cleanup := .multiExile 2
+  }
+  let ro : ObjectId → ObjectId := fun oid => ⟨oid.raw + 100⟩
+  let remapped := Game.remapProposalResolutionCastSpec ro origSpec
+  let remapOk :=
+    remapped.eligible == #[⟨110⟩] &&
+    remapped.allowsFace ⟨110⟩ .adventure &&
+    !remapped.allowsFace ⟨110⟩ .front &&
+    !remapped.allowsFace ⟨10⟩ .adventure
+  let filteredDisjoint := Game.nextMultiExileSpec (some origSpec) #[⟨999⟩] 1
+  let staysRestricted :=
+    filteredDisjoint.allowedFaces == some #[] &&
+    !filteredDisjoint.allowsFace ⟨999⟩ .front &&
+    !filteredDisjoint.allowsFace ⟨999⟩ .adventure
+  remapOk && staysRestricted
+
+#guard
+  -- Face-down morph permission tracked separately from printed front face:
+  -- (a) Paid creature-only cast offer on a noncreature morph enchantment allows ONLY `.faceDown`:
+  --     declining morph to cast the printed enchantment face up is rejected, while accepting morph
+  --     (and Agent.choose) casts it face down as a 2/2 creature for {3}.
+  -- (b) Paid enchantment-only cast offer on the same card allows ONLY `.front`: morph is not offered
+  --     and the card casts face up as an enchantment for {1}{W}.
+  let testEnchantMorph : CardDef := fromOracle [
+    "Veiled Ward SIRR",
+    "{1}{W}",
+    "Enchantment",
+    "Morph {3}"
+  ]
+  let (g0, emObj) := sirReplayMain.allocObject testEnchantMorph ⟨0⟩ .exile none {}
+  let g0 := withWhiteMana g0 ⟨0⟩ 4
+  let env0 : EvalEnv := { controller := ⟨0⟩ }
+  let ctx0 : InterpCtx := { controller := ⟨0⟩ }
+  let crPerm : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    freeCast := false
+    castNow := true
+    filter? := some (.hasType .creature)
+  }
+  let gCr1 := Game.offerResolutionCastOrPlay g0 env0 ctx0 #[emObj] crPerm (.gameRule .spellCast)
+  let crWhitelistOk := match gCr1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      spec.allowedFaces == some #[(emObj.id, .faceDown)]
+    | _ => false
+  let gCr2 := mustApply gCr1 ⟨0⟩ (.cast emObj.id)
+  let morphPrompted := gCr2.pending == .chooseAlternativeCast ⟨0⟩ .morph
+  let faceUpRejected := !(gCr2.apply ⟨0⟩ (.announceAlternativeCast false)).isOk
+  let agentAcceptsMorph := match Agent.choose gCr2 ⟨0⟩ with
+    | some (.announceAlternativeCast true) => true
+    | _ => false
+  let gCr3 := Idle.settle (mustApply (mustApply gCr2 ⟨0⟩ (.announceAlternativeCast true)) ⟨0⟩ .pay) 40
+  let castFaceDownOk :=
+    gCr3.battlefield.any fun o => o.status.faceDown && gCr3.isCreature o && gCr3.controlledBy o ⟨0⟩
+  let enchPerm : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    freeCast := false
+    castNow := true
+    filter? := some (.hasType .enchantment)
+  }
+  let gEn1 := Game.offerResolutionCastOrPlay g0 env0 ctx0 #[emObj] enchPerm (.gameRule .spellCast)
+  let enWhitelistOk := match gEn1.pending with
+    | .resolutionChoice ⟨0⟩ (.castDuringResolution spec) =>
+      spec.allowedFaces == some #[(emObj.id, .front)]
+    | _ => false
+  let gEn2 := mustApply gEn1 ⟨0⟩ (.cast emObj.id)
+  let noMorphOffered := gEn2.pending != .chooseAlternativeCast ⟨0⟩ .morph
+  let gEn3 := Idle.settle (mustApply gEn2 ⟨0⟩ .pay) 40
+  let castFaceUpOk :=
+    gEn3.battlefield.any fun o => !o.status.faceDown && o.name == "Veiled Ward SIRR" && gEn3.isEnchantment o
+  crWhitelistOk && morphPrompted && faceUpRejected && agentAcceptsMorph && castFaceDownOk &&
+    enWhitelistOk && noMorphOffered && castFaceUpOk
 
 end Mtg.Engine.Tests

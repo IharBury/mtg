@@ -447,15 +447,16 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
         let needsFaceRestriction : Bool :=
           extraPred?.isSome || permSpec.filter?.isSome || permSpec.asAdventureOnly ||
             maxMv?.isSome || lesserRefMv?.isSome
-        let allowedFaces : Array (ObjectId × CastFaceKind) :=
+        let allowedFaces : Option (Array (ObjectId × CastFaceKind)) :=
           if needsFaceRestriction then
-            eligiblePairs.foldl (fun acc (o, fs) => fs.foldl (fun a fk => a.push (o.id, fk)) acc) #[]
-          else #[]
+            some (eligiblePairs.foldl (fun acc (o, fs) => fs.foldl (fun a fk => a.push (o.id, fk)) acc) #[])
+          else none
         let faceIsGyArtInstSorc (o : GameObject) (fk : CastFaceKind) : Bool :=
           let evalO := Game.unmaskExiledForPlay o
           let bc := g.playBaseCard o
           match fk with
           | .front => g.isArtifact evalO || g.isInstantOrSorcery evalO
+          | .faceDown => false
           | .adventure => bc.adventure.any (fun a => a.toCardDef.isArtifact || a.toCardDef.isInstant || a.toCardDef.isSorcery)
           | .omen => bc.omenFace.any (fun om => om.toCardDef.isArtifact || om.toCardDef.isInstant || om.toCardDef.isSorcery)
           | .backFace => (g.modalBackFaceCardDef? o).any (fun bf => bf.isArtifact || bf.isInstant || bf.isSorcery)

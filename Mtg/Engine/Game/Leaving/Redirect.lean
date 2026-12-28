@@ -1931,13 +1931,13 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           (g, .resolutionChoice q (.castDuringResolution {
             spec with
               eligible := liveElig
-              allowedFaces := spec.allowedFaces.filter (fun (oid, _) => liveElig.contains oid)
+              allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => liveElig.contains oid)
               cleanup := .bottomExiledRandom owner liveOthers }))
         else (g, pending)
     | .multiFreeCopies budget castsLeft =>
       let alive := spec.eligible.filter fun id => (g.findObject? id).any (·.zone == .exile)
       let castable := alive.filter fun id =>
-        (g.findObject? id).any fun o => g.objectManaValue o ≤ budget
+        (g.findObject? id).any fun o => g.hasCastableFaceWithinBudget o budget
       if castable.isEmpty || castsLeft == 0 then
         let g := g.ceaseExiledCopies alive
         declineAndClearLocal g p q #[.pendingFreeCopies none] none
@@ -1945,7 +1945,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (g, .resolutionChoice q (.castDuringResolution {
           spec with
             eligible := alive
-            allowedFaces := spec.allowedFaces.filter (fun (oid, _) => alive.contains oid) }))
+            allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => alive.contains oid) }))
       else (g, pending)
     | .multiExile castsLeft =>
       let liveIds := g.filterLiveResolutionCastIds spec
@@ -1964,7 +1964,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (g, .resolutionChoice q (.castDuringResolution {
           spec with
             eligible := liveIds
-            allowedFaces := spec.allowedFaces.filter (fun (oid, _) => liveIds.contains oid) }))
+            allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => liveIds.contains oid) }))
       else (g, pending)
     | .bottomLookedRandom _ | .none | .investigateOnDecline .. =>
       let liveIds := spec.eligible.filter fun id =>
@@ -1982,7 +1982,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         (g, .resolutionChoice q (.castDuringResolution {
           spec with
             eligible := liveIds
-            allowedFaces := spec.allowedFaces.filter (fun (oid, _) => liveIds.contains oid) }))
+            allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => liveIds.contains oid) }))
       else (g, pending)
 
 @[noinline] private def redirectEnteringAttackTargetAfterLeave (g : Game) (p q : PlayerId)

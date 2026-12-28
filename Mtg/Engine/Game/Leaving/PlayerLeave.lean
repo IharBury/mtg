@@ -744,7 +744,7 @@ def playerLeavesGameCoreWith (g : Game) (drain : TrampolineDrain) (p : PlayerId)
             (g.change (.pendingFreeCopies none), curPending)
           else if wasAbortedProposal && !rewindAbortedProposal then
             let castable := alive.filter (fun id =>
-              (g.findObject? id).any (fun o => g.objectManaValue o ≤ budget))
+              (g.findObject? id).any (fun o => g.hasCastableFaceWithinBudget o budget))
             if castable.isEmpty || castsLeft == 0 then
               let g :=
                 if alive.isEmpty then g

@@ -1078,10 +1078,10 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     let needsFaceRestriction : Bool :=
       extraPred?.isSome || permSpec.filter?.isSome || permSpec.asAdventureOnly ||
         maxMv?.isSome || lesserRefMv?.isSome
-    let allowedFaces : Array (ObjectId × CastFaceKind) :=
+    let allowedFaces : Option (Array (ObjectId × CastFaceKind)) :=
       if needsFaceRestriction then
-        eligiblePairs.foldl (fun acc (o, fs) => fs.foldl (fun a fk => a.push (o.id, fk)) acc) #[]
-      else #[]
+        some (eligiblePairs.foldl (fun acc (o, fs) => fs.foldl (fun a fk => a.push (o.id, fk)) acc) #[])
+      else none
     let castsAllowed : Nat :=
       match permSpec.maxCasts? with
       | none => eligible.size
@@ -1106,7 +1106,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
           !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
           !hasPayMods && maxMv?.isNone && allExile &&
-          permSpec.maxCasts?.isSome && allowedFaces.isEmpty
+          permSpec.maxCasts?.isSome && allowedFaces.isNone
       if canUseLegacyExileUpTo then
         g.offerExileCasts beneficiary eligible castsAllowed
       else
@@ -1146,7 +1146,10 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           else if permSpec.freeCast then true
           else !allExile
         let singleFrontAllowed : Bool :=
-          allowedFaces.isEmpty || eligible.all (fun id => allowedFaces.contains (id, .front))
+          match allowedFaces with
+          | none => true
+          | some fs =>
+            eligible.all fun id => fs.contains (id, .front) || fs.contains (id, .faceDown)
         g.beginResolutionChoice beneficiary
           (.castDuringResolution {
             eligible
@@ -1185,20 +1188,14 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   let reqSub? := resolvedPerm.requireSubtype
   let reqCond? := resolvedPerm.requireCondition?
   let maxMv? := gp.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
-  let forcedPerm := gp.freeCast || gp.payLifeInsteadOfMana
   let (g, copies) := g.withBatchReturn (some cause) fun g =>
     exiledIds.foldl (fun (acc : Game × Array ObjectId) id =>
       let (g, cs) := acc
       match g.findObject? id with
       | some card =>
-        let evalCard := Game.unmaskExiledForPlay card
-        let canMorph :=
-          ({ g.playBaseCard card with keywords := g.currentKeywords evalCard }).morphCost?.isSome &&
-            !forcedPerm && !g.spellNameForbidden ""
+        let faces := matchingCastFaces g env card none { gp with landsAllowed := false } maxMv?
         if card.zone != .exile || card.printed.isToken || !isCastableObject card ||
-            (g.isLand evalCard && !canMorph) ||
-            !gp.filter?.all (evalCastFilter g env evalCard) ||
-            !maxMv?.all (fun m => g.faceManaValue card none ≤ m) then (g, cs)
+            faces.isEmpty then (g, cs)
         else
           let base := g.playBaseCard card
           let copyId : ObjectId := ⟨g.nextObjectId⟩

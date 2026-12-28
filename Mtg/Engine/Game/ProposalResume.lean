@@ -2938,6 +2938,7 @@ structure SpellProposalSpec where
   resolutionCast : Bool := false
   resolutionIgnoreTiming : Bool := true
   allowFaceDown : Bool := true
+  mustCastFaceDown : Bool := false
   resolutionOnlyExplicitPerm : Bool := false
   grantHasteWhileControlled : Bool := false
   grantCreatureHasteAndEndStepSacrifice : Bool := false
@@ -3232,6 +3233,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       resolutionCast := spec.resolutionCast
       resolutionIgnoreTiming := spec.resolutionIgnoreTiming
       allowFaceDown := spec.allowFaceDown
+      mustCastFaceDown := spec.mustCastFaceDown
       resolutionOnlyExplicitPerm := spec.resolutionOnlyExplicitPerm
       grantHasteWhileControlled := spec.grantHasteWhileControlled
       grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice
@@ -3252,7 +3254,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     (ignoreTiming withoutManaCost : Bool) (maxManaValue? : Option Nat)
     (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false)
     (asAdventure : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
-    (allowFaceDown : Bool := true) (asPrototyped : Bool := false) :
+    (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
+    (mustCastFaceDown : Bool := false) :
     Except String (GameObject × CardDef × Option PlayPermission) := do
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
@@ -3340,8 +3343,11 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     throw "During combat, players can't cast spells (Yuriko, Blade of the Mighty)"
   if g.opponentsCantCastOnActiveTurn p then
     throw "Opponents can't cast spells during that player's turn"
-  if let some err := g.spellCastRuleForbiddenError? p o rawFace then
-    throw err
+  if mustCastFaceDown && !canMorph then
+    throw s!"{rawFace.name} can only be cast face down this way"
+  if !mustCastFaceDown then
+    if let some err := g.spellCastRuleForbiddenError? p o rawFace then
+      throw err
   if payLifeUnpayable then
     throw s!"{g.playerName p} can't pay {g.faceManaValue o (some rawFace)} life to cast {rawFace.name} (CR 119.4)"
   if faceIsLand && !canMorph then
@@ -3352,7 +3358,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     throw s!"Spells named {rawFace.name} can't be cast"
   if !canMorph && !g.graveyardCastThresholdMet p o.id rawFace then
     throw s!"{rawFace.name} cannot be cast right now"
-  if !(if frontLegalExceptTiming then frontTimingOk || canMorph else canMorph) then
+  if !(if frontLegalExceptTiming && !mustCastFaceDown then frontTimingOk || canMorph else canMorph) then
     throw s!"{rawFace.name} cannot be cast now (timing)"
   return (o, rawFace, rawPerm)
 
@@ -3411,14 +3417,15 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (castTransformed : Bool := false)
     (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
     (bottomOfLibraryOnGraveyard : Bool := false)
-    (madnessCast : Bool := false) : Game :=
+    (madnessCast : Bool := false) (mustCastFaceDown : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   let effBackFace := asBackFace || castTransformed
   match checkCastAsPartOfResolution g p id ignoreTiming withoutManaCost
       maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := effBackFace)
       (asAdventure := asAdventure) (asOmen := asOmen)
-      (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped) with
+      (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped)
+      (mustCastFaceDown := mustCastFaceDown) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
     let name := if effBackFace || asAdventure || asOmen || asPrototyped || isFaceDownExiled o then rawFace.name else g.name o
@@ -3446,6 +3453,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       resolutionCast := true
       resolutionIgnoreTiming := ignoreTiming
       allowFaceDown
+      mustCastFaceDown
       resolutionOnlyExplicitPerm := onlyExplicitPerm
       grantHasteWhileControlled
       grantCreatureHasteAndEndStepSacrifice

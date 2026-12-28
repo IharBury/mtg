@@ -266,6 +266,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     Except String Game := do
   match choice with
   | .morph =>
+    if prop.mustCastFaceDown then
+      throw s!"{rawFace.name} can only be cast face down this way"
     if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morphCost?.isSome then
       let effPerm :=
         if prop.resolutionCast then
