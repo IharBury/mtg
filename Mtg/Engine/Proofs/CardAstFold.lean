@@ -807,7 +807,8 @@ theorem foldMoveMods_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   unfold foldMoveMods
   have h0 := f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) acc m.attackingPlayer?
   have h1 := h.expr.trans _ _ _ h0 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ m.attachTo?)
-  have h2 := h.expr.trans _ _ _ h1 (f.expr.foldArray_rel R h.expr.refl h.expr.trans (fun a (_, v) => f.expr.foldValueExpr a v)
+  have h1b := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ m.attachToPlayer?)
+  have h2 := h.expr.trans _ _ _ h1b (f.expr.foldArray_rel R h.expr.refl h.expr.trans (fun a (_, v) => f.expr.foldValueExpr a v)
     (fun a (_, v) => ExprFold.foldValueExpr_rel h.expr a v) _ m.enterCounters)
   have h3 := h.expr.trans _ _ _ h2 (f.expr.foldArray_rel R h.expr.refl h.expr.trans
     (fun a (p, _, v) =>
@@ -1149,6 +1150,8 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc victim) (ExprFold.foldPlayerExpr_rel h.expr _ splitter)
   | anyOpponentMayTakeDamage src amt =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldValueExpr_rel h.expr _ amt)
+  | revealTopOpponentMayMillForDamage src who =>
+    exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc src) (ExprFold.foldPlayerExpr_rel h.expr _ who)
   | anyOpponentMaySacrifice pred => exact ExprFold.foldObjectPred_rel h.expr acc pred
   | manifestDread w n =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (ExprFold.foldValueExpr_rel h.expr _ n)

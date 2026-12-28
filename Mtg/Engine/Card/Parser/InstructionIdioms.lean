@@ -2095,7 +2095,8 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
         s2.contains "exile those cards"
       let s1Low := lower s1
       let isOptChoose := s1Low.startsWith "you may choose " && s2.startsWith "if you do, "
-      if (s1Low.startsWith "you choose " || isOptChoose) && (isDiscard || isExile) then
+      let s1AlreadyMoves := s1Low.endsWith " and exile that card" || s1Low.endsWith " and discard that card"
+      if !s1AlreadyMoves && (s1Low.startsWith "you choose " || isOptChoose) && (isDiscard || isExile) then
         let revNumSplit? : Option (String × String × Bool) :=
           ((sl.splitFirstLow? " reveals a number of cards from their hand equal to ").map fun (a, b) => (a, b, false)).orElse fun _ =>
           ((sl.splitFirstLow? " reveals x cards from their hand, where x is ").map fun (a, b) => (a, b, false)).orElse fun _ =>
@@ -5717,6 +5718,7 @@ round-trip renderings (`Emeria Shepherd`, `Ezuri's Predation`, `Hit the Mother L
           dest := .exile
           mods := {}
           shuffle := true
+          mandatoryLibrary := true
         })
         return some { ctx := ctx1, steps := steps.push (none, body), idx := idx + 3 }
 
@@ -6782,6 +6784,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
           dest := .exile
           mods := {}
           shuffle := true
+          mandatoryLibrary := true
         })
         let drawI : Instruction := .player (.drawCards ownerExpr (.stepMetric .movedFromHandCount vSrch))
         let body : Instruction := .ifCond (.castPred (.additionalCostPaid .this))
@@ -6802,6 +6805,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
       dest := .exile
       mods := {}
       shuffle := true
+      mandatoryLibrary := true
     })
     let drawI : Instruction := .player (.drawCards ownerExpr (.stepMetric .movedFromHandCount vSrch))
     let body : Instruction := .ifCond (.castPred (.additionalCostPaid .this))
@@ -9095,6 +9099,7 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
           dest := .exile
           mods := {}
           shuffle := true
+          mandatoryLibrary := true
         })
         let drawI : Instruction := .player (.drawCards ctrlExpr (.stepMetric .movedFromHandCount vSrch))
         let body : Instruction := .bind vEx exI (.bind vSrch srchI drawI)
@@ -10255,12 +10260,175 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
 
   return none
 
+/-- Multi-sentence and structured idioms for *Shadows over Innistrad Remastered* (`SIR`)
+cards and their canonical `PrintOracle` round-trip forms. -/
+@[noinline] private def tryParseSirMultiSentenceIdiom? (cardName : String) (sents : Array String)
+    (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let idx := st.idx
+  let ctx := st.ctx
+  let steps := st.steps
+  let sLow := sl.low
+  let selfNorm := lower (cleanClause (replaceCardNameOutsideQuotes sl.orig cardName "this permanent"))
+  let deliriumCond : Condition :=
+    .cmp .ge (.cardTypeCount (.inZones .yourGraveyard (.isKind .card))) (.const 4)
+
+  -- 1. `Avacyn's Judgment`: divided damage among any number of targets with madness X override
+  if selfNorm == "this permanent deals 2 damage divided as you choose among any number of targets" ||
+      selfNorm == "this spell deals 2 damage divided as you choose among any number of targets" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "if this spell's madness cost was paid, it deals x damage divided as you choose among those permanents and/or players instead" then
+        let amt : ValueExpr := .ifCastPred (.madnessPaid .this) .chosenX (.const 2)
+        let (_, ctx1) := ctx.pushTargetSlot {
+          domain := .anyTarget
+          count := .anyNumber
+          division? := some (.damage, amt)
+        }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .damage (.deal .this .allTargets amt { divided := true }))
+          idx := idx + 2
+        }
+
+  -- 2. `Burn from Within`: X damage to any target; if a creature is dealt damage this way,
+  -- it loses indestructible until EOT AND if it would die this turn, exile it instead.
+  if selfNorm == "this permanent deals x damage to any target" ||
+      selfNorm == "this spell deals x damage to any target" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1 == "if a creature is dealt damage this way, it loses indestructible until end of turn" &&
+          s2 == "if that creature would die this turn, exile it instead" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .anyTarget }
+        let (vDmg, ctx2) := ctx1.allocVar
+        let dmgI : Instruction := .damage (.deal .this (.targetSlot tIdx) .chosenX {})
+        let damagedCreatures : ObjectExpr := .filter (.stepObjects vDmg) (.hasType .creature)
+        let loseI : Instruction :=
+          .installEffect (.applyContinuous .untilEndOfTurn damagedCreatures (.loseKeywords #[.simple .indestructible]))
+        let exileI : Instruction :=
+          .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := .battlefield, pred := .all #[.sameAs (.stepVar vDmg), .hasType .creature] } none))
+        let condI : Instruction :=
+          .ifCond (.exists damagedCreatures) (.seq #[loseI, exileI]) .noop
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target tIdx), lastActionVar? := some vDmg }
+          steps := steps.push (none, .bind vDmg dmgI condI)
+          idx := idx + 3
+        }
+
+  -- 3. `Declaration in Stone`: exile target creature and all other creatures its controller controls
+  -- with the same name as that creature; that player investigates for each nontoken creature exiled this way.
+  if sLow == "exile target creature and all other creatures its controller controls with the same name as that creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "that player investigates for each nontoken creature exiled this way" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.hasType .creature) }
+        let (vEx, ctx2) := ctx1.allocVar
+        let ctrlExpr : PlayerExpr := .controllerOf (.target tIdx)
+        let sameCtrl : PlayerFilter := { relation := .anyPlayer, pred := .matchesExpr ctrlExpr }
+        let exObjs : ObjectExpr := .union #[
+          .target tIdx,
+          .inZones .battlefield (.all #[
+            .otherThan (.target tIdx),
+            .hasType .creature,
+            .controlledBy sameCtrl,
+            .shares .name (.target tIdx)
+          ])
+        ]
+        let exI : Instruction := .moveZone exObjs .exile .exile {}
+        let cntExpr : ValueExpr :=
+          .aggregate .count .one
+            (.filter (.filter (.stepObjects vEx) (.inZone .exile)) (.all #[.isToken false, .hasType .creature]))
+        let invI : Instruction :=
+          .create (.tokens ctrlExpr cntExpr (.predefined .clue #[]) { isInvestigate := true })
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target tIdx), lastPlayer? := some ctrlExpr, lastActionVar? := some vEx }
+          steps := steps.push (none, .bind vEx exI invI)
+          idx := idx + 2
+        }
+
+  -- 4. `Pick the Brain`: target opponent reveals hand; choose nonland card and exile it;
+  -- Delirium — search that player's GY, hand, and library for any number of cards with the same name as the exiled card, exile them, shuffle.
+  if sLow == "target opponent reveals their hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1 == "you choose a nonland card from it and exile that card" &&
+          s2 == "if there are four or more card types among cards in your graveyard, search that player's graveyard, hand, and library for any number of cards with the same name as the exiled card, exile those cards, then that player shuffles" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let (vEx, ctx2) := ctx1.allocVar
+        let exI : Instruction :=
+          .moveZone (.inZones (.handOf (.target tIdx)) (.not (.hasType .land))) .exile .exile {
+            choice? := some { chooser := .player .you, count := .exact (.const 1), revealFirst := true }
+          }
+        let srchI : Instruction := .player (.searchLibrary {
+          searcher := .you
+          zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.target tIdx) }
+          filter := .shares .name (.stepObjects vEx)
+          count := .anyNumber
+          reveal := false
+          dest := .exile
+          mods := {}
+          shuffle := true
+          mandatoryLibrary := true
+        })
+        return some {
+          ctx := { ctx2 with lastPlayer? := some (.target tIdx), lastActionVar? := some vEx }
+          steps := steps.push (none, .bind vEx exI (.ifCond deliriumCond srchI .noop))
+          idx := idx + 3
+        }
+
+  -- 5. `Invasive Surgery`: counter target sorcery spell;
+  -- Delirium — search GY, hand, and library of that spell's controller for any number of cards with the same name as that spell, exile them, shuffle.
+  if sLow == "counter target sorcery spell" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "if there are four or more card types among cards in your graveyard, search the graveyard, hand, and library of that spell's controller for any number of cards with the same name as that spell, exile those cards, then that player shuffles" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .stack (.all #[.isSpell, .hasType .sorcery])
+        }
+        let ctrI : Instruction := .stack (.counterStack (.target tIdx))
+        let srchI : Instruction := .player (.searchLibrary {
+          searcher := .you
+          zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.controllerOf (.target tIdx)) }
+          filter := .shares .name (.target tIdx)
+          count := .anyNumber
+          reveal := false
+          dest := .exile
+          mods := {}
+          shuffle := true
+          mandatoryLibrary := true
+        })
+        return some {
+          ctx := { ctx1 with lastSubject? := some (.target tIdx) }
+          steps := steps.push (none, .seq #[ctrI, .ifCond deliriumCond srchI .noop])
+          idx := idx + 2
+        }
+
+  -- 6. `Sin Prodder`: reveal top card; any opponent may have you put it into your graveyard to take MV damage; otherwise put it into hand.
+  if sLow == "reveal the top card of your library" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (replaceCardNameOutsideQuotes (sents[idx + 2]'(by omega)) cardName "this permanent"))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      if s1 == "any opponent may have you put that card into your graveyard" &&
+          (s2 == "if a player does, this creature deals damage to that player equal to that card's mana value" ||
+           s2 == "if a player does, this permanent deals damage to that player equal to that card's mana value") &&
+          s3 == "otherwise, put that card into your hand" then
+        return some {
+          ctx := ctx
+          steps := steps.push (none, .player (.revealTopOpponentMayMillForDamage .this .you))
+          idx := idx + 4
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseSirMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseMomMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseMocMultiSentenceIdiom? sents sl st then return some r
   if let some r := tryParseMatMultiSentenceIdiom? sents sl st then return some r

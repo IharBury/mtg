@@ -852,8 +852,10 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
         | .any => ""
         | .player pf => s!" to {toOracleStr pf { ctx with capitalize := false }}"
         | .object f =>
-          let s := toOracleStr f { ctx with plural := false, capitalize := false }
-          s!" to {indefinite s} {s}"
+          if f == StaticAbility.scopeSelf then s!" to {ctx.selfRef}"
+          else
+            let s := toOracleStr f { ctx with plural := false, capitalize := false }
+            s!" to {indefinite s} {s}"
         | .playerOrObject pf f =>
           let ps := toOracleStr pf { ctx with capitalize := false }
           let fs := toOracleStr f { ctx with plural := false, capitalize := false }
@@ -884,8 +886,10 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
       | .any => ""
       | .player pf => s!" to {toOracleStr pf { ctx with capitalize := false }}"
       | .object f =>
-        let s := toOracleStr f { ctx with plural := false, capitalize := false }
-        s!" to {indefinite s} {s}"
+        if f == StaticAbility.scopeSelf then s!" to {ctx.selfRef}"
+        else
+          let s := toOracleStr f { ctx with plural := false, capitalize := false }
+          s!" to {indefinite s} {s}"
       | .playerOrObject pf f =>
         let ps := toOracleStr pf { ctx with capitalize := false }
         let fs := toOracleStr f { ctx with plural := false, capitalize := false }
@@ -1370,9 +1374,10 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
       | .exile => "into exile"
       | .command => "into the command zone"
     let attachS :=
-      match mods.attachTo? with
-      | some host => s!" attached to {printObjRef ctx targets host anaphor0}"
-      | none => ""
+      match mods.attachTo?, mods.attachToPlayer? with
+      | some host, _ => s!" attached to {printObjRef ctx targets host anaphor0}"
+      | none, some p => s!" attached to {printPlayerRef ctx targets p anaphor0}"
+      | none, none => ""
     let revS := if reveal then " and reveal it" else ""
     let shufS := if shuffleAfter then ", then shuffle" else ""
     let base :=
@@ -1758,6 +1763,19 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : DamageOp) (anaphor0 : Array Nat) : String :=
   match op with
   | .deal src to amt flags =>
+    match flags.divided, amt with
+    | true, .ifCastPred p tv ev =>
+      let srcS := printObjRef { ctx with capitalize := false } targets src anaphor0
+      let divS :=
+        match targets.slots[0]? with
+        | some slot =>
+          if slot.domain == TargetDomain.anyTarget .any && slot.count == CountRange.anyNumber then
+            " divided as you choose among any number of targets"
+          else s!" divided as you choose among {slot.renderOracle { ctx with capitalize := false }}"
+        | none => " divided as you choose among any number of targets"
+      let condS := toOracleStr (Condition.castPred p) { ctx with capitalize := false }
+      applyCap ctx s!"{srcS} deals {printVal ctx ev} damage{divS}. If {condS}, it deals {printVal ctx tv} damage divided as you choose among those permanents and/or players instead"
+    | _, _ =>
     let possOf (obj : ObjectExpr) : String :=
       if obj == src then "its" else s!"{printObjRef ctx targets obj anaphor0}'s"
     let amtS :=
@@ -1767,6 +1785,8 @@ private def printDamageOp (ctx : PrintCtx) (targets : TargetSpec)
         s!"damage equal to twice {possOf obj} power"
       | .binary .mul (.const k) (.objectStat .power obj) =>
         s!"damage equal to {k} times {possOf obj} power"
+      | .aggregate .sum (.stat .manaValue) .costPaidDiscards =>
+        "damage equal to the total mana value of the discarded cards"
       | .stepMetric .countersChanged _ => "that much damage"
       | _ => s!"{printVal ctx amt} damage"
     let divS :=
@@ -2450,6 +2470,14 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
     let srcS := printObjRef ctx targets src anaphor0
     let amtS := printVal ctx amt
     applyCap ctx s!"any opponent may have {srcS} deal {amtS} damage to them"
+  | .revealTopOpponentMayMillForDamage src who =>
+    let srcS := printObjRef { ctx with capitalize := false } targets src anaphor0
+    let (poss, whoPut) :=
+      if who == .you then ("your", "you")
+      else
+        let wS := printPlayerRef ctx targets who anaphor0
+        (s!"{wS}'s", wS)
+    applyCap ctx s!"reveal the top card of {poss} library. Any opponent may have {whoPut} put that card into {poss} graveyard. If a player does, {srcS} deals damage to that player equal to that card's mana value. Otherwise, put that card into {poss} hand"
   | .anyOpponentMaySacrifice pred =>
     let pS := toOracleStr pred { ctx with plural := false, capitalize := false }
     applyCap ctx s!"any opponent may sacrifice {indefinite pS} {pS} of their choice"
@@ -3634,6 +3662,20 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         let a := recPrint { ctx with capitalize := false } targets (.installEffect (.applyContinuous dur1 aff1 m1)) anaphor0
         let seen1 := mergeSlots anaphor0 (objMentionedSlots aff1)
         let b := recPrint { ctx with capitalize := false } targets (.installEffect (.applyContinuous dur2 aff2 m2)) seen1
+        s!"{a}. {capitalizeAscii b}"
+    | [.stack (.counterStack (.target tIdx) false false none false false false false),
+       .ifCond (.cmp .ge (.cardTypeCount (.inZones zsGy (.isKind .card))) (.const 4))
+         (.player (.searchLibrary { searcher := .you, zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.controllerOf (.target tIdx1)) }, filter := .shares .name (.target tIdx2), count := .anyNumber, reveal := false, dest := .exile, mods := mSrch, shuffle := true, .. }))
+         .noop] =>
+      if tIdx == tIdx1 && tIdx == tIdx2 && zsGy == .yourGraveyard && mSrch == {} then
+        "counter target sorcery spell. If there are four or more card types among cards in your graveyard, search the graveyard, hand, and library of that spell's controller for any number of cards with the same name as that spell, exile those cards, then that player shuffles"
+      else
+        let a := recPrint { ctx with capitalize := false } targets (.stack (.counterStack (.target tIdx))) anaphor0
+        let seen1 := mergeSlots anaphor0 #[tIdx]
+        let b := recPrint { ctx with capitalize := false } targets
+          (.ifCond (.cmp .ge (.cardTypeCount (.inZones zsGy (.isKind .card))) (.const 4))
+            (.player (.searchLibrary { searcher := .you, zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.controllerOf (.target tIdx1)) }, filter := .shares .name (.target tIdx2), count := .anyNumber, reveal := false, dest := .exile, mods := mSrch, shuffle := true }))
+            .noop) seen1
         s!"{a}. {capitalizeAscii b}"
     | [.player (.inspectLibrary { source := .topCards .you (.const 5) false, action := .takeMatching (.all #[.hasType .creature, .isKind .card]) (.upTo (.const 1)) .exile { grantPlayPerm? := some { duration := .untilEndOfTurn, landsAllowed := false, .. }, .. } false false none none none none none false, rest := .bottomRandom, chooser := .you }),
        .installEffect (.createDelayedTrigger dt)] =>
@@ -5354,6 +5396,27 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
                .moveZone (.filter (.stepObjects v2) (.inZone .exile)) (.hand .controller) .put { choice? := some { chooser := .controller, count := .exact (.const 1), .. }, .. }] =>
         if v == v1 && v == v2 then
           some "exile cards from the top of your library until you exile two nonland cards with mana value 4 or less. You may cast one of those two cards without paying its mana cost. Put one of them into your hand. Then put the other cards exiled this way on the bottom of your library in a random order"
+        else none
+      | .damage (.deal .this (.targetSlot _) .chosenX fl),
+        .ifCond (.exists (.filter (.stepObjects v1) (.hasType .creature)))
+          (.seq #[.installEffect (.applyContinuous .untilEndOfTurn (.filter (.stepObjects v2) (.hasType .creature)) (.loseKeywords #[.simple .indestructible])),
+                  .installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying { zones := zsBf, pred := .all #[.sameAs (.stepVar v3), .hasType .creature] } none 0 true 0))])
+          .noop =>
+        if v == v1 && v == v2 && v == v3 && fl == {} && zsBf == .battlefield then
+          some s!"{ctx.selfRef} deals X damage to any target. If a creature is dealt damage this way, it loses indestructible until end of turn. If that creature would die this turn, exile it instead"
+        else none
+      | .moveZone (.union #[.target tIdx, .inZones zsBf (.all #[.otherThan (.target tIdx1), .hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.controllerOf (.target tIdx2)) }, .shares .name (.target tIdx3)])]) .exile .exile mEx,
+        .create (.tokens (.controllerOf (.target tIdx4)) (.aggregate .count .one (.filter (.filter (.stepObjects v1) (.inZone .exile)) (.all #[.isToken false, .hasType .creature]))) (.predefined .clue #[]) mTok) =>
+        if v == v1 && tIdx == tIdx1 && tIdx == tIdx2 && tIdx == tIdx3 && tIdx == tIdx4 &&
+            zsBf == .battlefield && mEx == {} && mTok == { isInvestigate := true } then
+          some "exile target creature and all other creatures its controller controls with the same name as that creature. That player investigates for each nontoken creature exiled this way"
+        else none
+      | .moveZone (.inZones zsH (.not (.hasType .land))) .exile .exile { choice? := some { chooser := .player .you, count := .exact (.const 1), revealFirst := true, .. }, .. },
+        .ifCond (.cmp .ge (.cardTypeCount (.inZones zsGy (.isKind .card))) (.const 4))
+          (.player (.searchLibrary { searcher := .you, zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.target tIdx) }, filter := .shares .name (.stepObjects v1), count := .anyNumber, reveal := false, dest := .exile, mods := mSrch, shuffle := true, .. }))
+          .noop =>
+        if v == v1 && zsH == .handOf (.target tIdx) && zsGy == .yourGraveyard && mSrch == {} then
+          some "target opponent reveals their hand. You choose a nonland card from it and exile that card. If there are four or more card types among cards in your graveyard, search that player's graveyard, hand, and library for any number of cards with the same name as the exiled card, exile those cards, then that player shuffles"
         else none
       | _, _ => none
     match revealChooseMove? with

@@ -101,7 +101,7 @@ theorem foldCastContextPred_rel {α : Type} {f : ExprFold α} {R : α → α →
   cases cp with
   | manaSpentMatches mp _ => exact h.onManaSpentPred mp _
   | wasKicked _ | wasKickedWith _ _ | wasBargained _ | offspringPaid _ | giftPromised _ | impendingPaid _ | teamworkPaid _
-  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | selfAltCostPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _ | flashbackPaid _
+  | sneakPaid _ _ | beamMeUpPaid _ | evokePaid _ | escapePaid _ | mayhemPaid _ | madnessPaid _ | webSlingingPaid _ | warpPaid _ | blitzPaid _ | dashPaid _ | harmonizePaid _ | freerunningPaid _ | surgePaid _ | prowlPaid _ | selfAltCostPaid _ | emergePaid _ | jumpStartPaid _ | wasForetold _ | flashbackPaid _
   | castFrom _ _ _ | castDuringYourMainPhase _
   | hasXInManaCost _ | additionalCostPaid _ | beheld _ _ | castByYouFromOtherThanHand _
   | cleaveBracketRemoved _ _ | controlledSubtypeWhenCast _ _ => exact h.refl _
@@ -353,7 +353,7 @@ theorem foldObjectExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   unfold foldObjectExpr
   apply step_if h.trans (h.onObjectExpr oe acc)
   match oe with
-  | .this | .target _ | .outerTarget _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .tokenCreator _ | .costPaidObjects
+  | .this | .target _ | .outerTarget _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .tokenCreator _ | .costPaidObjects | .costPaidDiscards
   | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard =>
     exact h.refl _
   | .spellsCastThisTurn pf _ => exact foldPlayerFilter_rel h _ pf
@@ -388,7 +388,10 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
   · split
     · rename_i who _ _; exact foldPlayerExpr_rel h _ who
     · rename_i o _ _ fs? _ _ _; exact step_if h.trans (foldObjectExpr_rel h _ o) (f.foldOption_rel R h.refl _ (foldSubtypeRef_rel h) _ fs?)
+    · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
     · rename_i pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
+    · rename_i p tv ev _ _
+      exact step_if h.trans (foldCastContextPred_rel h _ p) (step_if h.trans (foldValueExpr_rel h _ tv) (foldValueExpr_rel h _ ev))
     · rename_i who pred _ _ _; exact step_if h.trans (foldPlayerExpr_rel h _ who) (foldObjectPred_rel h _ pred)
     · rename_i _ pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
     · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf

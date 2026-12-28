@@ -1006,9 +1006,23 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
             if ct != .land && !g.optionalOnceUsedThisTurn ⟨base + Game.cardTypeSlotOffset ct⟩ then
               some ⟨base + Game.cardTypeSlotOffset ct⟩
             else none
+    let freeCopiesBudget? : Option Nat :=
+      g.proposedSpell.bind (fun prop => if prop.spellId == spell.id then prop.freeCopiesBudget? else none)
     let clearProp := if g.proposedSpell.isSome then #[EngineChange.proposedSpell none] else #[]
     let clearCkpt := if g.hasProposalScope then #[EngineChange.clearProposalScope] else #[]
     let g := g.changes (clearProp ++ clearCkpt ++ #[EngineChange.castingFromTop false])
+    let g :=
+      match freeCopiesBudget?, g.pendingFreeCopies with
+      | some preBudget, some (q, rest, savedBudget, castsLeft) =>
+        let actualMv := g.objectManaValue ((g.findObject? spell.id).getD spell)
+        let remainingBudget := preBudget - actualMv
+        if remainingBudget != savedBudget then
+          let nextSpec? :=
+            g.pendingFreeCopiesSpec.map fun bs =>
+              nextFreeCopiesSpec (some bs) rest remainingBudget castsLeft
+          g.change (.pendingFreeCopies (some (q, rest, remainingBudget, castsLeft)) nextSpec?)
+        else g
+      | _, _ => g
     let g :=
       match auguryUsedSlotId? with
       | some slotId => g.record (GameEvent.optionalOnceActed g.turnNumber p slotId)

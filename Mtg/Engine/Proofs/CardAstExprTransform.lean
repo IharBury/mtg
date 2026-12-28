@@ -244,7 +244,7 @@ theorem id_mapObjectExpr (oe : ObjectExpr) :
     ({} : ExprTransform).mapObjectExpr oe = oe := by
   match oe with
   | .this | .target _ | .outerTarget _ | .allTargets | .attachedHost | .triggerSubject | .triggerAttachment | .grantor | .tokenCreator _
-  | .stepObjects _ | .costPaidObjects | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard => unfold mapObjectExpr; rfl
+  | .stepObjects _ | .costPaidObjects | .costPaidDiscards | .convokedByThis | .candidate | .triggerBand | .manifestDreadGraveyard => unfold mapObjectExpr; rfl
   | .spellsCastThisTurn pf _ => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .sacrificedThisTurn pf => unfold mapObjectExpr; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .targetsOf o => unfold mapObjectExpr; dsimp only [id]; rw [id_mapObjectExpr o]
@@ -287,7 +287,9 @@ theorem id_mapValueExpr (ve : ValueExpr) :
   · split
     · rename_i who _ _; rw [id_mapPlayerExpr who]
     · rename_i o _ _ fs? _ _ _; rw [id_mapObjectExpr o]; cases fs? <;> simp [id_mapSubtypeRef]
+    · rename_i pf _ _; rw [id_mapPlayerFilter pf]
     · rename_i pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
+    · rename_i p tv ev _ _; rw [id_mapCastContextPred p, id_mapValueExpr tv, id_mapValueExpr ev]
     · rename_i who pred _ _ _; rw [id_mapPlayerExpr who, id_mapObjectPred pred]
     · rename_i _ pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
     · rename_i pf _ _; rw [id_mapPlayerFilter pf]

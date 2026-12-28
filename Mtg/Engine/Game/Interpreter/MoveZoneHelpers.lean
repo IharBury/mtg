@@ -89,6 +89,17 @@ def applyEnterModsToMoved (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | none => g
         | none => g
       let g :=
+        match mods.attachToPlayer? with
+        | some pExpr =>
+          match (EvalExpr.evalPlayer g env pExpr).find? g.stillInGame with
+          | some hostP =>
+            match g.findObject? enteredId with
+            | some curEnt =>
+              if curEnt.attachedToPlayer != some hostP then g.attachAuraToPlayer curEnt hostP (cause := some cause) else g
+            | none => g
+          | none => g
+        | none => g
+      let g :=
         if !mods.enterKeywordsUntilEot.isEmpty then
           g.createEffect (.layered (.objects #[enteredId])
             (.abilities { keywords := mods.enterKeywordsUntilEot } .none) .untilEndOfTurn)
@@ -319,7 +330,7 @@ def moveModsHasExtraEnterMods (mods : MoveMods) : Bool :=
   !mods.enterCounters.isEmpty || !mods.enterCountersIf.isEmpty || !mods.enterKeywords.isEmpty ||
     !mods.enterKeywordsUntilEot.isEmpty ||
     mods.enterLoseAllAbilities || mods.enterTypeMod?.isSome || mods.enterColorMod?.isSome ||
-    mods.goaded || mods.attachTo?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
+    mods.goaded || mods.attachTo?.isSome || mods.attachToPlayer?.isSome || mods.enterAsEnchant?.isSome || mods.enterAsPredefined?.isSome ||
     mods.enterFaceDown || mods.enterAsManifest || mods.assimilateOnEnter ||
     mods.mayEnterFaceDown || mods.enterFaceDownAsForestLand || mods.enterFaceDownAsCyberman ||
     mods.attacking || mods.blocking?.isSome || mods.enterTappedAndAttackingIf?.isSome ||
@@ -730,6 +741,9 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
       match (resolveLiveObjects g env hostExpr)[0]? with
       | some host => if host.isOnBattlefield then some host.id else none
       | none => none
+  let attachHostPlayer? : Option PlayerId :=
+    mods.attachToPlayer?.bind fun pExpr =>
+      (EvalExpr.evalPlayer g env pExpr).find? g.stillInGame
   if effAttacking then
     let logKind : EnteringAttackLog :=
       if extraCounters.any (fun (k, _) => k == .finality) then .grimReaper
@@ -767,7 +781,7 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
     if options.isEmpty || g.enteringMoveBlockedAsInstantOrSorcery o dstP mods then
       let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
       let (g, _) := g.putOntoBattlefield o.id dstP
-        (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
+        (tapped := effTapped) (attachedTo := attachHostId?) (attachedToPlayer := attachHostPlayer?) (returnedAsArtifact := returnedAsArtifact)
         (extraEntersWith := extraCounters)
         (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
         (nightBack := mods.enterTransformed)
@@ -795,7 +809,7 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
   else
     let fromGyOrExile := match o.zone with | .graveyard _ | .exile => true | _ => false
     let (g, _) := g.putOntoBattlefield o.id dstP
-      (tapped := effTapped) (attachedTo := attachHostId?) (returnedAsArtifact := returnedAsArtifact)
+      (tapped := effTapped) (attachedTo := attachHostId?) (attachedToPlayer := attachHostPlayer?) (returnedAsArtifact := returnedAsArtifact)
       (extraEntersWith := extraCounters)
       (onlyFoodArtifact := mods.enterAsPredefined? == some .food)
       (nightBack := mods.enterTransformed)
@@ -1034,9 +1048,47 @@ for `cards` under `permSpec` (CR 608.2g / 707.12). Supports arbitrary `maxCasts?
 (relaxing `.isKind .spell` for non-stack cards), `maxTotalManaValue?`,
 `exileOnResolveInstead`, payment modifiers (`payLifeInsteadOfMana`, `anyMana`,
 `extraGenericCost`), and uncast copy cleanup (`ceaseCopiesOnFinish`). -/
+private def castFacePromptCmd (fk : CastFaceKind) (isLandBack : Bool := false) : String :=
+  match fk with
+  | .front | .faceDown => "cast <id>"
+  | .adventure => "cast <id> adventure"
+  | .omen => "cast <id> omen"
+  | .backFace => if isLandBack then "play <id> back" else "cast <id> back"
+  | .prototyped => "cast <id> prototype"
+
+private def singleCopyCastPrompt (g : Game) (copyId : ObjectId)
+    (freeCast landsAllowed : Bool)
+    (allowedFaces : Option (Array (ObjectId × CastFaceKind))) : String :=
+  let payDesc := if freeCast then " without paying its mana cost" else ""
+  let singleFrontAllowed : Bool :=
+    match allowedFaces with
+    | none => true
+    | some fs => fs.contains (copyId, .front) || fs.contains (copyId, .faceDown)
+  if singleFrontAllowed then
+    s!"may cast the copy{payDesc} (accept/cast or decline)"
+  else
+    let isLandBack : Bool :=
+      landsAllowed && (g.findObject? copyId).any fun o =>
+        let bc := g.playBaseCard o
+        bc.isModalDfc && bc.otherFace.any (·.isLand)
+    let cmds : Array String :=
+      match allowedFaces with
+      | none => #["cast <id>"]
+      | some fs =>
+        fs.foldl (fun acc (oid, fk) =>
+          if oid == copyId then
+            let cmd := castFacePromptCmd fk isLandBack
+            if acc.contains cmd then acc else acc.push cmd
+          else acc) #[]
+    let cmdText :=
+      if cmds.isEmpty then "cast <id>" else String.intercalate " / " cmds.toList
+    s!"may cast the copy{payDesc} ({cmdText}, or decline)"
+
 def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (cards : Array GameObject) (permSpec : GrantPlayPermSpec)
-    (cause : EventCause) (ceaseCopiesOnFinish : Bool := false) : Game :=
+    (cause : EventCause) (ceaseCopiesOnFinish : Bool := false)
+    (extraPred? : Option ObjectPred := none)
+    (lesserRefMv? : Option Nat := none) : Game :=
   let _ := cause
   let cleanupCopies (g : Game) : Game :=
     if ceaseCopiesOnFinish then g.ceaseExiledCopies (cards.map (·.id)) else g
@@ -1049,38 +1101,23 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     cleanupCopies g
   else
     let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
-    let forcedPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
-    let canMorphObj (o : GameObject) : Bool :=
-      let evalO := Game.unmaskExiledForPlay o
-      ({ g.playBaseCard o with keywords := g.currentKeywords evalO }).morphCost?.isSome &&
-        !forcedPerm && !g.spellNameForbidden ""
-    let isEligibleCard (o : GameObject) : Bool :=
-      let evalO := Game.unmaskExiledForPlay o
-      let bc := g.playBaseCard o
-      let castableOrCopy :=
-        isCastableObject o ||
-          (o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
-      -- CR 715.3 / 712.8 / 721.3 / WOE *Beseech the Mirror* ruling: when checking a
-      -- cast-now max mana value cap, any castable face (front nonland, Adventure, Omen,
-      -- or modal DFC nonland back face) with MV ≤ m makes the exiled card eligible.
-      let altFaces : Array CardDef :=
-        (bc.adventure.map (·.toCardDef)).toArray ++
-        (bc.omenFace.map (·.toCardDef)).toArray ++
-        (g.modalBackFaceCardDef? o).toArray
-      let anyCastFaceWithinMv (m : Nat) : Bool :=
-        (!g.isLand evalO && g.faceManaValue o none ≤ m) ||
-          altFaces.any (fun f => !f.isLand && g.faceManaValue o (some f) ≤ m)
-      let landOrSpellOk :=
-        if g.isLand evalO then
-          (permSpec.landsAllowed && !o.isCopy && !o.printed.isToken) || canMorphObj o ||
-            (castableOrCopy && altFaces.any (!·.isLand))
-        else
-          castableOrCopy
-      landOrSpellOk &&
-        permSpec.filter?.all (evalCastFilter g env evalO) &&
-        maxMv?.all anyCastFaceWithinMv
-    let eligibleObjs := cards.filter isEligibleCard
+    -- CR 601.2 / 712.8 / 715.3 / 718.3 / 721.3 / WOE *Beseech the Mirror* ruling:
+    -- evaluate cast predicates and mana-value caps per castable face so cards with a
+    -- matching Adventure, Omen, modal back face, or prototype remain eligible and only
+    -- their matching faces can be cast.
+    let eligiblePairs : Array (GameObject × Array CastFaceKind) :=
+      cards.filterMap fun o =>
+        let fs := matchingCastFaces g env o extraPred? permSpec maxMv? lesserRefMv? (allowCopies := true)
+        if fs.isEmpty then none else some (o, fs)
+    let eligibleObjs := eligiblePairs.map Prod.fst
     let eligible := eligibleObjs.map (·.id)
+    let needsFaceRestriction : Bool :=
+      extraPred?.isSome || permSpec.filter?.isSome || permSpec.asAdventureOnly ||
+        maxMv?.isSome || lesserRefMv?.isSome
+    let allowedFaces : Option (Array (ObjectId × CastFaceKind)) :=
+      if needsFaceRestriction then
+        some (eligiblePairs.foldl (fun acc (o, fs) => fs.foldl (fun a fk => a.push (o.id, fk)) acc) #[])
+      else none
     let castsAllowed : Nat :=
       match permSpec.maxCasts? with
       | none => eligible.size
@@ -1094,7 +1131,10 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if ineligibleCopyIds.isEmpty then g else g.ceaseExiledCopies ineligibleCopyIds
         else g
       let allExile := eligibleObjs.all (·.zone == .exile)
-      let anyLandEligible := permSpec.landsAllowed && eligibleObjs.any (fun o => g.isLand (Game.unmaskExiledForPlay o))
+      let anyLandEligible :=
+        permSpec.landsAllowed && eligiblePairs.any fun (o, fs) =>
+          (fs.contains .front && g.isLand (Game.unmaskExiledForPlay o)) ||
+          (fs.contains .backFace && (g.modalLandBackFaceCardDef? o).isSome)
       let hasPayMods :=
         permSpec.payLifeInsteadOfMana || permSpec.anyManaColor || permSpec.anyManaType ||
           permSpec.extraGenericCost > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
@@ -1102,7 +1142,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
           !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
           !hasPayMods && maxMv?.isNone && allExile &&
-          permSpec.maxCasts?.isSome
+          permSpec.maxCasts?.isSome && allowedFaces.isNone
       if canUseLegacyExileUpTo then
         g.offerExileCasts beneficiary eligible castsAllowed
       else
@@ -1121,8 +1161,11 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if useMulti then
             s!"may {verb} up to {castsAllowed} of {eligible.size} cards{payDescPl}: choose <id>, or decline"
           else if ceaseCopiesOnFinish && eligible.size == 1 then
-            if permSpec.freeCast then "may cast the copy without paying its mana cost (accept/cast or decline)"
-            else "may cast the copy (accept/cast or decline)"
+            match eligible[0]? with
+            | some cid => singleCopyCastPrompt g cid permSpec.freeCast permSpec.landsAllowed allowedFaces
+            | none =>
+              if permSpec.freeCast then "may cast the copy without paying its mana cost (accept/cast or decline)"
+              else "may cast the copy (accept/cast or decline)"
           else if permSpec.landsAllowed && anyLandEligible then
             s!"may play a card{payDesc}, or decline"
           else
@@ -1141,14 +1184,22 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           if useMulti || ceaseCopiesOnFinish then false
           else if permSpec.freeCast then true
           else !allExile
+        let singleFrontAllowed : Bool :=
+          match allowedFaces with
+          | none => true
+          | some fs =>
+            eligible.all fun id => fs.contains (id, .front) || fs.contains (id, .faceDown)
         g.beginResolutionChoice beneficiary
           (.castDuringResolution {
             eligible
+            allowedFaces
             withoutPaying := permSpec.freeCast && permSpec.altCost?.isNone
             exileInstantSorceryInstead := permSpec.exileOnResolveInstead
             bottomOfLibraryOnGraveyard := permSpec.bottomOfLibraryOnGraveyard
             maxManaValue? := maxMv?.map Int.ofNat
-            acceptSingle := eligible.size == 1 && (!permSpec.freeCast || ceaseCopiesOnFinish || permSpec.landsAllowed)
+            acceptSingle :=
+              eligible.size == 1 && singleFrontAllowed &&
+                (!permSpec.freeCast || ceaseCopiesOnFinish || permSpec.landsAllowed)
             defaultTryCast
             agentTryCast := true
             filter
@@ -1176,20 +1227,14 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   let reqSub? := resolvedPerm.requireSubtype
   let reqCond? := resolvedPerm.requireCondition?
   let maxMv? := gp.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
-  let forcedPerm := gp.freeCast || gp.payLifeInsteadOfMana
-  let (g, copies) := g.withBatchReturn (some cause) fun g =>
-    exiledIds.foldl (fun (acc : Game × Array ObjectId) id =>
+  let (g, copyPairs) := g.withBatchReturn (some cause) fun g =>
+    exiledIds.foldl (fun (acc : Game × Array (ObjectId × Array CastFaceKind)) id =>
       let (g, cs) := acc
       match g.findObject? id with
       | some card =>
-        let evalCard := Game.unmaskExiledForPlay card
-        let canMorph :=
-          ({ g.playBaseCard card with keywords := g.currentKeywords evalCard }).morphCost?.isSome &&
-            !forcedPerm && !g.spellNameForbidden ""
+        let faces := matchingCastFaces g env card none { gp with landsAllowed := false } maxMv?
         if card.zone != .exile || card.printed.isToken || !isCastableObject card ||
-            (g.isLand evalCard && !canMorph) ||
-            !gp.filter?.all (evalCastFilter g env evalCard) ||
-            !maxMv?.all (fun m => g.faceManaValue card none ≤ m) then (g, cs)
+            faces.isEmpty then (g, cs)
         else
           let base := g.playBaseCard card
           let copyId : ObjectId := ⟨g.nextObjectId⟩
@@ -1216,17 +1261,29 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             ignoreTiming := true
             landsAllowed := false
             extraGenericCost := gp.extraGenericCost }) (cause := some cause)
-          (g, cs.push copyId)
+          (g, cs.push (copyId, faces))
       | none => (g, cs)) (g, #[])
+  let copies := copyPairs.map Prod.fst
+  let needsFaceRestriction : Bool :=
+    gp.filter?.isSome || gp.asAdventureOnly || maxMv?.isSome
+  let allowedFaces : Option (Array (ObjectId × CastFaceKind)) :=
+    if needsFaceRestriction then
+      some (copyPairs.foldl (fun acc (cid, fs) => fs.foldl (fun a fk => a.push (cid, fk)) acc) #[])
+    else none
   if copies.isEmpty then g
   else if gp.maxCasts? == some 1 && gp.maxTotalManaValue?.isNone && copies.size == 1 then
     match copies[0]? with
     | none => g
     | some copyId =>
       let copyName := (g.findObject? copyId).map g.name |>.getD "the card"
+      let singleFrontAllowed : Bool :=
+        match allowedFaces with
+        | none => true
+        | some fs => fs.contains (copyId, .front) || fs.contains (copyId, .faceDown)
       g.beginResolutionChoice beneficiary
         (.castDuringResolution {
           eligible := #[copyId]
+          allowedFaces
           withoutPaying := gp.freeCast
           exileInstantSorceryInstead := gp.exileOnResolveInstead
           bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
@@ -1234,24 +1291,23 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           anyMana := gp.anyManaColor || gp.anyManaType
           extraGenericCost := gp.extraGenericCost
           grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice
-          acceptSingle := true
+          acceptSingle := singleFrontAllowed
           defaultTryCast := false
           agentTryCast := true
           cleanup := .ceaseCopy
-          prompt :=
-            if gp.freeCast then "may cast the copy without paying its mana cost (accept/cast or decline)"
-            else "may cast the copy (accept/cast or decline)"
+          prompt := singleCopyCastPrompt g copyId gp.freeCast false allowedFaces
         })
         (if gp.freeCast then
           s!"{g.playerName beneficiary} may cast the copy of {copyName} without paying its mana cost"
          else
           s!"{g.playerName beneficiary} may cast the copy of {copyName}")
   else
-    let maxMv := gp.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat) |>.getD 1000
+    let maxMv := maxMv?.getD 1000
     let maxCasts := gp.maxCasts?.getD copies.size
     let baseSpec := ResolutionCastSpec.freeCopies copies maxMv maxCasts
     g.beginResolutionChoice beneficiary
       (.castDuringResolution { baseSpec with
+        allowedFaces
         withoutPaying := gp.freeCast
         exileInstantSorceryInstead := gp.exileOnResolveInstead
         bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard

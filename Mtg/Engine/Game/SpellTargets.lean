@@ -453,8 +453,13 @@ def resolveObjTargetSpec (g : Game) (obj : GameObject) (spec : TargetSpec) : Tar
       | _ =>
         let env : EvalEnv := { controller := ctrl, sourceId := srcId, chosenX := chosenX?.getD 0 }
         let direct := EvalExpr.evalValue g env expr
-        if direct > 0 ||
-            (direct == 0 && ((expr == .chosenX && chosenX?.isSome) || expr == .castTimeGreatestPower)) then
+        let allowZeroDiv :=
+          (expr == .chosenX && chosenX?.isSome) ||
+          expr == .castTimeGreatestPower ||
+          (match expr with
+           | .ifCastPred _ .chosenX _ => chosenX?.isSome
+           | _ => false)
+        if direct > 0 || (direct == 0 && allowZeroDiv) then
           { sl with division? := some (kind, .const direct) }
         else if expr == .objectStat .manaValue .costPaidObjects then
           match g.proposedSpell with

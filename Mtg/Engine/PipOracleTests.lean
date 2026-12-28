@@ -51,7 +51,7 @@ Live `Game` checks in `Part2` exercise official Gatherer PIP rulings and mechani
 namespace Mtg.Engine.PipRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15159
+#guard uniqueOracleRulingCount == 15297
 #guard uniquePipOracleRulingCount == 549
 #guard uniquePipOracleRulings.all (fun r => (pipRuling r.id).id == r.id)
 #guard uniquePipOracleRulings.all (fun r => r.sets.any (· == "pip"))

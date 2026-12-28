@@ -380,6 +380,8 @@ def remapProposalResolutionCastSpec (ro : ObjectId → ObjectId)
     (spec : ResolutionCastSpec) : ResolutionCastSpec :=
   { spec with
     eligible := spec.eligible.map ro
+    allowedFaces := spec.allowedFaces.map (·.map fun (oid, fk) => (ro oid, fk))
+    castSpellIds := spec.castSpellIds.map ro
     cleanup :=
       match spec.cleanup with
       | .bottomExiledRandom o others => .bottomExiledRandom o (others.map ro)
@@ -435,7 +437,10 @@ def remapProposalObjectChange (ro : ObjectId → ObjectId) : ObjectChange → Ob
 def remapProposalContinuationChange (ro : ObjectId → ObjectId) (re : EffectId → EffectId) :
     ContinuationChange → ContinuationChange
   | .recentTokenIds v => .recentTokenIds (v.map ro)
-  | .pendingFreeCopies v => .pendingFreeCopies (v.map (fun (p, ids, a, b) => (p, ids.map ro, a, b)))
+  | .pendingFreeCopies v spec? =>
+    .pendingFreeCopies
+      (v.map (fun (p, ids, a, b) => (p, ids.map ro, a, b)))
+      (spec?.map (remapProposalResolutionCastSpec ro))
   | .pendingMayCastFromExile v spec? =>
     .pendingMayCastFromExile
       (v.map (fun (p, ids, n) => (p, ids.map ro, n)))

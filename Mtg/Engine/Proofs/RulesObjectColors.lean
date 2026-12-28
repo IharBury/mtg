@@ -1692,7 +1692,8 @@ theorem evalValueFromObjViews_aggregate_sum_colorCount_colorless_zero (ops : Cha
   dsimp only
   have hnotPt : (ObjectMetric.colorCount == ObjectMetric.stat .power ||
       ObjectMetric.colorCount == ObjectMetric.stat .toughness) = false := rfl
-  simp only [hnotPt, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  have hnotOne : (ObjectMetric.colorCount == ObjectMetric.one) = false := rfl
+  simp only [hnotPt, hnotOne, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   rw [← Array.foldl_toList, Array.toList_filterMap]
   have hallL : ∀ v ∈ views.toList, (viewColorsWith ops st v).count = 0 := fun v hv =>
     (ColorSet.isColorless_iff_count_zero _).mp (hall v (Array.mem_def.mpr hv))

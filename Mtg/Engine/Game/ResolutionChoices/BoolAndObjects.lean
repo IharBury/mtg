@@ -33,7 +33,8 @@ namespace Game
       | some (.ext (.eachPlayerMayDrawStep ..))
       | some (.ext (.eachMayExileHandAndDrawStep ..))
       | some (.ext (.revealHandOrTopStep ..))
-      | some (.ext (.optionalSplitDestChoice ..)) => true
+      | some (.ext (.optionalSplitDestChoice ..))
+      | some (.ext (.sinProdderStep ..)) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0

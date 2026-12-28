@@ -714,6 +714,7 @@ def foldMoveChoiceSpec {α : Type} (f : AstFold α) (acc : α) (c : MoveChoiceSp
 def foldMoveMods {α : Type} (f : AstFold α) (acc : α) (m : MoveMods) : α :=
   let acc := f.foldOption f.expr.foldPlayerExpr acc m.attackingPlayer?
   let acc := f.foldOption f.expr.foldObjectExpr acc m.attachTo?
+  let acc := f.foldOption f.expr.foldPlayerExpr acc m.attachToPlayer?
   let acc := f.foldArray (fun a (_, v) => f.expr.foldValueExpr a v) acc m.enterCounters
   let acc := f.foldArray (fun a (p, _, v) =>
     let a := f.expr.foldObjectPred a p
@@ -1003,6 +1004,9 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .anyOpponentMayTakeDamage src amt =>
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldValueExpr acc amt
+  | .revealTopOpponentMayMillForDamage src who =>
+    let acc := f.expr.foldObjectExpr acc src
+    if f.sc acc then acc else f.expr.foldPlayerExpr acc who
   | .anyOpponentMaySacrifice pred => f.expr.foldObjectPred acc pred
   | .killingWave sc lifeCost =>
     let acc := f.expr.foldObjectFilter acc sc

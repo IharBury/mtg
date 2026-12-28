@@ -409,7 +409,20 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
     if prop.kind == .spell then
       (g.findObject? prop.spellId).bind (g.maxXForSpell? prop.caster)
     else none
-  #[minusLoyaltyBound?, plusLoyaltyBound?, plusOneBound?, maxMvBound?, maxXBound?].filterMap id
+  let discardXBound? : Option Nat :=
+    if prop.kind == .spell then
+      (g.findObject? prop.spellId).bind fun sp =>
+        (g.baseCard sp).additionalCosts.findSome? fun ac =>
+          if !ac.optional && !ac.repeatable then
+            ac.cost.items.findSome? fun
+              | .discard (.count .chosenX) .hand =>
+                some (g.discardableHandIdsMatching prop.caster none).size
+              | .discard (.count .chosenX) (.matching pred) =>
+                some (g.discardableHandIdsMatching prop.caster (some pred)).size
+              | _ => none
+          else none
+    else none
+  #[minusLoyaltyBound?, plusLoyaltyBound?, plusOneBound?, maxMvBound?, maxXBound?, discardXBound?].filterMap id
 
 /-- Choose `{X}` during CR 107.3a / 601.2b, honoring mana affordability (via
 `ManaSolver.maxAffordableX`), crew/tap-pick reservation (via shared

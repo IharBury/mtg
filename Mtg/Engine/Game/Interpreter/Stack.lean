@@ -371,7 +371,12 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
   | .chooseNewTargets _ _ (some _) => (g, none)
   | .mayCastOrPlay objsExpr permSpec =>
     let g1 := Id.run do
-      let ids0 := resolveObjectIds g env objsExpr
+      let isCastNowDirect :=
+        permSpec.castNow && !permSpec.asFlashback && !permSpec.asHarmonize && !permSpec.copyAndCast
+      let (candExpr, extraPred?) :=
+        if isCastNowDirect then splitCastCandidateExpr objsExpr
+        else (relaxSpellKindForCastFilterTransform.mapObjectExpr objsExpr, none)
+      let ids0 := resolveObjectIds g env candExpr
       let ids :=
         if ids0.all (fun id => (g.findObject? id).isNone) && objsExpr == .this then
           match ctx.sourceId.bind (fun sid => g.followMovedToZone? sid (fun | .graveyard _ => true | _ => false)) with
@@ -429,6 +434,33 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
         | none =>
           if hasCopies then g.ceaseExiledCopies (liveObjs.map (·.id)) else g
         | some beneficiary =>
+        let lesserRefMv? : Option Nat :=
+          permSpec.lesserMvThanObj?.bind fun refExpr =>
+            (EvalExpr.evalObjects g env refExpr).findSome? fun
+              | .live o => some (g.objectManaValue o)
+              | .lki eo => some eo.manaValue
+        let eligiblePairs : Array (GameObject × Array CastFaceKind) :=
+          liveObjs.filterMap fun o =>
+            let fs := matchingCastFaces g env o extraPred? permSpec maxMv? lesserRefMv? (allowCopies := hasCopies)
+            if fs.isEmpty then none else some (o, fs)
+        let eligibleNow := eligiblePairs.map (·.1.id)
+        let needsFaceRestriction : Bool :=
+          extraPred?.isSome || permSpec.filter?.isSome || permSpec.asAdventureOnly ||
+            maxMv?.isSome || lesserRefMv?.isSome
+        let allowedFaces : Option (Array (ObjectId × CastFaceKind)) :=
+          if needsFaceRestriction then
+            some (eligiblePairs.foldl (fun acc (o, fs) => fs.foldl (fun a fk => a.push (o.id, fk)) acc) #[])
+          else none
+        let faceIsGyArtInstSorc (o : GameObject) (fk : CastFaceKind) : Bool :=
+          let evalO := Game.unmaskExiledForPlay o
+          let bc := g.playBaseCard o
+          match fk with
+          | .front => g.isArtifact evalO || g.isInstantOrSorcery evalO
+          | .faceDown => false
+          | .adventure => bc.adventure.any (fun a => a.toCardDef.isArtifact || a.toCardDef.isInstant || a.toCardDef.isSorcery)
+          | .omen => bc.omenFace.any (fun om => om.toCardDef.isArtifact || om.toCardDef.isInstant || om.toCardDef.isSorcery)
+          | .backFace => (g.modalBackFaceCardDef? o).any (fun bf => bf.isArtifact || bf.isInstant || bf.isSorcery)
+          | .prototyped => (bc.prototypeSpec?.map fun (mc, pw, tw) => bc.prototypedCardDef mc pw tw).any (fun pf => pf.isArtifact || pf.isInstant || pf.isSorcery)
         let isGySpec :=
           !hasCopies && !permSpec.freeCast && permSpec.exileOnResolveInstead &&
             !permSpec.payLifeInsteadOfMana && !permSpec.anyManaColor && !permSpec.anyManaType &&
@@ -438,9 +470,9 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
             permSpec.condition?.isNone && maxMv?.isNone &&
             (permSpec.maxCasts?.isNone || permSpec.maxCasts? == some 1) &&
             (match objsExpr with | .inZones zs _ => zs.zones == #[.graveyard] | _ => false) &&
-            eligible.all (fun id => (g.findObject? id).any (fun o =>
+            eligiblePairs.all (fun (o, fs) =>
               o.zone == .graveyard o.owner && isDiscardableCard o &&
-                (g.isArtifact o || g.isInstantOrSorcery o)))
+                fs.all (faceIsGyArtInstSorc o))
         let isHandInstSorc :=
           !hasCopies && permSpec.freeCast && permSpec.maxCasts?.isNone &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
@@ -455,12 +487,13 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
         if permSpec.maxCasts? == some 0 then
           if hasCopies then g.ceaseExiledCopies (liveObjs.map (·.id)) else g
         else if isGySpec then
-          if eligible.isEmpty then
+          if eligibleNow.isEmpty then
             g.logMsg s!"{g.playerName beneficiary} has no artifact, instant, or sorcery card in their graveyard to cast"
           else
             g.beginResolutionChoice beneficiary
               (.castDuringResolution {
-                eligible
+                eligible := eligibleNow
+                allowedFaces
                 withoutPaying := false
                 exileInstantSorceryInstead := true
                 defaultTryCast := false
@@ -471,12 +504,13 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
               s!"{g.playerName beneficiary} may cast an artifact, instant, or sorcery card from their graveyard"
         else if isHandInstSorc then
           let maxMv := maxMv?.getD 1000
-          if eligible.isEmpty then
+          if eligibleNow.isEmpty then
             g.logMsg s!"{g.playerName beneficiary} has no instant or sorcery with mana value {maxMv} or less"
           else
             g.beginResolutionChoice beneficiary
               (.castDuringResolution {
-                eligible
+                eligible := eligibleNow
+                allowedFaces
                 withoutPaying := true
                 maxManaValue? := maxMv?.map Int.ofNat
                 defaultTryCast := false
@@ -486,22 +520,12 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
               })
               s!"{g.playerName beneficiary} may cast an instant or sorcery spell with mana value {maxMv} or less without paying its mana cost"
         else
-          let lesserRefMv? : Option Nat :=
-            permSpec.lesserMvThanObj?.bind fun refExpr =>
-              (EvalExpr.evalObjects g env refExpr).findSome? fun
-                | .live o => some (g.objectManaValue o)
-                | .lki eo => some eo.manaValue
-          let liveObjs :=
-            match lesserRefMv? with
-            | some cap =>
-              liveObjs.filter fun o =>
-                let evalO := Game.unmaskExiledForPlay o
-                !g.isLand evalO && g.faceManaValue o none < cap
-            | none => liveObjs
           if liveObjs.isEmpty then g
           else
             offerResolutionCastOrPlay g env ctx liveObjs permSpec cause
               (ceaseCopiesOnFinish := hasCopies)
+              (extraPred? := extraPred?)
+              (lesserRefMv? := lesserRefMv?)
       else
         match beneficiary? with
         | none => g

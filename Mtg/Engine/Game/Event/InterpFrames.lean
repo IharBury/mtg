@@ -712,6 +712,15 @@ inductive InterpContExt where
   milled since `startEventIdx` that remain in public zones (graveyard or replacement exile). -/
   | afterMillInspect (remainingPlayers : Array PlayerId) (count : Nat)
       (startEventIdx : Nat) (spec : InspectLibrarySpec) (cause : EventCause)
+  /-- Sin Prodder: ask each living opponent in turn order (starting with the one after you)
+  whether to put `cardId` into `owner`'s graveyard; if accepted, put `cardId` into `owner`'s
+  graveyard and immediately deal damage equal to its mana value to that opponent from
+  `srcId?`/`srcSnap?` and stop (`pendingDamage?` keeps the damage step pause-safe across
+  CR 616.1 graveyard replacements); if all decline, put `cardId` into `owner`'s hand. -/
+  | sinProdderStep (srcId? : Option ObjectId) (srcSnap? : Option EventObject)
+      (owner : PlayerId) (cardId : ObjectId) (opps : Array PlayerId) (idx : Nat)
+      (cause : EventCause) (pendingDamage? : Option (PlayerId × Nat) := none)
+      (answer? : Option Bool := none)
 deriving Inhabited, BEq
 
 /-- One suspended continuation frame inside the unified `Instruction` interpreter. -/

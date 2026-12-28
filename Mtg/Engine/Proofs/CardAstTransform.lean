@@ -460,7 +460,7 @@ theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
 theorem id_mapSearchLibrarySpec (s : SearchLibrarySpec) :
     ({} : AstTransform).mapSearchLibrarySpec s = s := by
   cases s with
-  | mk _ _ _ _ _ _ _ secondDest? _ altDest? _ _ _ _ _ oppChoose? _ condDest? _ _ oppChooseDest? _ =>
+  | mk _ _ _ _ _ _ _ secondDest? _ altDest? _ _ _ _ _ oppChoose? _ condDest? _ _ oppChooseDest? _ _ =>
     cases secondDest? <;> cases altDest? <;> cases oppChoose? <;> cases condDest? <;> cases oppChooseDest? <;>
       simp [mapSearchLibrarySpec, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapZoneSetSpec,
         ExprTransform.id_mapObjectPred, id_mapExprCountRange,

@@ -332,6 +332,13 @@ structure ProposedSpell where
   /-- Whether casting this spell face down via Morph/Disguise is allowed by the
   resolution cast filter (`false` for non-creature-type filters like instant/sorcery/artifact). -/
   allowFaceDown : Bool := true
+  /-- Whether a resolution cast filter matched ONLY the face-down 2/2 morph/disguise
+  characteristics (not the printed front face), so declining morph to cast face up is illegal. -/
+  mustCastFaceDown : Bool := false
+  /-- Pre-debit remaining mana-value budget for a `.multiFreeCopies` cast so
+  `becomeCast` debits the finalized stack spell's actual mana value (e.g. `0` for
+  a morph/disguise face-down cast or printed + `X` for `{X}` spells). -/
+  freeCopiesBudget? : Option Nat := none
   /-- Whether a resolution cast relies exclusively on an existing explicit `PlayPermission`
   rather than granting its own origin-zone cast permission. -/
   resolutionOnlyExplicitPerm : Bool := false

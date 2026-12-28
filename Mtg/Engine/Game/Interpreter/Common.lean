@@ -407,6 +407,94 @@ def evalCastFilter (g : Game) (env : EvalEnv) (o : GameObject) (pred : ObjectPre
   EvalExpr.evalObjectPred g env (.live o)
     (relaxSpellKindForCastFilterTransform.mapObjectPred pred)
 
+/-- Split any top-level zone/object filter predicate off a cast-candidate
+`ObjectExpr` so resolution-time cast eligibility can evaluate the predicate
+against each castable face (front, Adventure, Omen, modal back face, prototype)
+instead of rejecting a card based solely on its front face
+(CR 601.2 / 712.8 / 715.3 / 718.3 / 721.3). -/
+def splitCastCandidateExpr : ObjectExpr → ObjectExpr × Option ObjectPred
+  | .inZones zs pred =>
+    if pred == .anyObject then (.inZones zs .anyObject, none)
+    else (.inZones zs .anyObject, some pred)
+  | .filter inner pred =>
+    let (base, innerPred?) := splitCastCandidateExpr inner
+    match innerPred? with
+    | none => (base, some pred)
+    | some p0 => (base, some (.all #[p0, pred]))
+  | other => (other, none)
+
+/-- Return the castable/playable `CastFaceKind`s of `o` that satisfy `extraPred?`,
+`permSpec` (`filter?`, `landsAllowed`, `asAdventureOnly`, `freeCast`,
+`payLifeInsteadOfMana`), and optional mana-value bounds (`maxMv?`,
+`lesserRefMv?`) (CR 601.2 / 712.8 / 715.3 / 718.3 / 721.3). -/
+def matchingCastFaces (g : Game) (env : EvalEnv) (o : GameObject)
+    (extraPred? : Option ObjectPred) (permSpec : GrantPlayPermSpec)
+    (maxMv? : Option Nat := none) (lesserRefMv? : Option Nat := none)
+    (allowCopies : Bool := false) : Array CastFaceKind :=
+  let evalO := Game.unmaskExiledForPlay o
+  let bc := g.playBaseCard o
+  let castableOrCopy :=
+    isCastableObject o ||
+      (allowCopies && o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield)
+  let forcedPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
+  let kwFace := { bc with keywords := g.currentKeywords evalO }
+  let canMorph :=
+    kwFace.morphCost?.isSome && !forcedPerm && !g.spellNameForbidden ""
+  let faceMatchesPreds (faceObj : GameObject) : Bool :=
+    extraPred?.all (evalCastFilter g env faceObj) &&
+    permSpec.filter?.all (evalCastFilter g env faceObj)
+  let altFaceObj (fk : CastFaceKind) (f : CardDef) : GameObject :=
+    { evalO with
+      printed := f
+      status := { evalO.status with transformed := false, faceDown := false }
+      adventurerCard := if fk == .adventure || fk == .omen then some bc else none
+      unprototypedCard := if fk == .prototyped then some bc else none }
+  let spellMvOk (face? : Option CardDef) : Bool :=
+    let mv := g.faceManaValue o face?
+    maxMv?.all (mv ≤ ·) && lesserRefMv?.all (mv < ·)
+  Id.run do
+    let mut out : Array CastFaceKind := #[]
+    if !permSpec.asAdventureOnly then
+      let frontLand := g.isLand evalO
+      let frontPlayLand := frontLand && permSpec.landsAllowed && !o.isCopy && !o.printed.isToken
+      let frontCastSpell := !frontLand && castableOrCopy && spellMvOk none
+      if (frontPlayLand && faceMatchesPreds evalO) ||
+          (frontCastSpell && faceMatchesPreds evalO) then
+        out := out.push .front
+      let frontMorph :=
+        castableOrCopy && canMorph &&
+          maxMv?.all (0 ≤ ·) && lesserRefMv?.all (0 < ·) &&
+          (let fd := morphCharacteristicFace kwFace.disguiseCost?.isSome
+           faceMatchesPreds { evalO with
+             printed := fd
+             status := { evalO.status with transformed := false, faceDown := false } })
+      if frontMorph then
+        out := out.push .faceDown
+    if castableOrCopy then
+      if let some adv := bc.adventure then
+        let f := adv.toCardDef
+        if !f.isLand && spellMvOk (some f) && faceMatchesPreds (altFaceObj .adventure f) then
+          out := out.push .adventure
+    if !permSpec.asAdventureOnly && castableOrCopy then
+      if let some om := bc.omenFace then
+        let f := om.toCardDef
+        if !f.isLand && spellMvOk (some f) && faceMatchesPreds (altFaceObj .omen f) then
+          out := out.push .omen
+    if !permSpec.asAdventureOnly then
+      if let some bf := g.modalBackFaceCardDef? o then
+        if castableOrCopy && !bf.isLand && spellMvOk (some bf) && faceMatchesPreds (altFaceObj .backFace bf) then
+          out := out.push .backFace
+      else if permSpec.landsAllowed && !o.isCopy && !o.printed.isToken then
+        if let some lbf := g.modalLandBackFaceCardDef? o then
+          if faceMatchesPreds (altFaceObj .backFace lbf) then
+            out := out.push .backFace
+    if !permSpec.asAdventureOnly && castableOrCopy then
+      if let some (mc, pw, tw) := bc.prototypeSpec? then
+        let f := bc.prototypedCardDef mc pw tw
+        if !f.isLand && spellMvOk (some f) && faceMatchesPreds (altFaceObj .prototyped f) then
+          out := out.push .prototyped
+    return out
+
 /-- Resolve an optional explicit player expression (`copier?`, `beneficiary?`) to a living
 player, defaulting to `fallback` only when `pe?` is `none`. When `pe?` is `some pe`, an
 empty evaluation or all-departed result returns `none` rather than falling back to

@@ -459,11 +459,17 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
         return some (.cmp .ge (.stepMetric .movedCount stepVar) (.const (Int.ofNat n)))
     if let some (op, v) := parseCmpBound? movedRest then
       return some (.cmp op (.stepMetric .movedCount stepVar) v)
-  if let some sacRest := slI.dropPrefixLow? "you sacrificed " then
+  if let some sacRest := (slI.dropPrefixLow? "you sacrificed ").orElse
+      (fun _ => slI.dropPrefixLow? "you've sacrificed ") then
     if let some whatStr := dropSuffixCI? sacRest " this way" then
       if let some np := parseNounPhrase whatStr then
         let obj := match opts.lastActionVar? with | some v => ObjectExpr.stepObjects v | none => .costPaidObjects
         return some (.exists (.filter obj np.filter.pred))
+    if let some whatTurn := dropSuffixCI? sacRest " this turn" then
+      if let some (nStr, nounStr) := splitFirstUnquotedCI? whatTurn " or more " then
+        if let some n := parseNatWord? nStr then
+          if let some np := parseNounPhrase nounStr then
+            return some (.cmp .ge (.countSacrificedThisTurn .you np.filter.pred false) (.const (Int.ofNat n)))
   if let some exRest := slI.dropPrefixLow? "you exiled " then
     if let some whatStr := dropSuffixCI? exRest " this way" then
       if let some np := parseNounPhrase whatStr then

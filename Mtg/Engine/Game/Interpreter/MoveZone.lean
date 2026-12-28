@@ -101,7 +101,8 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       let g := g.revealHand victim
       let choices := g.revealedHandChoices victim false
       if choices.isEmpty then
-        (g.logMsg s!"{g.playerName victim} has no nonland card", #[])
+        (g.logMsg s!"{g.playerName victim} has no nonland card",
+         #[.onObjectsChoice (.exileRevealedHand chooser victim ctx.sourceId cause) (some #[])])
       else
         (g.beginResolutionChoice chooser
           (.chooseObjects {

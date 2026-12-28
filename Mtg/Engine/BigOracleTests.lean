@@ -58,7 +58,7 @@ Live `Game` checks in `Part2` exercise official Gatherer BIG rulings across:
 namespace Mtg.Engine.BigRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15159
+#guard uniqueOracleRulingCount == 15297
 #guard uniqueBigOracleRulingCount == 86
 #guard uniqueBigOracleRulings.all (fun r => (bigRuling r.id).id == r.id)
 #guard uniqueBigOracleRulings.all (fun r => r.sets.any (· == "big"))

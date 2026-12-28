@@ -159,7 +159,7 @@ def givePromisedGift (g : Game) (to : PlayerId) (kind : GiftKind := .treasure)
 
 /-- Averna, the Chaos Bloom: continue cascade after the optional exiled land choice
 (and any CR 616.1 ETB replacement pause) finishes. -/
-def finishAvernaCascadeLand (g : Game) (p : PlayerId) (_maxMv : Nat)
+def finishAvernaCascadeLand (g : Game) (p : PlayerId) (maxMv : Nat)
     (cause : EventCause) (castCard? : Option ObjectId) (others : Array ObjectId) : Game :=
   if !g.stillInGame p then g
   else
@@ -170,6 +170,7 @@ def finishAvernaCascadeLand (g : Game) (p : PlayerId) (_maxMv : Nat)
         (.castDuringResolution {
           eligible := #[card.id]
           withoutPaying := true
+          maxManaValue? := some (Int.ofNat maxMv - 1)
           acceptSingle := true
           cleanup := .bottomExiledRandom p liveOthers
           prompt := "cascade: cast the exiled card without paying its mana cost (accept), or decline" })
@@ -266,6 +267,8 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     Except String Game := do
   match choice with
   | .morph =>
+    if prop.mustCastFaceDown then
+      throw s!"{rawFace.name} can only be cast face down this way"
     if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.morphCost?.isSome then
       let effPerm :=
         if prop.resolutionCast then

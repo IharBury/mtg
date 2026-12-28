@@ -836,6 +836,19 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
           !ac.optional && ac.cost.items.any fun | .blight .chosenX => true | _ => false
     if hasBlightX && x > 0 && (g.blightCandidates p (some prop.spellId) x).isEmpty then
       throw "You control no creature to blight (CR 701.68b)"
+    let hasDiscardX? : Option (Option ObjectPred) :=
+      if prop.kind == .spell then
+        (g.baseCard obj).additionalCosts.findSome? fun ac =>
+          if !ac.optional && !ac.repeatable then
+            ac.cost.items.findSome? fun
+              | .discard (.count .chosenX) .hand => some none
+              | .discard (.count .chosenX) (.matching pred) => some (some pred)
+              | _ => none
+          else none
+      else none
+    if let some pred? := hasDiscardX? then
+      if x > (g.discardableHandIdsMatching p pred?).size then
+        throw s!"You don't have {x} card(s) in hand to discard"
     let g := g.record (GameEvent.announced g.turnNumber prop.spellId (x := some x))
     if prop.loyaltyX then
       let some src := prop.sourceId.bind g.findObject?

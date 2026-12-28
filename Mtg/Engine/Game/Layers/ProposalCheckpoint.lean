@@ -179,7 +179,10 @@ def playersDepartedSinceCheckpoint (g : Game) (ckpt : ProposalCheckpoint)
   match cc with
   | .pendingDrawAfterScry v => { f with pendingDrawAfterScry := v }
   | .recentTokenIds v => { f with recentTokenIds := v }
-  | .pendingFreeCopies v => { f with pendingFreeCopies := v }
+  | .pendingFreeCopies v spec? =>
+    { f with
+      pendingFreeCopies := v
+      pendingFreeCopiesSpec := if v.isSome then spec? else none }
   | .pendingMayCastFromExile v spec? =>
     { f with
       pendingMayCastFromExile := v

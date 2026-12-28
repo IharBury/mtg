@@ -1929,17 +1929,20 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           (g, g.pending)
         else if liveElig != spec.eligible || liveOthers != others then
           (g, .resolutionChoice q (.castDuringResolution {
-            spec with eligible := liveElig, cleanup := .bottomExiledRandom owner liveOthers }))
+            spec with
+              eligible := liveElig
+              allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => liveElig.contains oid)
+              cleanup := .bottomExiledRandom owner liveOthers }))
         else (g, pending)
     | .multiFreeCopies budget castsLeft =>
       let alive := spec.eligible.filter fun id => (g.findObject? id).any (·.zone == .exile)
       let castable := alive.filter fun id =>
-        (g.findObject? id).any fun o => g.objectManaValue o ≤ budget
+        (g.findObject? id).any fun o => g.hasCastableFaceWithinBudget o budget (some spec)
       if castable.isEmpty || castsLeft == 0 then
         let g := g.ceaseExiledCopies alive
         declineAndClearLocal g p q #[.pendingFreeCopies none] none
       else if alive != spec.eligible then
-        (g, .resolutionChoice q (.castDuringResolution { spec with eligible := alive }))
+        (g, .resolutionChoice q (.castDuringResolution (nextFreeCopiesSpec (some spec) alive budget castsLeft)))
       else (g, pending)
     | .multiExile castsLeft =>
       let liveIds := g.filterLiveResolutionCastIds spec
@@ -1955,7 +1958,10 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           o.zone != .stack && o.zone != .battlefield && (o.zone == .exile || o.isCopy)
       if liveIds.isEmpty then declineAndClearLocal g p q #[] none
       else if liveIds != spec.eligible then
-        (g, .resolutionChoice q (.castDuringResolution { spec with eligible := liveIds }))
+        (g, .resolutionChoice q (.castDuringResolution {
+          spec with
+            eligible := liveIds
+            allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => liveIds.contains oid) }))
       else (g, pending)
     | .bottomLookedRandom _ | .none | .investigateOnDecline .. =>
       let liveIds := spec.eligible.filter fun id =>
@@ -1970,7 +1976,10 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         let g := if spec.ceaseCopiesOnFinish then g.ceaseExiledCopies spec.eligible else g
         declineAndClearLocal g p q #[] none
       else if liveIds != spec.eligible then
-        (g, .resolutionChoice q (.castDuringResolution { spec with eligible := liveIds }))
+        (g, .resolutionChoice q (.castDuringResolution {
+          spec with
+            eligible := liveIds
+            allowedFaces := spec.allowedFaces.map (·.filter fun (oid, _) => liveIds.contains oid) }))
       else (g, pending)
 
 @[noinline] private def redirectEnteringAttackTargetAfterLeave (g : Game) (p q : PlayerId)

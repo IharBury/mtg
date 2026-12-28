@@ -17,6 +17,7 @@ inductive ContinuationChange where
   | pendingDrawAfterScry (v : Option (PlayerId × Nat))
   | recentTokenIds (v : Array ObjectId)
   | pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat))
+      (spec? : Option ResolutionCastSpec := none)
   | pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat))
       (spec? : Option ResolutionCastSpec := none)
   | postCastCleanup (v : Option PostCastCleanup)
@@ -684,6 +685,10 @@ structure ContinuationFrame where
   /-- Copies a player may still cast without paying their mana costs as an
   ability resolves, with the mana value left (Uldaros Theorix). -/
   pendingFreeCopies : Option (PlayerId × Array ObjectId × Nat × Nat) := none
+  /-- Full `ResolutionCastSpec` preserved alongside `pendingFreeCopies` so multi-copy
+  reopening honors `allowedFaces`, payment modifiers, and replacement/haste flags
+  (CR 608.2g / 707.12). -/
+  pendingFreeCopiesSpec : Option ResolutionCastSpec := none
   /-- Spells exiled by a resolving ability that may still be cast without
   paying their mana costs, and how many casts remain (Doom Reigns Supreme). -/
   pendingMayCastFromExile : Option (PlayerId × Array ObjectId × Nat) := none
@@ -995,7 +1000,9 @@ def TaskFrame.appendDepartedMany (dep : Array PlayerId) (f : TaskFrame) : TaskFr
 namespace EngineChange
 @[inline] def pendingDrawAfterScry (v : Option (PlayerId × Nat)) : EngineChange := .continuation (.pendingDrawAfterScry v)
 @[inline] def recentTokenIds (v : Array ObjectId) : EngineChange := .continuation (.recentTokenIds v)
-@[inline] def pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat)) : EngineChange := .continuation (.pendingFreeCopies v)
+@[inline] def pendingFreeCopies (v : Option (PlayerId × Array ObjectId × Nat × Nat))
+    (spec? : Option ResolutionCastSpec := none) : EngineChange :=
+  .continuation (.pendingFreeCopies v spec?)
 @[inline] def pendingMayCastFromExile (v : Option (PlayerId × Array ObjectId × Nat))
     (spec? : Option ResolutionCastSpec := none) : EngineChange :=
   .continuation (.pendingMayCastFromExile v spec?)

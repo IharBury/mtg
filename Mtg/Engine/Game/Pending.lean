@@ -1292,9 +1292,26 @@ inductive ResolutionCastFilter where
   | fromGraveyardArtifactInstantOrSorcery
 deriving DecidableEq, Inhabited, BEq
 
+/-- Castable/playable face of a card permitted during
+`ResolutionChoice.castDuringResolution` (CR 601.2 / 702.37 / 712.8 / 715.3 /
+718.3 / 721.3). `.front` represents the printed front face (spell or land) and
+`.faceDown` represents casting the card face down via morph/disguise. -/
+inductive CastFaceKind where
+  | front
+  | faceDown
+  | backFace
+  | adventure
+  | omen
+  | prototyped
+deriving DecidableEq, Inhabited, BEq
+
 /-- Declarative specification for `ResolutionChoice.castDuringResolution`. -/
 structure ResolutionCastSpec where
   eligible : Array ObjectId
+  /-- Optional per-object face whitelist computed when evaluating cast-filter
+  predicates across alternative faces. `none` means unrestricted (any otherwise-legal
+  face); `some faces` restricts casting/playing strictly to pairs in `faces`. -/
+  allowedFaces : Option (Array (ObjectId × CastFaceKind)) := none
   withoutPaying : Bool := true
   exileInstantSorceryInstead : Bool := false
   bottomOfLibraryOnGraveyard : Bool := false
@@ -1324,6 +1341,14 @@ structure ResolutionCastSpec where
 deriving Inhabited, BEq
 
 namespace ResolutionCastSpec
+
+/-- Whether casting/playing `fk` of `id` is allowed by `spec.allowedFaces`
+(`none` means any otherwise-legal face is allowed; `some faces` restricts strictly
+to `faces`, so `some #[]` allows no face). -/
+def allowsFace (spec : ResolutionCastSpec) (id : ObjectId) (fk : CastFaceKind) : Bool :=
+  match spec.allowedFaces with
+  | none => true
+  | some faces => faces.contains (id, fk)
 
 def exileCasts (eligible : Array ObjectId) (castsLeft : Nat) : ResolutionCastSpec :=
   { eligible

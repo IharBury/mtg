@@ -3508,6 +3508,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             (includeLibrary := includeLibrary) (distinctNames := distinctNames)
             (libraryOwner? := if libOwner == searcher then none else some libOwner)
             (shufflesLibrary? := some shuf) (exileRest := spec.exileRest) (alsoOutside := alsoOutside)
+            (mandatoryLibrary := spec.mandatoryLibrary)
         else
           g.beginResolutionChoice searcher
             (.chooseObjects {
@@ -3541,6 +3542,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             (shareLandType := shareLandType)
             (mustFind := mustFind)
             (maxTotalManaValue? := maxTotalMv?)
+            (mandatoryLibrary := spec.mandatoryLibrary)
 
 /-- True when `flipper` has already flipped a coin this turn (CR 705, e.g. Edgar, King of Figaro). -/
 private def hasFlippedCoinThisTurn (g : Game) (flipper : PlayerId) : Bool :=
@@ -4814,6 +4816,29 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       (g, some { succeeded := false }, #[])
     else
       (g, none, #[.vexingDevilStep (srcObj?.map (·.id)) srcSnap? amount opps 0 false cause])
+  | .revealTopOpponentMayMillForDamage srcExpr whoExpr =>
+    -- Sin Prodder: reveal top card of library; each opponent in turn order starting with
+    -- the one after you may have you put it into your graveyard (immediately taking MV
+    -- damage and stopping); otherwise put it into your hand.
+    let owner := (EvalExpr.evalPlayer g env whoExpr)[0]?.getD ctx.controller
+    if !g.stillInGame owner then
+      (g, none, #[])
+    else
+      match (g.findPlayer? owner).bind (·.library.back?) with
+      | none => (g, none, #[])
+      | some topId =>
+        let cName := (g.findObject? topId).map g.name |>.getD "a card"
+        let g1 := (g.record (GameEvent.revealed g.turnNumber owner #[topId] (cause := some cause)))
+          |>.logMsg s!"{g.playerName owner} reveals {cName}"
+        let srcObj? := (resolveLiveObjects g1 env srcExpr)[0]?
+        let srcSnap? := (srcObj?.map g1.snapshot).orElse (fun _ => ctx.sourceSnapshot)
+        let opps := (g1.playersInOrderFrom ctx.controller (fun pl => g1.stillInGame pl.id)).filter fun pid =>
+          g1.isLivingOpponentOf ctx.controller pid
+        if opps.isEmpty then
+          let (g2, _) := g1.move topId (.hand owner) none (cause := some cause)
+          (g2.logMsg s!"{g2.playerName owner} puts {cName} into their hand", none, #[])
+        else
+          (g1, none, #[.ext (.sinProdderStep (srcObj?.map (·.id)) srcSnap? owner topId opps 0 cause none none)])
   | .anyOpponentMaySacrifice pred =>
     -- Desecration Demon: in turn order, each opponent may sacrifice a matching permanent they control;
     -- delivers `succeeded := anySacrificed` after all opponents have decided.
