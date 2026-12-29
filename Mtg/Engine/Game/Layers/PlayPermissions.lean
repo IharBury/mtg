@@ -139,6 +139,86 @@ def cardTypeSlotOffset : CardType → Nat
   | .scheme => 13
   | .conspiracy => 14
 
+/-- Relax `.isKind .spell` (which checks `zone == .stack`) to `.not (.hasType .land)` when
+evaluating a `PlayPermission.filter?` against a card outside the stack (CR 112.1 / 601.2). -/
+private def relaxPlayPermFilterPred (pred : ObjectPred) : ObjectPred :=
+  ExprTransform.mapObjectPred
+    { onObjectPred := fun | .isKind .spell => .not (.hasType .land) | p => p } pred
+
+/-- Whether `perm.filter?` (when present) accepts `o` when played or cast using the
+characteristics of `face?` (`none` uses `o`'s current/front face, CR 601.2 / 708.2a / 712.8). -/
+def playPermMatchesFace (g : Game) (o : GameObject) (perm : PlayPermission)
+    (face? : Option CardDef) : Bool :=
+  match perm.filter? with
+  | none => true
+  | some pred =>
+    let relaxedPred := relaxPlayPermFilterPred pred
+    let unmasked := unmaskExiledForPlay o
+    let faceObj : GameObject :=
+      match face? with
+      | none => unmasked
+      | some fc =>
+        if !fc.name.isEmpty && fc == g.playBaseCard o then unmasked
+        else
+          { unmasked with
+            printed := fc
+            status := { unmasked.status with faceDown := false, transformed := false } }
+    g.evalStaticPredFull faceObj perm.player faceObj relaxedPred
+
+/-- Whether `perm.filter?` (when present) accepts at least one castable or playable face of `o`
+permitted by `perm` (front face, split halves, Adventure, Omen, modal back face, Prototype, or
+face-down Morph/Disguise; CR 601.2 / 708.2a / 709.3 / 712.8 / 715.3 / 719.3 / 721.3). -/
+def playPermMatchesAnyCastableFace (g : Game) (o : GameObject) (perm : PlayPermission) : Bool :=
+  match perm.filter? with
+  | none => true
+  | some _ =>
+    let evalO := unmaskExiledForPlay o
+    let bc := g.playBaseCard o
+    let frontOk :=
+      !perm.asAdventureOnly &&
+        if bc.isSplitCard then
+          let lf := bc.leftSplitCardDef
+          (!lf.isLand && g.playPermMatchesFace o perm (some lf)) ||
+            (bc.rightSplitCardDef?.any fun rf => !rf.isLand && g.playPermMatchesFace o perm (some rf))
+        else
+          (!g.isLand evalO || perm.landsAllowed) && g.playPermMatchesFace o perm none
+    let advOk :=
+      !perm.fromAdventure &&
+        bc.adventure.any fun adv =>
+          let f := adv.toCardDef
+          !f.isLand && g.playPermMatchesFace o perm (some f)
+    let omenOk :=
+      !perm.asAdventureOnly &&
+        bc.omenFace.any fun om =>
+          let f := om.toCardDef
+          !f.isLand && g.playPermMatchesFace o perm (some f)
+    let backOk :=
+      !perm.asAdventureOnly &&
+        bc.otherFace.any fun back =>
+          ((!back.isLand && !back.manaCost.symbols.isEmpty) ||
+            (bc.isModalDfc && back.isLand && perm.landsAllowed)) &&
+            g.playPermMatchesFace o perm (some back)
+    let protoOk :=
+      !perm.asAdventureOnly &&
+        bc.prototypeSpec?.any fun (mc, pw, tw) =>
+          let f := bc.prototypedCardDef mc pw tw
+          !f.isLand && g.playPermMatchesFace o perm (some f)
+    let isCleanPerm : Bool :=
+      !perm.withoutManaCost && !perm.payLifeEqualManaValue && perm.prepareSource.isNone &&
+        perm.foretellCost?.isNone && !perm.waterbendManaValue && perm.altCost?.isNone
+    let morphOk :=
+      !perm.asAdventureOnly && isCleanPerm &&
+        let kwFace := { bc with keywords := g.currentKeywords evalO }
+        kwFace.morphCost?.isSome &&
+          let fdFace : CardDef :=
+            { name := ""
+              types := #[.creature]
+              power := some (.fixed 2)
+              toughness := some (.fixed 2)
+              keywords := if kwFace.disguiseCost?.isSome then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
+          g.playPermMatchesFace o perm (some fdFace)
+    frontOk || advOk || omenOk || backOk || protoOk || morphOk
+
 /-- Check subtype and general `Condition` gates on an exile play permission
 (using saved departure permissions once the card leaves exile for the stack). -/
 private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermission)
@@ -177,10 +257,7 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
     if perm.oncePerPlayer then !g.optionalOnceUsedByPlayerThisTurn perm.player sid
     else !g.optionalOnceUsedThisTurn sid
   let filterOk :=
-    onStackNow || !liveInExile ||
-      perm.filter?.all (fun pred =>
-        let unmaskedObj := if o.status.faceDown then { o with status := { o.status with faceDown := false } } else o
-        g.evalStaticPredFull unmaskedObj perm.player unmaskedObj pred)
+    onStackNow || !liveInExile || g.playPermMatchesAnyCastableFace o perm
   let nonlandTypeOk :=
     onStackNow || !liveInExile ||
       perm.onePerNonlandCardTypeGroup?.all (fun base =>

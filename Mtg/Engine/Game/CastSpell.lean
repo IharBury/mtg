@@ -146,7 +146,8 @@ private structure GyCastPermCheck where
   let hadHarmonizePerm := fromGraveyard && chosenBeamMeUpCost.isNone && g.harmonizeUntilEot card
   let checkGyObj := if asAdventure || asOmen then { card with printed := rawFace } else card
   let hasExplicitGyPerm :=
-    let perms := (g.allPlayPermissionsFor p card).filter (·.fromGraveyard)
+    let perms := (g.allPlayPermissionsFor p card).filter (fun pm =>
+      pm.fromGraveyard && g.playPermMatchesFace card pm (some rawFace))
     if asAdventure then perms.any (!·.fromAdventure) else perms.any (!·.asAdventureOnly)
   let hasNonOneShotStaticGy := fromGraveyard &&
     (hasExplicitGyPerm || g.controlsNonOneShotStaticPlayFromZone p checkGyObj .graveyard ||
@@ -321,7 +322,8 @@ private structure GyCastPermCheck where
     (sneakAttacker : Option ObjectId) (sneakCost chosenBeamMeUpCost : Option ManaCost) :
     Except String CastSpellPermResolution := do
   let allPerms := g.allPlayPermissionsFor p card
-  let cleanPerms := allPerms.filter PlayPermission.isCleanAlt
+  let cleanPerms := allPerms.filter fun pm =>
+    pm.isCleanAlt && !pm.asAdventureOnly && g.playPermMatchesFace card pm (some morphSpellFace)
   let origPerm : Option PlayPermission :=
     g.selectPlayPermission? p card {
       face? := some rawFace
@@ -353,7 +355,7 @@ private structure GyCastPermCheck where
       !gy.isFlashbackCast && !gy.isHarmonizeCast && !gy.isEscapeCast && !gy.isMayhemCast && morphPermOk &&
       kwFace.morphCost?.isSome && g.canCastMorphFaceDown p card
   let origPerm :=
-    if (origPerm.bind (·.prepareSource)).isSome && morphCandidateOk &&
+    if (origPerm.isNone || (origPerm.bind (·.prepareSource)).isSome) && morphCandidateOk &&
         !(g.validateFrontFaceCast p card rawFace (sneakCost := sneakCost) (sneakAttacker := sneakAttacker) (origPermOverride := origPerm)).isOk then
       g.selectPlayPermission? p card {
         face? := some morphSpellFace
@@ -368,6 +370,9 @@ private structure GyCastPermCheck where
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
+  if card.zone == .exile && !hasMorphChoice && origPerm.isNone &&
+      !g.hasSelfStaticPlayFromZone p card rawFace .exile then
+    throw "You may not play that card from exile"
   if !hasMorphChoice then
     let valFace :=
       if gy.singleDisturbSpec?.isSome then (g.transformedBackFaceCardDef? card).getD rawFace

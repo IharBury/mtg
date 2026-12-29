@@ -756,7 +756,8 @@ def canCastMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let fdFace := morphCharacteristicFace kwFace.disguiseCost?.isSome
   let perms := g.playPermissionsFor p o
   let cleanPerms :=
-    perms.filter PlayPermission.isCleanAlt
+    perms.filter fun pm =>
+      pm.isCleanAlt && !pm.asAdventureOnly && g.playPermMatchesFace o pm (some fdFace)
   kwFace.morphCost?.isSome &&
     g.canPlayFaceDownFromOrigin p o &&
     !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
@@ -888,7 +889,8 @@ def legalGraveyardCastOptions (g : Game) (p : PlayerId) (o : GameObject) (rawFac
   let mut out : Array GyCastOption := #[]
   let checkObj := if rawFace == g.baseCard o then o else { o with printed := rawFace }
   let hasExplicitGyPerm :=
-    let perms := (g.allPlayPermissionsFor p o).filter (·.fromGraveyard)
+    let perms := (g.allPlayPermissionsFor p o).filter (fun pm =>
+      pm.fromGraveyard && g.playPermMatchesFace o pm (some rawFace))
     if g.isAdventureFace o (some rawFace) then perms.any (!·.fromAdventure)
     else perms.any (!·.asAdventureOnly)
   if hasExplicitGyPerm || g.controlsNonOneShotStaticPlayFromZone p checkObj .graveyard ||
@@ -1175,7 +1177,8 @@ def canAnnounceCleanSpellAlt (g : Game) (p : PlayerId) (o : GameObject) (face : 
         let gyOpts := g.legalGraveyardCastOptions p o face
         let checkObj := if face == g.baseCard o then o else { o with printed := face }
         let hasCleanExplicitGyPerm :=
-          let perms := (g.playPermissionsFor p o).filter (fun pm => pm.fromGraveyard && pm.isCleanAlt)
+          let perms := (g.playPermissionsFor p o).filter (fun pm =>
+            pm.fromGraveyard && pm.isCleanAlt && g.playPermMatchesFace o pm (some face))
           if g.isAdventureFace o (some face) then perms.any (!·.fromAdventure)
           else perms.any (!·.asAdventureOnly)
         let hasCleanStaticGy :=
@@ -1191,6 +1194,7 @@ def canAnnounceCleanSpellAlt (g : Game) (p : PlayerId) (o : GameObject) (face : 
         let perms := g.playPermissionsFor p o
         perms.any (fun pm =>
           pm.isCleanAlt && !pm.asAdventureOnly &&
+            g.playPermMatchesFace o pm (some face) &&
             ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
               g.timingAllowsCast p face (excludeStackId := excludeStackId) (card? := some o)) &&
             pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
@@ -1200,6 +1204,7 @@ def canAnnounceCleanSpellAlt (g : Game) (p : PlayerId) (o : GameObject) (face : 
       else if o.zone == .library p then
         (g.libraryTopPlayPermissionsFor p o).any (fun pm =>
           pm.isCleanAlt && !pm.asAdventureOnly &&
+            g.playPermMatchesFace o pm (some face) &&
             ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
               g.timingAllowsCast p face (excludeStackId := excludeStackId) (card? := some o))) ||
           (((g.isCreature o && g.controlsCastCreaturesFromTop p) ||
@@ -1217,7 +1222,8 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   let fromGraveyard := o.zone == .graveyard o.owner
   let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p evalO rawFace else #[]
   let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
-  let frontPerms := perms.filter (!·.asAdventureOnly)
+  let frontPerms := perms.filter fun pm =>
+    !pm.asAdventureOnly && g.playPermMatchesFace o pm (some rawFace)
   !g.isLand evalO && !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
   !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden (g.name evalO) &&
   !g.cantCastSpellsThisTurn p &&
@@ -1238,6 +1244,8 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
       ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) || g.timingAllowsCast p rawFace (card? := some o)) &&
         (!perm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o (some rawFace))) &&
         perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
+      (o.zone == .exile && g.hasSelfStaticPlayFromZone p o rawFace .exile &&
+        g.timingAllowsCast p rawFace (card? := some o)) ||
       (g.mayCastExiledBySource p o && g.timingAllowsCast p rawFace (card? := some o) &&
         (g.exiledBySourceExtraCost? p o).all fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) &&
   (g.mandatorySacrificeError? p o.id rawFace).isNone &&
@@ -2433,7 +2441,8 @@ def canCastAdventure (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let fromGraveyard := o.zone == .graveyard o.owner
     let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o face else #[]
     let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
-    let advPerms := perms.filter (!·.fromAdventure)
+    let advPerms := perms.filter fun pm =>
+      !pm.fromAdventure && g.playPermMatchesFace o pm (some face)
     !g.splitSecondOnStack &&
     !g.combatLocksNonManaAbilities &&
     !g.opponentsCantCastOnActiveTurn p &&
@@ -2491,7 +2500,8 @@ def canCastOmen (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
     let fromGraveyard := o.zone == .graveyard o.owner
     let gyOpts := if fromGraveyard then g.legalGraveyardCastOptions p o face else #[]
     let perms := g.playPermissionsFor p o ++ g.libraryTopPlayPermissionsFor p o
-    let omenPerms := perms.filter (!·.asAdventureOnly)
+    let omenPerms := perms.filter fun pm =>
+      !pm.asAdventureOnly && g.playPermMatchesFace o pm (some face)
     !g.splitSecondOnStack &&
     !g.combatLocksNonManaAbilities &&
     !g.opponentsCantCastOnActiveTurn p &&

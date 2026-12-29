@@ -277,6 +277,8 @@ theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
       dsimp only [o', rawFace, bc0]
       split <;> rfl
     rwa [← ho']
+  let frontPerms := perms.filter fun pm =>
+    !pm.asAdventureOnly && g.playPermMatchesFace o' pm (some rawFace)
   have hbranch :
       (if perms.isEmpty then
         g.timingAllowsCast p rawFace (card? := some o') &&
@@ -284,11 +286,13 @@ theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
             (g.exiledBySourceExtraCost? p o').all fun ec =>
               g.costPicksPayable p none (costPicksOfCostSpec ec))
        else
-        (perms.filter (!·.asAdventureOnly)).any (fun perm =>
+        frontPerms.any (fun perm =>
           ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) ||
               g.timingAllowsCast p rawFace (card? := some o')) &&
             (!perm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o' (some rawFace))) &&
             perm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec))) ||
+          (o'.zone == .exile && g.hasSelfStaticPlayFromZone p o' rawFace .exile &&
+            g.timingAllowsCast p rawFace (card? := some o')) ||
           (g.mayCastExiledBySource p o' &&
             g.timingAllowsCast p rawFace (card? := some o') &&
             (g.exiledBySourceExtraCost? p o').all fun ec =>
@@ -296,7 +300,7 @@ theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
     split
     · rw [htim]; rfl
     · have hany :
-          (perms.filter (!·.asAdventureOnly)).any (fun perm =>
+          frontPerms.any (fun perm =>
             ((!g.castSpellsOnlyAsSorcery p && perm.ignoreTiming) ||
                 g.timingAllowsCast p rawFace (card? := some o')) &&
               (!perm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o' (some rawFace))) &&
@@ -305,16 +309,16 @@ theorem canCastFrontFace_of_untap {g : Game} (p : PlayerId) (o : GameObject)
         intro htrue
         rw [Array.any_eq_true] at htrue
         rcases htrue with ⟨i, hi, hbody⟩
-        have hmemFilt : (perms.filter (!·.asAdventureOnly))[i]'hi ∈ perms.filter (!·.asAdventureOnly) :=
+        have hmemFilt : frontPerms[i]'hi ∈ frontPerms :=
           Array.getElem_mem hi
-        have hmemPerms : (perms.filter (!·.asAdventureOnly))[i]'hi ∈ perms :=
+        have hmemPerms : frontPerms[i]'hi ∈ perms :=
           (Array.mem_filter.mp hmemFilt).1
         have hign := hnoIgn' _ hmemPerms
         rw [hign, htim] at hbody
         simp at hbody
       rw [hany, htim]
       simp
-  dsimp only [bc0, rawFace, o', perms] at hbranch
+  dsimp only [bc0, rawFace, o', perms, frontPerms] at hbranch
   rw [hbranch]
   simp
 
@@ -326,7 +330,13 @@ theorem canCastMorphFaceDown_of_untap {g : Game} (p : PlayerId) (o : GameObject)
     g.canCastMorphFaceDown p o = false := by
   unfold canCastMorphFaceDown
   dsimp only
+  let evalO := unmaskExiledForPlay o
+  let kwFace := { g.playBaseCard o with keywords := g.currentKeywords evalO }
+  let fdFace := morphCharacteristicFace kwFace.disguiseCost?.isSome
   let perms := g.playPermissionsFor p o
+  let cleanPerms :=
+    perms.filter fun pm =>
+      pm.isCleanAlt && !pm.asAdventureOnly && g.playPermMatchesFace o pm (some fdFace)
   have htim : g.timingAllowsCast p morphSpellFace none false (some o) true = false :=
     timingAllowsCast_of_untap p morphSpellFace none false (some o) hstep
   have hbranch :
@@ -336,7 +346,7 @@ theorem canCastMorphFaceDown_of_untap {g : Game} (p : PlayerId) (o : GameObject)
             (g.exiledBySourceExtraCost? p o).all fun ec =>
               g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec))
        else
-        (perms.filter PlayPermission.isCleanAlt).any (fun pm =>
+        cleanPerms.any (fun pm =>
           pm.extraCost?.all (fun ec =>
             g.canPayLife p ec.payLife &&
               g.costPicksPayable p (some o.id) (costPicksOfCostSpec ec)
@@ -350,7 +360,7 @@ theorem canCastMorphFaceDown_of_untap {g : Game} (p : PlayerId) (o : GameObject)
     split
     · rw [htim]; rfl
     · have hany :
-          (perms.filter PlayPermission.isCleanAlt).any (fun pm =>
+          cleanPerms.any (fun pm =>
             pm.extraCost?.all (fun ec =>
               g.canPayLife p ec.payLife &&
                 g.costPicksPayable p (some o.id) (costPicksOfCostSpec ec)
@@ -361,16 +371,16 @@ theorem canCastMorphFaceDown_of_untap {g : Game} (p : PlayerId) (o : GameObject)
         intro htrue
         rw [Array.any_eq_true] at htrue
         rcases htrue with ⟨i, hi, hbody⟩
-        have hmemFilt : (perms.filter PlayPermission.isCleanAlt)[i]'hi ∈ perms.filter PlayPermission.isCleanAlt :=
+        have hmemFilt : cleanPerms[i]'hi ∈ cleanPerms :=
           Array.getElem_mem hi
-        have hmemPerms : (perms.filter PlayPermission.isCleanAlt)[i]'hi ∈ perms :=
+        have hmemPerms : cleanPerms[i]'hi ∈ perms :=
           (Array.mem_filter.mp hmemFilt).1
         have hign := hnoIgn _ hmemPerms
         rw [hign, htim] at hbody
         simp at hbody
       rw [hany, htim]
       simp
-  dsimp only [perms] at hbranch
+  dsimp only [evalO, kwFace, fdFace, perms, cleanPerms] at hbranch
   rw [hbranch]
   simp
 

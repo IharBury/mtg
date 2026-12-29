@@ -1745,26 +1745,71 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
     if matched.isEmpty then return #[]
     match grouping with
     | .oncePerBatch =>
-      let mut total : Nat := 0
-      let mut srcObjs : Array GameObject := #[]
-      let mut dmgPlayers : Array PlayerId := #[]
-      for (_, ds, _, pl?, pkt) in matched do
-        total := total + pkt.amount
-        if !srcObjs.any (·.id == ds.id) then srcObjs := srcObjs.push ds
-        if let some d := pl? then
-          if !dmgPlayers.contains d then dmgPlayers := dmgPlayers.push d
-      if !minAmount?.all (· ≤ total) then return #[]
-      match matched[0]? with
-      | none => return #[]
-      | some (eIdx0, _, _, pl0?, _) =>
-        return #[{
-          eventIdx := eIdx0
-          cause := srcObjs[0]?
-          causeIds := srcObjs.map (·.id)
-          causeController := pl0?
-          causePlayers := dmgPlayers
-          lastKnownPower := some (Int.ofNat total)
-          matchedDamagePackets := matched.map (·.2.2.2.2) }]
+      let isRecYou : Bool :=
+        match recFilter with
+        | .player { relation := .you, pred := .any } => true
+        | _ => false
+      let srcCtrlAtEvent (ds : GameObject) (pkt : DamagePacket) : Option PlayerId :=
+        pkt.source.controller.orElse fun _ =>
+          (post.findObject? ds.id).bind (fun so => if so.isOnBattlefield then post.controllerOf so else none)
+          |>.orElse (fun _ => (pre.findObject? ds.id).bind pre.controllerOf)
+          |>.orElse (fun _ => ds.controller)
+      let rec hasOppCtrlPred : ObjectPred → Bool
+        | .controlledBy { relation := .opponent, .. } => true
+        | .all ps => ps.attach.any fun ⟨p, _⟩ => hasOppCtrlPred p
+        | _ => false
+      if isRecYou && hasOppCtrlPred srcPred then
+        -- CR 603.2 / Norn's Decree: capture each damaging opponent from the combat-damage
+        -- event itself (not live creature controllers at resolution) and fire once per
+        -- damaging opponent per batch (also accurate in 2HG when two opponents hit you).
+        let mut oppOrder : Array PlayerId := #[]
+        let mut out : Array TriggerMatchPayload := #[]
+        for (_, ds, _, _, pkt) in matched do
+          if let some opp := srcCtrlAtEvent ds pkt then
+            if !oppOrder.contains opp then
+              oppOrder := oppOrder.push opp
+              let grp := matched.filter fun (_, ds', _, _, pkt') => srcCtrlAtEvent ds' pkt' == some opp
+              let tot := grp.foldl (fun a (_, _, _, _, p') => a + p'.amount) 0
+              if minAmount?.all (· ≤ tot) then
+                let grpObjs := grp.foldl (fun acc (_, dso, _, _, _) =>
+                  if acc.any (·.id == dso.id) then acc else acc.push dso) #[]
+                let grpDmgPlayers := grp.foldl (fun acc (_, _, _, p?, _) =>
+                  match p? with
+                  | some d => if acc.contains d then acc else acc.push d
+                  | none => acc) #[]
+                if let some (eIdx0, _, _, _, _) := grp[0]? then
+                  out := out.push {
+                    eventIdx := eIdx0
+                    cause := grpObjs[0]?
+                    causeIds := grpObjs.map (·.id)
+                    causeController := some opp
+                    causePlayers := grpDmgPlayers
+                    lastKnownPower := some (Int.ofNat tot)
+                    groupPlayer? := some opp
+                    matchedDamagePackets := grp.map (·.2.2.2.2) }
+        return out
+      else
+        let mut total : Nat := 0
+        let mut srcObjs : Array GameObject := #[]
+        let mut dmgPlayers : Array PlayerId := #[]
+        for (_, ds, _, pl?, pkt) in matched do
+          total := total + pkt.amount
+          if !srcObjs.any (·.id == ds.id) then srcObjs := srcObjs.push ds
+          if let some d := pl? then
+            if !dmgPlayers.contains d then dmgPlayers := dmgPlayers.push d
+        if !minAmount?.all (· ≤ total) then return #[]
+        match matched[0]? with
+        | none => return #[]
+        | some (eIdx0, ds0, _, pl0?, pkt0) =>
+          let ctrl? := if isRecYou then (srcCtrlAtEvent ds0 pkt0).orElse (fun _ => pl0?) else pl0?
+          return #[{
+            eventIdx := eIdx0
+            cause := srcObjs[0]?
+            causeIds := srcObjs.map (·.id)
+            causeController := ctrl?
+            causePlayers := dmgPlayers
+            lastKnownPower := some (Int.ofNat total)
+            matchedDamagePackets := matched.map (·.2.2.2.2) }]
     | .perPlayerInBatch =>
       let mut players : Array PlayerId := #[]
       let mut permRecs : Array ObjectId := #[]
@@ -1804,10 +1849,19 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
     | .perSourceInBatch =>
       -- When source is wildcard (`creatureYouControlDealtDamage`, She-Hulk), group by
       -- damaged permanent; otherwise group by damage source.
+      let isRecYou : Bool :=
+        match recFilter with
+        | .player { relation := .you, pred := .any } => true
+        | _ => false
+      let srcCtrlAtEvent (ds : GameObject) (pkt : DamagePacket) : Option PlayerId :=
+        pkt.source.controller.orElse fun _ =>
+          (post.findObject? ds.id).bind (fun so => if so.isOnBattlefield then post.controllerOf so else none)
+          |>.orElse (fun _ => (pre.findObject? ds.id).bind pre.controllerOf)
+          |>.orElse (fun _ => ds.controller)
       let byRecipient := srcPred == .anyObject
       let mut seen : Array ObjectId := #[]
       let mut out : Array TriggerMatchPayload := #[]
-      for (eIdx, ds, ro?, pl?, _) in matched do
+      for (eIdx, ds, ro?, pl?, pkt) in matched do
         let keyObj := if byRecipient then ro?.getD ds else ds
         if !seen.contains keyObj.id then
           seen := seen.push keyObj.id
@@ -1816,14 +1870,25 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
             if k' == keyObj.id then some pkt' else none
           let tot := grpPkts.foldl (fun a pkt' => a + pkt'.amount) 0
           if minAmount?.all (· ≤ tot) then
+            let ctrl? := if isRecYou then (srcCtrlAtEvent ds pkt).orElse (fun _ => pl?) else pl?
             out := out.push {
               eventIdx := eIdx,
               cause := if byRecipient then none else some keyObj,
-              causeController := pl?,
+              causeController := ctrl?,
+              causePlayers := if isRecYou then pl?.toArray else #[],
               lastKnownPower := some (Int.ofNat tot), groupSourceId? := some keyObj.id,
               matchedDamagePackets := grpPkts }
       return out
     | _ =>
+      let isRecYou : Bool :=
+        match recFilter with
+        | .player { relation := .you, pred := .any } => true
+        | _ => false
+      let srcCtrlAtEvent (ds : GameObject) (pkt : DamagePacket) : Option PlayerId :=
+        pkt.source.controller.orElse fun _ =>
+          (post.findObject? ds.id).bind (fun so => if so.isOnBattlefield then post.controllerOf so else none)
+          |>.orElse (fun _ => (pre.findObject? ds.id).bind pre.controllerOf)
+          |>.orElse (fun _ => ds.controller)
       match minAmount? with
       | some minAmt =>
         -- CR 510.2 / 603.2c: simultaneous damage from one source in a single damage event
@@ -1831,7 +1896,7 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
         -- sums to determine whether "deals N or more damage" triggers.
         let mut seen : Array (Nat × ObjectId) := #[]
         let mut out : Array TriggerMatchPayload := #[]
-        for (eIdx, ds, ro?, pl?, _) in matched do
+        for (eIdx, ds, ro?, pl?, pkt) in matched do
           if !seen.contains (eIdx, ds.id) then
             seen := seen.push (eIdx, ds.id)
             let grpPkts := matched.filterMap fun (eIdx', ds', _, _, pkt') =>
@@ -1840,8 +1905,10 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
             if tot ≥ minAmt then
               let useRec := (srcPred == .sameAs .this || srcPred == .sameAs .attachedHost ||
                 (srcPred == .anyObject && match recFilter with | .object _ => true | _ => false)) && ro?.isSome
+              let ctrl? := if isRecYou then (srcCtrlAtEvent ds pkt).orElse (fun _ => pl?) else pl?
               out := out.push {
-                eventIdx := eIdx, cause := if useRec then ro? else some ds, causeController := pl?,
+                eventIdx := eIdx, cause := if useRec then ro? else some ds, causeController := ctrl?,
+                causePlayers := if isRecYou then pl?.toArray else #[],
                 lastKnownPower := some (Int.ofNat tot), groupSourceId? := some ds.id,
                 matchedDamagePackets := grpPkts }
         return out
@@ -1850,7 +1917,9 @@ def triggerTargetsSpellCause (ab : TriggeredAbility) : Bool :=
           (srcPred == .anyObject && match recFilter with | .object _ => true | _ => false)
         return matched.map fun (eIdx, ds, ro?, pl?, pkt) =>
           let causeObj := if preferRec && ro?.isSome then ro? else some ds
-          { eventIdx := eIdx, cause := causeObj, causeController := pl?,
+          let ctrl? := if isRecYou then (srcCtrlAtEvent ds pkt).orElse (fun _ => pl?) else pl?
+          { eventIdx := eIdx, cause := causeObj, causeController := ctrl?,
+            causePlayers := if isRecYou then pl?.toArray else #[],
             lastKnownPower := some (Int.ofNat pkt.amount), groupSourceId? := some ds.id,
             matchedDamagePackets := #[pkt] }
   | .gainLife who causedBySpell? =>

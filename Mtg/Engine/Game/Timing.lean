@@ -910,6 +910,10 @@ def selectPlayPermission? (g : Game) (p : PlayerId) (o : GameObject)
   let p1 :=
     if isAdv then perms0.filter (!·.fromAdventure)
     else perms0.filter (!·.asAdventureOnly)
+  let p1 :=
+    match opts.face? with
+    | some fc => p1.filter (fun pm => g.playPermMatchesFace o pm (some fc))
+    | none => p1
   let p2 :=
     if opts.cleanOnly then p1.filter PlayPermission.isCleanAlt
     else if opts.preferNonAlt then
@@ -995,6 +999,10 @@ def bestActivePlayPermission? (g : Game) (o : GameObject)
        else #[])
   let perms :=
     if g.isAdventureFace o face? then perms0.filter (!·.fromAdventure) else perms0
+  let perms :=
+    match face? with
+    | some fc => perms.filter (fun pm => g.playPermMatchesFace o pm (some fc))
+    | none => perms
   if perms.isEmpty then none
   else
     let mv := g.faceManaValue o face?
@@ -2332,6 +2340,7 @@ def mayPlayLandFromExile (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         !perm.waterbendManaValue &&
         perm.altCost?.isNone &&
         perm.prepareSource.isNone &&
+        g.playPermMatchesFace o perm none &&
         match perm.requireSubtype with
         | none => true
         | some t => g.controlsAnySubtype p #[t]) ||

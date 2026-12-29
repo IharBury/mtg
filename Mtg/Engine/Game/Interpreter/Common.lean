@@ -460,12 +460,22 @@ def matchingCastFaces (g : Game) (env : EvalEnv) (o : GameObject)
   Id.run do
     let mut out : Array CastFaceKind := #[]
     if !permSpec.asAdventureOnly then
-      let frontLand := g.isLand evalO
-      let frontPlayLand := frontLand && permSpec.landsAllowed && !o.isCopy && !o.printed.isToken
-      let frontCastSpell := !frontLand && castableOrCopy && spellMvOk none
-      if (frontPlayLand && faceMatchesPreds evalO) ||
-          (frontCastSpell && faceMatchesPreds evalO) then
-        out := out.push .front
+      if bc.isSplitCard then
+        let lf := bc.leftSplitCardDef
+        let leftOk := castableOrCopy && !lf.isLand && spellMvOk (some lf) && faceMatchesPreds (altFaceObj .front lf)
+        let rightOk :=
+          match bc.rightSplitCardDef? with
+          | some rf => castableOrCopy && !rf.isLand && spellMvOk (some rf) && faceMatchesPreds (altFaceObj .front rf)
+          | none => false
+        if leftOk || rightOk then
+          out := out.push .front
+      else
+        let frontLand := g.isLand evalO
+        let frontPlayLand := frontLand && permSpec.landsAllowed && !o.isCopy && !o.printed.isToken
+        let frontCastSpell := !frontLand && castableOrCopy && spellMvOk none
+        if (frontPlayLand && faceMatchesPreds evalO) ||
+            (frontCastSpell && faceMatchesPreds evalO) then
+          out := out.push .front
       let frontMorph :=
         castableOrCopy && canMorph &&
           maxMv?.all (0 ≤ ·) && lesserRefMv?.all (0 < ·) &&
@@ -585,10 +595,6 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
       if moved.status.faceDown then { perm0 with mayLookAt := true, faceDown := true }
       else perm0
     let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
-    let forcedPerm := spec.freeCast || spec.payLifeInsteadOfMana
-    let canMorph :=
-      ({ g.playBaseCard moved with keywords := g.currentKeywords (Game.unmaskExiledForPlay moved) }).morphCost?.isSome &&
-        !forcedPerm && !g.spellNameForbidden ""
     let lesserMvOk : Bool :=
       if !spec.lesserMvThanOwnedCard || moved.owner == beneficiary then true
       else
@@ -615,11 +621,16 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
         | some ownCard => g.faceManaValue moved none < g.faceManaValue ownCard none
         | none => false
     let evalMoved := Game.unmaskExiledForPlay moved
-    if !g.stillInGame perm0.player ||
-        (if spec.asFlashback then !isDiscardableCard moved else !isCastableObject moved) then g
-    else if !(!g.isLand evalMoved || spec.landsAllowed || (!spec.asFlashback && canMorph)) ||
-        !spec.filter?.all (evalCastFilter g env evalMoved) ||
-        !maxMv?.all (fun m => g.faceManaValue moved none ≤ m) || !lesserMvOk then g
+    let eligibleMoved :=
+      if spec.asFlashback then
+        isDiscardableCard moved &&
+          (!g.isLand evalMoved || spec.landsAllowed) &&
+          spec.filter?.all (evalCastFilter g env evalMoved) &&
+          maxMv?.all (fun m => g.faceManaValue moved none ≤ m)
+      else
+        isCastableObject moved &&
+          !(matchingCastFaces g env moved none spec maxMv?).isEmpty
+    if !g.stillInGame perm0.player || !eligibleMoved || !lesserMvOk then g
     else if spec.asFlashback then
       g.createEffect (.flashbackUntilEot moved.id spec.altCost?) (cause := some cause)
     else
@@ -781,8 +792,7 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | some (.exileAtEndStepUnless cond) =>
             let trigSrc := (env.sourceId.bind g.findObject?).orElse (fun _ => some tok)
             g.registerDelayedTrigger { controller := p, source := trigSrc, kind := .endStepExileUnless tid cond env.sourceId, cause }
-          | some .exileAtEndStep =>
-            g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepExile tid, cause }
+          | some .exileAtEndStep => g
           | some .destroyAtEndStep =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepDestroy tid, cause }
           | some .exileAtEndOfCombat =>
@@ -850,6 +860,41 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         | none => g
       else g
     | none => g
+  -- CR 603.7b / 614.1a: "Exile them at the beginning of the next end step" creates a single
+  -- delayed triggered ability for all tokens created by the effect (including extra copies
+  -- created by replacement effects such as token doublers), so it can be countered as a unit
+  -- and exiles the surviving tokens together if it resolves.
+  let g :=
+    match mods.delayedAction? with
+    | some .exileAtEndStep =>
+      let liveCreatedIds := createdIds.filter fun tid =>
+        (g.findObject? tid).any (·.isOnBattlefield)
+      if h1 : liveCreatedIds.size == 1 then
+        let tid := liveCreatedIds[0]'(by
+          have h := beq_iff_eq.mp h1
+          omega)
+        g.registerDelayedTrigger {
+          controller := p
+          source := g.findObject? tid
+          kind := .endStepExile tid
+          cause
+        }
+      else if !liveCreatedIds.isEmpty then
+        let trigSrc :=
+          (env.sourceId.bind g.findObject?).orElse fun _ =>
+            liveCreatedIds[0]?.bind g.findObject?
+        let exEff : Effect := {
+          body := .moveZone (.filter (.stepObjects ⟨0⟩) (.inZone .battlefield)) .exile .exile {}
+        }
+        g.registerDelayedTrigger {
+          controller := p
+          source := trigSrc
+          kind := .atNextStep .end exEff
+          stepEnv := #[(⟨0⟩, { objects := liveCreatedIds, succeeded := true })]
+          cause
+        }
+      else g
+    | _ => g
   let g :=
     if mods.delayedAction? == some .exileWhenSourceLeaves && !createdIds.isEmpty then
       -- Mysterio, Master of Illusion: only register the leave-the-battlefield exile delayed

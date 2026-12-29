@@ -1,4 +1,5 @@
 import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Deck
 import Mtg.Engine.Game
@@ -285,6 +286,20 @@ private def testArtifact4Onc : CardDef :=
     "3/3"
   ]
 
+private def testHalvarMdfcOnc : CardDef :=
+  fromOracle [
+    "Halvar, God of Battle",
+    "{2}{W}{W}",
+    "Legendary Creature — God",
+    "4/4",
+    "//MDFC//",
+    "Sword of the Realms",
+    "{1}{W}",
+    "Legendary Artifact — Equipment",
+    "Equipped creature gets +2/+0 and has vigilance.",
+    "Equip {1}{W}"
+  ]
+
 private def testArtifactLandOnc : CardDef :=
   fromOracle [
     "Vault ONC",
@@ -492,6 +507,35 @@ private def testEtbLogOnc : CardDef :=
   exiledGolems.size == 2 && landBlocked && reducedCostOk &&
     onBattlefield gCast1 "Golem ONC" && secondBlocked
 
+#guard
+  -- Chiss-Goria face-aware artifact restriction (Halvar, God of Battle // Sword of the Realms):
+  -- Exiling Halvar // Sword alongside another artifact keeps the card eligible for its artifact
+  -- back face (Sword of the Realms, {1}{W} reduced to {W} by affinity for artifacts), blocks
+  -- casting the non-artifact front face (Halvar), and enforces the shared 1-cast limit in both
+  -- orders (Sword first blocks Golem; Golem first blocks Sword).
+  let g0 := addPermanent (addPermanent oncMain chissGoriaForgeTyrant me me) testPlainEquipOnc me me
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop g0 forest me) forest me) forest me) testArtifact4Onc me) testHalvarMdfcOnc me
+  let chissId := (namedPermanent g0 "Chiss-Goria, Forge Tyrant").id
+  let g1 := skipToPending g0 .declareAttackers 30
+  let g2 := Idle.settle (mustApply g1 me (.declareAttackers #[chissId])) 40
+  let g3 := skipTo g2 .postcombatMain 40
+  let exHalvar := g3.objects.find? (fun o => o.zone == .exile && o.name == "Halvar, God of Battle") |>.get!
+  let exGolem := g3.objects.find? (fun o => o.zone == .exile && o.name == "Golem ONC") |>.get!
+  let gRich := withWhiteMana g3 me 4
+  let frontBlocked := !gRich.canCastFrontFace me exHalvar && !(gRich.apply me (.cast exHalvar.id)).isOk
+  let g1W := withWhiteMana g3 me 1
+  let backAllowed := g1W.canCastBackFace me exHalvar
+  -- Direction A: cast Sword of the Realms for {W} (affinity reduces {1}{W} by 1 artifact -> {W}) -> Golem blocked!
+  let gSword := Idle.settle (mustApply (mustApply g1W me (.castBackFace exHalvar.id)) me .pay) 40
+  let swordEntered := onBattlefield gSword "Sword of the Realms"
+  let golemBlockedAfterSword := !(withRedMana gSword me 4 |>.apply me (.cast exGolem.id)).isOk
+  -- Direction B: cast Golem first ({4} reduced by 1 artifact -> {3}) -> Sword of the Realms blocked!
+  let gGolem := Idle.settle (mustApply (mustApply (withRedMana g3 me 3) me (.cast exGolem.id)) me .pay) 40
+  let golemEntered := onBattlefield gGolem "Golem ONC"
+  let swordBlockedAfterGolem := !(withWhiteMana gGolem me 4 |>.apply me (.castBackFace exHalvar.id)).isOk
+  frontBlocked && backAllowed && swordEntered && golemBlockedAfterSword &&
+    golemEntered && swordBlockedAfterGolem
+
 /-! ### 4. Call the Coppercoats (15439, 15448, 15474) -/
 
 #guard
@@ -675,6 +719,42 @@ private def testEtbLogOnc : CardDef :=
   let oppIds := (gOppTurn.creaturesControlledBy opp).map (·.id)
   let g1 := Idle.settle (skipTo (mustApply gOppTurn opp (.declareAttackers oppIds)) .postcombatMain 40) 20
   (g1.player opp).poison == 1 && (g1.player me).poison == 0
+
+#guard
+  -- Norn's Decree trigger 1 captures the damaging opponent when combat damage is dealt:
+  -- In 3-player, Opponent A (opp) hits P0 with two creatures; before Norn's Decree resolves,
+  -- Opponent B (opp2) gains control of one (or both) of those creatures. Only A gets 1 poison
+  -- counter; B gets 0 poison counters.
+  let g0 := addPermanent (addPermanent (addPermanent onc3p nornsDecree me me) grizzlyBears opp opp) hillGiant opp opp
+  let g0 := addToHand (addToHand g0 testControlMagicOnc opp2) testControlMagicOnc opp2
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let hgId := (namedPermanent g0 "Hill Giant").id
+  let gAtk := skipToPending (skipTo g0 .end 20) .declareAttackers 80
+  let gDecl := mustApply gAtk opp (.declareAttackers #[bearId, hgId] (each := #[some me, some me]))
+  let gDmg := skipTo gDecl .combatDamage 40
+  let oneTrigger := gDmg.stack.size == 1
+  -- Priority starts with active player (opp); pass to opp2 with blue mana to steal in response.
+  let gOpp2Prio := withBlueMana (mustApply gDmg opp .pass) opp2 6
+  let steals := (gOpp2Prio.handObjects opp2).filter (·.name == "Act of Steal ONC")
+  let steal0 := steals[0]!
+  let steal1 := steals[1]!
+  -- (a) B steals Hill Giant (1 of 2 creatures) in response -> only A gets 1 poison, B gets 0!
+  let gOne := Idle.settle (mustApply (mustApply (mustApply gOpp2Prio opp2 (.cast steal0.id)) opp2 (.target (.permanent hgId))) opp2 .pay) 60
+  let oneStealOk :=
+    (gOne.player opp).poison == 1 &&
+    (gOne.player opp2).poison == 0 &&
+    (gOne.player me).poison == 0 &&
+    gOne.controlledBy (namedPermanent gOne "Hill Giant") opp2
+  -- (b) B steals BOTH Hill Giant and Grizzly Bears in response -> still only A gets 1 poison, B gets 0!
+  let gStealFirst := mustApply (mustApply (mustApply gOpp2Prio opp2 (.cast steal0.id)) opp2 (.target (.permanent hgId))) opp2 .pay
+  let gBoth := Idle.settle (mustApply (mustApply (mustApply gStealFirst opp2 (.cast steal1.id)) opp2 (.target (.permanent bearId))) opp2 .pay) 60
+  let bothStealOk :=
+    (gBoth.player opp).poison == 1 &&
+    (gBoth.player opp2).poison == 0 &&
+    (gBoth.player me).poison == 0 &&
+    gBoth.controlledBy (namedPermanent gBoth "Hill Giant") opp2 &&
+    gBoth.controlledBy (namedPermanent gBoth "Grizzly Bears") opp2
+  oneTrigger && oneStealOk && bothStealOk
 
 #guard
   -- 15437: Norn's Decree trigger 2 in 3-player:
@@ -908,6 +988,66 @@ private def testEtbLogOnc : CardDef :=
   -- Exiled at beginning of next end step!
   let gEnd := Idle.settle (skipTo gRes .end 40) 40
   oneTokenOk && (gEnd.creaturesControlledBy me).isEmpty
+
+#guard
+  -- Hate Mirage creates both token copies simultaneously (same event batch) with haste in BOTH
+  -- target orders: copying a vanilla creature first and Soul Warden second (as well as Soul
+  -- Warden first and vanilla second) lets the Soul Warden copy trigger for the other token!
+  let g0 := addPermanent (addPermanent oncMain grizzlyBears opp opp) soulWarden opp opp
+  let bearId := (namedPermanent g0 "Grizzly Bears").id
+  let wardenId := (namedPermanent g0 "Soul Warden").id
+  let g0 := withRedMana (addToHand g0 hateMirage me) me 4
+  let hm := handCardNamed g0 me "Hate Mirage"
+  let checkOrder (tgts : Array Target) : Bool :=
+    let evStart := g0.events.size
+    let gRes := Idle.settle (mustApply (mustApply (mustApply g0 me (.cast hm.id)) me (.targets tgts)) me .pay) 60
+    let createdBatches := (gRes.events.extract evStart gRes.events.size).filterMap fun e =>
+      match e.change with
+      | .rules (.zone (.created _ _)) => some e.batch
+      | _ => none
+    let myToks := gRes.creaturesControlledBy me
+    createdBatches.size == 2 &&
+      createdBatches[0]! == createdBatches[1]! &&
+      myToks.size == 2 &&
+      myToks.all (fun t => gRes.hasSimpleKeyword t .haste) &&
+      (gRes.player me).life == 21
+  checkOrder #[.permanent bearId, .permanent wardenId] &&
+    checkOrder #[.permanent wardenId, .permanent bearId]
+
+#guard
+  -- Hate Mirage registers ONE delayed end-step exile trigger for all created tokens (including
+  -- extra copies from token doublers like Mondrak, Glory Dominus): Stifle counters that single
+  -- trigger to save the entire group, while letting it resolve exiles the entire group together.
+  let gBase := addPermanent (addPermanent oncMain grizzlyBears opp opp) hillGiant opp opp
+  let bearId := (namedPermanent gBase "Grizzly Bears").id
+  let hgId := (namedPermanent gBase "Hill Giant").id
+  let checkGroupedExile (withDoubler : Bool) (expectedTokens : Nat) : Bool :=
+    let g0 := if withDoubler then addPermanent gBase mondrakGloryDominus me me else gBase
+    let g0 := withRedMana (addToHand (addToHand g0 hateMirage me) stifle me) me 4
+    let hm := handCardNamed g0 me "Hate Mirage"
+    let gRes := Idle.settle (mustApply (mustApply (mustApply g0 me (.cast hm.id)) me (.targets #[.permanent bearId, .permanent hgId])) me .pay) 60
+    let toksNow := gRes.battlefield.filter fun o => o.printed.isToken && gRes.controlledBy o me
+    let createdOk :=
+      toksNow.size == expectedTokens &&
+      toksNow.all (fun t => gRes.hasSimpleKeyword t .haste) &&
+      gRes.delayedTriggers.size == 1
+    let gEndTrig := skipTo gRes .end 40
+    let singleStackTrig := gEndTrig.stack.size == 1 && gEndTrig.delayedTriggers.isEmpty
+    let trigId := gEndTrig.stack[0]!.objectId
+    -- Sub-case A: Stifle counters the single delayed trigger -> ALL tokens survive (even next turn)!
+    let gBlue := withBlueMana gEndTrig me 1
+    let stf := handCardNamed gBlue me "Stifle"
+    let gStifled := Idle.settle (mustApply (mustApply (mustApply gBlue me (.cast stf.id)) me (.target (.card trigId))) me .pay) 40
+    let gNextEnd := Idle.settle (skipTo (skipTo gStifled .upkeep 40) .end 40) 40
+    let stifleSavedAll :=
+      (gStifled.battlefield.filter fun o => o.printed.isToken && gStifled.controlledBy o me).size == expectedTokens &&
+      (gNextEnd.battlefield.filter fun o => o.printed.isToken && gNextEnd.controlledBy o me).size == expectedTokens
+    -- Sub-case B: letting the single delayed trigger resolve exiles ALL tokens together!
+    let gExiled := Idle.settle gEndTrig 40
+    let resolvedExiledAll :=
+      (gExiled.battlefield.filter fun o => o.printed.isToken && gExiled.controlledBy o me).isEmpty
+    createdOk && singleStackTrig && stifleSavedAll && resolvedExiledAll
+  checkGroupedExile false 2 && checkGroupedExile true 4
 
 /-! ### 13. Hexplate Wallbreaker (15464, 15478), Vishgraz (15469), Elspeth Tirel (15440), Phantom General (15436), Skyhunter Strike Force (15461), Otharri (15466), Merciless Eviction (15483), Glimmer Lens, Vulshok Factory -/
 

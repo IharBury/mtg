@@ -718,31 +718,49 @@ private inductive ForEachPlayerBatchKind where
   | .eachPlayer pf simultaneous => stepInterpForEachPlayer g ctx env stack pf simultaneous v body
   | .eachObject oe =>
     let oids := resolveObjectIds g env oe
-    let batchCopy? : Option (PlayerExpr × Array CopyModification) :=
+    let canBatchCopyMods (m : EnterMods) : Bool :=
+      !m.tapped && !m.attacking && m.attackingPlayer?.isNone && !m.attackingPlayerOnly &&
+      m.mustAttackPlayer?.isNone && m.linkObjects?.isNone &&
+      m.attachTo?.isNone && m.attachToPlayer?.isNone &&
+      m.counters.isEmpty && !m.chooseOneCopySource && !m.isEmbalmed &&
+      m.blocking?.isNone && !m.chooseName && !m.isInvestigate &&
+      (match m.delayedAction? with
+       | none | some .sacrificeAtEndStep | some .sacrificeAtNextUpkeep
+       | some .destroyAtEndStep | some .exileAtEndStep
+       | some .exileAtEndOfCombat | some .sacrificeAtEndOfCombat
+       | some .exileWhenSourceLeaves => true
+       | some (.sacrificeAtEndStepUnless _) | some (.exileAtEndStepUnless _) => false)
+    let batchCopy? : Option (PlayerExpr × Array CopyModification × EnterMods) :=
       match body with
       | .create (.tokens whoExpr (.const 1) (.copyOf (.stepObjects v') copyMods) tokMods) =>
-        if v == v' && tokMods == {} then some (whoExpr, copyMods) else none
+        if v == v' && canBatchCopyMods tokMods then some (whoExpr, copyMods, tokMods) else none
       | _ => none
     match batchCopy? with
-    | some (whoExpr, copyMods) =>
+    | some (whoExpr, copyMods, tokMods) =>
       let cause := interpCause g ctx
       let pids := EvalExpr.evalPlayer g env whoExpr
-      let g := pids.foldl (fun g p =>
-        if g.stillInGame p && !oids.isEmpty then
-          let startEventIdx := g.events.size
-          let snapshots : Array CardDef := oids.filterMap fun oid =>
-            g.resolveTokenPrinted? (.copyOf .this copyMods) ctx.chosenX
-              { env.toStored with sourceId := some oid } (controller := p)
-          if !snapshots.isEmpty then
-            let g := g.withBatch (some cause) fun g =>
-              g.copyNontokenCreaturesStep p snapshots (cause := some cause)
-            if g.sbaPaused then
-              g.chainTask (.interp {
-                ctx, queue := #[], stack := #[.afterTokensEnter startEventIdx p {} cause] })
-            else
-              applyAfterTokensEnter g env ctx startEventIdx p {} cause
-          else g
-        else g) g
+      let (g, stack) := Id.run do
+        let mut g := g
+        let mut stack := stack
+        for h : i in [0:pids.size] do
+          let p := pids[i]'h.upper
+          if g.stillInGame p && !oids.isEmpty then
+            let startEventIdx := g.events.size
+            let snapshots : Array CardDef := oids.filterMap fun oid =>
+              g.resolveTokenPrinted? (.copyOf .this copyMods) ctx.chosenX
+                { env.toStored with sourceId := some oid } (controller := p)
+            if !snapshots.isEmpty then
+              g := g.withBatch (some cause) fun g =>
+                g.copyNontokenCreaturesStep p snapshots (cause := some cause)
+              if g.sbaPaused || g.pending != .none then
+                if i + 1 == pids.size then
+                  stack := stack.push (.afterTokensEnter startEventIdx p tokMods cause)
+                else
+                  g := g.chainTask (.interp {
+                    ctx, queue := #[], stack := #[.afterTokensEnter startEventIdx p tokMods cause] })
+              else
+                g := applyAfterTokensEnter g env ctx startEventIdx p tokMods cause
+        return (g, stack)
       (g, { ctx, queue := #[], pc := 0, stack }, false)
     | none =>
       let batchSearch? : Option (PlayerExpr × ObjectPred × Bool × Bool) :=
