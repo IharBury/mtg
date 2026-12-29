@@ -753,7 +753,8 @@ theorem foldGrantPlayPermSpec_rel {α : Type} {f : AstFold α} {R : α → α �
   have h5 := h.expr.trans _ _ _ h4 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ g.beneficiary?)
   have h6 := h.expr.trans _ _ _ h5 (f.expr.foldOption_rel R h.expr.refl _ (foldCostSpec_rel h) _ g.altCost?)
   have h7 := h.expr.trans _ _ _ h6 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ g.lesserMvThanObj?)
-  exact h.expr.trans _ _ _ h7 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ g.optionalFreeCastFilter?)
+  have h8 := h.expr.trans _ _ _ h7 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ g.optionalFreeCastFilter?)
+  exact h.expr.trans _ _ _ h8 (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) _ g.grantKeywords)
 
 theorem foldDelayedReturnSpec_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (d : DelayedReturnSpec) :

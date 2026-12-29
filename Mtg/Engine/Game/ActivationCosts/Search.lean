@@ -31,8 +31,13 @@ def costPickCandidates (g : Game) (p : PlayerId) (sourceId : Option ObjectId) (p
     | .custom (.exile _ zones _ _) | .custom (.putOnLibrary _ zones _ _) =>
       zones.zones.contains .exile
     | _ => false
+  let needsStack :=
+    match pick with
+    | .custom (.exile _ zones _ _) => zones.zones.contains .stack
+    | _ => false
   let pool := g.cheapestFirst (g.permanentsOf p) ++ zoneCards hand ++ zoneCards graveyard ++
-    (if needsExile then g.zoneObjects .exile else #[])
+    (if needsExile then g.zoneObjects .exile else #[]) ++
+    (if needsStack then g.zoneObjects .stack else #[])
   let allowed := pool.filter (g.costPickAllows p sourceId pick
     (tapSource := tapSource)
     (sacrificeOrExileSource := sacrificeOrExileSource)

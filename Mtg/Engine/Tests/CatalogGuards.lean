@@ -75,6 +75,7 @@ import Mtg.Engine.Catalog.MarchOfTheMachine
 import Mtg.Engine.Catalog.ShadowsOfThePast
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
+import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2455,5 +2456,72 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := bladeholdWarWhip; c.isEquipment && c.hasSimpleKeyword (.mechanic .forMirrodin) && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
   (let c := mirranSafehouse; c.hasType .artifact && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := monumentToPerfection; c.hasType .artifact && c.activatedAbilities.size == 2 && c.modellingError?.isNone)
+
+/-! ### Phyrexia: All Will Be One Commander (ONC) spot checks -/
+
+#guard #[
+  (adrianaCaptainOfTheGuard, "Adriana, Captain of the Guard"),
+  (blightMamba, "Blight Mamba"),
+  (callTheCoppercoats, "Call the Coppercoats"),
+  (caressOfPhyrexia, "Caress of Phyrexia"),
+  (carrionCall, "Carrion Call"),
+  (chissGoriaForgeTyrant, "Chiss-Goria, Forge Tyrant"),
+  (contaminantGrafter, "Contaminant Grafter"),
+  (elspethTirel, "Elspeth Tirel"),
+  (gethsSummons, "Geth's Summons"),
+  (glimmerLens, "Glimmer Lens"),
+  (glissasRetriever, "Glissa's Retriever"),
+  (glisteningSphere, "Glistening Sphere"),
+  (goldwardensGambit, "Goldwardens' Gambit"),
+  (graftedExoskeleton, "Grafted Exoskeleton"),
+  (harmoniousArchon, "Harmonious Archon"),
+  (hateMirage, "Hate Mirage"),
+  (hexplateWallbreaker, "Hexplate Wallbreaker"),
+  (ichorRats, "Ichor Rats"),
+  (ichorclawMyr, "Ichorclaw Myr"),
+  (ixhelScionOfAtraxa, "Ixhel, Scion of Atraxa"),
+  (jorKadeenThePrevailer, "Jor Kadeen, the Prevailer"),
+  (kembasBanner, "Kemba's Banner"),
+  (loxodonWarhammer, "Loxodon Warhammer"),
+  (mercilessEviction, "Merciless Eviction"),
+  (mirageMockery, "Mirage Mockery"),
+  (monumentalCorruption, "Monumental Corruption"),
+  (mycosynthFiend, "Mycosynth Fiend"),
+  (neyaliSunsVanguard, "Neyali, Suns' Vanguard"),
+  (nornsDecree, "Norn's Decree"),
+  (otharriSunsGlory, "Otharri, Suns' Glory"),
+  (phantomGeneral, "Phantom General"),
+  (phyresisOutbreak, "Phyresis Outbreak"),
+  (phyrexianSwarmlord, "Phyrexian Swarmlord"),
+  (pravaOfTheSteelLegion, "Prava of the Steel Legion"),
+  (roarOfResistance, "Roar of Resistance"),
+  (skyhunterStrikeForce, "Skyhunter Strike Force"),
+  (synthesisPod, "Synthesis Pod"),
+  (urtetRemnantOfMemnarch, "Urtet, Remnant of Memnarch"),
+  (viridianCorrupter, "Viridian Corrupter"),
+  (vishgrazTheDoomhive, "Vishgraz, the Doomhive"),
+  (vulshokFactory, "Vulshok Factory"),
+  (wurmquake, "Wurmquake")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := ixhelScionOfAtraxa; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .vigilance && c.keywords.contains (.toxic 2) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := neyaliSunsVanguard; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := vishgrazTheDoomhive; c.hasSimpleKeyword .menace && c.keywords.contains (.toxic 1) && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := otharriSunsGlory; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .lifelink && c.hasSimpleKeyword .haste && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := chissGoriaForgeTyrant; c.hasSimpleKeyword .flying && c.hasSimpleKeyword .haste && c.keywords.any (fun | .affinity _ => true | _ => false) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := goldwardensGambit; c.isSorcery && c.keywords.any (fun | .affinity _ => true | _ => false) && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := synthesisPod; c.hasType .artifact && c.manaValue == 4 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := wurmquake; c.isSorcery && c.keywords.any (fun | .flashback _ => true | _ => false) && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := mirageMockery; c.isSorcery && c.keywords.any (fun | .entwine _ => true | _ => false) && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := callTheCoppercoats; c.isInstant && c.manaValue == 3 && c.staticAbilities.size == 1 && c.spellEffect.isSome && c.modellingError?.isNone) &&
+  (let c := elspethTirel; c.hasType .planeswalker && c.loyalty == some 4 && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := graftedExoskeleton; c.isEquipment && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := hexplateWallbreaker; c.isEquipment && c.hasSimpleKeyword (.mechanic .forMirrodin) && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := glimmerLens; c.isEquipment && c.hasSimpleKeyword (.mechanic .forMirrodin) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := nornsDecree; c.hasType .enchantment && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := roarOfResistance; c.hasType .enchantment && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := skyhunterStrikeForce; c.hasSimpleKeyword .flying && c.hasSimpleKeyword (.mechanic .melee) && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := urtetRemnantOfMemnarch; c.hasType .artifact && c.hasType .creature && c.activatedAbilities.size == 1 && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

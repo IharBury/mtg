@@ -402,7 +402,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .phasesOut .. => m.hasPhaseOut
   | .phasesIn .. => m.hasPhaseIn
   | .becomesAttached .. => m.hasAttach
-  | .becomesUnattached .. => m.hasUnattach
+  | .becomesUnattached .. => m.hasUnattach || m.hasZoneLeave
   | .becomesPlotted .. => m.hasPlotted
   | .becomesDesignation .. => m.hasDesignation
   | .controlLost .. => m.hasControlLost
@@ -1309,6 +1309,46 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := causeObj,
               causeController := (pre.controllerOf attObj).orElse (fun _ => attSnap.controller),
               groupSourceId? := some attObj.id }
+      | .becomesUnattached attPred hostPred, .rules (.zone (.moved attSnap _ .battlefield toZ ..)) =>
+        -- CR 701.3d / Grafted Exoskeleton ruling 15446: an attached permanent leaving the
+        -- battlefield becomes unattached from its host permanent.
+        if toZ != .battlefield && !attSnap.phasedOut then
+          if let some fromHost := attSnap.attachedTo then
+            let attObj := findTriggerEventObj pre attSnap
+            let dup := hits.any (fun h => h.groupSourceId? == some attObj.id &&
+              (h.cause.map (·.id) == some fromHost || attPred != .sameAs .this))
+            if !dup then
+              let hostObj? := pre.findObject? fromHost
+              let hostOk :=
+                hostPred == .anyObject ||
+                  hostObj?.any (pre.evalTriggerPred src srcCtrl · hostPred (matchCtx? := matchCtx?))
+              if hostOk && pre.evalTriggerPred src srcCtrl attObj attPred (matchCtx? := matchCtx?) then
+                let causeObj :=
+                  if attPred == .sameAs .this then hostObj?.orElse (fun _ => some attObj)
+                  else some attObj
+                hits := hits.push {
+                  eventIdx := eIdx, cause := causeObj,
+                  causeController := (pre.controllerOf attObj).orElse (fun _ => attSnap.controller),
+                  groupSourceId? := some attObj.id }
+      | .becomesUnattached attPred hostPred, .rules (.zone (.ceasedToExist attSnap)) =>
+        if attSnap.zone == .battlefield && !attSnap.phasedOut then
+          if let some fromHost := attSnap.attachedTo then
+            let attObj := findTriggerEventObj pre attSnap
+            let dup := hits.any (fun h => h.groupSourceId? == some attObj.id &&
+              (h.cause.map (·.id) == some fromHost || attPred != .sameAs .this))
+            if !dup then
+              let hostObj? := pre.findObject? fromHost
+              let hostOk :=
+                hostPred == .anyObject ||
+                  hostObj?.any (pre.evalTriggerPred src srcCtrl · hostPred (matchCtx? := matchCtx?))
+              if hostOk && pre.evalTriggerPred src srcCtrl attObj attPred (matchCtx? := matchCtx?) then
+                let causeObj :=
+                  if attPred == .sameAs .this then hostObj?.orElse (fun _ => some attObj)
+                  else some attObj
+                hits := hits.push {
+                  eventIdx := eIdx, cause := causeObj,
+                  causeController := (pre.controllerOf attObj).orElse (fun _ => attSnap.controller),
+                  groupSourceId? := some attObj.id }
       | .becomesDesignation subj wantTag firstTimeEachTurn, .rules (.permanent (.designation eo d true)) =>
         if !eo.phasedOut && d.tag == wantTag then
           let dObj := findTriggerEventObj post eo

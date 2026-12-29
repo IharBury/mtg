@@ -325,6 +325,8 @@ private def isAttachedHostTriggerPattern : TriggerPattern → Bool
   | _ => false
 
 private def triggerPlayerRoleOf : TriggerPattern → Option PlayerExpr
+  | .damageDealt _ (.player { relation := .you, pred := .any }) .. =>
+    some (.controllerOf .triggerSubject)
   | .damageDealt _ (.player _) .. => some (.triggerPlayer .damagedPlayer)
   | .damageDealt _ (.playerOrObject _ _) .. => some (.triggerPlayer .damagedPlayer)
   | .stepBegins _ (.controllerOf obj) _ => some (.controllerOf obj)

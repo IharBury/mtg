@@ -1979,6 +1979,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"there are {n.toNat} or more cards exiled with {ctx.selfRef}"
   | .cmp .ge (.playerMetric .one (.matching .anyPlayer (.all #[.not (.matchesExpr .you), .isOpponentOf .activePlayer, .not .beingAttacked]))) (.const 1) =>
     "that player has another opponent who isn't being attacked"
+  | .cmp .ge (.playerMetric .one (.matching .anyPlayer (.all #[.beingAttacked, .metric .poisonCounters .ge (.const 1)]))) (.const 1) =>
+    "one or more players being attacked are poisoned"
   | .cmp .ge (.playerMetric .life .you) (.binary .add (.playerMetric .startingLife .you) (.const n)) =>
     s!"you have at least {n.toNat} life more than your starting life total"
   | .cmp .ge (.playerMetric .startingDeckSize .you) (.const n) =>

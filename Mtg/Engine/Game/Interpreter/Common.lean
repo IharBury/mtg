@@ -568,6 +568,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     ownerDrawsOnPlay := spec.ownerDrawsOnPlay
     dealDamageToEachPlayerOnPlay := spec.dealDamageToEachPlayerOnPlay
     dealDamageSourceId? := env.sourceId
+    grantKeywords := spec.grantKeywords
   }
   (perm, dur)
 

@@ -1049,6 +1049,9 @@ structure GrantPlayPermSpec where
   /-- Spells matching `pred` cast via this permission may optionally be cast without paying their
   mana costs (CR 118.9 / 601.2b, e.g. Nahiri, Forged in Fury: Equipment spells). -/
   optionalFreeCastFilter? : Option ObjectPred := none
+  /-- Keywords granted to spells cast via this permission (CR 601.2f / 702.41a,
+  e.g. Chiss-Goria, Forge Tyrant granting affinity for artifacts). -/
+  grantKeywords : Array KeywordAbility := #[]
 deriving Inhabited, BEq, HasTextChange
 
 /-- Blink / temporary exile return specification on `MoveMods` (4 constructors). -/

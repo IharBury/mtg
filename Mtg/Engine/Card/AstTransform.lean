@@ -822,7 +822,8 @@ def mapGrantPlayPermSpec (tr : AstTransform) (g : GrantPlayPermSpec) : GrantPlay
     beneficiary? := g.beneficiary?.map tr.expr.mapPlayerExpr
     altCost? := g.altCost?.map tr.mapCostSpec
     lesserMvThanObj? := g.lesserMvThanObj?.map tr.expr.mapObjectExpr
-    optionalFreeCastFilter? := g.optionalFreeCastFilter?.map tr.expr.mapObjectPred }
+    optionalFreeCastFilter? := g.optionalFreeCastFilter?.map tr.expr.mapObjectPred
+    grantKeywords := g.grantKeywords.map tr.mapKeywordAbility }
 
 def mapDelayedReturnSpec (tr : AstTransform) : DelayedReturnSpec → DelayedReturnSpec
   | .immediately tap u atk => .immediately tap (tr.mapDestOwnerSpec u) atk

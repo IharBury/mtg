@@ -1243,7 +1243,14 @@ partial def printScopedSemiCore (h : PrintOracleHooks) (ctx : PrintCtx) (tgts : 
     let b := printScopedSemiCore h ctx tgts c s1 optWho?
     if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
   | .queueReflexiveTrigger ab =>
-    s!"when you do, {printScopedSemiCore h ctx ab.effect.targets ab.effect.body #[] optWho?}"
+    let effS0 := printScopedSemiCore h ctx ab.effect.targets ab.effect.body #[] optWho?
+    let effS :=
+      match ab.effect.targets.slots.findSome? (fun s => match s.xBound? with | some .eventAmount => none | other => other) with
+      | some xv =>
+        if (effS0.map Char.toLower).contains "where x is " then effS0
+        else s!"{effS0}, where X is {ToOracle.toOracle { ctx with capitalize := false } xv}"
+      | none => effS0
+    s!"when you do, {effS}"
   | .player (.searchLibrary spec) =>
     match optWho? with
     | some who =>
@@ -5807,7 +5814,13 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
   | .stack op => printStackOp ctx targets op anaphor0
   | .installEffect op => printInstallEffectOp h ctx targets op anaphor0
   | .queueReflexiveTrigger ab =>
-    let effS := printScopedSemiCore h ctx ab.effect.targets ab.effect.body #[]
+    let effS0 := printScopedSemiCore h ctx ab.effect.targets ab.effect.body #[]
+    let effS :=
+      match ab.effect.targets.slots.findSome? (fun s => match s.xBound? with | some .eventAmount => none | other => other) with
+      | some xv =>
+        if (effS0.map Char.toLower).contains "where x is " then effS0
+        else s!"{effS0}, where X is {ToOracle.toOracle { ctx with capitalize := false } xv}"
+      | none => effS0
     applyCap ctx s!"when you do, {effS}"
 
 end PrintOracle

@@ -402,7 +402,16 @@ private def collectBottomOfLibrary (st : Game) (owners : Array PlayerId) (n : Na
 private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : EvalEnv)
     (discardOnly : Bool := false) : Array ObjectView :=
   if !discardOnly && !env.costPaidObjects.isEmpty then
-    dedupViews (env.costPaidObjects.filterMap (resolveObjectView? g env))
+    dedupViews (env.costPaidObjects.filterMap fun oid =>
+      -- CR 400.7 / 608.2h: a spell exiled from the stack as a cost (e.g. Synthesis Pod)
+      -- must be inspected using its pre-exile stack LKI snapshot so chosen X is preserved.
+      match st.events.reverse.findSome? (fun e =>
+        match e.cause?.map EventCause.unreplaced, e.change with
+        | some (.costPayment .exile _ _), .rules (.zone (.moved before after .stack .exile ..)) =>
+          if after.id == some oid then some (.lki before) else none
+        | _, _ => none) with
+      | some v => some v
+      | none => resolveObjectView? g env oid)
   else if ops.sourceObj?.isSome then #[]
   else
     let matchIds : Array ObjectId := Id.run do
@@ -433,9 +442,10 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
           match e.cause?.map EventCause.unreplaced, e.change with
           | some (.costPayment kind _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
             if (!discardOnly || kind == .discard) && matchIds.contains forObj then
-              if fromZ == .battlefield then
-                -- CR 400.7: objects moved from the battlefield as a cost (sacrifice, web-slinging
-                -- bounce, etc.) are inspected using last known battlefield characteristics.
+              if fromZ == .battlefield || fromZ == .stack then
+                -- CR 400.7 / 608.2h: objects moved from the battlefield or stack as a cost
+                -- (sacrifice, bounce, exiling a spell on the stack such as Synthesis Pod) are
+                -- inspected using last known battlefield/stack characteristics (preserving X).
                 (nonTap.push (.lki before), taps)
               else
                 match after.id.orElse (fun _ => before.id) with

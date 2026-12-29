@@ -16,7 +16,7 @@ Native full-catalog verification gate:
 - Verifies full-catalog `Mtg.Demo.supportedCard?` lookups and
   `Mtg.Demo.parseDeckList` round-trip over `Mtg.Demo.hobbitRed`.
 - Verifies catalog-to-ruling card-name coverage across MSH, FRA, FRC, TRK, TRC,
-  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, LCI, REX, LTR, LTC, WHO, WOE, WOC, WOT, CMM, MAT, MOC, MUL, MOM, SIS, SIR, and ONE against `uniqueOracleRulings`.
+  SDS, MBC, MBA, SPG, SLZ, PRM, MSC, MAR, SOS, SOC, SOA, TMT, TMC, PZA, ECL, ECC, TLA, TLE, SPM, SPE, OM1, OMB, EOE, EOC, EOS, FIN, FIC, FCA, TDM, TDC, DFT, DRC, INR, J25, FDN, FDC, MB2, EB2, DSK, DSC, BLB, BLC, ACR, M3C, MH3, OTJ, OTP, OTC, BIG, PIP, MKM, CLU, MKC, RVR, LCC, LCI, REX, LTR, LTC, WHO, WOE, WOC, WOT, CMM, MAT, MOC, MUL, MOM, SIS, SIR, ONE, and ONC against `uniqueOracleRulings`.
 -/
 
 open Mtg.Engine
@@ -123,7 +123,7 @@ def checkSmokeSamples : IO Nat := do
 def checkSetCatalogSizes : IO Nat := do
   let mut fails : Nat := 0
   let sizeChecks : Array (String × Nat × Nat) := #[
-    ("supportedCatalogCards", supportedCatalogCards.size, 18196),
+    ("supportedCatalogCards", supportedCatalogCards.size, 18340),
     ("hobbitCards", hobbitCards.size, 193),
     ("hobbitEternalCards", hobbitEternalCards.size, 117),
     ("mshCards", mshCards.size, 286),
@@ -201,7 +201,8 @@ def checkSetCatalogSizes : IO Nat := do
     ("marchOfTheMachineCards", marchOfTheMachineCards.size, 296),
     ("shadowsOfThePastCards", shadowsOfThePastCards.size, 76),
     ("shadowsOverInnistradRemasteredCards", shadowsOverInnistradRemasteredCards.size, 279),
-    ("phyrexiaAllWillBeOneCards", phyrexiaAllWillBeOneCards.size, 271)
+    ("phyrexiaAllWillBeOneCards", phyrexiaAllWillBeOneCards.size, 271),
+    ("phyrexiaAllWillBeOneCommanderCards", phyrexiaAllWillBeOneCommanderCards.size, 144)
   ]
   for (label, actual, expected) in sizeChecks do
     fails := fails + (← checkInvariant s!"{label}.size == {expected} (got {actual})" (actual == expected))
@@ -1073,6 +1074,23 @@ def checkSpotChecksAndDeckList : IO Nat := do
       "Soulless Jailer", "The Eternal Wanderer", "The Filigree Sylex",
       "Tyvar, Jubilant Brawler", "Viral Spawning", "Vraska's Fall"
     ].all fun nm => (supportedCard? nm).isSome))
+  fails := fails + (← checkInvariant "supportedCard? ONC lookups"
+    (#[
+      "Adriana, Captain of the Guard", "Blight Mamba", "Call the Coppercoats",
+      "Caress of Phyrexia", "Carrion Call", "Chiss-Goria, Forge Tyrant",
+      "Contaminant Grafter", "Elspeth Tirel", "Geth's Summons",
+      "Glimmer Lens", "Glissa's Retriever", "Glistening Sphere",
+      "Goldwardens' Gambit", "Grafted Exoskeleton", "Harmonious Archon",
+      "Hate Mirage", "Hexplate Wallbreaker", "Ichor Rats",
+      "Ichorclaw Myr", "Ixhel, Scion of Atraxa", "Jor Kadeen, the Prevailer",
+      "Kemba's Banner", "Loxodon Warhammer", "Merciless Eviction",
+      "Mirage Mockery", "Monumental Corruption", "Mycosynth Fiend",
+      "Neyali, Suns' Vanguard", "Norn's Decree", "Otharri, Suns' Glory",
+      "Phyresis Outbreak", "Phyrexian Swarmlord", "Prava of the Steel Legion",
+      "Roar of Resistance", "Skyhunter Strike Force", "Synthesis Pod",
+      "Urtet, Remnant of Memnarch", "Viridian Corrupter", "Vishgraz, the Doomhive",
+      "Vulshok Factory", "Wurmquake"
+    ].all fun nm => (supportedCard? nm).isSome))
   fails := fails + (← checkInvariant "parseDeckList hobbitRed round-trip"
     (match parseDeckList (hobbitRed.map (·.name)) with
       | .ok cards => cards.size == 40 && cards.map (·.name) == hobbitRed.map (·.name)
@@ -1158,7 +1176,8 @@ def checkSetNameUniqueness : IO Nat := do
     ("MOM", marchOfTheMachineCards),
     ("SIS", shadowsOfThePastCards),
     ("SIR", shadowsOverInnistradRemasteredCards),
-    ("ONE", phyrexiaAllWillBeOneCards)
+    ("ONE", phyrexiaAllWillBeOneCards),
+    ("ONC", phyrexiaAllWillBeOneCommanderCards)
   ]
   for (setLabel, cards) in sets do
     let (_, dups) := nameSetOf cards
@@ -1273,7 +1292,8 @@ def checkSetRulingsCoverage : IO Nat := do
     { setCode := "mom", setLabel := "MOM", catalogLabel := "marchOfTheMachineCards", rulings := uniqueMomOracleRulings, cards := marchOfTheMachineCards, expCards := 187, expAssocs := 1205, splitSlash := true },
     { setCode := "sis", setLabel := "SIS", catalogLabel := "shadowsOfThePastCards", rulings := uniqueSisOracleRulings, cards := shadowsOfThePastCards, expCards := 54, expAssocs := 224, splitSlash := true },
     { setCode := "sir", setLabel := "SIR", catalogLabel := "shadowsOverInnistradRemasteredCards", rulings := uniqueSirOracleRulings, cards := shadowsOverInnistradRemasteredCards, expCards := 196, expAssocs := 792, splitSlash := true },
-    { setCode := "one", setLabel := "ONE", catalogLabel := "phyrexiaAllWillBeOneCards", rulings := uniqueOneOracleRulings, cards := phyrexiaAllWillBeOneCards, expCards := 158, expAssocs := 755, splitSlash := true }
+    { setCode := "one", setLabel := "ONE", catalogLabel := "phyrexiaAllWillBeOneCards", rulings := uniqueOneOracleRulings, cards := phyrexiaAllWillBeOneCards, expCards := 158, expAssocs := 755, splitSlash := true },
+    { setCode := "onc", setLabel := "ONC", catalogLabel := "phyrexiaAllWillBeOneCommanderCards", rulings := uniqueOncOracleRulings, cards := phyrexiaAllWillBeOneCommanderCards, expCards := 100, expAssocs := 389, splitSlash := true }
   ]
   for s in specs do
     let (names, _) := nameSetOf s.cards

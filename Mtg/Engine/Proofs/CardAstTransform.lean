@@ -346,7 +346,8 @@ theorem id_mapGrantPlayPermSpec (g : GrantPlayPermSpec) :
     option_map_id_of ExprTransform.id_mapObjectPred,
     option_map_id_of ExprTransform.id_mapPlayerExpr,
     option_map_id_of ExprTransform.id_mapObjectExpr,
-    option_map_id_of id_mapCostSpec]
+    option_map_id_of id_mapCostSpec,
+    array_map_id_of id_mapKeywordAbility]
 
 theorem id_mapDelayedReturnSpec (d : DelayedReturnSpec) :
     ({} : AstTransform).mapDelayedReturnSpec d = d := by

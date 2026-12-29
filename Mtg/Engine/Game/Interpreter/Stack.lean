@@ -532,6 +532,7 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
         | some beneficiary =>
         if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
             permSpec.extraGenericCost == 0 && permSpec.reduceGenericCost == 0 &&
+            permSpec.grantKeywords.isEmpty &&
             (permSpec.anyManaColor || permSpec.anyManaType) &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
             !permSpec.asAdventureOnly && !permSpec.grantCreatureHasteAndEndStepSacrifice &&

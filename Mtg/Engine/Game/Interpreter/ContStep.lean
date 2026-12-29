@@ -532,6 +532,17 @@ namespace Game
       if liveAtt.isOnBattlefield && liveHost.isOnBattlefield then
         g := g.attachSourceToWithExpiry liveAtt liveHost
     | _, _ => pure ()
+  | .attachOnePerHost chooser curHostId remHosts remEqs chosenPairs cause =>
+    let (remEqs', chosenPairs') :=
+      match ids[0]? with
+      | some eqId =>
+        if remEqs.contains eqId then
+          (remEqs.filter (· != eqId), chosenPairs.push (eqId, curHostId))
+        else (remEqs, chosenPairs)
+      | none => (remEqs, chosenPairs)
+    let (g1, cs) := stepAttachOnePerHost g chooser remHosts remEqs' chosenPairs' cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
   | .meldWithChosen srcId res cause =>
     match g.findObject? srcId, ids[0]?.bind g.findObject? with
     | some liveSrc, some livePartner =>

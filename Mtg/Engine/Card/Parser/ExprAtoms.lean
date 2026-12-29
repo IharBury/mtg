@@ -382,7 +382,16 @@ def parsePlayerFilter? (raw : String) : Option PlayerFilter :=
               some { relation := rel, pred := .metric (.counterCount k) .eq (.const 0) }
             else none
           | none => none
+        else if let some pTail := dropPrefixCI? predStr "has poison counters " then
+          if let some nStr := dropSuffixCI? pTail " or greater" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .poisonCounters .ge (.const (Int.ofNat n)) }
+          else if let some nStr := dropSuffixCI? pTail " or less" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .poisonCounters .le (.const (Int.ofNat n)) }
+          else none
         else if let some rest := (dropPrefixCI? predStr "has ").orElse (fun _ => dropPrefixCI? predStr "have ") then
+          if let some nStr := dropSuffixCI? rest " or more poison counters" then
+            (parseNatWord? nStr).map fun n => { relation := rel, pred := .metric .poisonCounters .ge (.const (Int.ofNat n)) }
+          else
           let ws := (splitWords rest).toList.map lower
           match CounterKind.matchPhrase ws with
           | some (n, k, consumed) =>

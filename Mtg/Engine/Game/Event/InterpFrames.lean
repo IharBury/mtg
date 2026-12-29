@@ -429,6 +429,11 @@ inductive InterpObjectsAction where
   | modifyCountersObjects (mode : CounterModifyMode) (cause : EventCause)
   /-- Attach `attId` to the chosen host permanent (e.g. Living Weapon with doubled Germs, Ruling 1781). -/
   | attachObjectToChosen (attId : ObjectId)
+  /-- Goldwardens' Gambit (Ruling 15484): collect at most one distinct Equipment choice per host
+  token without mutating the board, then attach all chosen `(eqId, hostId)` pairs simultaneously. -/
+  | attachOnePerHost (chooser : PlayerId) (curHostId : ObjectId)
+      (remHosts : Array ObjectId) (remEqs : Array ObjectId)
+      (chosenPairs : Array (ObjectId × ObjectId)) (cause : EventCause)
   /-- CR 701.42 / Gatherer ruling 5630: Meld `srcId` with the single chosen partner permanent into `res`. -/
   | meldWithChosen (srcId : ObjectId) (res : NamedMeldCard) (cause : EventCause)
   /-- Iterate `body` over each chosen object bound to `v` (e.g. Sylvan Library). -/

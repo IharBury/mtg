@@ -418,7 +418,18 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
   let tax := mods.increase + permExtra + cmdTax + g.spellCostIncreaseByRule caster
   let increase := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
   let permRed := (effPerm.map (·.reduceGenericCost)).getD 0
-  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some cardForCaster) + permRed + extraGenericReduction
+  let permGrantRed :=
+    match effPerm with
+    | some pm =>
+      if pm.grantKeywords.isEmpty then 0
+      else
+        let permSelfEnv : EvalEnv :=
+          { controller := caster
+            sourceId := some cardForCaster.id
+            chosenX := cardForCaster.chosenX.getD 0 }
+        (foldSelfSpellCostMods g permSelfEnv (KeywordAbility.expandAll pm.grantKeywords).staticAbilities).2.1
+    | none => 0
+  let totalRed := mods.reduction + thisTurnSpellCostReduction g caster faceTypes faceSups (some cardForCaster) + permRed + permGrantRed + extraGenericReduction
   let usePermFree :=
     effPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue) &&
       !(explicitAltCost || usedFlashback || usedHarmonize || usedMorph || usedSubstitutedAlt)
