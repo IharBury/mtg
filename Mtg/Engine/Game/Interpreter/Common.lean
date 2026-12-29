@@ -42,6 +42,11 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
   | .rules r =>
     match r with
     | .zone (.moved before after fromZone toZone _ actor? _ _ meldSec) =>
+      let sameLibrary := match fromZone, toZone with
+        | .library p1, .library p2 => p1 == p2
+        | _, _ => false
+      if sameLibrary then (out, movedByPlayer)
+      else
       let who := actor?.getD before.owner
       let (movedByPlayer', nextCount) :=
         if meldSec then (movedByPlayer, out.maxMovedPerPlayer)

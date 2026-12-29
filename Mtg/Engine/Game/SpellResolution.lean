@@ -235,14 +235,21 @@ def abilityTargetsAllIllegal (g : Game) (controller : PlayerId) (obj : GameObjec
     (kind : DelayedTriggerKind) (cause : EventCause) (causeId : Option ObjectId) : Game :=
   match kind with
   | .copyNextInstantSorceryThisTurn _ =>
-    match causeId.bind g.findObject? with
+    -- CR 707.10a / Mercurial Spelldancer ruling (15300): if the triggering spell was countered
+    -- or otherwise left the stack before the delayed trigger resolves, still copy it using its
+    -- last known information on the stack.
+    let spell? : Option GameObject :=
+      match causeId.bind g.findObject? with
+      | some spell => if spell.zone == .stack then some spell else none
+      | none =>
+        causeId.bind g.lastKnownBefore? |>.bind fun eo =>
+          if eo.zone == .stack then some (Game.damageSourceObjectFromLki eo) else none
+    match spell? with
     | some spell =>
-      if spell.zone == .stack then
-        let (g, copyId?) := g.copyStackSpellWithId spell controller (cause := some cause)
-        match copyId? with
-        | some copyId => g.offerSpellRetarget controller copyId 0
-        | none => g
-      else g
+      let (g, copyId?) := g.copyStackSpellWithId spell controller (cause := some cause)
+      match copyId? with
+      | some copyId => g.offerSpellRetarget controller copyId 0
+      | none => g
     | none => g
   | .reboundCast oid =>
     if !g.stillInGame controller then g

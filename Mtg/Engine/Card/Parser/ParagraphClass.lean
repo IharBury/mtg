@@ -386,6 +386,8 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       bLow.endsWith " can be your commander" ||
       (bLow.contains "you may cast this spell without paying its mana cost") ||
       (bLow.contains " rather than pay this spell's mana cost") ||
+      (bLow.contains "this card is in your graveyard, it has flashback ") ||
+      (bLow.contains "this card in your graveyard has flashback ") ||
       (bLow.startsWith "if " && bLow.contains "would be put into a graveyard from anywhere")
     if looksLikeSpellStatic then
       if let some sas := parseStaticAbilityComp pre c.name then

@@ -27,7 +27,7 @@ private def costAcceptsChannelColorless (cost : ManaCost) (spend : ManaSpend) : 
     cost.symbols.any fun
       | .generic n => n > 0
       | .colorless | .colorlessHybrid _ | .twobrid _ | .phyrexianColorless => true
-      | .colored _ | .hybrid _ _ | .phyrexian _ =>
+      | .colored _ | .hybrid _ _ | .phyrexian _ | .hybridPhyrexian _ _ =>
         spend.spendAsAnyColor || spend.spendAsAnyType
       | .snow | .landDrop | .legendary | .x => false
 

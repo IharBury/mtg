@@ -350,6 +350,69 @@ this, and do not record a change they replace (CR 614.6). -/
 def record (g : Game) (e : GameEvent) : Game :=
   g.applyEvent e
 
+/-- Install the rest-of-turn `"you can't get additional <kind> counters this turn"`
+rule-modifying effect when a `capPlayerCountersOncePerTurn` replacement effect
+(Melira, the Living Cure; ruling 15384) has applied. -/
+def applyPlayerCounterCapEffect (g : Game) (targetPlayer : PlayerId) (kind : CounterKind)
+    (cause : EventCause) : Game :=
+  if g.hasCapPlayerCountersOncePerTurn targetPlayer kind &&
+      !g.playerCantGetCounters targetPlayer kind then
+    let eid : EffectId := ⟨g.nextEffectId⟩
+    g.record (GameEvent.effectCreated g.turnNumber eid
+      (.playerRule targetPlayer (.cantGetCounters (some kind)) .untilEndOfTurn)
+      (cause := cause))
+  else g
+
+/-- Give players counters from `entries` (`(targetPlayer, kind, count, byPlayer?)`) with
+CR 614.1a / 616.1 player-counter replacement ordering. Previews all entries on the current
+state while threading consumed replacement preferences across recipients; if an interactive
+non-commuting choice opens, pauses with `Pending.chooseReplacement` and chains
+`WorkStep.finishGivePlayerCounters` (preserving any already-completed prior effects such as
+removed counters or battlefield entry). When interactive prompts are suppressed, resolves
+ties deterministically via `resolvePlayerCounterReplacementsSuppressed`. -/
+def givePlayerCountersEntries (g : Game)
+    (entries : Array (PlayerId × CounterKind × Nat × Option PlayerId))
+    (cause : EventCause) : Game :=
+  let live := entries.filter fun (p, _, n, _) => n > 0 && g.stillInGame p
+  if live.isEmpty then g
+  else if g.pending != .none then
+    g.chainWork (.finishGivePlayerCounters live cause)
+  else
+    let suppress := g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
+    let (needChoice?, _, resolved) :=
+      live.foldl (fun (acc : Option (PlayerId × Array ReplacementId) × Array ReplacementId ×
+          Array (PlayerId × CounterKind × Nat × Option PlayerId × Array ReplacementId × Bool))
+          (p, k, n, byP?) =>
+        let (ch?, remOrder, out) := acc
+        if ch?.isSome then acc
+        else
+          let (effN, applied, c?, capApplied) :=
+            g.resolvePlayerCounterReplacements p k n byP? cause (order := remOrder)
+          match c? with
+          | some ch =>
+            if !suppress then (some ch, remOrder, out)
+            else
+              let (sEffN, sApplied, sCapApplied) :=
+                g.resolvePlayerCounterReplacementsSuppressed p k n byP? cause (order := remOrder)
+              (none, filterConsumedReplacementOrder remOrder sApplied,
+                out.push (p, k, sEffN, byP?, sApplied, sCapApplied))
+          | none =>
+            (none, filterConsumedReplacementOrder remOrder applied,
+              out.push (p, k, effN, byP?, applied, capApplied)))
+        (none, g.replacementOrder, #[])
+    match needChoice? with
+    | some (chooser, choices) =>
+      g.promptChooseReplacement chooser choices (.finishGivePlayerCounters live cause)
+    | none =>
+      resolved.foldl (fun g (p, k, effN, byP?, applied, capApplied) =>
+        let g := g.consumeReplacementOrder applied
+        let g := if capApplied then g.applyPlayerCounterCapEffect p k cause else g
+        if effN == 0 then g
+        else
+          (g.record (GameEvent.playerCounters g.turnNumber p k (.put effN)
+            (byPlayer := byP?) (cause := cause)))
+            |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effN}") g
+
 /-- Close a synchronous (non-paused) outermost rules-event batch `batchId` that
 started at `startIdx`, reconstructing its pre-batch `GameSnapshot` from
 `g.openBatch` without emitting extra engine events. -/

@@ -389,7 +389,8 @@ def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHis
     match hp with
     | .scriedThisTurn who | .surveilledThisTurn who
     | .wasMonarchAtTurnStart who | .planeswalkedToThisThisTurn who
-    | .dealtCombatDamageSinceLastTurn who => f.foldPlayerFilter acc who
+    | .dealtCombatDamageSinceLastTurn who
+    | .counterRemovedFromControlledThisTurn who _ => f.foldPlayerFilter acc who
     | .eventOccurredThisTurn who pat | .eventOccurredLastTurn who pat =>
       let acc := f.foldPlayerFilter acc who
       if f.shortCircuit acc then acc else f.foldEventPattern acc pat
@@ -799,6 +800,7 @@ def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistory
   | .wasMonarchAtTurnStart who => .wasMonarchAtTurnStart (tr.mapPlayerFilter who)
   | .planeswalkedToThisThisTurn who => .planeswalkedToThisThisTurn (tr.mapPlayerFilter who)
   | .dealtCombatDamageSinceLastTurn who => .dealtCombatDamageSinceLastTurn (tr.mapPlayerFilter who)
+  | .counterRemovedFromControlledThisTurn who k => .counterRemovedFromControlledThisTurn (tr.mapPlayerFilter who) k
 
 def mapConditionLeaf (tr : ExprTransform) : Condition → Condition
   | .cmp op a b => .cmp op (tr.mapValueExpr a) (tr.mapValueExpr b)

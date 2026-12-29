@@ -219,7 +219,7 @@ private def parseManaCostLoop (syms : Array ManaSymbol) (idx : Nat)
       let fixed' := manaVecAddAt fixed hfixed i hi 1
       parseManaCostLoop syms (idx + 1) fixed' (manaVecAddAt_valid fixed hfixed i hi 1)
         hybs tbs gen (minU + 1) anyType
-    | .hybrid a b =>
+    | .hybrid a b | .hybridPhyrexian a b =>
       let ia := manaTypeIdx (.colored a)
       let ib := manaTypeIdx (.colored b)
       let lo := min ia ib
@@ -282,7 +282,7 @@ private theorem parseManaCostLoop_valid (syms : Array ManaSymbol) (idx : Nat)
     | phyrexian c => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) anyType hhybs htbs
     | colorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) anyType hhybs htbs
     | phyrexianColorless => exact parseManaCostLoop_valid syms (idx + 1) _ _ hybs tbs gen (minU + 1) anyType hhybs htbs
-    | hybrid a b =>
+    | hybrid a b | hybridPhyrexian a b =>
       apply parseManaCostLoop_valid syms (idx + 1) fixed hfixed _ tbs gen (minU + 1) anyType _ htbs
       intro hmem hm
       have ha : manaTypeIdx (.colored a) < 6 := manaTypeIdx_lt_six _

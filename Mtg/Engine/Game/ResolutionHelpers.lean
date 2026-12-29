@@ -615,24 +615,37 @@ def proliferateTarget (g : Game) (controller : PlayerId) (targets : Array Target
           let hasPoison := g.teamPoison pid > 0
           let otherKinds := pl.counters.filterMap fun (k, cnt) =>
             if k != .poison && cnt > 0 then some k else none
-          if hasPoison || !otherKinds.isEmpty then
-            let g :=
-              if hasPoison then
-                let nP := g.modifyPlayerCountersToPut pid .poison 1 (some controller) effCause
-                if nP > 0 then
-                  (g.record (GameEvent.poisoned g.turnNumber pid nP (byPlayer := some controller) (cause := effCause)))
-                    |>.logMsg s!"{pl.name} gets {CounterKind.poison.countersPhrase nP}"
-                else g
-              else g
-            let g :=
-              otherKinds.foldl (fun g kind =>
-                let nK := g.modifyPlayerCountersToPut pid kind 1 (some controller) effCause
-                if nK > 0 then
-                  (g.record (GameEvent.playerCounters g.turnNumber pid kind (.put nK)
-                    (byPlayer := some controller) (cause := effCause)))
-                    |>.logMsg s!"{pl.name} gets {kind.countersPhrase nK}"
-                else g) g
-            g.record (GameEvent.proliferated g.turnNumber controller (players := #[pid]) (cause := effCause))
+          let allKinds : Array CounterKind :=
+            (if hasPoison then #[.poison] else #[]) ++ otherKinds
+          if !allKinds.isEmpty then
+            Id.run do
+              let mut g := g
+              for i in [0:allKinds.size] do
+                if let some kind := allKinds[i]? then
+                  let (effN, applied, choice?, capApplied) :=
+                    g.resolvePlayerCounterReplacements pid kind 1 (some controller) effCause (order := g.replacementOrder)
+                  if let some (chooser, choices) := choice? then
+                    if !(g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay) then
+                      let remKinds := allKinds.extract i allKinds.size
+                      return g.promptChooseReplacement chooser choices
+                        (.finishProliferatePlayerKinds controller pid remKinds #[] #[] #[] false 0 cause true)
+                  let (effN, applied, capApplied) :=
+                    match choice? with
+                    | some _ =>
+                      g.resolvePlayerCounterReplacementsSuppressed pid kind 1 (some controller) effCause (order := g.replacementOrder)
+                    | none => (effN, applied, capApplied)
+                  g := g.consumeReplacementOrder applied
+                  if capApplied then
+                    g := g.applyPlayerCounterCapEffect pid kind effCause
+                  if effN > 0 then
+                    if kind == .poison then
+                      g := (g.record (GameEvent.poisoned g.turnNumber pid effN (byPlayer := some controller) (cause := effCause)))
+                        |>.logMsg s!"{pl.name} gets {CounterKind.poison.countersPhrase effN}"
+                    else
+                      g := (g.record (GameEvent.playerCounters g.turnNumber pid kind (.put effN)
+                        (byPlayer := some controller) (cause := effCause)))
+                        |>.logMsg s!"{pl.name} gets {kind.countersPhrase effN}"
+              return g.record (GameEvent.proliferated g.turnNumber controller (players := #[pid]) (cause := effCause))
           else g.logMsg s!"{pl.name} has no counters"
       | Target.card _ => g.logMsg "The target is no longer legal") sourceId
     (some "The target is no longer legal")

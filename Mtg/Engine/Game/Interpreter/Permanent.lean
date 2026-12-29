@@ -1384,7 +1384,16 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
           (if anyNum then s!"{g.playerName ctx.controller} may attach any number of Equipment to {g.name host}"
            else s!"{g.playerName ctx.controller} may attach an Equipment to {g.name host}"), #[])
     else
-      let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
+      let isAllAttached := match attExpr with
+        | .inZones _ (.all ps) => ps.any (fun | .attachedTo .. => true | _ => false)
+        | .inZones _ (.attachedTo ..) => true
+        | _ => false
+      let atts :=
+        if isAllAttached then
+          (resolveObjectIds g env attExpr).filterMap fun id =>
+            (g.findObject? id).filter (·.isOnBattlefield)
+        else
+          (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
       if atts.isEmpty && (match attExpr, toExpr with | .target 0, .target 1 => true | _, _ => false) then
         (if ctx.targets.size ≤ 1 then g.logMsg "No Equipment was chosen"
          else g.logMsg "The Equipment won't move", #[])

@@ -331,9 +331,10 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     else
       stepOnePerTypeMove g env ctx chooser (cands.map (·.id)) ch.onePerType #[] dest verb
         { mods with choice? := none } cause
-  else if ch.onePerPlayer && ch.invertSelection && verb == .destroy then
+  else if ch.onePerPlayer && ch.invertSelection && (verb == .destroy || verb == .sacrifice) then
     let allPool := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
     stepOnePerPlayerKeepDestroyRest g env ctx chooser g.apnapOrder (allPool.map (·.id)) #[] ch.filter? cause
+      (isSacrifice := verb == .sacrifice)
   else if ch.onePerPlayer && !ch.invertSelection then
     let cands := cands.filter fun o =>
       match o.zone with | .hand _ | .graveyard _ => isDiscardableCard o | _ => true
@@ -371,25 +372,27 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       | _ => #[]
     if cands.isEmpty || hi == 0 then (g, #[])
     else if cands.size ≤ lo then
-      let pickIds := cands.map (·.id)
-      let (g1, (cs, paused)) := g.withBatchReturn (some cause) fun g =>
-        let (g, cs) := execMoveLoopStep g env ctx pickIds dest verb { mods with choice? := none } cause
-        (g, (cs, g.sbaPaused))
-      let (g1, cs) :=
-        if linkedExileSrcIds.isEmpty then (g1, cs)
-        else if paused || !cs.isEmpty then (g1, #[.unlinkExileAfterMove linkedExileSrcIds pickIds] ++ cs)
-        else (unlinkExileIds g1 linkedExileSrcIds pickIds, cs)
-      match dest, mods.grantPlayPerm? with
-      | .exile, some gp =>
-        if gp.castNow && !gp.copyAndCast then
-          if paused || !cs.isEmpty then
-            (g1, #[.afterExileCastNow pickIds gp cause] ++ cs)
-          else
-            let exiledCards := pickIds.foldl (fun acc oid =>
-              acc ++ g1.followMovedAllToZone oid (· == .exile)) #[]
-            (offerResolutionCastOrPlay g1 env ctx exiledCards gp cause, #[])
-        else (g1, cs)
-      | _, _ => (g1, cs)
+      if ch.invertSelection then (g, #[])
+      else
+        let pickIds := cands.map (·.id)
+        let (g1, (cs, paused)) := g.withBatchReturn (some cause) fun g =>
+          let (g, cs) := execMoveLoopStep g env ctx pickIds dest verb { mods with choice? := none } cause
+          (g, (cs, g.sbaPaused))
+        let (g1, cs) :=
+          if linkedExileSrcIds.isEmpty then (g1, cs)
+          else if paused || !cs.isEmpty then (g1, #[.unlinkExileAfterMove linkedExileSrcIds pickIds] ++ cs)
+          else (unlinkExileIds g1 linkedExileSrcIds pickIds, cs)
+        match dest, mods.grantPlayPerm? with
+        | .exile, some gp =>
+          if gp.castNow && !gp.copyAndCast then
+            if paused || !cs.isEmpty then
+              (g1, #[.afterExileCastNow pickIds gp cause] ++ cs)
+            else
+              let exiledCards := pickIds.foldl (fun acc oid =>
+                acc ++ g1.followMovedAllToZone oid (· == .exile)) #[]
+              (offerResolutionCastOrPlay g1 env ctx exiledCards gp cause, #[])
+          else (g1, cs)
+        | _, _ => (g1, cs)
     else
       let hiEff := min hi cands.size
       let canDecline := lo == 0
@@ -398,6 +401,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
       let minCardTypes? : Option Nat := match ch.groupConstraint? with
         | some (.minCardTypes n) => some n
         | _ => none
+      let keepSuffix := if ch.invertSelection then " to keep" else ""
       let prompt :=
         let dnStr :=
           if distinctNames then " with different names"
@@ -405,9 +409,9 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           else match minCardTypes? with
             | some n => s!" with {n} or more card types among them"
             | none => ""
-        if canDecline then s!"choose up to {hiEff} object(s){dnStr}, or decline"
-        else if lo == hiEff then s!"choose {lo} object(s){dnStr}"
-        else s!"choose {lo} to {hiEff} object(s){dnStr}"
+        if canDecline then s!"choose up to {hiEff} object(s){dnStr}{keepSuffix}, or decline"
+        else if lo == hiEff then s!"choose {lo} object(s){dnStr}{keepSuffix}"
+        else s!"choose {lo} to {hiEff} object(s){dnStr}{keepSuffix}"
       let defPick : ObjectChoiceDefault :=
         if distinctNames then .distinctNames hiEff
         else if distinctManaValues then .distinctManaValues
@@ -417,9 +421,11 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           if lo > 0 then .first lo
           else if verb == .destroy || verb == .discard || verb == .sacrifice then .decline
           else .first hiEff
+      let candIds := cands.map (·.id)
+      let invertPool? := if ch.invertSelection then some candIds else none
       (g.beginResolutionChoice chooser
         (.chooseObjects {
-          candidates := cands.map (·.id)
+          candidates := candIds
           prompt
           policy := .range lo hiEff canDecline distinctNames
           defaultPick := defPick
@@ -430,7 +436,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           minCardTypes?
         })
         s!"{g.playerName chooser} chooses object(s)",
-       #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } linkedExileSrcIds cause)])
+       #[.onObjectsChoice (.moveObjects dest verb { mods with choice? := none } linkedExileSrcIds cause none invertPool?)])
 
 @[noinline] private def resolveMoveZoneDirectTargets (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) :

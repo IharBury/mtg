@@ -1918,8 +1918,9 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               (#[] , none, #[], initOrd)
           (reps, ch?, app)
         else (#[], none, #[])
+      let cantEnterFromCurZone := dest == .battlefield && g.cantEnterBattlefieldFromZone old
       let preCheckArrival? :=
-        if (quietMove || moveRep.choice?.isNone) && dest == .battlefield then
+        if (quietMove || moveRep.choice?.isNone) && dest == .battlefield && !cantEnterFromCurZone then
           some (buildArrival g dest g.timestamp moveRep.applied moveRep.cause)
         else none
       let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorcery, preCheckStayNotDfc, preCheckAllApplied) :=
@@ -1976,7 +1977,12 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               (etbResume? := finalEtbResume?)
           (gFinal, (finalId, none, false))
       | none =>
-      if preCheckStayNotDfc then
+      if cantEnterFromCurZone then
+        let g := g.consumeReplacementOrder preCheckAllApplied
+        let oldName := g.name old
+        (g.logMsg s!"{oldName} can't enter the battlefield from its current zone (CR 101.2)",
+         (id, none, false))
+      else if preCheckStayNotDfc then
         let g := g.consumeReplacementOrder preCheckAllApplied
         let oldName := g.name old
         (g.logMsg s!"{oldName} isn't a double-faced card and remains in its current zone (CR 712.11a)",
@@ -2385,15 +2391,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       -- CR 614.1c (Mariposa Military Base): give player counters when optional enters-tapped was chosen.
       let g :=
         if dest == .battlefield && !quietMove && !arr.playerCountersOnEnter.isEmpty then
-          arr.playerCountersOnEnter.foldl (fun g (p, k, n) =>
-            if n == 0 || !g.stillInGame p then g
-            else
-              let effN := g.modifyPlayerCountersToPut p k n (some p) resolvedFinalCause
-              if effN == 0 then g
-              else
-                (g.record (GameEvent.playerCounters g.turnNumber p k (.put effN)
-                  (byPlayer := some p) (cause := resolvedFinalCause)))
-                  |>.logMsg s!"{g.playerName p} gets {k.countersPhrase effN}") g
+          let entries := arr.playerCountersOnEnter.map fun (p, k, n) => (p, k, n, some p)
+          g.givePlayerCountersEntries entries resolvedFinalCause
         else g
       -- CR 614.1c (Mimeoplasm, Revered One): exile chosen cards as this permanent enters and link them.
       let g :=

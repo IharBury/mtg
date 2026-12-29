@@ -49,6 +49,10 @@ def parseManaSymbol (s : String) : Option (ManaSymbol × String) :=
       else if sym == "C/P" then some (.phyrexianColorless, after)
       else
         match sym.splitOn "/" with
+        | [a, b, "P"] =>
+          match color? a, color? b with
+          | some ca, some cb => some (.hybridPhyrexian ca cb, after)
+          | _, _ => none
         | [a, b] =>
           match color? a, color? b with
           | some ca, some cb => some (.hybrid ca cb, after)

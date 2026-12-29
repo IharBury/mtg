@@ -435,7 +435,7 @@ theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α �
   apply step_if h.trans (h.onEventHistoryPred hp acc)
   cases hp with
   | scriedThisTurn who | surveilledThisTurn who | wasMonarchAtTurnStart who | planeswalkedToThisThisTurn who
-  | dealtCombatDamageSinceLastTurn who =>
+  | dealtCombatDamageSinceLastTurn who | counterRemovedFromControlledThisTurn who _ =>
     exact foldPlayerFilter_rel h _ who
   | eventOccurredThisTurn who pat | eventOccurredLastTurn who pat =>
     exact step_if h.trans (foldPlayerFilter_rel h _ who) (foldEventPattern_rel h _ pat)

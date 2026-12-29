@@ -156,24 +156,33 @@ def nonBfChosenCreatureTypesGrants (g : Game) (o : GameObject) (isCreature : Boo
             if acc.contains chosenSub then acc else acc.push chosenSub
           else acc) #[]
 
-/-- Non-creature card types granted by battlefield permanents (e.g. Secret Arcade)
-to permanent spells on the stack (CR 613.1d). -/
+/-- Non-creature card types granted by battlefield permanents (e.g. Secret Arcade,
+Encroaching Mycosynth) to permanent spells on the stack and nonland permanent cards
+you own in other non-battlefield zones (CR 613.1d). -/
 def nonBfPeerAddedNonCreatureTypes (g : Game) (o : GameObject)
     (baseTypes : Array CardType) : Array CardType :=
-  if o.zone != .stack || !baseTypes.any CardType.isPermanentType then #[]
+  if o.isOnBattlefield || !baseTypes.any CardType.isPermanentType then #[]
   else
     g.battlefield.foldl (fun acc src =>
       if isFaceDownMasked src then acc
       else
         let srcBc := g.baseCard src
         let srcCtrl := (g.controllerOf src).getD src.owner
-        if o.controller == some srcCtrl then
+        let ownerMatch : Bool :=
+          if o.zone == .stack then o.controller == some srcCtrl
+          else !o.printed.isToken && !o.isCopy && o.owner == srcCtrl
+        if ownerMatch then
           srcBc.staticAbilities.foldl (fun a ab =>
             match ab with
             | .continuous none sc mod =>
-              if sc.zones.zones.contains .stack &&
-                  (sc.pred == .all #[.isKind .permanentCard, .controlledBy .you] ||
-                   sc.pred == .isKind .permanentCard) then
+              let predOk : Bool :=
+                if sc.pred == .all #[.isKind .permanentCard, .controlledBy .you] ||
+                    sc.pred == .isKind .permanentCard then
+                  o.zone == .stack
+                else if sc.pred == .all #[.not (.hasType .land), .controlledBy .you] then
+                  o.zone == .stack || !baseTypes.contains .land
+                else false
+              if sc.zones.zones.contains o.zone.kind && predOk then
                 mod.flatten.foldl (fun a2 m =>
                   match m with
                   | .modifyTypes tm =>
@@ -1878,7 +1887,7 @@ def types (g : Game) (o : GameObject) : Array CardType :=
             z == .battlefield && sc.pred == .sameAs .this && sc.zones.zones.contains o.zone.kind &&
               mod.flatten.any (fun | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty | _ => false)
           | _ => false
-    if hasTypeCda || (o.zone == .stack && !(g.nonBfPeerAddedNonCreatureTypes o bc.types).isEmpty) then
+    if hasTypeCda || !(g.nonBfPeerAddedNonCreatureTypes o bc.types).isEmpty then
       (g.evalLayer4 o).1
     else bc.types
   else

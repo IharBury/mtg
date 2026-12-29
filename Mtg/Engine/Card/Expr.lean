@@ -566,6 +566,9 @@ inductive EventHistoryPred where
   /-- True when a player matching `who` was dealt combat damage since their last turn ended
   (e.g. Marchesa, Resolute Monarch). -/
   | dealtCombatDamageSinceLastTurn (who : PlayerFilter := { relation := .you, pred := .any })
+  /-- True when a counter of `kind` was removed from a permanent controlled by `who` this turn
+  (CR 122.1, e.g. Churning Reservoir). -/
+  | counterRemovedFromControlledThisTurn (who : PlayerFilter := { relation := .you, pred := .any }) (kind : CounterKind)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Pure boolean condition (CR 603.4 / 608.2 / 611; 15 constructors). -/

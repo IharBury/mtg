@@ -123,6 +123,7 @@ private def symbolManaValue : ManaSymbol → Nat
   | .colorlessHybrid _ => 1
   | .twobrid _ => 2
   | .phyrexian _ => 1
+  | .hybridPhyrexian _ _ => 1
   | .phyrexianColorless => 1
   | .snow => 1
   | .landDrop => 0
@@ -168,7 +169,7 @@ theorem manaValue_addGeneric (c : ManaCost) (n : Nat) :
         simp only [symbolManaValue] at hset
         omega
       | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-      | phyrexianColorless | snow | landDrop | legendary | x =>
+      | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
         rw [hsym] at hpred
         cases hpred
     · simp only [manaValue_eq_listSum, Array.toList_append, listSum_append, listSum,
@@ -200,7 +201,7 @@ private theorem reduceGeneric_go_manaValue_le (syms : List ManaSymbol) (left : N
             have h := ih 0
             omega
     | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-    | phyrexianColorless | snow | landDrop | legendary | x =>
+    | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, listSum, symbolManaValue]
       have h := ih left
       omega
@@ -267,6 +268,10 @@ private theorem stripColored_fold_manaValue_le (c : Color) (syms : List ManaSymb
       omega
     | phyrexian col =>
       have h := ih (acc.push (.phyrexian col)) left
+      simp only [stripColoredStep, Array.toList_push, listSum_append, listSum] at h ⊢
+      omega
+    | hybridPhyrexian a b =>
+      have h := ih (acc.push (.hybridPhyrexian a b)) left
       simp only [stripColoredStep, Array.toList_push, listSum_append, listSum] at h ⊢
       omega
     | phyrexianColorless =>
@@ -348,6 +353,10 @@ private theorem stripColorless_fold_manaValue_le (syms : List ManaSymbol)
       omega
     | phyrexian col =>
       have h := ih (acc.push (.phyrexian col)) left
+      simp only [stripColorlessStep, Array.toList_push, listSum_append, listSum] at h ⊢
+      omega
+    | hybridPhyrexian a b =>
+      have h := ih (acc.push (.hybridPhyrexian a b)) left
       simp only [stripColorlessStep, Array.toList_push, listSum_append, listSum] at h ⊢
       omega
     | phyrexianColorless =>
@@ -437,6 +446,8 @@ private theorem substituteX_fold_no_x (x : Nat) (syms : List ManaSymbol) (acc : 
       exact ih (acc.push (.twobrid col)) (by simp [Array.toList_push, hacc, isXSymbol])
     | phyrexian col =>
       exact ih (acc.push (.phyrexian col)) (by simp [Array.toList_push, hacc, isXSymbol])
+    | hybridPhyrexian a b =>
+      exact ih (acc.push (.hybridPhyrexian a b)) (by simp [Array.toList_push, hacc, isXSymbol])
     | phyrexianColorless =>
       exact ih (acc.push .phyrexianColorless) (by simp [Array.toList_push, hacc, isXSymbol])
     | snow =>
@@ -477,7 +488,7 @@ theorem convokePayOne_manaValue_lt (c : ManaCost) (cols : ColorSet) (c' : ManaCo
     rcases hspec with ⟨hi, hpred, _⟩
     have hpos : 0 < symbolManaValue (c.symbols[i]'hi) := by
       cases hsym : c.symbols[i]'hi with
-      | colored _ | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _ => simp [symbolManaValue]
+      | colored _ | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _ | hybridPhyrexian _ _ => simp [symbolManaValue]
       | generic _ | colorless | phyrexianColorless | snow | landDrop | legendary | x =>
         rw [hsym] at hpred; cases hpred
     rw [manaValue_eq_listSum, manaValue_eq_listSum, extract_without_toList c.symbols i hi,
@@ -521,7 +532,7 @@ theorem convokePayOne_manaValue_lt (c : ManaCost) (cols : ColorSet) (c' : ManaCo
           simp only [symbolManaValue] at hset
           omega
       | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-      | phyrexianColorless | snow | landDrop | legendary | x =>
+      | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
         rw [hsym] at hpred
         cases hpred
     · cases h
@@ -551,7 +562,7 @@ theorem colors_addCost (a b : ManaCost) :
     ← Array.foldl_toList, ← Array.foldl_toList, foldl_colorContribution_init]
 
 private def isPhyrexianSymbol : ManaSymbol → Bool
-  | .phyrexian _ | .phyrexianColorless => true
+  | .phyrexian _ | .hybridPhyrexian _ _ | .phyrexianColorless => true
   | _ => false
 
 theorem phyrexianAsColored_not_hasPhyrexian (c : ManaCost) :
@@ -584,7 +595,7 @@ theorem phyrexianAsColored_colors (c : ManaCost) :
   cases s <;> rfl
 
 private def phyrexianWeight : ManaSymbol → Nat
-  | .phyrexian _ | .phyrexianColorless => 1
+  | .phyrexian _ | .hybridPhyrexian _ _ | .phyrexianColorless => 1
   | _ => 0
 
 private theorem phyrexianCount_eq_listSum (c : ManaCost) :
@@ -601,6 +612,8 @@ private def resolveFirstPhyrexianStep (payLife : Bool) (acc : Array ManaSymbol �
     match s with
     | .phyrexian c =>
       (if !payLife then acc.1.push (.colored c) else acc.1, true)
+    | .hybridPhyrexian a b =>
+      (if !payLife then acc.1.push (.hybrid a b) else acc.1, true)
     | .phyrexianColorless =>
       (if !payLife then acc.1.push .colorless else acc.1, true)
     | _ => (acc.1.push s, false)
@@ -630,6 +643,12 @@ private theorem resolveFirstPhyrexian_fold_count (payLife : Bool) (syms : List M
       | phyrexian col =>
         simp only [isPhyrexianSymbol, Bool.true_or, ↓reduceIte, phyrexianWeight]
         have h := ih (if !payLife then acc.push (.colored col) else acc) true
+        simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at h
+        cases payLife <;> simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true,
+          Array.toList_push, listSum_append, listSum, phyrexianWeight] at h ⊢ <;> omega
+      | hybridPhyrexian a b =>
+        simp only [isPhyrexianSymbol, Bool.true_or, ↓reduceIte, phyrexianWeight]
+        have h := ih (if !payLife then acc.push (.hybrid a b) else acc) true
         simp only [Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at h
         cases payLife <;> simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true,
           Array.toList_push, listSum_append, listSum, phyrexianWeight] at h ⊢ <;> omega
@@ -762,6 +781,16 @@ private theorem phyrexianVariants_go_no_phyrexian (cost : ManaCost) (syms : List
         · exact ih (lifeRem - 1) acc out hacc hout
         · exact hout
       exact ih lifeRem (acc.push (.colored col)) _
+        (by simp [Array.toList_push, hacc, isPhyrexianSymbol]) hout'
+    | hybridPhyrexian a b =>
+      unfold phyrexianVariants.go
+      dsimp only
+      have hout' : ∀ mc ∈ (if lifeRem > 0 then phyrexianVariants.go cost rest (lifeRem - 1) acc out else out),
+          mc.hasPhyrexian = false := by
+        split
+        · exact ih (lifeRem - 1) acc out hacc hout
+        · exact hout
+      exact ih lifeRem (acc.push (.hybrid a b)) _
         (by simp [Array.toList_push, hacc, isPhyrexianSymbol]) hout'
     | phyrexianColorless =>
       unfold phyrexianVariants.go

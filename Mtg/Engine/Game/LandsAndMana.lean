@@ -327,7 +327,7 @@ def minManaUnitsForCost (cost : ManaCost) : Nat :=
       match s with
       | .generic n => acc + n
       | .colored _ | .colorless | .hybrid _ _ | .colorlessHybrid _ | .twobrid _ | .snow | .legendary => acc + 1
-      | .phyrexian _ | .phyrexianColorless | .landDrop | .x => acc)
+      | .phyrexian _ | .hybridPhyrexian _ _ | .phyrexianColorless | .landDrop | .x => acc)
     0
 
 /-- Collapse multiple colored mana types on `src` that have zero symbols in

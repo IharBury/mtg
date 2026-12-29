@@ -641,6 +641,8 @@ inductive ReplacementEffectKind where
   | entersExilingCardsForCounters (chosen : Array ObjectId) -- 614.1c (Mimeoplasm, Revered One)
   | entersDiscardingForKeywordCounters (chosen : Array ObjectId) -- 614.1c (Indominus Rex, Alpha)
   | preventDamageToPlayerReflexive -- 615 / 603.12 (Judgment of Alexander)
+  | preventDamageToPermanentReflexive -- 615 / 603.12 (Phyrexian Vindicator)
+  | capPlayerCountersOncePerTurn         -- 614.1a (Melira, the Living Cure)
   | madnessDiscard                       -- 702.35a (Madness discard-to-exile replacement)
   | exileSelfInsteadOfGraveyard          -- 702.146 / 614.1a (Disturb back-face self-exile replacement)
   | asEntersChooseProtector (protector : PlayerId) -- 310.9a / 310.12a / 614.1c (Battle protector choice)

@@ -674,7 +674,7 @@ private theorem matchZoneAndResourcePattern_afterlife_eq_foldl (pre : GameSnapsh
       have hhit :
           (match e.change with
           | .rules (.zone (.created obj ctrl)) =>
-            if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e then
+            if obj.zone == .battlefield && !obj.phasedOut && !post.eventSuppressedByKarn e (some src) then
               let enterCtrl := obj.controller.getD ctrl
               let zOk :=
                 zoneEndpointMatches board src srcCtrl .battlefield (.outside ctrl) matchCtx? &&
@@ -692,7 +692,7 @@ private theorem matchZoneAndResourcePattern_afterlife_eq_foldl (pre : GameSnapsh
           | .rules (.zone (.moved before after evFrom evTo evVerb evActor _ _ meldSec)) =>
             let isEnter := evFrom != .battlefield && evTo == .battlefield
             let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
-            let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e)
+            let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn e (some src))
             let phasedLeave := isLeaveBf && before.phasedOut
             let skipMeldLookBack := meldSec &&
               (TriggerPattern.zoneChange (.sameAs .this) .battlefield .graveyard).usesLookBack

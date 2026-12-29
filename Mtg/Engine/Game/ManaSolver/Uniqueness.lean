@@ -662,7 +662,7 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
           match sym with
           | .colored c | .phyrexian c => acc.push (.colored c)
           | .colorless | .phyrexianColorless => acc.push .colorless
-          | .hybrid a b => acc.push (.colored a) |>.push (.colored b)
+          | .hybrid a b | .hybridPhyrexian a b => acc.push (.colored a) |>.push (.colored b)
           | .colorlessHybrid c => acc.push (.colored c) |>.push .colorless
           | .twobrid c => acc.push (.colored c)
           | .generic _ | .x | .landDrop | .snow | .legendary => acc) #[]

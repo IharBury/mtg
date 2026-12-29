@@ -398,26 +398,63 @@ theorem evalTriggerPred_prowess_bestow_stack_true (g : Game) (src : GameObject)
       split
       · exact hacc
       · dsimp only
-        split
-        · refine hfold_pres _ (fun a ab ha => ?_) (g.baseCard src).staticAbilities acc hacc
-          cases ab with
-          | continuous cond? sc mod =>
-            cases cond? with
-            | some _ => exact ha
-            | none =>
-              dsimp only
-              split
-              · refine hfold_pres _ (fun a2 m ha2 => ?_) mod.flatten a ha
-                cases m with
-                | modifyTypes tm =>
-                  dsimp only
+        have hstep : ∀ (cond : Bool),
+            (if cond = true then
+              (g.baseCard src).staticAbilities.foldl
+                (fun a ab =>
+                  match ab with
+                  | .continuous none sc mod =>
+                    if (sc.zones.zones.contains spell.zone.kind &&
+                        (if (sc.pred == .all #[.isKind .permanentCard, .controlledBy .you] ||
+                              sc.pred == .isKind .permanentCard) = true then
+                          spell.zone == .stack
+                         else if (sc.pred == .all #[.not (.hasType .land), .controlledBy .you]) = true then
+                          spell.zone == .stack || !(baseTs.contains .land)
+                         else false)) = true then
+                      mod.flatten.foldl (fun a2 m =>
+                        match m with
+                        | .modifyTypes tm =>
+                          if tm.mode == .add then
+                            tm.types.foldl (fun a3 t => if t != .creature && !a3.contains t then a3.push t else a3) a2
+                          else a2
+                        | _ => a2) a
+                    else a
+                  | _ => a) acc
+             else acc).contains .creature = false := by
+          intro cond
+          split
+          · refine hfold_pres _ (fun a ab ha => ?_) (g.baseCard src).staticAbilities acc hacc
+            cases ab with
+            | continuous cond? sc mod =>
+              cases cond? with
+              | some _ => exact ha
+              | none =>
+                dsimp only
+                have hmodIf : ∀ (b : Bool),
+                    (if b = true then
+                      mod.flatten.foldl (fun a2 m =>
+                        match m with
+                        | .modifyTypes tm =>
+                          if tm.mode == .add then
+                            tm.types.foldl (fun a3 t => if t != .creature && !a3.contains t then a3.push t else a3) a2
+                          else a2
+                        | _ => a2) a
+                     else a).contains .creature = false := by
+                  intro b
                   split
-                  · exact hpush_ne tm.types a2 ha2
-                  · exact ha2
-                | _ => exact ha2
-              · exact ha
-          | _ => exact ha
-        · exact hacc
+                  · refine hfold_pres _ (fun a2 m ha2 => ?_) mod.flatten a ha
+                    cases m with
+                    | modifyTypes tm =>
+                      dsimp only
+                      split
+                      · exact hpush_ne tm.types a2 ha2
+                      · exact ha2
+                    | _ => exact ha2
+                  · exact ha
+                exact hmodIf _
+            | _ => exact ha
+          · exact hacc
+        exact hstep _
   have hnoCrea : (g.evalLayer4NonBattlefield spell).types.contains .creature = false := by
     unfold evalLayer4NonBattlefield
     simp only [hba, ↓reduceIte]

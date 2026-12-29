@@ -893,7 +893,8 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             let aObj :=
               if aObj0 == .allTargets && ctx2.slots.size > ctx1.slots.size then .target prevSlotCount
               else aObj0
-            let choosePool := explicitPool || (match aObj with | .inZones _ _ => true | _ => false)
+            let isAllA := (lower aRaw).startsWith "all "
+            let choosePool := explicitPool || (!isAllA && (match aObj with | .inZones _ _ => true | _ => false))
             return some (.permanent (.attach aObj bObj choosePool), true, ctx2)
     return none
   | "unattach" =>

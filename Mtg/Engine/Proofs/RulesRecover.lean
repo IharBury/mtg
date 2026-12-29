@@ -193,7 +193,7 @@ private theorem matchZoneAndResourcePattern_recover_singleton_moved (pre : GameS
       (let isEnter := evFrom != .battlefield && evTo == .battlefield
        let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
        let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn
-         (GameEvent.rules turn (.zone (.moved before after evFrom evTo verb actor #[] none meldSec)) cause))
+         (GameEvent.rules turn (.zone (.moved before after evFrom evTo verb actor #[] none meldSec)) cause) (some src))
        let phasedLeave := isLeaveBf && before.phasedOut
        let skipMeldLookBack := meldSec && KeywordAbility.recoverPattern.usesLookBack
        let hit? : Option Game.TriggerMatchPayload :=
@@ -244,7 +244,7 @@ private theorem matchZoneAndResourcePattern_recover_singleton_moved (pre : GameS
     let isEnter := evFrom != .battlefield && evTo == .battlefield
     let isLeaveBf := evFrom == .battlefield && evTo != .battlefield
     let suppressed := isEnter && (after.phasedOut || post.eventSuppressedByKarn
-      (GameEvent.rules turn (.zone (.moved before after evFrom evTo verb actor #[] none meldSec)) cause))
+      (GameEvent.rules turn (.zone (.moved before after evFrom evTo verb actor #[] none meldSec)) cause) (some src))
     let phasedLeave := isLeaveBf && before.phasedOut
     let skipMeldLookBack := meldSec && KeywordAbility.recoverPattern.usesLookBack
     if !suppressed && !phasedLeave && !skipMeldLookBack then

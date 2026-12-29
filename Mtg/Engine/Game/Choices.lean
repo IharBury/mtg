@@ -250,7 +250,7 @@ def hasAttacksIfAble (g : Game) (o : GameObject) : Bool :=
     | _ => false) ||
   g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
     match r with
-    | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none) =>
+    | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none false) =>
       let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
       g.ruleScopeMatches src srcCtrl o outerScope? rs &&
         !(unlessCond?.any (EvalExpr.evalCondition g env))
@@ -273,11 +273,18 @@ def requiredAttackPlayers (g : Game) (o : GameObject) : Array (Array PlayerId) :
       (cond? : Option Condition) (outerScope? : Option ObjectFilter)
       (r : RuleModification) : Array PlayerId :=
     match r with
-    | .combat (.attacksEachCombatIfAble rs (some tgtExpr) unlessCond? _ _) =>
+    | .combat (.attacksEachCombatIfAble rs (some tgtExpr) unlessCond? _ _ _) =>
       if cond?.all (EvalExpr.evalCondition g env) &&
           g.ruleScopeMatches src srcCtrl o outerScope? rs &&
           !(unlessCond?.any (EvalExpr.evalCondition g env)) then
         (EvalExpr.evalPlayer g env tgtExpr).filter g.stillInGame
+      else #[]
+    | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none true) =>
+      if cond?.all (EvalExpr.evalCondition g env) &&
+          g.ruleScopeMatches src srcCtrl o outerScope? rs &&
+          !(unlessCond?.any (EvalExpr.evalCondition g env)) then
+        let oCtrl := (g.controllerOf o).getD o.owner
+        (g.livingOpponents oCtrl).map (·.id)
       else #[]
     | _ => #[]
   for src in g.battlefieldAndEmblems do

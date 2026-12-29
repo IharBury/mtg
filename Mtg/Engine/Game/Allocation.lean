@@ -144,7 +144,7 @@ def enteringCausesNoTriggers (g : Game) (o : GameObject) : Bool :=
       (g.staticAbilities src).any fun ab =>
         ab.anyRule fun _ r =>
           match r with
-          | .trigger (.suppressEnteringTriggers _) => true
+          | .trigger (.suppressEnteringTriggers _ none) => true
           | _ => false)
 
 /-- CR 306.5b: a planeswalker enters with loyalty counters equal to its

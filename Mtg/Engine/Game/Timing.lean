@@ -258,6 +258,14 @@ def manaCostLifeVariants (g : Game) (p : PlayerId) (cost : ManaCost) (maxLife : 
           | some amt => min 2 amt
           | none => 2
         #[(0, some (.colored c)), (lifeAlt, none)]
+      | .hybridPhyrexian a b =>
+        let lifeAlt :=
+          match g.lifeCostForColoredMana? p a, g.lifeCostForColoredMana? p b with
+          | some x, some y => min 2 (min x y)
+          | some x, none => min 2 x
+          | none, some y => min 2 y
+          | none, none => 2
+        #[(0, some (.hybrid a b)), (lifeAlt, none)]
       | .phyrexianColorless =>
         #[(0, some .colorless), (2, none)]
       | _ =>
@@ -1673,11 +1681,14 @@ def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face
   if o.zone != .graveyard p || o.owner != p || !isDiscardableCard o || face.isLand then
     return #[]
   let mut out : Array CostSpec := #[]
-  for src in g.battlefield ++ g.zoneObjects .command do
-    let srcCtrl := (g.controllerOf src).getD src.owner
+  let sources := (g.battlefield ++ g.zoneObjects .command).push o
+  for src in sources do
+    let isSelfGy := src.id == o.id
+    let srcCtrl := if isSelfGy then p else (g.controllerOf src).getD src.owner
     if g.stillInGame srcCtrl then
       let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-      for ab in g.staticAbilities src do
+      let abs := if isSelfGy then face.staticAbilities else g.staticAbilities src
+      for ab in abs do
         match ab with
         | .ruleModifying cond? rm =>
           if cond?.all (EvalExpr.evalCondition g env) then
@@ -1685,7 +1696,8 @@ def staticGrantedFlashbackCosts (g : Game) (p : PlayerId) (o : GameObject) (face
               match r with
               | .play (.grantFlashback who cardPred fixedCost?) =>
                 let checkObj := if face == g.baseCard o then o else { o with printed := face }
-                if EvalExpr.matchesPlayerFilter g env who p &&
+                let selfPredOk := !isSelfGy || cardPred == .sameAs .this
+                if selfPredOk && EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env (.live checkObj) cardPred then
                   let fbCs? : Option CostSpec :=
                     match fixedCost? with

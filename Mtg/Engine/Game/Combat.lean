@@ -310,7 +310,7 @@ private def attacksIfAbleReqCount (g : Game) (ids : Array ObjectId) (o : GameObj
       (r : RuleModification) : Bool :=
     cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
       match r with
-      | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none) =>
+      | .combat (.attacksEachCombatIfAble rs none unlessCond? _ none false) =>
         let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
         g.ruleScopeMatches src srcCtrl o outerScope? rs &&
           !(unlessCond?.any (EvalExpr.evalCondition g env))
@@ -1254,8 +1254,11 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
     srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
   if hasInf then
     if toPlayer > 0 then
-      let poisonAmt :=
-        g.modifyPlayerCountersToPut defn .poison toPlayer.toNat counterPutter? dealtCause
+      let (poisonAmt, applied, capApplied) :=
+        g.resolvePlayerCounterReplacementsSuppressed defn .poison toPlayer.toNat counterPutter? dealtCause (order := g.replacementOrder)
+      g := g.consumeReplacementOrder applied
+      if capApplied then
+        g := g.applyPlayerCounterCapEffect defn .poison dealtCause
       if poisonAmt > 0 then
         g := g.record (GameEvent.poisoned g.turnNumber defn poisonAmt
           (byPlayer := counterPutter?) (cause := dealtCause))
@@ -1278,12 +1281,31 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         g := g.record (GameEvent.life g.turnNumber defn lossAmt0 false true true
           (cause := lossCause))
   if toPlayer > 0 && srcEvent.toxic > 0 then
-    let toxicAmt :=
-      g.modifyPlayerCountersToPut defn .poison srcEvent.toxic counterPutter? dealtCause
-    if toxicAmt > 0 then
-      g := g.record (GameEvent.poisoned g.turnNumber defn toxicAmt
-        (byPlayer := counterPutter?) (cause := dealtCause))
-      g := g.logMsg s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
+    let (toxicAmt, applied, ch?, capApplied) :=
+      g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)
+    match ch? with
+    | some (chooser, choices) =>
+      if !(g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay) then
+        g := g.promptChooseReplacement chooser choices
+          (.finishGivePlayerCounters #[(defn, .poison, srcEvent.toxic, counterPutter?)] dealtCause)
+      else
+        let (sToxicAmt, sApplied, sCapApplied) :=
+          g.resolvePlayerCounterReplacementsSuppressed defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)
+        g := g.consumeReplacementOrder sApplied
+        if sCapApplied then
+          g := g.applyPlayerCounterCapEffect defn .poison dealtCause
+        if sToxicAmt > 0 then
+          g := g.record (GameEvent.poisoned g.turnNumber defn sToxicAmt
+            (byPlayer := counterPutter?) (cause := dealtCause))
+          g := g.logMsg s!"{defnName} gets {sToxicAmt} poison counter(s) (toxic)"
+    | none =>
+      g := g.consumeReplacementOrder applied
+      if capApplied then
+        g := g.applyPlayerCounterCapEffect defn .poison dealtCause
+      if toxicAmt > 0 then
+        g := g.record (GameEvent.poisoned g.turnNumber defn toxicAmt
+          (byPlayer := counterPutter?) (cause := dealtCause))
+        g := g.logMsg s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
   if !hasInf && !lifeCantChange then
     if cantLoseLife then
       if src.status.blocked then
@@ -1352,6 +1374,26 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       if let some (chooser, choices) := rep.choice? then
         (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
       else
+        -- CR 616.1 (Melira + Vorinclex, ruling 15379): check player-counter replacement ordering
+        -- for combat infect and/or toxic BEFORE consuming `rep.applied` or recording combat damage,
+        -- so resuming `.dealAssignedCombatDamage k` cleanly re-runs step `k` with no duplicates.
+        let counterChoice? : Option (PlayerId × Array ReplacementId) :=
+          if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
+              g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
+            none
+          else
+            let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+            let hasInf := g.damageSourceHasInfect (some src) srcEvent || g.damageToPlayerAsInfectPreBatch defn
+            let counterPutter? :=
+              srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+            if hasInf then
+              (g.resolvePlayerCounterReplacements defn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+            else if srcEvent.toxic > 0 then
+              (g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+            else none
+        if let some (chooser, choices) := counterChoice? then
+          (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+        else
         let g := g.consumeReplacementOrder rep.applied
         let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
         let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)

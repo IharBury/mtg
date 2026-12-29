@@ -73,6 +73,8 @@ private def exactContinuousModMap : Std.HashMap String ContinuousModification :=
     ("attack this turn if able", .applyRule (.combat (.attacksEachCombatIfAble .self none none))),
     ("attacks each combat if able", .applyRule (.combat (.attacksEachCombatIfAble .self none none))),
     ("attack each combat if able", .applyRule (.combat (.attacksEachCombatIfAble .self none none))),
+    ("attacks a player each combat if able", .applyRule (.combat (.attacksEachCombatIfAble .self none none none none true))),
+    ("attack a player each combat if able", .applyRule (.combat (.attacksEachCombatIfAble .self none none none none true))),
     ("is the chosen type in addition to its other types", .addChosenCreatureType),
     ("are the chosen type in addition to their other types", .addChosenCreatureType),
     ("are the chosen type in addition to its other types", .addChosenCreatureType),
@@ -433,7 +435,9 @@ private def rebindSharedTriggerTr : ExprTransform := {
     if ok && (!tys.isEmpty || !subs.isEmpty || !sups.isEmpty) then
       let tm : TypeSetMod := {
         mode :=
-          if inAdd then .add
+          -- CR 205.1b: "becomes an artifact creature" retains all prior card types, supertypes, and subtypes
+          -- unless an explicit "losing other card types" clause is present.
+          if inAdd || (!keepCorrelated && tys == #[.artifact, .creature] && subs.isEmpty && sups.isEmpty) then .add
           else if keepCorrelated then .setKeepCorrelatedNoncreature
           else if tys.isEmpty && sups.isEmpty && !subs.isEmpty && subs.all CardSubtype.isCreatureType then
             .setAndKeepNoncreatureSubtypes

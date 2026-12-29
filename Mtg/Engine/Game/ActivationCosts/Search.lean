@@ -711,6 +711,9 @@ def splitResolutionNonManaCost (cost : CostSpec) :
     | .exile (.count (.const 1)) zones .self _ =>
       if zones.zones.contains .graveyard then direct := direct.push item
       else return none
+    | .exile (.count (.const 1)) zones (.filter (.sameAs .triggerSubject)) _ =>
+      if zones.zones.contains .graveyard then direct := direct.push item
+      else return none
     | _ =>
       match optionalCostPickOfItem? item with
       | some pick => picks := picks.push pick
@@ -813,6 +816,16 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             gySelfObj? := sourceId.bind fun sid =>
               g.followMovedToZone? sid (· == .graveyard p)
             if gySelfObj?.isNone then return false
+          | .exile (.count (.const 1)) zones (.filter (.sameAs .triggerSubject)) _ =>
+            if !zones.zones.contains .graveyard then return false
+            exileGySelfCount := exileGySelfCount + times
+            if exileGySelfCount > 1 then return false
+            let subjId? :=
+              (g.topInterp?.bind (·.ctx.triggerSubjectId)) <|>
+                ((g.resolvingAbility.bind g.findObject?).bind (·.triggerCauseId))
+            let gySubj? := subjId?.bind fun sid =>
+              g.followMovedToZone? sid (fun | .graveyard _ => true | _ => false)
+            if !gySubj?.any (fun o => !o.printed.isToken) then return false
           | .returnToHand (.count (.const 1)) .self =>
             returnSelfCount := returnSelfCount + times
             if returnSelfCount > 1 then return false

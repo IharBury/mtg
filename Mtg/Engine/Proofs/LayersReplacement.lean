@@ -170,6 +170,44 @@ theorem replacementPairCommutes_staticPartial_noncommuting
     replacementPairCommutes (.prevention pa) (.prevention { pb with kind := .preventDamagePutCounters tid k }) = false := by
   simp [replacementPairCommutes, h1]
 
+/-- CR 615 / 616.1 (rulings 15347, 15348): `preventDamageToPermanentReflexive` (Phyrexian
+Vindicator) and `preventDamageToPlayerCreateTokens` (Ria Ivor, Inkshield) do NOT commute with
+damage multipliers, damage adders, or pure full damage prevention, and two `divideCountersPut`
+halvers (CR 614.1a / 616.1, Vorinclex) commute with each other while NOT commuting with
+`modifyCountersPut` or `capPlayerCountersOncePerTurn`. -/
+theorem replacementPairCommutes_one_preventions_and_dividers
+    (pv pr pfull : PreventionSpec) (rm ra rd1 rd2 rcap : ReplacementSpec)
+    (tid : ObjectId) (ctrl pid : PlayerId) (reflEff : Effect) (tok : CardDef)
+    (src? : Option ObjectId) (mult add : Nat) (k : CounterKind) :
+    replacementPairCommutes
+      (.prevention { pv with kind := .preventDamageToPermanentReflexive tid ctrl reflEff })
+      (.replacement { rm with kind := .multiplyDamage src? mult }) = false ∧
+    replacementPairCommutes
+      (.prevention { pv with kind := .preventDamageToPermanentReflexive tid ctrl reflEff })
+      (.replacement { ra with kind := .addNoncombatDamage src? add }) = false ∧
+    replacementPairCommutes
+      (.prevention { pv with kind := .preventDamageToPermanentReflexive tid ctrl reflEff })
+      (.prevention { pfull with kind := .preventAllDamageToPermanent tid false }) = false ∧
+    replacementPairCommutes
+      (.prevention { pr with kind := .preventDamageToPlayerCreateTokens (some pid) true ctrl tok src? true })
+      (.replacement { rm with kind := .multiplyDamage src? mult }) = false ∧
+    replacementPairCommutes
+      (.prevention { pr with kind := .preventDamageToPlayerCreateTokens (some pid) true ctrl tok src? true })
+      (.replacement { ra with kind := .addNoncombatDamage src? add }) = false ∧
+    replacementPairCommutes
+      (.prevention { pr with kind := .preventDamageToPlayerCreateTokens (some pid) true ctrl tok src? true })
+      (.prevention { pfull with kind := .preventAllCombatDamage none none }) = false ∧
+    replacementPairCommutes
+      (.replacement { rd1 with kind := .divideCountersPut (some k) 2 })
+      (.replacement { rd2 with kind := .divideCountersPut (some k) 2 }) = true ∧
+    replacementPairCommutes
+      (.replacement { rd1 with kind := .divideCountersPut (some k) 2 })
+      (.replacement { rm with kind := .modifyCountersPut none (some k) 0 2 none none false true }) = false ∧
+    replacementPairCommutes
+      (.replacement { rd1 with kind := .divideCountersPut (some k) 2 })
+      (.replacement { rcap with kind := .capPlayerCountersOncePerTurn k 1 }) = false := by
+  simp [replacementPairCommutes, classifyReplKind, replClassCommutes]
+
 /-- CR 702.98a / 616.1: The two mutually exclusive Unleash ETB choices (`unleashPlusOneCounter`
 and `unleashDecline`) do NOT commute with each other, so the entering permanent's controller
 always receives an explicit replacement choice when +1/+1 counters are permitted. -/

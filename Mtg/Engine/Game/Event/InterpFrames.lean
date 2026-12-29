@@ -383,6 +383,8 @@ inductive InterpObjectsAction where
       (splitDest? : Option (ObjectPred × DestZoneSpec × MoveMods) := none)
       (attachEquipmentTo? : Option ObjectExpr := none)
       (splitDestOptional : Bool := false)
+      (requireAtLeastOne : Bool := false)
+      (pendingFirstPicks : Array ObjectId := #[])
   /-- After `splitter` separates `looked` into two piles, prompt `pileChooser` to choose a pile
   (or prompt controller to pick an opponent from `pileChooserOptions` first in multiplayer). -/
   | splitPilesChoose (splitter pileChooser : PlayerId) (looked : Array ObjectId)
@@ -404,10 +406,12 @@ inductive InterpObjectsAction where
   | extrapolateReveal (p : PlayerId) (chooserExpr : PlayerExpr := .opponents)
   /-- Remove a counter from one chosen creature (prompting for counter kind if multiple), then draw. -/
   | removeAnyCounterAndDraw (p : PlayerId) (cause : EventCause)
-  /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards). -/
+  /-- Move the chosen objects to `dest` under `verb` / `mods` (optionally unlinking moved exile cards).
+  When `invertPool? = some pool`, moves the objects in `pool` NOT selected (`invertSelection`). -/
   | moveObjects (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
       (linkedExileSrcIds : Array ObjectId := #[]) (cause : EventCause)
       (discardChooser? : Option PlayerId := none)
+      (invertPool? : Option (Array ObjectId) := none)
   /-- Sacrifice the chosen permanents in one simultaneous batch. -/
   | sacrificeObjects (chooser : PlayerId) (cause : EventCause)
   /-- Tap (`tapped := true`) or untap (`tapped := false`) the chosen battlefield permanents. -/
@@ -478,6 +482,7 @@ inductive InterpObjectsAction where
   then destroy all unchosen creatures in `allPoolIds` simultaneously. -/
   | onePerPlayerKeepDestroyRest (chooser : PlayerId) (remainingPlayers : Array PlayerId)
       (allPoolIds : Array ObjectId) (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause)
+      (isSacrifice : Bool := false)
   /-- Breach the Multiverse: for each player in `remainingPlayers`, choose 1 matching card from that player's
   slice of `allPoolIds`, then move all chosen cards simultaneously to `dest`. -/
   | onePerPlayerChooseAndMove (chooser : PlayerId) (remainingPlayers : Array PlayerId)
@@ -661,6 +666,17 @@ inductive InterpContExt where
       (sDest : DestZoneSpec) (sMods : MoveMods)
       (dest : DestZoneSpec) (mods : MoveMods) (cause : EventCause)
       (answer? : Option Bool := none)
+  /-- Green Sun's Twilight (Ruling 15338): when X ≥ 5, controller chooses once whether to put
+  both chosen cards onto the battlefield (`some true`) or into their hand (`some false`). -/
+  | inspectAltDestChoice (chooser : PlayerId)
+      (ownersLooked : Array (PlayerId × Array ObjectId)) (allHits : Array ObjectId)
+      (filter : ObjectPred) (cnt : ExprCountRange)
+      (dest : DestZoneSpec) (mods : MoveMods)
+      (altDest : DestZoneSpec) (altMods : MoveMods)
+      (secondTake : ObjectPred × ExprCountRange × DestZoneSpec × MoveMods)
+      (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool)
+      (answer? : Option Bool := none)
+      (requireAtLeastOne : Bool := false)
   /-- Intrude on the Mind (multiplayer, Ruling 11648): after controller splits cards into two piles,
   controller chooses which opponent chooses a pile. -/
   | chooseSplitPileChooser (pile1 pile2 : Array ObjectId)
@@ -800,6 +816,8 @@ inductive InterpCont where
   | afterInspectSecondTake (chooser : PlayerId) (ownersRem : Array (PlayerId × Array ObjectId))
       (filter : ObjectPred) (cnt : ExprCountRange) (dest : DestZoneSpec) (mods : MoveMods)
       (rest : RestPlacement) (cause : EventCause) (revealTaken : Bool := false)
+      (requireAtLeastOne : Bool := false)
+      (pendingFirstPicks : Array ObjectId := #[])
   /-- Unified APNAP simultaneous multi-player choice collector (CR 101.4 / 701.9b / 701.21). -/
   | collectPlayersChoice (mode : MultiPlayerCollectMode) (currentPlayer? : Option PlayerId)
       (rest : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))

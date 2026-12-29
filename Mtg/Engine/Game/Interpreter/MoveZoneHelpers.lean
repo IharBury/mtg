@@ -1454,9 +1454,10 @@ def stepOnePerTypeMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
 matching creatures in `allPoolIds`, choose one to keep (auto-keeping when exactly 1 matches,
 prompting `chooser` when ≥2 match); then destroy all unchosen live creatures in `allPoolIds`
 simultaneously in a single batch. -/
-def stepOnePerPlayerKeepDestroyRest (g : Game) (env : EvalEnv) (_ctx : InterpCtx)
+def stepOnePerPlayerKeepDestroyRest (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (chooser : PlayerId) (remainingPlayers : Array PlayerId) (allPoolIds : Array ObjectId)
-    (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause) :
+    (kept : Array ObjectId) (filter? : Option ObjectPred) (cause : EventCause)
+    (isSacrifice : Bool := false) :
     Game × Array InterpCont := Id.run do
   let mut kept := kept
   for h : i in [0:remainingPlayers.size] do
@@ -1481,17 +1482,30 @@ def stepOnePerPlayerKeepDestroyRest (g : Game) (env : EvalEnv) (_ctx : InterpCtx
             liveZone? := some .battlefield
           })
           s!"{g.playerName chooser} chooses a creature {g.playerName pl} controls to keep"
-        return (g1, #[.onObjectsChoice (.onePerPlayerKeepDestroyRest chooser restPlayers allPoolIds kept filter? cause)])
+        return (g1, #[.onObjectsChoice (.onePerPlayerKeepDestroyRest chooser restPlayers allPoolIds kept filter? cause isSacrifice)])
   let doomed := allPoolIds.filter fun oid =>
     !kept.contains oid && (g.findObject? oid).any (·.isOnBattlefield)
   if doomed.isEmpty then
     return (g, #[])
   let preBf := g.battlefield
-  let g1 := g.withBatch (some cause) fun g =>
-    g.destroyPermanentsLoop doomed
-      (logMsgAfter := some "Chosen creatures are kept; the rest are destroyed")
-      (preBattlefield := some preBf) (cause := some cause)
-  return (g1, #[])
+  if isSacrifice then
+    let pairs := doomed.filterMap fun oid =>
+      (g.findObject? oid).bind fun o =>
+        let ctrl := (g.controllerOf o).getD o.owner
+        if o.isOnBattlefield && !g.cantSacrificeObject ctrl o (causeCtrl? := some ctx.controller) then
+          some (ctrl, oid)
+        else none
+    if pairs.isEmpty then
+      return (g, #[])
+    let g1 := g.withBatch (some cause) fun g =>
+      g.sacrificePermanentsLoop pairs (preBattlefield := some preBf) (cause := some cause)
+    return (g1, #[])
+  else
+    let g1 := g.withBatch (some cause) fun g =>
+      g.destroyPermanentsLoop doomed
+        (logMsgAfter := some "Chosen creatures are kept; the rest are destroyed")
+        (preBattlefield := some preBf) (cause := some cause)
+    return (g1, #[])
 
 /-- Breach the Multiverse: iterate `remainingPlayers` in APNAP order; for each player who has
 matching cards in `allPoolIds` (grouped by owner for graveyard/hand/exile, or controller for

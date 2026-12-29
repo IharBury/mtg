@@ -34,6 +34,7 @@ namespace Game
       | some (.ext (.eachMayExileHandAndDrawStep ..))
       | some (.ext (.revealHandOrTopStep ..))
       | some (.ext (.optionalSplitDestChoice ..))
+      | some (.ext (.inspectAltDestChoice ..))
       | some (.ext (.sinProdderStep ..)) => true
       | _ => false
     let g :=
@@ -86,7 +87,7 @@ namespace Game
     return (g.logMsg s!"{g.playerName p} leaves {cName} on top of their library").finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>
     return (g.applyRiddlesPiles controller faceUp faceDown true (alreadyRevealed := true)).finishResolutionChoice
-  | .phyrexian _ | .phyrexianColorless =>
+  | .phyrexian _ | .phyrexianHybrid _ _ | .phyrexianColorless =>
     let some prop := g.proposedSpell | return g.change (.pending .none)
     let nextCost := prop.cost.resolveFirstPhyrexian false
     let g := g.changes #[.pending .none, .proposal (.cost nextCost)]
@@ -315,6 +316,23 @@ namespace Game
               (cause := some (.costPayment .exile p forObj))
             g := g'
           | none => throw "The card is no longer in your graveyard"
+        | .exile (.count (.const 1)) zones (.filter (.sameAs .triggerSubject)) _ =>
+          if !zones.zones.contains .graveyard then
+            throw s!"{g.playerName p} cannot pay {cost.toNotation}"
+          let subjId? :=
+            (g.topInterp?.bind (·.ctx.triggerSubjectId)) <|>
+              (g.resolvingAbilityObject?.bind (·.triggerCauseId))
+          match subjId?.bind fun sid => g.followMovedToZone? sid (fun | .graveyard _ => true | _ => false) with
+          | some gySubj =>
+            if gySubj.printed.isToken then
+              throw "The card is no longer in a graveyard"
+            let forObj :=
+              if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+              else g.resolvingAbility <|> g.resolvingSpell
+            let (g', _) := g.move gySubj.id .exile none (verb := some .exile) (actor := some p)
+              (cause := some (.costPayment .exile p forObj))
+            g := g'
+          | none => throw "The card is no longer in a graveyard"
         | .returnToHand (.count (.const 1)) .self =>
           match sourceId.bind g.findObject? with
           | some o =>
@@ -455,6 +473,15 @@ namespace Game
     let some prop := g.proposedSpell | return g.change (.pending .none)
     if !g.canPayLife p (prop.payLife + 2) then
       throw s!"{g.playerName p} cannot pay 2 life for \{{col.letter}/P}"
+    let nextCost := prop.cost.resolveFirstPhyrexian true
+    let nextLife := prop.payLife + 2
+    let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]
+    let g := g.record (GameEvent.announced g.turnNumber prop.spellId (costs := #[.phyrexianLife]))
+    return g.advanceProposalWindow .afterPhyrexian
+  | .phyrexianHybrid a b =>
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    if !g.canPayLife p (prop.payLife + 2) then
+      throw s!"{g.playerName p} cannot pay 2 life for \{{a.letter}/{b.letter}/P}"
     let nextCost := prop.cost.resolveFirstPhyrexian true
     let nextLife := prop.payLife + 2
     let g := g.changes #[.pending .none, .proposal (.cost nextCost), .proposal (.payLife nextLife)]

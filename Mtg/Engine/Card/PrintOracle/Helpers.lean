@@ -734,6 +734,7 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | some .distinctManaValues => " with different mana values"
     | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
     | some .sameToughness => " with equal toughness"
+    | some .atLeastOneCombined => ""
     | none => ""
   let invS := if ch.invertSelection then " (move the rest)" else ""
   let randS := if ch.atRandom then " at random" else ""
@@ -1363,6 +1364,16 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
 
 def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectLibrarySpec) : String :=
   match spec.source, spec.action, spec.rest with
+  | .topCards .you (.binary .add .chosenX (.const 1)) true,
+    .takeMatching (.hasType .creature) (.upTo (.const 1)) (.hand .controller) m1 false false
+      (some (.hasType .land, .upTo (.const 1), .hand .controller, m2))
+      none (some .atLeastOneCombined) none
+      (some (.cmp .ge .chosenX (.const 5), .battlefield .controller, m3)) false,
+    .bottomRandom =>
+    if m1 == {} && m2 == {} && m3 == {} then
+      applyCap ctx "reveal the top X plus one cards of your library. Choose a creature card and/or a land card from among them. Put those cards into your hand and the rest on the bottom of your library in a random order. If X is 5 or more, instead put the chosen cards onto the battlefield or into your hand and the rest on the bottom of your library in a random order"
+    else
+      applyCap ctx "reveal the top X plus one cards of your library"
   | .topCards .you cnt false,
     .splitIntoPiles (.target i) .you 2 d1 d2 true,
     .graveyard =>
@@ -1534,6 +1545,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
         | some .distinctManaValues => " with different mana values"
         | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
         | some .sameToughness => " with equal toughness"
+        | some .atLeastOneCombined => ""
         | none => ""
       let attachEqS := match attachEq? with
         | some ap =>
@@ -1583,11 +1595,22 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
             else
               let spS := toOracleStr sp { ctx with capitalize := false }
               s!"reveal {whatS}{gcS} from among them, put all {spS} cards revealed this way {printDestZone ctx targets sd}{printMoveSuffix ctx targets sm} and the rest {printDestZone ctx targets dest}{sfx}{attachEqS}"
-      match sec? with
-      | none => firstS
-      | some (p2, c2, d2, m2) =>
+      match sec?, altDest? with
+      | some (p2, c2, d2, m2), some (ac, ad, am) =>
+        if d2 == dest && m2 == mods && cnt == .upTo (.const 1) && c2 == .upTo (.const 1) && !rev && !rand && gc?.isNone && attachEq?.isNone then
+          let p1S := toOracleStr pred { ctx with plural := false, capitalize := false }
+          let p2S := toOracleStr p2 { ctx with plural := false, capitalize := false }
+          let condS := toOracleStr ac { ctx with capitalize := false }
+          let mainDestS := s!"{printDestZone ctx targets dest}{sfx}"
+          let altDestS := s!"{printDestZone ctx targets ad}{printMoveSuffix ctx targets am}"
+          s!"choose {indefinite p1S} {p1S} card and/or {indefinite p2S} {p2S} card from among them. Put those cards {mainDestS}. If {condS}, instead put the chosen cards {altDestS} or {mainDestS}"
+        else
+          let what2 := renderTakeWhat p2 c2
+          s!"{firstS}. You may put {what2} from among them {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
+      | some (p2, c2, d2, m2), none =>
         let what2 := renderTakeWhat p2 c2
         s!"{firstS}. You may put {what2} from among them {printDestZone ctx targets d2}{printMoveSuffix ctx targets m2}"
+      | none, _ => firstS
     | .sequentialPicks picks byOpp =>
       if !byOpp.isEmpty && byOpp.any id then
         Id.run do
@@ -1809,6 +1832,7 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
     | some .distinctManaValues => " with different mana values"
     | some (.minCardTypes n) => s!" with {englishNumber n} or more card types among them"
     | some .sameToughness => " with equal toughness"
+    | some .atLeastOneCombined => ""
     | none => ""
   let revS := if spec.reveal then s!", reveal {pronWord}," else ","
   let destS :=

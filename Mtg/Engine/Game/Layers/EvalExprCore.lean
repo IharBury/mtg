@@ -2372,6 +2372,8 @@ private def lkiBeforeLeavingBattlefield (st : Game) (v : ObjectView) : ObjectVie
 
 private def predChecksMovedLki : ObjectPred → Bool
   | .controlledBy _ | .isToken _ => true
+  | .hasSubtype (.literal s) => s == .aura
+  | .stat .manaValue _ _ _ => true
   | .all ps | .any ps => ps.any predChecksMovedLki
   | .not p | .unlessBracketRemoved _ p => predChecksMovedLki p
   | _ => false
@@ -3222,8 +3224,11 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         match hoist.attachedHostIds.find? (·.1 == hostExpr) with
         | some (_, cached) => cached
         | none => (evalObjectsFuel ops g env hostExpr fuel).filterMap ObjectView.id?
+      let useDepartedLki := wasAttachedToLki ||
+        (hostExpr == .triggerSubject && !hostIds.isEmpty &&
+          hostIds.all fun hid => !(st.findObject? hid).any (·.isOnBattlefield))
       evalAttachedToHostIds st v hostIds ||
-        (wasAttachedToLki &&
+        (useDepartedLki &&
           match v.id? with
           | some vid =>
             let priorBfId? : Option ObjectId :=

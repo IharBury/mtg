@@ -749,6 +749,11 @@ def activationTagWord : ActivationMechanicTag → String
   | .cantGainLife w => fin s!"{pRefPl w} can't gain life"
   | .cantLoseLife w => fin s!"{pRefPl w} can't lose life"
   | .cantDrawCards w => fin s!"{pRefPl w} can't draw cards"
+  | .cantGetCounters w k? =>
+    let kS := match k? with
+      | some k => s!"{k.oracleName} counters"
+      | none => "counters"
+    fin s!"{pRefPl w} can't get {kS}"
   | .cantLoseGame w => fin s!"{pRef w} can't lose the game"
   | .dontLoseForZeroLife w => fin s!"{pRef w} don't lose the game for having 0 or less life"
   | .cantWinGame w =>
@@ -1524,7 +1529,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin s!"{what} in your graveyard has escape. The escape cost is equal to the card's mana cost plus {extraS}"
   | .grantFlashback _ p cs? =>
     let what :=
-      if p == .anyObject then "each card"
+      if p == .sameAs .this then "this card"
+      else if p == .anyObject then "each card"
       else if p == .all #[.not (.hasSubtype (.literal .lesson)), .any #[.hasType .instant, .hasType .sorcery]] then
         "each non-Lesson instant and sorcery card"
       else s!"each {toOracleStr p { ctx with plural := false, capitalize := false }} card"
@@ -1735,7 +1741,7 @@ def activationTagWord : ActivationMechanicTag → String
       | false, some pp => toOracleStr pp { ctx with plural := true, capitalize := false }
       | false, none => dfS
     fin s!"{apS} can't attack {tgtS}"
-  | .attacksEachCombatIfAble s tgt? unless? otherThan? tgtObj? =>
+  | .attacksEachCombatIfAble s tgt? unless? otherThan? tgtObj? playerOnly =>
     if let some toObj := tgtObj? then
       let (subj, pl) :=
         match s with
@@ -1750,15 +1756,15 @@ def activationTagWord : ActivationMechanicTag → String
         | some .untilEndOfCombat => " this combat"
         | _ => " each combat"
       fin s!"{subj} {if pl then "attack" else "attacks"} {toS}{durS} if able"
-    else if !isStatic && dur? == some .untilEndOfTurn && tgt? == some (.ownerOf .candidate) && unless?.isNone && otherThan?.isNone then
+    else if !isStatic && dur? == some .untilEndOfTurn && tgt? == some (.ownerOf .candidate) && unless?.isNone && otherThan?.isNone && !playerOnly then
       fin "each of them attacks its owner this turn if able"
-    else if !isStatic && dur? == some .untilEndOfCombat && s == .self && unless?.isNone && otherThan?.isNone then
+    else if !isStatic && dur? == some .untilEndOfCombat && s == .self && unless?.isNone && otherThan?.isNone && !playerOnly then
       match tgt? with
       | some who => fin s!"{ctx.selfRef} attacks {printPlayerRef ctx targets who anaphor0} this combat if able"
       | none => fin s!"{ctx.selfRef} attacks this combat if able"
-    else if !isStatic && dur? == some .duringNextCombat && s == .self && tgt?.isNone && unless?.isNone && otherThan?.isNone then
+    else if !isStatic && dur? == some .duringNextCombat && s == .self && tgt?.isNone && unless?.isNone && otherThan?.isNone && !playerOnly then
       fin s!"{ctx.selfRef} attacks that combat if able"
-    else if !isStatic && dur? == some .untilEndOfTurn && tgt?.isNone && unless?.isNone && otherThan?.isNone &&
+    else if !isStatic && dur? == some .untilEndOfTurn && tgt?.isNone && unless?.isNone && otherThan?.isNone && !playerOnly &&
         (match s with | .matching _ => true | _ => false) then
       let (subj, pl) := subjPhrase s
       fin s!"{subj} {if pl then "attack" else "attacks"} this turn if able"
@@ -1769,7 +1775,7 @@ def activationTagWord : ActivationMechanicTag → String
       else subjPhrase s
     let tgtS := match tgt? with
       | some who => s!" {printPlayerRef ctx targets who anaphor0}"
-      | none => ""
+      | none => if playerOnly then " a player" else ""
     let otherS := match otherThan? with
       | some who =>
         let whoS := printPlayerRef ctx targets who anaphor0
@@ -2047,13 +2053,17 @@ def activationTagWord : ActivationMechanicTag → String
         s!"if a triggered ability of {printObjRef ctx targets (.target i) anaphor0} triggers, that ability triggers {if n == 1 then "an additional time" else s!"{englishNumber n} additional times"}"
       | _ =>
         s!"triggered abilities of {toOracleStr sc { ctx with plural := true, capitalize := false }} trigger {n} additional time(s)"
-  | .suppressEnteringTriggers sc =>
+  | .suppressEnteringTriggers sc trigSc? =>
+    let ofS := match trigSc? with
+      | none => ""
+      | some ts => s!" of {toOracleStr ts { ctx with plural := true, capitalize := false }}"
     if isStatic then
       let predStr :=
         if sc.pred == .any #[.hasType .artifact, .hasType .creature] then "artifacts and creatures"
+        else if sc.pred == .anyObject then "permanents"
         else toOracleStr sc { ctx with plural := true, capitalize := false }
-      fin s!"{predStr} entering the battlefield don't cause abilities to trigger"
-    else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} entering don't cause abilities to trigger"
+      fin s!"{predStr} entering the battlefield don't cause abilities{ofS} to trigger"
+    else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} entering don't cause abilities{ofS} to trigger"
 
 @[noinline] private def printGameRuleMod (ctx : PrintCtx) (isStatic : Bool)
     (gr : StaticGameRule) : String :=
@@ -2108,16 +2118,21 @@ def activationTagWord : ActivationMechanicTag → String
       fin s!"{scS} can't phase in"
   | .cantBeTargetedBy s srcPred ctrl abOnly =>
     let kS := if abOnly then "abilities" else "spells or abilities"
-    let srcS := match srcPred with
-      | .anyObject => ""
-      | .hasType t => s!" from {t.oracleWord} sources"
-      | .hasColor (.literal c) => s!" from {c.englishName} sources"
-      | p => s!" from {toOracleStr p { ctx with plural := false, capitalize := false }} sources"
     let ctrlS := match ctrl with
       | .opponent => " your opponents control"
       | .you => " you control"
       | .any => ""
       | pf => s!" {toOracleStr pf { ctx with capitalize := false }} control"
+    match srcPred, abOnly with
+    | .not (.hasColor (.literal c)), false =>
+      fin s!"{(subjPhrase s).1} can't be the target of non{c.englishName} spells{ctrlS} or abilities from non{c.englishName} sources{ctrlS}"
+    | _, _ =>
+    let srcS := match srcPred with
+      | .anyObject => ""
+      | .hasType t => s!" from {t.oracleWord} sources"
+      | .hasColor (.literal c) => s!" from {c.englishName} sources"
+      | .not (.hasColor (.literal c)) => s!" from non{c.englishName} sources"
+      | p => s!" from {toOracleStr p { ctx with plural := false, capitalize := false }} sources"
     match s with
     | .matching { zones := { zones := #[.battlefield, .graveyard], owner := .any }, pred := .hasType .land } =>
       fin s!"lands on the battlefield and land cards in graveyards can't be the targets of {kS}{srcS}{ctrlS}"
@@ -2903,6 +2918,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
   | some (.equip _), none, none, false, .reduceGeneric (.const n) =>
     if StaticAbility.isScopeSelf sc then
       wrapCostModCond ctx cond? s!"This Equipment's equip abilities cost \{{n.toNat}} less to activate."
+    else if sc == { zones := .battlefield, pred := .all #[.otherThan .this, .hasSubtype (.literal .equipment)] } then
+      wrapCostModCond ctx cond? s!"Equip abilities you activate of other Equipment cost \{{n.toNat}} less to activate."
     else
       wrapCostModCond ctx cond? s!"Equip abilities you activate cost \{{n.toNat}} less to activate."
   | some (.equip _), none, some 1, false, .alternativeFree =>

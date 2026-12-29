@@ -622,6 +622,7 @@ inductive ReplCommClass where
   | entersWithCountersSelf (k : CounterKind)
   | entersWithExtraCounters (k : CounterKind) (n : Nat)
   | modifyCountersPut (k : Option CounterKind) (add mult : Nat)
+  | divideCountersPut (k : Option CounterKind)
   | addNoncombatDamage
   | multiplyDamage
   | modifyLifeGain (add mult : Nat)
@@ -656,6 +657,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
   | .modifyCountersPut _ k add mult _ _ _ _ => .modifyCountersPut k add mult
+  | .divideCountersPut k _ => .divideCountersPut k
   | .addNoncombatDamage _ _ => .addNoncombatDamage
   | .multiplyDamage _ _ => .multiplyDamage
   | .modifyLifeGain _ add mult => .modifyLifeGain add mult
@@ -709,6 +711,7 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .modifyCountersPut ka addA multA, .modifyCountersPut kb addB multB =>
     (ka.isSome && kb.isSome && ka != kb) ||
     (multA == 1 && multB == 1) || (addA == 0 && addB == 0)
+  | .divideCountersPut _, .divideCountersPut _ => true
   | .addNoncombatDamage, .addNoncombatDamage => true
   | .multiplyDamage, .multiplyDamage => true
   | .modifyLifeGain addA multA, .modifyLifeGain addB multB =>
@@ -747,11 +750,20 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventAllButDamageToPlayer _ _
     | .preventStaticDamageToPermanent _ _
     | .preventDamagePutCounters _ _
-    | .preventDamageRemoveCounter _ _ => true
+    | .preventDamageRemoveCounter _ _ _ _
+    | .preventDamageToPlayerCreateTokens ..
+    | .preventDamageToPermanentReflexive ..
+    | .preventDamageToPlayerReflexive ..
+    | .preventDamageMillEachOpponent ..
+    | .preventCombatDamageToPlayerDrawHalf ..
+    | .preventHalfDamage ..
+    | .preventCombatDamageToCreatureShuffle .. => true
     | .preventDamageToPlayerWith _ _ dealBack putCounterOnSource? _ nextTimeOnly controllerOnly _ =>
       dealBack || putCounterOnSource?.isSome || nextTimeOnly || controllerOnly
     | .preventDamageToMatchingDealBack _ _ _ dealBack _ =>
       dealBack
+    | .preventAllDamageFromPred _ _ _ gainLifeCtrl =>
+      gainLifeCtrl
     | _ => false
   match a, b with
   | .replacement sa, .replacement sb =>
@@ -970,6 +982,18 @@ def runReplacementLoopPure {α β : Type} (g : Game) (init : α)
     (fun st _ _ => (st, collectCandidates st))
     (fun st chosen payload => (applyChosen st chosen payload, #[], false))
     (applied := applied) (order := order) (maxSteps := maxSteps)
+
+/-- Remove any `ReplacementId`s applied during an event from a pending
+`replacementOrder` array (pure mirror of `Game.consumeReplacementOrder` for
+threading remaining preferences across multi-recipient / multi-kind preview
+passes under CR 616.1). -/
+def filterConsumedReplacementOrder (order applied : Array ReplacementId) : Array ReplacementId :=
+  if order.isEmpty || applied.isEmpty then order
+  else
+    order.filter fun prefId =>
+      !applied.contains prefId &&
+        !(prefId.counterKind.isNone &&
+          applied.any (fun cid => { cid with counterKind := none } == prefId))
 
 
 /-- Legal players, planeswalkers, and battles that a creature put onto the

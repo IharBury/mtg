@@ -856,6 +856,7 @@ theorem markDamageOn_prevented_no_wither_counters (g : Game) (o : GameObject) (n
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoBack : rep.dealBackSpecs = #[])
     (hnoGain : rep.gainLifeSpecs = #[] := by rfl)
+    (hnoReflPrev : rep.reflexivePreventSpecs = #[] := by rfl)
     (hnoShuffle : rep.shuffleCreatureTargets = #[]) :
     g.markDamageOn o n msg deathtouch combat false (source := some srcSnap)
         (sourceObj := srcObj?) (replaced := some rep) (consumeOrder := false) (cause := cause)
@@ -876,7 +877,7 @@ theorem markDamageOn_prevented_no_wither_counters (g : Game) (o : GameObject) (n
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
     Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
-    hnoGain, hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
+    hnoGain, hnoReflPrev, queuePreventedDamageReflexive, hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
 
 /-- CR 122.1c / 702.80a: When preventable damage (`n > 0`, `!unpreventable`) is prevented by a
 shield counter (`rep.shieldRemoved = true`), `Game.markDamageOn` removes one shield counter and
@@ -1169,6 +1170,7 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     (hnoDrawHalf : rep.drawHalfSpecs = #[])
     (hnoPrev : rep.prevented = false)
     (hpos : rep.amount > 0)
+    (hnoInfPre : g.damageSourceHasInfect (some src) srcSnap = false ∧ g.damageToPlayerAsInfect pid = false)
     (hnoInf : ∀ (cb : Option (BatchId × Option EventCause)) (ob : OpenBatchSnapshot) (q : Bool),
       let g0 := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }
       let srcEvent := g0.refreshOrKeepDamageSnapshot srcSnap
@@ -1226,17 +1228,18 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     simp [beq_false_of_ne, this]
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
+    hnoInfPre.1, hnoInfPre.2, Option.getD_some, Bool.false_or, ite_self,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
     consumeFiniteRedirects, Array.isEmpty_empty,
     Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
-    applyDrawHalfSpecs_empty, Array.foldl_empty, hnoPrev, hne0, Bool.false_or, Option.isSome_some,
+    applyDrawHalfSpecs_empty, Array.foldl_empty, hnoPrev, hne0, Option.isSome_some,
     Bool.and_false, Bool.false_and, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_wi
   intro cb ob q
   rcases hnoInf cb ob q with ⟨hinf, hplayerInf⟩
   rcases hlifeOk cb ob q with ⟨hcantCh, hcantLose, hnoClamp⟩
   dsimp only at hinf hplayerInf hcantCh hcantLose hnoClamp ⊢
-  simp only [Option.getD_some, Option.bind_some, hpos, ↓reduceIte, hinf, hplayerInf, Bool.false_or,
+  simp only [Option.bind_some, hpos, ↓reduceIte, hinf, hplayerInf, Bool.false_or,
     Bool.false_and, Bool.false_eq_true, hcantCh, hcantLose, hnoClamp, Bool.and_false,
     clampDamageLifeLossWithBase, Bool.not_false]
   let g0 : Game := { g with currentBatch := cb, openBatch := ob, openBatchSuppressInteractive := q }

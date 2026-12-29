@@ -145,6 +145,8 @@ inductive StaticPlayerRule where
   | cantLoseLife (who : PlayerFilter)
   /-- Matching players can't draw cards (CR 121.2 / 101.2, e.g. Mornsong Aria). -/
   | cantDrawCards (who : PlayerFilter)
+  /-- Matching players can't get counters of `kind?` (`none` = any kind, CR 122.1 / 101.2, e.g. Melira, the Living Cure / Solemnity). -/
+  | cantGetCounters (who : PlayerFilter) (kind? : Option CounterKind := none)
   /-- Matching players can't lose the game (CR 104.3). -/
   | cantLoseGame (who : PlayerFilter)
   /-- Matching players don't lose the game for having 0 or less life (CR 104.3b). -/
@@ -469,12 +471,14 @@ inductive StaticCombatRule where
   | cantAttackOwner (subject : StaticSubject := .self)
   /-- Matching creatures attack each combat if able (CR 508.1d), optionally targeting `targetPlayer?`,
   optionally preferring a player other than `attacksOtherThan?` if able (Maximum Carnage),
+  optionally restricted to attacking a player when `playerOnly := true` (Nahiri, the Unforgiving),
   and optionally negated when `unlessCond?` holds (e.g. Galactus, Silver Surfer). -/
   | attacksEachCombatIfAble (subject : StaticSubject := .self)
       (targetPlayer? : Option PlayerExpr := none)
       (unlessCond? : Option Condition := none)
       (attacksOtherThan? : Option PlayerExpr := none)
       (targetObject? : Option ObjectExpr := none)
+      (playerOnly : Bool := false)
   /-- Matching creatures are goaded by this effect's controller (CR 701.15b). -/
   | goaded (subject : StaticSubject := .self)
   /-- Matching creatures may be exerted as they attack (CR 701.43a–b). -/
@@ -566,8 +570,10 @@ inductive StaticTriggerRule where
       (includeEmblemsOwnedByYou : Bool := false)
       (includeControlledSpellsPred? : Option ObjectPred := none)
   /-- Permanents matching `enteringScope` entering the battlefield don't cause abilities
-  to trigger (CR 603.2 / 101.2). -/
+  (optionally restricted to abilities of permanents matching `triggerSourceScope?`, e.g.
+  *Elesh Norn, Mother of Machines*) to trigger (CR 603.2 / 101.2). -/
   | suppressEnteringTriggers (enteringScope : ObjectFilter)
+      (triggerSourceScope? : Option ObjectFilter := none)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting untap rules, phase locks, state-based

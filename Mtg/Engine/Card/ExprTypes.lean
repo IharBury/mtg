@@ -77,6 +77,7 @@ inductive StatKind where
   | manaValue
   | loyalty
   | defense
+  | toxicTotal
 deriving DecidableEq, Inhabited, BEq
 
 namespace StatKind
@@ -88,6 +89,7 @@ def oracleWord : StatKind → String
   | .manaValue => "mana value"
   | .loyalty => "loyalty"
   | .defense => "defense"
+  | .toxicTotal => "total toxic value"
 
 def pluralOracleWord : StatKind → String
   | .power => "powers"
@@ -96,6 +98,7 @@ def pluralOracleWord : StatKind → String
   | .manaValue => "mana values"
   | .loyalty => "loyalties"
   | .defense => "defenses"
+  | .toxicTotal => "total toxic values"
 
 end StatKind
 

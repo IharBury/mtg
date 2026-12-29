@@ -1102,7 +1102,7 @@ private theorem reduceGeneric_go_zero (syms : List ManaSymbol) :
       unfold reduceGeneric.go
       simp [ih]
     | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-    | phyrexianColorless | snow | landDrop | legendary | x =>
+    | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
       unfold reduceGeneric.go
       simp [ih]
 
@@ -1175,7 +1175,7 @@ private theorem reduceGeneric_go_add (syms : List ManaSymbol) (a b : Nat) :
                   List.singleton_append, reduceGeneric_go_zero]
               rw [h1, h2, hdiff]
     | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-    | phyrexianColorless | snow | landDrop | legendary | x =>
+    | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, ih]
 
 /-- CR 702.125c / CR 118.7a: Generic cost reductions compose additively — reducing by `a` and
@@ -1211,7 +1211,7 @@ private theorem genericCount_eq_list (cost : ManaCost) :
       simp only [List.foldl_cons, listGenericCount]
       rw [ih (init + g)]; omega
     | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-    | phyrexianColorless | snow | landDrop | legendary | x =>
+    | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [List.foldl_cons, listGenericCount]
       exact ih init
 
@@ -1240,7 +1240,7 @@ private theorem listGenericCount_reduceGeneric_go (syms : List ManaSymbol) (left
           have h := ih 0
           omega
     | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-    | phyrexianColorless | snow | landDrop | legendary | x =>
+    | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, listGenericCount]
       exact ih left
 
@@ -1276,7 +1276,7 @@ private theorem coloredCount_eq_list (cost : ManaCost) (c : Color) :
         · simp only [hd, ↓reduceIte]; rw [ih (init + 1)]; omega
         · simp only [hd, Bool.false_eq_true, ↓reduceIte, Nat.zero_add]; exact ih init
       | generic _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-      | phyrexianColorless | snow | landDrop | legendary | x =>
+      | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
         simp only [List.foldl_cons, listColoredCount]
         exact ih init
   have h0 := h cost.symbols.toList 0
@@ -1302,7 +1302,7 @@ private theorem listColoredCount_reduceGeneric_go (c : Color) (syms : List ManaS
     | colored d =>
       simp only [reduceGeneric.go, listColoredCount, ih left]
     | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-    | phyrexianColorless | snow | landDrop | legendary | x =>
+    | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, listColoredCount, ih left]
 
 /-- CR 118.7a / CR 702.125a: Generic cost reduction (including Undaunted) never reduces colored
@@ -1337,7 +1337,7 @@ private theorem list_filter_notNumericGeneric_reduceGeneric_go (syms : List Mana
         · simp only [List.filter_cons, isNotNumericGeneric]; exact ih (left - g)
         · dsimp only; split <;> simp [isNotNumericGeneric, ih 0]
     | colored _ | colorless | hybrid _ _ | colorlessHybrid _ | twobrid _ | phyrexian _
-    | phyrexianColorless | snow | landDrop | legendary | x =>
+    | hybridPhyrexian _ _ | phyrexianColorless | snow | landDrop | legendary | x =>
       simp only [reduceGeneric.go, List.filter_cons, isNotNumericGeneric, ih left]
 
 /-- CR 118.7a / CR 702.125a: `ManaCost.reduceGeneric` preserves every non-numeric-`.generic`
