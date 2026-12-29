@@ -149,29 +149,47 @@ private def relaxPlayPermFilterPred (pred : ObjectPred) : ObjectPred :=
 characteristics of `face?` (`none` uses `o`'s current/front face, CR 601.2 / 708.2a / 712.8). -/
 def playPermMatchesFace (g : Game) (o : GameObject) (perm : PlayPermission)
     (face? : Option CardDef) : Bool :=
-  match perm.filter? with
-  | none => true
-  | some pred =>
-    let relaxedPred := relaxPlayPermFilterPred pred
-    let unmasked := unmaskExiledForPlay o
-    let faceObj : GameObject :=
-      match face? with
-      | none => unmasked
-      | some fc =>
-        if !fc.name.isEmpty && fc == g.playBaseCard o then unmasked
-        else
-          { unmasked with
-            printed := fc
-            status := { unmasked.status with faceDown := false, transformed := false } }
-    g.evalStaticPredFull faceObj perm.player faceObj relaxedPred
+  let unmasked := unmaskExiledForPlay o
+  let faceObj : GameObject :=
+    match face? with
+    | none => unmasked
+    | some fc =>
+      if !fc.name.isEmpty && fc == g.playBaseCard o then unmasked
+      else
+        { unmasked with
+          printed := fc
+          status := { unmasked.status with faceDown := false, transformed := false } }
+  let predOk :=
+    match perm.filter? with
+    | none => true
+    | some pred =>
+      let relaxedPred := relaxPlayPermFilterPred pred
+      g.evalStaticPredFull faceObj perm.player faceObj relaxedPred
+  let mvOk :=
+    if perm.maxManaValue?.isNone && perm.maxManaValueExclusive?.isNone then true
+    else
+      let isLandFace :=
+        match face? with
+        | some fc => fc.isLand
+        | none => g.isLand unmasked
+      if isLandFace && perm.landsAllowed then true
+      else
+        let mv :=
+          match face? with
+          | some fc => if fc.name.isEmpty then 0 else fc.manaValue
+          | none => g.objectManaValue unmasked
+        perm.maxManaValue?.all (mv ≤ ·) &&
+          perm.maxManaValueExclusive?.all (mv < ·)
+  predOk && mvOk
 
-/-- Whether `perm.filter?` (when present) accepts at least one castable or playable face of `o`
-permitted by `perm` (front face, split halves, Adventure, Omen, modal back face, Prototype, or
-face-down Morph/Disguise; CR 601.2 / 708.2a / 709.3 / 712.8 / 715.3 / 719.3 / 721.3). -/
+/-- Whether `perm.filter?` and any mana-value cap (`maxManaValue?` / `maxManaValueExclusive?`)
+accept at least one castable or playable face of `o` permitted by `perm` (front face, split
+halves, Adventure, Omen, modal back face, Prototype, or face-down Morph/Disguise; CR 601.2 /
+708.2a / 709.3 / 712.8 / 715.3 / 719.3 / 721.3). -/
 def playPermMatchesAnyCastableFace (g : Game) (o : GameObject) (perm : PlayPermission) : Bool :=
-  match perm.filter? with
-  | none => true
-  | some _ =>
+  if perm.filter?.isNone && perm.maxManaValue?.isNone && perm.maxManaValueExclusive?.isNone then
+    true
+  else
     let evalO := unmaskExiledForPlay o
     let bc := g.playBaseCard o
     let frontOk :=
@@ -411,20 +429,26 @@ def actualPrintedManaCost? (g : Game) (card : GameObject) (face : CardDef) : Opt
     match bc.adventure.filter (·.name == face.name) with
     | some adv => some adv.manaCost
     | none =>
-      match bc.prepareFace.filter (·.name == face.name) with
-      | some pf => some pf.manaCost
+      match bc.omenFace.filter (·.name == face.name) with
+      | some om => some om.manaCost
       | none =>
-        match bc.otherFace with
-        | some of =>
-          if of.name == face.name then some of.manaCost
-          else
-            match of.adventure.filter (·.name == face.name) with
-            | some adv => some adv.manaCost
-            | none =>
-              match of.prepareFace.filter (·.name == face.name) with
-              | some pf => some pf.manaCost
-              | none => some bc.manaCost
-        | none => some bc.manaCost
+        match bc.prepareFace.filter (·.name == face.name) with
+        | some pf => some pf.manaCost
+        | none =>
+          match bc.splitFace.filter (·.name == face.name) with
+          | some sf => some sf.manaCost
+          | none =>
+            match bc.otherFace with
+            | some of =>
+              if of.name == face.name then some of.manaCost
+              else
+                match of.adventure.filter (·.name == face.name) with
+                | some adv => some adv.manaCost
+                | none =>
+                  match of.prepareFace.filter (·.name == face.name) with
+                  | some pf => some pf.manaCost
+                  | none => some bc.manaCost
+            | none => some bc.manaCost
 
 /-- Layer-3 text-changed, CR 604.3 / 613.3 CDA-evaluated, and Layer-5 color-evaluated
 `(types, supertypes, colors)` of `card` when cast as `face` (CR 601.2a,f / 613.1c–e / 708.2a). -/

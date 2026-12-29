@@ -262,5 +262,17 @@ def castPrototypedDuringResolution (g : Game) (p : PlayerId) (id : ObjectId) : E
     let g := g.change (.pending .none)
     executeResolutionCast gPre g p spec id (asPrototyped := true)
 
+/-- Cast the right half of split card `id` while answering `ResolutionChoice.castDuringResolution`
+(CR 709.3). -/
+def castSplitRightDuringResolution (g : Game) (p : PlayerId) (id : ObjectId) : Except String Game := do
+  let .resolutionChoice q (.castDuringResolution spec) := g.pending
+    | throw "Nothing to choose now"
+  if p != q then
+    throw s!"Only {g.playerName q} may choose"
+  g.withFreshTaskScopeM fun g => do
+    let gPre := g
+    let g := g.change (.pending .none)
+    executeResolutionCast gPre g p spec id (asSplitRight := true)
+
 end Game
 end Mtg.Engine

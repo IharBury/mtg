@@ -439,7 +439,13 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
           let evalO := Game.unmaskExiledForPlay o
           let bc := g.playBaseCard o
           match fk with
-          | .front => g.isArtifact evalO || g.isInstantOrSorcery evalO
+          | .front =>
+            if bc.isSplitCard then
+              let lf := bc.leftSplitCardDef
+              lf.isArtifact || lf.isInstant || lf.isSorcery
+            else g.isArtifact evalO || g.isInstantOrSorcery evalO
+          | .splitRight =>
+            bc.rightSplitCardDef?.any fun rf => rf.isArtifact || rf.isInstant || rf.isSorcery
           | .faceDown => false
           | .adventure => bc.adventure.any (fun a => a.toCardDef.isArtifact || a.toCardDef.isInstant || a.toCardDef.isSorcery)
           | .omen => bc.omenFace.any (fun om => om.toCardDef.isArtifact || om.toCardDef.isInstant || om.toCardDef.isSorcery)

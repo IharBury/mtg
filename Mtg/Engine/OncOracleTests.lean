@@ -1,4 +1,5 @@
 import Mtg.Engine.Catalog
+import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Deck
@@ -535,6 +536,75 @@ private def testEtbLogOnc : CardDef :=
   let swordBlockedAfterGolem := !(withWhiteMana gGolem me 4 |>.apply me (.castBackFace exHalvar.id)).isOk
   frontBlocked && backAllowed && swordEntered && golemBlockedAfterSword &&
     golemEntered && swordBlockedAfterGolem
+
+#guard
+  -- Non-immediate PlayPermission retains evaluated `maxTotalManaValue?` per face on both
+  -- `grantPlayPermToMoved` (`moveZone.grantPlayPerm?`) and `Interpreter/Stack.lean` (`mayCastOrPlay`):
+  -- With `maxTotalManaValue? = some (.const 2)` on Halvar (MV 4) // Sword of the Realms (MV 2),
+  -- Sword succeeds while Halvar fails even with four white mana available.
+  let permSpec : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    maxTotalManaValue? := some (.const 2)
+  }
+  let checkPath (eff : Effect) : Bool :=
+    let g0 := addToLibraryTop oncMain testHalvarMdfcOnc me
+    let g1 := Idle.settle (g0.applyUnifiedAbility me eff #[] none) 40
+    let exHalvar := g1.objects.find? (fun o => o.zone == .exile && o.name == "Halvar, God of Battle") |>.get!
+    let perms := g1.playPermissionsFor me exHalvar
+    let g4W := withWhiteMana g1 me 4
+    let halvarBlocked := !g4W.canCastFrontFace me exHalvar && !(g4W.apply me (.cast exHalvar.id)).isOk
+    let swordAllowed := g4W.canCastBackFace me exHalvar
+    let gSword := Idle.settle (mustApply (mustApply g4W me (.castBackFace exHalvar.id)) me .pay) 40
+    perms.size == 1 && perms[0]!.maxManaValue? == some 2 &&
+      halvarBlocked && swordAllowed && onBattlefield gSword "Sword of the Realms"
+  -- Path A: `grantPlayPermToMoved` (`moveZone` with `grantPlayPerm?`)
+  let effMove : Effect := {
+    body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some permSpec }
+  }
+  -- Path B: `Interpreter/Stack.lean` `mayCastOrPlay` non-immediate `eligible` path
+  let effStack : Effect := {
+    body := .bind ⟨0⟩ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile {})
+      (.stack (.mayCastOrPlay (.stepObjects ⟨0⟩) permSpec))
+  }
+  checkPath effMove && checkPath effStack
+
+#guard
+  -- Resolution cast preserves distinct split halves (Wear {1}{R} MV 2 // Tear {W} MV 1):
+  -- With `maxTotalManaValue? = some (.const 1)`, only Tear (`.splitRight`) qualifies in
+  -- `allowedFaces`; casting the left half (`.cast`) is rejected even when a legal artifact
+  -- target exists, while `.castSplitRight` casts Tear through the resolution prompt and
+  -- destroys the opponent's enchantment.
+  let g0 := addPermanent (addPermanent oncMain testPlainEquipOnc opp opp) nornsDecree opp opp
+  let g0 := addToLibraryTop g0 wearTear me
+  let enchId := (namedPermanent g0 "Norn's Decree").id
+  let castNowSpec : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    freeCast := true
+    castNow := true
+    maxTotalManaValue? := some (.const 1)
+  }
+  let eff : Effect := {
+    body := .bind ⟨0⟩ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile {})
+      (.stack (.mayCastOrPlay (.stepObjects ⟨0⟩) castNowSpec))
+  }
+  let gPrompt := stepToChoiceOnc (g0.applyUnifiedAbility me eff #[] none) 30
+  let wt := gPrompt.objects.find? (fun o => o.zone == .exile && o.name == "Wear") |>.get!
+  let allowedRightOnly := match gPrompt.pending with
+    | .resolutionChoice p (.castDuringResolution spec) =>
+      p == me && spec.allowedFaces == some #[(wt.id, .splitRight)] &&
+        (match gPrompt.defaultResolutionCastAction? me spec wt.id with
+         | some (.castSplitRight cid) => cid == wt.id
+         | _ => false)
+    | _ => false
+  let leftRejected := !(withRedMana gPrompt me 2 |>.apply me (.cast wt.id)).isOk
+  let gCastRight := mustApply gPrompt me (.castSplitRight wt.id)
+  let gDone := Idle.settle (mustApply gCastRight me (.target (.permanent enchId))) 40
+  allowedRightOnly && leftRejected &&
+    !onBattlefield gDone "Norn's Decree" &&
+    onBattlefield gDone "Short Sword ONC" &&
+    (gDone.objects.any fun o => o.zone == .graveyard me && o.name == "Wear")
 
 /-! ### 4. Call the Coppercoats (15439, 15448, 15474) -/
 

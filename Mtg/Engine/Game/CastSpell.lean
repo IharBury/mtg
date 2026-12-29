@@ -373,6 +373,11 @@ private structure GyCastPermCheck where
   if card.zone == .exile && !hasMorphChoice && origPerm.isNone &&
       !g.hasSelfStaticPlayFromZone p card rawFace .exile then
     throw "You may not play that card from exile"
+  if card.zone == .library p && !hasMorphChoice && origPerm.isNone &&
+      !(g.libraryTopPlayPermissionsFor p card).isEmpty &&
+      !(rawFace.isCreature && g.controlsCastCreaturesFromTop p) &&
+      !g.controlsStaticPlayFromZone p { card with printed := rawFace } .library then
+    throw "You may not play that card from your library"
   if !hasMorphChoice then
     let valFace :=
       if gy.singleDisturbSpec?.isSome then (g.transformedBackFaceCardDef? card).getD rawFace
@@ -609,6 +614,12 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let staticGyOnceSourceId? :=
     if useFlashAlt then staticGyOnceSourceId?.orElse (fun _ => flashAltOnly?.bind Prod.snd)
     else staticGyOnceSourceId?
+  let permMaxMv? : Option Nat :=
+    match effOrigPerm.bind (·.maxManaValue?), effOrigPerm.bind (·.maxManaValueExclusive?) with
+    | some a, some b => some (min a (b - 1))
+    | some a, none => some a
+    | none, some b => some (b - 1)
+    | none, none => none
   let (g', _) ← g.beginSpellProposal {
     caster := p
     card
@@ -661,6 +672,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     permEntersTapped := res.staticGyEntersTapped || effOrigPerm.any (·.entersTapped)
     staticGrantHaste
     grantCreatureHasteAndEndStepSacrifice := effOrigPerm.any (·.grantCreatureHasteAndEndStepSacrifice)
+    maxCastManaValue? := permMaxMv?
     muldrothaSlot? := res.muldrothaSlot?
     muldrothaSlotAnnounced := res.muldrothaSlotAnnounced
     muldrothaCandidates := res.muldrothaCandidates

@@ -804,7 +804,10 @@ theorem applyActionFor_untapBlocked_isOk_false {g : Game} (p : PlayerId) (a : Ac
     | _ => rw [hp] at hpend; exact False.elim hpend
   | castSplitRight id =>
     simp only [applyActionFor]
-    rw [castSpell_of_untap p id (asSplitRight := true) (hstep := hstep)]; rfl
+    cases hp : g.pending with
+    | none | chooseReplacement _ _ | chooseLegend _ _ _ =>
+      dsimp only; rw [castSpell_of_untap p id (asSplitRight := true) (hstep := hstep)]; rfl
+    | _ => rw [hp] at hpend; exact False.elim hpend
   | castFused id =>
     simp only [applyActionFor]
     rw [castSpell_of_untap p id (asFused := true) (hstep := hstep)]; rfl

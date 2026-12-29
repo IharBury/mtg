@@ -462,13 +462,11 @@ def matchingCastFaces (g : Game) (env : EvalEnv) (o : GameObject)
     if !permSpec.asAdventureOnly then
       if bc.isSplitCard then
         let lf := bc.leftSplitCardDef
-        let leftOk := castableOrCopy && !lf.isLand && spellMvOk (some lf) && faceMatchesPreds (altFaceObj .front lf)
-        let rightOk :=
-          match bc.rightSplitCardDef? with
-          | some rf => castableOrCopy && !rf.isLand && spellMvOk (some rf) && faceMatchesPreds (altFaceObj .front rf)
-          | none => false
-        if leftOk || rightOk then
+        if castableOrCopy && !lf.isLand && spellMvOk (some lf) && faceMatchesPreds (altFaceObj .front lf) then
           out := out.push .front
+        if let some rf := bc.rightSplitCardDef? then
+          if castableOrCopy && !rf.isLand && spellMvOk (some rf) && faceMatchesPreds (altFaceObj .splitRight rf) then
+            out := out.push .splitRight
       else
         let frontLand := g.isLand evalO
         let frontPlayLand := frontLand && permSpec.landsAllowed && !o.isCopy && !o.printed.isToken
@@ -550,6 +548,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
   let beneficiary :=
     beneficiaryOverride?.getD
       ((spec.beneficiary?.bind fun pe => (EvalExpr.evalPlayer g env pe).find? g.stillInGame).getD env.controller)
+  let maxMv? := spec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
   let perm : PlayPermission := {
     player := beneficiary
     whileExiled := whileEx
@@ -571,6 +570,7 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     altCost? := spec.altCost?
     landEntersTapped := spec.landEntersTapped
     afterTurn := if spec.afterCurrentTurn then some g.turnNumber else none
+    maxManaValue? := maxMv?
     filter? := spec.filter?
     optionalFreeCastFilter? := spec.optionalFreeCastFilter?
     mayLookAt := spec.mayLookAt

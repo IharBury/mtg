@@ -1051,6 +1051,7 @@ for `cards` under `permSpec` (CR 608.2g / 707.12). Supports arbitrary `maxCasts?
 private def castFacePromptCmd (fk : CastFaceKind) (isLandBack : Bool := false) : String :=
   match fk with
   | .front | .faceDown => "cast <id>"
+  | .splitRight => "cast <id> right"
   | .adventure => "cast <id> adventure"
   | .omen => "cast <id> omen"
   | .backFace => if isLandBack then "play <id> back" else "cast <id> back"

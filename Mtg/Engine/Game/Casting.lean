@@ -2369,7 +2369,7 @@ def validateFrontFaceCast (g : Game) (p : PlayerId) (card : GameObject) (face : 
   -- Lost Witness) allows casting noncreature spells and Adventures.
   if card.zone == .library p && !face.isCreature &&
       !g.controlsStaticPlayFromZone p { card with printed := face } .library &&
-      (g.libraryTopPlayPermissionsFor p card).isEmpty then
+      ((g.libraryTopPlayPermissionsFor p card).filter fun pm => g.playPermMatchesFace card pm (some face)).isEmpty then
     throw "You may only cast creature spells from the top of your library"
   if g.spellNameForbidden face.name then
     throw s!"Spells named {face.name} can't be cast"

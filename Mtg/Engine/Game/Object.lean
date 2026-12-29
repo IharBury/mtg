@@ -170,6 +170,9 @@ structure PlayPermission where
   /-- CR 702.170d: This permission may only be used any time the player could cast a sorcery
   (even if the card is an instant or has flash, e.g. a plotted card). -/
   sorcerySpeedOnly : Bool := false
+  /-- Optional inclusive mana-value cap (`mv ≤ cap`) enforced per cast face
+  (CR 601.2 / 709.3 / 712.8 / 715.3 / 721.3, e.g. `GrantPlayPermSpec.maxTotalManaValue?`). -/
+  maxManaValue? : Option Nat := none
   /-- Triple Triad: optional mana-value cap (`mv < cap`, strictly less than the controller's own exiled card). -/
   maxManaValueExclusive? : Option Nat := none
   /-- Only the Adventure face may be cast via this permission (Hildibrand Manderville). -/
