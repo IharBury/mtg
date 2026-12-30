@@ -17,42 +17,51 @@ in `uniqueOracleRulings` (225 unique comments across 151 ruled playable cards /
 earlier sets). Full BRO catalog-to-ruling card-name coverage and
 `modellingError?` checks run natively in `Mtg/OracleRoundtrip.lean`.
 
-Live `Game` checks in `Part2` exercise official BRO rulings across:
-- **Prototype** (`16110`, `16119`, `16124`, `16131`, `16152`, `16154`, `16202`,
-  `16204`, `16224`, `16225`, `16226`, `16227`, `16232`): `Blitz Automaton`
-  graveyard MV 7 vs prototype MV 3, `Hulking Metamorph` 3/3 prototype vs 7/7
-  full copy (`keepSelfPT`), `Arcane Proxy` resolution-time power check,
-  `Phyrexian Fleshgorger` ward LKI, `Boulderbranch Golem` / `Spotter Thopter` /
-  `Woodcaller Automaton` / `Rootwire Amalgam` LKI, `Drafna` & `Skitterbeam
-  Battalion` prototyped copies.
-- **All three Meld pairs** (`16122`, `16177`, `16180`, `16212`, `16219`,
-  `16228`, `16230`, `16237`): `Mishra, Claimed by Gix` + `Phyrexian Dragon
-  Engine` → `Mishra, Lost to Phyrexia` (tapped & attacking, MV 7, BR color
-  indicator, no attack-declaration triggers, dying returns both cards),
-  `Titania, Voice of Gaea` + `Argoth, Sanctum of Nature` → `Titania, Gaea
-  Incarnate` (green color indicator, indefinite land animation), and `Urza,
-  Lord Protector` + `The Mightstone and Weakstone` → `Urza, Planeswalker`
-  (7 loyalty, WU color indicator, twice-per-turn loyalty activations).
-- **Mana-spent triggers & ETB replacements**: `Bladecoil Serpent` (`{U}{U}`,
-  `{B}{B}`, and `{R}{R}` haste/trample guard), `Clay Champion` (`{G}{G}` ETB
-  counters from `originStackId?` + `{W}{W}` trigger), and `Steel Exemplar`
-  (1-color vs 2-color cast check).
-- **Signature BRO cards & interactions**: `Draconic Destiny` (`16118`),
-  `Mechanized Warfare` (`16200`), `Hostile Negotiations` (`16172`), `Hurkyl,
-  Master Wizard` (`16130`, `16203`), `Queen Kayla bin-Kroog` (`16127`,
-  `16146` with *Rest in Peace*), `Soul Partition` (`16185`), `The Stone Brain`
-  (`16222`, `16239`, `16250`), `The Temporal Anchor` (`16243`), `Visions of
-  Phyrexia` (`16160`, `16174`), `Dreams of Steel and Oil` (`16166`, `16241`),
-  `Meticulous Excavation` (`16167`), `Recommission` (`16144` with *March of
-  the Machines*), `Urza's Sylex` (`16218`), `Mine` / `Power Plant` / `Tower
-  Worker` (`16186`, `16251`, `16252`), `Tawnos, the Toymaker` (`16112`),
-  `In the Trenches` & `Surge Engine` (`16133`, `16142`, `16143`, `16195`,
-  `16198`), `Symmetry Matrix` (`16157`), `Fallaji Archaeologist`, `Liberator,
-  Urza's Battlethopter` (`16208`), `Feldon, Ronom Excavator`, `Fateful
-  Handoff` (`16150`, `16213`), `Slagstone Refinery` (`16140`), `Mishra's
-  Domination`, `Gix's Command` & `Kayla's Command` (`16179`, `16190`),
-  `Defabricate` (`16210`), `Over the Top`, `Teferi, Temporal Pilgrim`,
-  `The Fall of Kroog`, `Hurkyl's Final Meditation`, and `Mishra's Command`.
+- **`Part1` (table invariants & verbatim ruling text checks)**: verifies
+  `uniqueOracleRulingCount`, `uniqueBroOracleRulingCount`, set tagging, and
+  verbatim text via `checkRulingCommentsExact` for all 144 new BRO rulings
+  (`16109–16252`).
+- **`Part2` (live `Game` & parser `#guard`s)**: executes live gameplay scenarios
+  and targeted parser checks covering:
+  - **Prototype** (`16110`, `16119`, `16124`, `16131`, `16154`, `16202`,
+    `16204`, `16224`, `16225`, `16226`, `16227`, `16232`): `Blitz Automaton`
+    graveyard MV 7 vs prototype MV 3 and blink reset, `Hulking Metamorph` 3/3
+    prototype vs 7/7 full copy and decline, `Arcane Proxy` resolution-time
+    power check, `Boulderbranch Golem` and `Woodcaller Automaton` LKI,
+    `Phyrexian Fleshgorger` ward life payment equal to current power,
+    `Rootwire Amalgam` prototype LKI power, `Spotter Thopter` prototype and
+    shrunk resolution-time scry count, and `Skitterbeam Battalion` prototyped
+    token copies.
+  - **All three Meld pairs** (`16122`, `16177`, `16180`, `16212`, `16219`,
+    `16228`, `16237`): `Mishra, Claimed by Gix` + `Phyrexian Dragon Engine` →
+    `Mishra, Lost to Phyrexia` (tapped & attacking, MV 7, BR color indicator,
+    no attack-declaration triggers, dying returns both cards, and owner
+    relative-order choice + replay when put on top or bottom of library),
+    `Titania, Voice of Gaea` + `Argoth, Sanctum of Nature` → `Titania, Gaea
+    Incarnate` (green color indicator, indefinite land animation), and `Urza,
+    Lord Protector` + `The Mightstone and Weakstone` → `Urza, Planeswalker`
+    (7 loyalty, WU color indicator, twice-per-turn loyalty activations).
+  - **Mana-spent triggers, ETB replacements & forced-source choice**:
+    `Bladecoil Serpent` (`{U}{U}`, `{B}{B}` 3-player simultaneous discard, and
+    `{R}{R}` haste/trample guard), `Clay Champion` (`{G}{G}` ETB counters,
+    `{W}{W}` trigger, and forced-source Forest/Plains/dual per-color choice at
+    X=0), and `Steel Exemplar` (1-color vs 2-color cast check).
+  - **Additional live BRO card & ruling checks**: `Draconic Destiny` (`16118`),
+    `Mechanized Warfare` (`16200`), `Hostile Negotiations` (`16172` plus
+    unequal-pile parser rejection), `Hurkyl, Master Wizard` (`16130`, `16203`),
+    `Queen Kayla bin-Kroog` (`16127`, `16146` with *Rest in Peace*), `Soul
+    Partition` (`16185`), `The Stone Brain` (`16222`, `16239`, `16250`), `The
+    Temporal Anchor` (`16243`), `Visions of Phyrexia` (`16160`, `16174`),
+    `Dreams of Steel and Oil` (`16166`, `16241`), `Meticulous Excavation`
+    (`16167`), `Recommission` (`16144` with *March of the Machines*), `Urza's
+    Sylex` (`16218`), `Mine` / `Power Plant` / `Tower Worker` (`16186`,
+    `16251`, `16252`), `Tawnos, the Toymaker` (`16112`), `In the Trenches`
+    (`16133`, `16198`), `Surge Engine` (`16142`, `16143`, `16195`), `Symmetry
+    Matrix` (`16157`), `Fallaji Archaeologist`, `Liberator, Urza's
+    Battlethopter` (`16208`), `Slagstone Refinery` (`16140`), `Fateful Handoff`
+    (`16150`, `16213`), `Mishra's Domination`, `Kayla's Command` (`16179`),
+    `Feldon, Ronom Excavator`, `Defabricate` (`16210`), `Teferi, Temporal
+    Pilgrim` (−12 single shuffle per affected library), and `Mishra's Command`.
 -/
 
 namespace Mtg.Engine.BroRulingTests.Part1
@@ -230,7 +239,7 @@ private def stepToChoiceBro (g : Game) : Nat → Game
   | 0 => g
   | n + 1 =>
     match g.pending with
-    | .resolutionChoice _ _ | .chooseReplacement _ _ | .scry .. | .resolveRandom _ => g
+    | .resolutionChoice _ _ | .chooseReplacement _ _ | .scry .. | .resolveRandom _ | .payWard .. => g
     | _ => stepToChoiceBro (applyIdle g) n
 
 private def testMarchOfMachinesBro : CardDef :=
@@ -993,5 +1002,216 @@ private def testXArtifactBro : CardDef :=
       onBattlefield gAfterEnd "Scrap Automaton Bro"
     | none => false
   feldonOk && defabOk
+
+/-! ### 25. Phyrexian Fleshgorger ward (16202), Rootwire Amalgam (16224), Spotter Thopter (16225) & Skitterbeam Battalion (16204) -/
+
+#guard
+  -- Phyrexian Fleshgorger prototyped (3/3): opponent's Doom triggers Ward—Pay 3 life (not 7)
+  let gFG0 := withBlackMana (addToHand broMain phyrexianFleshgorger me) me 4
+  let fgH := handCardNamed gFG0 me "Phyrexian Fleshgorger"
+  let gFG1 := Idle.settle (mustApply (mustApply gFG0 me (.castPrototyped fgH.id)) me .pay) 40
+  let fgBf := namedPermanent gFG1 "Phyrexian Fleshgorger"
+  let gFG2 := withBlackMana (addToHand (mustApply gFG1 me .pass) testDestroyCreatureBro opp) opp 2
+  let doomOpp := handCardNamed gFG2 opp "Quick Doom Bro"
+  let gFGWard := stepToChoiceBro (mustApply (proposeTargeted gFG2 opp doomOpp.id (.permanent fgBf.id)) opp .pay) 20
+  let wardOpened := match gFGWard.pending with | .payWard p .. => p == opp | _ => false
+  let gFGPaid := Idle.settle (mustApply gFGWard opp .pay) 40
+  let fleshgorgerOk :=
+    wardOpened &&
+    gFG1.power fgBf == 3 &&
+    !onBattlefield gFGPaid "Phyrexian Fleshgorger" &&
+    (gFGPaid.player opp).life == 17
+  -- Rootwire Amalgam prototyped (2/3): sacrificing creates a 6/6 Golem (3 × LKI power 2, not 3 × 5 = 15!)
+  let gRA0 := withGreenMana (addToHand broMain rootwireAmalgam me) me 10
+  let raH := handCardNamed gRA0 me "Rootwire Amalgam"
+  let gRA1 := Idle.settle (mustApply (mustApply gRA0 me (.castPrototyped raH.id)) me .pay) 40
+  let raBf := namedPermanent gRA1 "Rootwire Amalgam"
+  let gRA2 := Idle.settle (mustApply (mustApply gRA1 me (.activate raBf.id 0)) me .pay) 40
+  let golemTok := namedPermanent gRA2 "Golem"
+  let rootwireOk := gRA2.power golemTok == 6 && gRA2.toughness golemTok == 6 && gRA2.hasSimpleKeyword golemTok .haste
+  -- Spotter Thopter prototyped (2/3), shrunk by -1/-0 before ETB resolves -> scries 1 (resolution-time power!)
+  let gST0 := withBlueMana (addToHand (addToHand broMain spotterThopter me) testDebuffBro me) me 8
+  let stH := handCardNamed gST0 me "Spotter Thopter"
+  let gST1 := passBoth (mustApply (mustApply gST0 me (.castPrototyped stH.id)) me .pay)
+  let stBf := namedPermanent gST1 "Spotter Thopter"
+  let shr := handCardNamed gST1 me "Shrink Ray Bro"
+  let gST2 := stepToChoiceBro (mustApply (proposeTargeted gST1 me shr.id (.permanent stBf.id)) me .pay) 30
+  let spotterOk :=
+    match gST2.pending with
+    | .scry p n _ => p == me && n == 1
+    | _ => false
+  -- Skitterbeam Battalion prototyped (2/2 red MV 5) -> creates two 2/2 red MV 5 token copies!
+  let gSB0 := withRedMana (addToHand broMain skitterbeamBattalion me) me 6
+  let sbH := handCardNamed gSB0 me "Skitterbeam Battalion"
+  let gSB1 := Idle.settle (mustApply (mustApply gSB0 me (.castPrototyped sbH.id)) me .pay) 50
+  let sbAll := gSB1.battlefield.filter (·.name == "Skitterbeam Battalion")
+  let sbToks := sbAll.filter (·.printed.isToken)
+  let skitterbeamOk :=
+    sbAll.size == 3 && sbToks.size == 2 &&
+    sbToks.all (fun t =>
+      gSB1.power t == 2 && gSB1.toughness t == 2 &&
+      gSB1.objectManaValue t == 5 && (gSB1.colors t).red)
+  fleshgorgerOk && rootwireOk && spotterOk && skitterbeamOk
+
+/-! ### 26. Clay Champion forced-source per-color choice & 3-player Bladecoil Serpent simultaneous discard -/
+
+#guard
+  -- Clay Champion at X=0 with Forest, 2 Plains, and Temple Garden (G/W dual): all 4 sources are forced,
+  -- but GGWW vs GWWW differ in per-color counts -> MUST offer mana choice (NOT auto-pay)!
+  let gC0 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addToHand broMain clayChampion me) grizzlyBears me me) forest me me) plains me me) plains me me) templeGarden me me
+  let ccH := handCardNamed gC0 me "Clay Champion"
+  let bear := namedPermanent gC0 "Grizzly Bears"
+  let gCProp := mustApply (mustApply gC0 me (.cast ccH.id)) me (.chooseX 0)
+  let gotManaChoice := gCProp.pending == .activateManaAbilities me
+  let forestObj := (gCProp.battlefield.filter (·.name == "Forest"))[0]!
+  let plainsObjs := gCProp.battlefield.filter (·.name == "Plains")
+  let dualObj := namedPermanent gCProp "Temple Garden"
+  -- Branch A: tap dual for {G} (GGWW) -> Clay Champion enters with 3 +1/+1 counters (5/5)
+  let gGGWW := mustApply (mustApply (mustApply (mustApply gCProp me (.tapForMana forestObj.id (.colored .green))) me (.tapForMana plainsObjs[0]!.id (.colored .white))) me (.tapForMana plainsObjs[1]!.id (.colored .white))) me (.tapForMana dualObj.id (.colored .green))
+  let gGGWWRes := passBoth (mustApply gGGWW me .pay)
+  let gGGWWDone := Idle.settle (mustApply gGGWWRes me (.targets #[.permanent bear.id])) 40
+  let ccGGWW := namedPermanent gGGWWDone "Clay Champion"
+  -- Branch B: tap dual for {W} (GWWW) -> Clay Champion enters with 0 +1/+1 counters (2/2)
+  let gGWWW := mustApply (mustApply (mustApply (mustApply gCProp me (.tapForMana forestObj.id (.colored .green))) me (.tapForMana plainsObjs[0]!.id (.colored .white))) me (.tapForMana plainsObjs[1]!.id (.colored .white))) me (.tapForMana dualObj.id (.colored .white))
+  let gGWWWRes := passBoth (mustApply gGWWW me .pay)
+  let gGWWWDone := Idle.settle (mustApply gGWWWRes me (.targets #[.permanent bear.id])) 40
+  let ccGWWW := namedPermanent gGWWWDone "Clay Champion"
+  -- 3-player Bladecoil Serpent with {B}{B}{4} spent (CR 101.4 / 608.2f):
+  -- collect BOTH opponents' discard choices before moving any cards!
+  let g3 := emptyHand (emptyHand (emptyHand (skipTo miniThreePlayer .precombatMain 60) ⟨0⟩) ⟨1⟩) ⟨2⟩
+  let g3 := addToHand (addToHand (addToHand (addToHand (addToHand g3 bladecoilSerpent ⟨0⟩) mountain ⟨1⟩) forest ⟨1⟩) plains ⟨2⟩) island ⟨2⟩
+  let g3 := g3.addMana ⟨0⟩ (.colored .black) 2 |>.addMana ⟨0⟩ .colorless 4
+  let bsH := handCardNamed g3 ⟨0⟩ "Bladecoil Serpent"
+  let p1Mtn := handCardNamed g3 ⟨1⟩ "Mountain"
+  let p2Pln := handCardNamed g3 ⟨2⟩ "Plains"
+  let g3P1 := stepToChoiceBro (mustApply (mustApply (mustApply g3 ⟨0⟩ (.cast bsH.id)) ⟨0⟩ (.chooseX 0)) ⟨0⟩ .pay) 40
+  let p1Prompted := match g3P1.pending with | .resolutionChoice p (.chooseObjects _) => p == ⟨1⟩ | _ => false
+  let g3P2 := stepToChoiceBro (mustApply g3P1 ⟨1⟩ (.choosePermanents #[p1Mtn.id])) 20
+  let p2Prompted := match g3P2.pending with | .resolutionChoice p (.chooseObjects _) => p == ⟨2⟩ | _ => false
+  -- While P2 is choosing, P1's card MUST still be in P1's hand (NOT yet discarded into graveyard)!
+  let p1HiddenFromP2 := (g3P2.player ⟨1⟩).hand.size == 2 && (g3P2.player ⟨1⟩).graveyard.isEmpty
+  let g3Done := Idle.settle (mustApply g3P2 ⟨2⟩ (.choosePermanents #[p2Pln.id])) 40
+  let bothDiscarded :=
+    (g3Done.player ⟨1⟩).hand.size == 1 && (g3Done.player ⟨2⟩).hand.size == 1 &&
+    g3Done.objects.any (fun o => o.name == "Mountain" && o.zone == .graveyard ⟨1⟩) &&
+    g3Done.objects.any (fun o => o.name == "Plains" && o.zone == .graveyard ⟨2⟩)
+  gotManaChoice &&
+    ccGGWW.status.counters.count .plusOnePlusOne == 3 &&
+    ccGWWW.status.counters.count .plusOnePlusOne == 0 &&
+    p1Prompted && p2Prompted && p1HiddenFromP2 && bothDiscarded
+
+/-! ### 27. Teferi, Temporal Pilgrim (−12 single shuffle), Mishra's Command & Hostile Negotiations pile validation -/
+
+#guard
+  -- Teferi, Temporal Pilgrim (−12): opponent returns 1 permanent and shuffles 2 remaining owned nonlands
+  -- (plus 1 nonland owned by `me`) -> each affected library is shuffled EXACTLY ONCE!
+  let gT0 := addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent broMain teferiTemporalPilgrim me me) grizzlyBears opp opp) grayOgre opp opp) hillGiant opp opp) mountain opp opp) testSimpleArtifactBro me opp
+  let tef0 := namedPermanent gT0 "Teferi, Temporal Pilgrim"
+  let gT0 := gT0.recordPutCounters tef0.id .loyalty 12
+  let evStart := gT0.events.size
+  let bearOpp := namedPermanent gT0 "Grizzly Bears"
+  let gTPick := stepToChoiceBro (mustApply (mustApply gT0 me (.activate tef0.id 2)) me (.target (.player opp))) 30
+  let gTDone := Idle.settle (mustApply gTPick opp (.choosePermanents #[bearOpp.id])) 50
+  let newEvs := gTDone.events.extract evStart gTDone.events.size
+  let oppShuffles := (newEvs.filter fun e => match e.change with | .rules (.player (.shuffled p _)) => p == opp | _ => false).size
+  let meShuffles := (newEvs.filter fun e => match e.change with | .rules (.player (.shuffled p _)) => p == me | _ => false).size
+  let teferiOk :=
+    (gTDone.handObjects opp).any (·.name == "Grizzly Bears") &&
+    onBattlefield gTDone "Mountain" &&
+    !onBattlefield gTDone "Gray Ogre" &&
+    !onBattlefield gTDone "Hill Giant" &&
+    !onBattlefield gTDone "Brass Relic Bro" &&
+    oppShuffles == 1 && meShuffles == 1
+  -- Mishra's Command (X=2): mode 0 (discard up to 2, draw that many) + mode 1 (deal 2 damage to creature)
+  let gMC0 := withRedMana (addToHand (addToHand (addToHand (addPermanent broMain grizzlyBears opp opp) mountain me) forest me) mishrasCommand me) me 4
+  let mcH := handCardNamed gMC0 me "Mishra's Command"
+  let mtnH := handCardNamed gMC0 me "Mountain"
+  let bearMC := namedPermanent gMC0 "Grizzly Bears"
+  let gMC1 := mustApply (mustApply (mustApply (mustApply gMC0 me (.cast mcH.id)) me (.chooseX 2)) me (.chooseMode 0)) me (.chooseMode 1)
+  let gMC2 := mustApply (mustApply (mustApply gMC1 me (.target (.player me))) me (.target (.permanent bearMC.id))) me .pay
+  let gMCPick := stepToChoiceBro gMC2 30
+  let gMCDone := Idle.settle (mustApply gMCPick me (.choosePermanents #[mtnH.id])) 40
+  let mishrasCmdOk :=
+    !onBattlefield gMCDone "Grizzly Bears" &&
+    (gMCDone.player me).hand.size == 2 &&
+    gMCDone.objects.any (fun o => o.name == "Mountain" && o.zone == .graveyard me)
+  -- Hostile Negotiations parser idiom MUST reject unequal pile counts (3 vs 2)!
+  let unequalRejected :=
+    match parseOracleCard (String.intercalate "\n" [
+      "Unequal Negotiations Bro",
+      "{3}{B}",
+      "Instant",
+      "Exile the top three cards of your library in a face-down pile, then exile the top two cards of your library in another face-down pile. Look at the cards in each pile, then turn a pile of your choice face up. An opponent chooses one of those piles. Put that pile into your hand and the other into your graveyard. You lose 3 life."
+    ]) with
+    | .error _ => true
+    | .ok c => c.modellingError?.isSome
+  teferiOk && mishrasCmdOk && unequalRejected
+
+/-! ### 28. Melded Mishra on top or bottom of library: owner chooses relative order + replay (16228) -/
+
+#guard
+  let putOnTopSpell : CardDef :=
+    fromOracle ["Quick Top Tuck Bro", "{U}", "Instant", "Put target creature on top of its owner's library."]
+  let putOnBotSpell : CardDef :=
+    fromOracle ["Quick Bottom Tuck Bro", "{U}", "Instant", "Put target creature on the bottom of its owner's library."]
+  let g0 := addPermanent (addPermanent broMain mishraClaimedByGix me me) phyrexianDragonEngine me me
+  let mishra := namedPermanent g0 "Mishra, Claimed by Gix"
+  let engine := namedPermanent g0 "Phyrexian Dragon Engine"
+  let gComb := passBoth (skipTo g0 .beginningOfCombat 60)
+  let gMid := stepToChoiceBro (mustApply gComb me (.declareAttackers #[mishra.id, engine.id])) 60
+  let gMelded := Idle.settle (mustApply (mustApply (mustApply (mustApply gMid me (.chooseMode 1)) me (.chooseMode 3)) me (.chooseMode 5)) me (.target (.player opp))) 60
+  let mlp := namedPermanent gMelded "Mishra, Lost to Phyrexia"
+  -- Put melded Mishra on TOP of library: owner is prompted to choose relative order
+  let gTop0 := withBlueMana (addToHand gMelded putOnTopSpell me) me 2
+  let topSp := handCardNamed gTop0 me "Quick Top Tuck Bro"
+  let gTopAsk := stepToChoiceBro (mustApply (proposeTargeted gTop0 me topSp.id (.permanent mlp.id)) me .pay) 30
+  let topPromptOk :=
+    match gTopAsk.pending with
+    | .resolutionChoice p (.chooseOption (.mode (.meldLibraryOrder ..) _ _)) => p == me
+    | _ => false
+  -- Order 0: Mishra, Claimed by Gix on top (drawn first)
+  let gTopA := Idle.settle (mustApply gTopAsk me (.chooseMode 0)) 40
+  let libNames (g : Game) : Array String := (g.player me).library.map (fun id => (g.object! id).name)
+  let topANames := libNames gTopA
+  let gDrawA := gTopA.draw me 1
+  let replayTopA :=
+    let r := gTop0.replayEvents (gTopA.events.extract gTop0.events.size gTopA.events.size)
+    libNames r == topANames
+  -- Order 1: Phyrexian Dragon Engine on top (drawn first)
+  let gTopB := Idle.settle (mustApply gTopAsk me (.chooseMode 1)) 40
+  let topBNames := libNames gTopB
+  let gDrawB := gTopB.draw me 1
+  let replayTopB :=
+    let r := gTop0.replayEvents (gTopB.events.extract gTop0.events.size gTopB.events.size)
+    libNames r == topBNames
+  -- Put melded Mishra on BOTTOM of library: owner chooses which card is on very bottom
+  let gBot0 := withBlueMana (addToHand gMelded putOnBotSpell me) me 2
+  let botSp := handCardNamed gBot0 me "Quick Bottom Tuck Bro"
+  let gBotAsk := stepToChoiceBro (mustApply (proposeTargeted gBot0 me botSp.id (.permanent mlp.id)) me .pay) 30
+  let gBotA := Idle.settle (mustApply gBotAsk me (.chooseMode 0)) 40
+  let botANames := libNames gBotA
+  let replayBotA :=
+    let r := gBot0.replayEvents (gBotA.events.extract gBot0.events.size gBotA.events.size)
+    libNames r == botANames
+  let gBotB := Idle.settle (mustApply gBotAsk me (.chooseMode 1)) 40
+  let botBNames := libNames gBotB
+  let replayBotB :=
+    let r := gBot0.replayEvents (gBotB.events.extract gBot0.events.size gBotB.events.size)
+    libNames r == botBNames
+  topPromptOk &&
+    topANames.back? == some "Mishra, Claimed by Gix" &&
+    topANames[topANames.size - 2]? == some "Phyrexian Dragon Engine" &&
+    (gDrawA.handObjects me).any (·.name == "Mishra, Claimed by Gix") &&
+    replayTopA &&
+    topBNames.back? == some "Phyrexian Dragon Engine" &&
+    topBNames[topBNames.size - 2]? == some "Mishra, Claimed by Gix" &&
+    (gDrawB.handObjects me).any (·.name == "Phyrexian Dragon Engine") &&
+    replayTopB &&
+    botANames[0]? == some "Phyrexian Dragon Engine" &&
+    botANames[1]? == some "Mishra, Claimed by Gix" &&
+    replayBotA &&
+    botBNames[0]? == some "Mishra, Claimed by Gix" &&
+    botBNames[1]? == some "Phyrexian Dragon Engine" &&
+    replayBotB
 
 end Mtg.Engine.BroRulingTests.Part2

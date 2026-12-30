@@ -779,7 +779,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       attacking attackingTarget transformed returnedAsArtifact onlyFoodArtifact
       extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
       isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-      lkiController? skipUnattachIds coEnteringIds etbResume? attachedToPlayer meldCards? =>
+      lkiController? skipUnattachIds coEnteringIds etbResume? attachedToPlayer meldCards?
+      meldLibOrder? =>
     (g.move id dest controller (tapped := tapped) (summoningSick := summoningSick)
       (attachedTo := attachedTo) (applyHope := applyHope)
       (attacking := attacking) (attackingTarget := attackingTarget)
@@ -793,7 +794,7 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
       (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)
       (attachedToPlayer := attachedToPlayer)
       (coEnteringIds := coEnteringIds) (etbResume? := etbResume?)
-      (meldCards? := meldCards?)).1
+      (meldCards? := meldCards?) (meldLibOrder? := meldLibOrder?)).1
   | .moveSimultaneousToGraveyard ids preBattlefield cause =>
     g.moveSimultaneousToGraveyard ids (preBattlefield := preBattlefield) (cause := cause)
   | .destroyPermanent targetId cause preBattlefield reason cantBeRegenerated =>

@@ -27,7 +27,9 @@ prompt, and 3-player multiplayer scenarios:
   board wipe, 6-land keep choice + nonland destruction, `Agent.choose` safety,
   and replay determinism.
 - **The Stone Brain**, **Hurkyl, Master Wizard**, **Hulking Metamorph**,
-  **Clay Champion**, **Bladecoil Serpent**, **Soul Partition**, and **Urza,
+  **Clay Champion**, **Bladecoil Serpent** (3-player simultaneous discard),
+  **Teferi, Temporal Pilgrim** (−12 single-shuffle), melded **Mishra, Lost to
+  Phyrexia** library top/bottom ordering, **Soul Partition**, and **Urza,
   Planeswalker**: end-to-end gameplay, `Agent.choose` safety, and replay
   determinism.
 -/
@@ -238,5 +240,54 @@ private def testColorlessInstantBroR : CardDef :=
     replayMatchesBro gSB0 gSBDone &&
     onBattlefield gU2 "Soldier" &&
     replayMatchesBro gU0 gU2
+
+/-! ### 8. 3-Player Bladecoil Serpent simultaneous discard, Melded Mishra library ordering & Teferi −12 — Agent safety & replay -/
+
+#guard
+  -- 3-player Bladecoil Serpent ({B}{B}{4}): Agent.choose works on both opponents' simultaneous discard prompts & replays
+  let g3 := addToHand (addToHand (addToHand (addToHand (addToHand broReplay3p bladecoilSerpent ⟨0⟩) mountain ⟨1⟩) forest ⟨1⟩) plains ⟨2⟩) island ⟨2⟩
+  let g3 := g3.addMana ⟨0⟩ (.colored .black) 2 |>.addMana ⟨0⟩ .colorless 4
+  let bsH := handCardNamed g3 ⟨0⟩ "Bladecoil Serpent"
+  let p1Mtn := handCardNamed g3 ⟨1⟩ "Mountain"
+  let p2Pln := handCardNamed g3 ⟨2⟩ "Plains"
+  let g3P1 := stepToChoiceBroR (mustApply (mustApply (mustApply g3 ⟨0⟩ (.cast bsH.id)) ⟨0⟩ (.chooseX 0)) ⟨0⟩ .pay) 40
+  let agP1 := agentCanActBro g3P1 ⟨1⟩
+  let g3P2 := stepToChoiceBroR (mustApply g3P1 ⟨1⟩ (.choosePermanents #[p1Mtn.id])) 20
+  let agP2 := agentCanActBro g3P2 ⟨2⟩
+  let g3Done := Idle.settle (mustApply g3P2 ⟨2⟩ (.choosePermanents #[p2Pln.id])) 40
+  -- Melded Mishra put on top of library: Agent.choose works on `meldLibraryOrder` and replays both orders identically
+  let putOnTopSp : CardDef :=
+    fromOracle ["Top Tuck BroR", "{U}", "Instant", "Put target creature on top of its owner's library."]
+  let gM0 := addPermanent (addPermanent broReplayMain mishraClaimedByGix ⟨0⟩ ⟨0⟩) phyrexianDragonEngine ⟨0⟩ ⟨0⟩
+  let mishra := namedPermanent gM0 "Mishra, Claimed by Gix"
+  let engine := namedPermanent gM0 "Phyrexian Dragon Engine"
+  let gMComb := passBoth (skipTo gM0 .beginningOfCombat 60)
+  let gMMid := stepToChoiceBroR (mustApply gMComb ⟨0⟩ (.declareAttackers #[mishra.id, engine.id])) 60
+  let gMelded := Idle.settle (mustApply (mustApply (mustApply (mustApply gMMid ⟨0⟩ (.chooseMode 1)) ⟨0⟩ (.chooseMode 3)) ⟨0⟩ (.chooseMode 5)) ⟨0⟩ (.target (.player ⟨1⟩))) 60
+  let mlp := namedPermanent gMelded "Mishra, Lost to Phyrexia"
+  let gT0 := withBlueMana (addToHand gMelded putOnTopSp ⟨0⟩) ⟨0⟩ 2
+  let topSp := handCardNamed gT0 ⟨0⟩ "Top Tuck BroR"
+  let gTAsk := stepToChoiceBroR (mustApply (proposeTargeted gT0 ⟨0⟩ topSp.id (.permanent mlp.id)) ⟨0⟩ .pay) 30
+  let agMeldOrd := agentCanActBro gTAsk ⟨0⟩
+  let gTOrd0 := Idle.settle (mustApply gTAsk ⟨0⟩ (.chooseMode 0)) 40
+  let gTOrd1 := Idle.settle (mustApply gTAsk ⟨0⟩ (.chooseMode 1)) 40
+  let libNames0 (g : Game) : Array String := (g.player ⟨0⟩).library.map (fun id => (g.object! id).name)
+  let meldOrd0Replay :=
+    let r := gT0.replayEvents (gTOrd0.events.extract gT0.events.size gTOrd0.events.size)
+    replayMatchesBro gT0 gTOrd0 && libNames0 r == libNames0 gTOrd0
+  let meldOrd1Replay :=
+    let r := gT0.replayEvents (gTOrd1.events.extract gT0.events.size gTOrd1.events.size)
+    replayMatchesBro gT0 gTOrd1 && libNames0 r == libNames0 gTOrd1
+  -- Teferi, Temporal Pilgrim (−12): Agent.choose safety & single-shuffle replay determinism
+  let gTef0 := addPermanent (addPermanent (addPermanent (addPermanent broReplayMain teferiTemporalPilgrim ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) grayOgre ⟨1⟩ ⟨1⟩) hillGiant ⟨1⟩ ⟨1⟩
+  let tef := namedPermanent gTef0 "Teferi, Temporal Pilgrim"
+  let gTef0 := gTef0.recordPutCounters tef.id .loyalty 12
+  let bearT := namedPermanent gTef0 "Grizzly Bears"
+  let gTefPick := stepToChoiceBroR (mustApply (mustApply gTef0 ⟨0⟩ (.activate tef.id 2)) ⟨0⟩ (.target (.player ⟨1⟩))) 30
+  let agTef := agentCanActBro gTefPick ⟨1⟩
+  let gTefDone := Idle.settle (mustApply gTefPick ⟨1⟩ (.choosePermanents #[bearT.id])) 50
+  agP1 && agP2 && replayMatchesBro g3 g3Done &&
+    agMeldOrd && meldOrd0Replay && meldOrd1Replay &&
+    agTef && replayMatchesBro gTef0 gTefDone
 
 end Mtg.Engine.Tests

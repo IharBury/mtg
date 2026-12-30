@@ -1547,14 +1547,14 @@ namespace Game
     g := g1
     if !conts.isEmpty then
       stack := stack ++ conts
-  | .afterMoveLoop remainingIds dest verb mods cause discardChooser? =>
+  | .afterMoveLoop remainingIds dest verb mods cause discardChooser? suppressShuffle =>
     let env := interpEnv g ctx
     let (g1, cs) :=
       if g.currentBatch.isSome then
-        execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser?
+        execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser? suppressShuffle
       else
         g.withBatchReturn (some cause) fun g =>
-          execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser?
+          execMoveLoopStep g env ctx remainingIds dest verb mods cause discardChooser? suppressShuffle
     g := g1
     if !cs.isEmpty then
       stack := stack ++ cs

@@ -357,6 +357,7 @@ namespace Game
       | none => .decline
     | .replaceDraw optional .. =>
       if optional then .decline else .chooseMode 0
+    | .meldLibraryOrder .. => .chooseMode 0
   | .subtype types .. =>
     if types.isEmpty then .decline else .chooseMode 0
   | .cardType opts _ =>

@@ -945,6 +945,7 @@ inductive InterpCont where
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
       (discardChooser? : Option PlayerId := none)
+      (suppressShuffle : Bool := false)
   /-- Remaining targets in a unified damage batch loop with optional slot
   re-legality checks, opponent-permanent filter, excess-damage tracking, and
   aggregated lifelink. -/

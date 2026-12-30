@@ -11442,7 +11442,7 @@ cards and their canonical `PrintOracle` round-trip forms. -/
   -- 3. `Hostile Negotiations`: `"Exile the top <N> cards of your library in a face-down pile, then exile the top <N> cards of your library in another face-down pile. Look at the cards in each pile, then turn a pile of your choice face up. <chooser> chooses one of those piles. Put that pile <d1> and the other <d2>."`
   if let some pileRest := sl.dropPrefixLow? "exile the top " then
     if let some (nStr, tailPile) := splitFirstUnquotedCI? pileRest " cards of your library in a face-down pile, then exile the top " then
-      if (lower tailPile).endsWith " cards of your library in another face-down pile" then
+      if let some n2Str := dropSuffixCI? tailPile " cards of your library in another face-down pile" then
         if h3 : idx + 3 < sents.size then
           let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
           let s2 := cleanClause (sents[idx + 2]'(by omega))
@@ -11455,11 +11455,12 @@ cards and their canonical `PrintOracle` round-trip forms. -/
                     let cl := lower (cleanClause chStr)
                     if cl == "an opponent" then some .opponents
                     else (parsePlayerWithCtx ctx chStr).map Prod.fst
-                  match parseNatWord? nStr, chooser?, parseDestZoneWithMods? ctx d1Str, parseDestZoneWithMods? ctx d2Str with
-                  | some n, some chooser, some (d1, _, _), some (d2, _, _) =>
-                    let body : Instruction := .player (.twoFaceDownPilesTurnOneUp n chooser d1 d2)
-                    return some { ctx, steps := steps.push (none, body), idx := idx + 4 }
-                  | _, _, _, _ => pure ()
+                  match parseNatWord? nStr, parseNatWord? n2Str, chooser?, parseDestZoneWithMods? ctx d1Str, parseDestZoneWithMods? ctx d2Str with
+                  | some n, some n2, some chooser, some (d1, _, _), some (d2, _, _) =>
+                    if n == n2 then
+                      let body : Instruction := .player (.twoFaceDownPilesTurnOneUp n chooser d1 d2)
+                      return some { ctx, steps := steps.push (none, body), idx := idx + 4 }
+                  | _, _, _, _, _ => pure ()
 
   -- 4. `Fateful Handoff`: `"Draw cards equal to the mana value of target artifact or creature you control. An opponent gains control of that permanent."`
   if sLow == "draw cards equal to the mana value of target artifact or creature you control" then

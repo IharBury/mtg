@@ -328,6 +328,7 @@ inductive WorkStep where
       (etbResume? : Option (EtbLoopState × Array ReplacementId) := none)
       (attachedToPlayer : Option PlayerId := none)
       (meldCards? : Option (CardDef × CardDef) := none)
+      (meldLibOrder? : Option Bool := none)
   | moveSimultaneousToGraveyard (ids : Array ObjectId)
       (preBattlefield : Option (Array GameObject))
       (cause : Option EventCause)

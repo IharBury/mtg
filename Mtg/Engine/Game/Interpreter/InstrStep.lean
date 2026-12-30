@@ -349,9 +349,23 @@ private inductive ForEachPlayerBatchKind where
   | returnExtremePerm (pred : ObjectPred) (isMax : Bool) (metric : ObjectMetric)
   | revealLoseMvToHand
 
+private def valueExprRefsVar (v : VarId) (ve : ValueExpr) : Bool :=
+  ExprFold.foldValueExpr { shortCircuit := id, onVar := fun v' acc => acc || v' == v } false ve
+
 @[noinline] private def matchForEachPlayerPutOrSac? (g : Game) (env : EvalEnv)
     (pf : PlayerFilter) (ps : Array PlayerId) (simultaneous : Bool) (v : VarId) (body : Instruction) :
     Option ForEachPlayerBatchKind :=
+  let evalUniformDiscardCount? (ch : MoveChoiceSpec) : Option Nat :=
+    if ch.chooser == .player (.stepPlayers v) &&
+        ch.filter?.isNone && ch.extremeMetric?.isNone &&
+        !ch.invertSelection && !ch.atRandom then
+      match ch.count with
+      | .exact amtExpr =>
+        if !valueExprRefsVar v amtExpr then
+          some (EvalExpr.evalValue g env amtExpr).toNat
+        else none
+      | _ => none
+    else none
   if simultaneous then
     let extractMove (m : Instruction) (opt : Bool) : Option ForEachPlayerBatchKind :=
       match m with
@@ -370,12 +384,12 @@ private inductive ForEachPlayerBatchKind where
       | .player (.stepPlayers v3),
         .exact (.binary .divFloor (.playerMetric .handSize (.stepPlayers v4)) (.const 2)) =>
         if zs == .handOf (.stepPlayers v) && v == v3 && v == v4 then some .discardHalfHand else none
-      | .player (.stepPlayers v3), .exact (.const n) =>
-        if zs == .handOf (.stepPlayers v) && v == v3 && n > 0 &&
-            ch.filter?.isNone && ch.extremeMetric?.isNone && !ch.invertSelection && !ch.atRandom then
-          some (.collectDiscard n.toNat none)
+      | _, _ =>
+        if zs == .handOf (.stepPlayers v) then
+          match evalUniformDiscardCount? ch with
+          | some n => some (.collectDiscard n none)
+          | none => extractMove body false
         else extractMove body false
-      | _, _ => extractMove body false
     | .moveZone (.inZones zs (.all #[pred, .controlledBy { relation := .anyPlayer, pred := .matchesExpr (.stepPlayers v2) }]))
         .graveyard .sacrifice { choice? := some ch, .. } =>
       match ch.chooser, ch.count with
@@ -477,11 +491,8 @@ private inductive ForEachPlayerBatchKind where
           else none
         | none => none
       | .opponent, .moveZone (.inZones zs .anyObject) .graveyard .discard { choice? := some ch, .. } =>
-        if (ps.filter g.stillInGame).size ≥ 2 && zs == .handOf (.stepPlayers v) &&
-            ch.chooser == .player (.stepPlayers v) &&
-            ch.count == .exact (.const 1) && ch.filter?.isNone && ch.extremeMetric?.isNone &&
-            !ch.invertSelection && !ch.atRandom then
-          some (.collectDiscard 1 none)
+        if (ps.filter g.stillInGame).size ≥ 2 && zs == .handOf (.stepPlayers v) then
+          (evalUniformDiscardCount? ch).map (fun n => .collectDiscard n none)
         else none
       | _, _ => none
 
@@ -583,10 +594,13 @@ private inductive ForEachPlayerBatchKind where
       else stack
     (g, { ctx, queue := #[], pc := 0, stack }, false)
   | some (.collectDiscard n afterBatch?) =>
-    let order :=
-      let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
-      if apnap.isEmpty then ps.filter g.stillInGame else apnap
-    (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none order #[]) }, false)
+    if n == 0 && afterBatch?.isNone then
+      (g, { ctx, queue := #[], pc := 0, stack }, false)
+    else
+      let order :=
+        let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p
+        if apnap.isEmpty then ps.filter g.stillInGame else apnap
+      (g, { ctx, queue := #[], pc := 0, stack := stack.push (.collectPlayersChoice (.discardCards n n afterBatch?) none order #[]) }, false)
   | some (.returnExtremePerm pred isMax metric) =>
     let order :=
       let apnap := g.apnapOrder.filter fun p => g.stillInGame p && ps.contains p

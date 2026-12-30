@@ -1903,7 +1903,8 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let gMeld := Idle.settle (mustApply (everyColor (passBoth (skipTo g0 .precombatMain 40)) ⟨0⟩ 6) ⟨0⟩ .accept) 40
   let rag := namedPermanent gMeld "Ragnarok, Divine Deliverance"
   let libBefore := (gMeld.player ⟨0⟩).library.size
-  let (gBot, _) := gMeld.move rag.id (.library ⟨0⟩) (libraryPosition := some .bottom)
+  let (gBotAsk, _) := gMeld.move rag.id (.library ⟨0⟩) (libraryPosition := some .bottom)
+  let gBot := mustApply gBotAsk ⟨0⟩ (.chooseMode 0)
   let libAfter := (gBot.player ⟨0⟩).library
   let bothInLib := libAfter.size == libBefore + 2 &&
     libAfter.any (fun id => (gBot.object! id).name == "Fang, Fearless l'Cie") &&

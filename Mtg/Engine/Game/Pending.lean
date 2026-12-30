@@ -964,6 +964,10 @@ inductive ModeChoiceTarget where
   | replaceDraw (optional : Bool) (applied : Array ReplacementId)
       (firstOfYourDrawStep : Bool) (origCause : Option EventCause := none)
       (replacedCause : Option EventCause := none)
+  /-- CR 713.8 / BRO ruling 16228: owner chooses the relative order of a melded permanent's
+  two front-face cards when put on the top, bottom, or offset of their library
+  (`0` = `cardAName` closer to top, `1` = `cardBName` closer to top). -/
+  | meldLibraryOrder (permId : ObjectId) (cardAName cardBName : String)
 deriving Inhabited, BEq
 
 /-- Human-readable mode-selection prompt for `ModeChoiceTarget.stackTrigger`. -/

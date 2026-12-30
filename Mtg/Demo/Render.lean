@@ -1243,6 +1243,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       ModeChoiceTarget.triggerModePrompt minTotal maxTotal chosen.size
     | .stackTriggerUnused .. => s!"choose an unused mode {available}"
     | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
+    | .meldLibraryOrder .. => prompt
   | .subtype types .. =>
     s!"choose a creature type: {String.intercalate ", " (renderIndexed types toString)}"
   | .gollumChooseKind _ _ =>

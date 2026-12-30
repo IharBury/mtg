@@ -1825,7 +1825,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
     (attachedToPlayer : Option PlayerId := none)
     (coEnteringIds : Array ObjectId := #[])
     (etbResume? : Option (EtbLoopState × Array ReplacementId) := none)
-    (meldCards? : Option (CardDef × CardDef) := none) : Game × ObjectId :=
+    (meldCards? : Option (CardDef × CardDef) := none)
+    (meldLibOrder? : Option Bool := none) : Game × ObjectId :=
   let quietMove :=
     suppressInteractive || g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay
   if !quietMove && g.sbaPaused then
@@ -1844,7 +1845,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
         extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
         isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-        lkiController? skipUnattachIds coEnteringIds etbResume? attachedToPlayer meldCards?),
+        lkiController? skipUnattachIds coEnteringIds etbResume? attachedToPlayer meldCards?
+        meldLibOrder?),
      id)
   else
   match g.findObject? id with
@@ -1873,14 +1875,15 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         else rawBeforeSnap
       let buildArrival (g : Game) (targetZone : Zone) (asOf : Nat)
           (applied : Array ReplacementId := #[]) (curCause : Option EventCause := cause)
-          (moveEnterCounters : CounterBag := #[]) :
+          (moveEnterCounters : CounterBag := #[])
+          (putCardBFirst : Bool := false) :
           MoveArrivalResult :=
         let effOverridePrinted :=
           match overridePrinted with
           | some c => some c
           | none =>
             if old.zone == .battlefield && targetZone != .battlefield then
-              old.meldCards.map Prod.fst
+              old.meldCards.map fun (cA, cB) => if putCardBFirst then cB else cA
             else none
         let effCtrl :=
           if targetZone == .battlefield && controller.isNone then some old.owner else controller
@@ -1952,7 +1955,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
-            lkiController? skipUnattachIds coEnteringIds savedEtbResume? attachedToPlayer meldCards?),
+            lkiController? skipUnattachIds coEnteringIds savedEtbResume? attachedToPlayer meldCards?
+            meldLibOrder?),
          (id, none, false))
       | none =>
       let preDiscardArr? :=
@@ -1968,6 +1972,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
             isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
             lkiController? skipUnattachIds coEnteringIds arr.etbResume? attachedToPlayer meldCards?
+            meldLibOrder?
         let discP := (arr.fresh.controller.orElse fun _ => controller).getD old.owner
         let discCause := arr.finalCause.getD (cause.getD (.gameRule .spellCast))
         match g.runAsEntersDiscardsCore discP none arr.discardCardsOnEnter arr.discardKeywordPool #[] discCause resumeMove with
@@ -1989,6 +1994,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
               (lkiController? := lkiController?) (skipUnattachIds := skipUnattachIds)
               (attachedToPlayer := attachedToPlayer) (coEnteringIds := coEnteringIds)
               (etbResume? := finalEtbResume?) (meldCards? := meldCards?)
+              (meldLibOrder? := meldLibOrder?)
           (gFinal, (finalId, none, false))
       | none =>
       if cantEnterFromCurZone then
@@ -2064,6 +2070,46 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           (g.logMsg s!"{oldName} remains in its current zone (can't be attached legally; CR 303.4f)",
            (id, none, false))
       else
+      let effLibPos := moveRep.libraryPosition?.orElse (fun _ => libraryPosition)
+      let needsMeldLibOrder : Bool :=
+        !quietMove && meldLibOrder?.isNone &&
+        old.zone == .battlefield && dest == .library old.owner &&
+        !moveRep.shuffleIntoLibrary && effLibPos != some .shuffledIn &&
+        old.meldCards.isSome && g.stillInGame old.owner
+      if needsMeldLibOrder then
+        match old.meldCards with
+        | some (cardA, cardB) =>
+          let posDesc :=
+            match effLibPos with
+            | some .bottom => "on the bottom of their library"
+            | some (.fromTop k) => s!"{k + 1} from the top of their library"
+            | _ => "on top of their library"
+          let prompt :=
+            match effLibPos with
+            | some .bottom =>
+              s!"choose order on the bottom of your library: 0 = {cardA.name} above {cardB.name} ({cardB.name} on bottom), 1 = {cardB.name} above {cardA.name} ({cardA.name} on bottom)"
+            | _ =>
+              s!"choose order on top of your library: 0 = {cardA.name} on top (drawn first), 1 = {cardB.name} on top (drawn first)"
+          let fromStackTime := fromStackTime?.getD 0
+          let resumeMove : WorkStep :=
+            .move id origDest controller verb actor faceDown? tapped
+              isAttacking resolvedAttackTarget nightBack returnedAsArtifact onlyFoodArtifact
+              extraEntersWith libraryPosition fromStackTime applyHope preBattlefield
+              isCopy overridePrinted adventurerCard summoningSick attachedTo enterMods cause
+              lkiController? skipUnattachIds coEnteringIds etbResume? attachedToPlayer meldCards?
+              none
+          let g := g.beginResolutionChoice old.owner
+            (.chooseOption (.mode (.meldLibraryOrder id cardA.name cardB.name) #[0, 1] prompt))
+            s!"{g.playerName old.owner} chooses the relative order of {cardA.name} and {cardB.name} {posDesc} (CR 713.8)"
+          (g.chainWork resumeMove, (id, none, false))
+        | none => (g, (id, none, false))
+      else
+      let putMeldCardBFirst : Bool :=
+        if dest == .library old.owner then
+          match meldLibOrder? with
+          | some aCloserToTop => if effLibPos == some .bottom then !aCloserToTop else aCloserToTop
+          | none => false
+        else false
       let localHooks : MovementHooks := {
         runEndControlExileLoop := fun st rem c pl sk sup => st.runEndControlExileLoop rem c pl sk sup
         flushQueuedLinkedExile := fun st sup => st.flushQueuedLinkedExile sup
@@ -2109,7 +2155,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let arr :=
         match (if old.zone != .battlefield && !finalityExile then preCheckArrival? else none) with
         | some cached => cached
-        | none => buildArrival g dest asOf moveRep.applied moveRep.cause moveRep.enterCounters
+        | none => buildArrival g dest asOf moveRep.applied moveRep.cause moveRep.enterCounters putMeldCardBFirst
       let g := g.consumeReplacementOrder (arr.allApplied ++ mergedUnderApplied)
       let newId := arr.fresh.id
       let g :=
@@ -2134,7 +2180,6 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
         else if moveRep.buybackReturned && dest == .hand old.owner then
           g.logMsg s!"{oldName} is put into {g.playerName old.owner}'s hand (buyback, CR 702.27a)"
         else g
-      let effLibPos := moveRep.libraryPosition?.orElse (fun _ => libraryPosition)
       let effMoveCtrl :=
         if dest == .battlefield && controller.isNone then some old.owner else controller
       let (happened, resolvedFinalCause) :=
@@ -2181,17 +2226,18 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let (g, meldBId?) : Game × Option ObjectId :=
         if old.zone == .battlefield && dest != .battlefield then
           match old.meldCards with
-          | some (_, cardB) =>
+          | some (cardA, cardB) =>
+            let secondCard := if putMeldCardBFirst then cardA else cardB
             let bId : ObjectId := ⟨g.nextObjectId⟩
             let bObj : GameObject := {
               id := bId
-              printed := cardB
+              printed := secondCard
               owner := old.owner
               controller := none
               zone := dest
               timestamp := g.timestamp + 1
             }
-            let afterBSnap : EventObject := { g.snapshot bObj with printed := some cardB }
+            let afterBSnap : EventObject := { g.snapshot bObj with printed := some secondCard }
             let finalVerb : Option ZoneVerb :=
               if verb == some .sacrifice then some .sacrifice
               else if finalDiscarded || verb == some .discard then some .discard

@@ -279,7 +279,7 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
 optional shuffle and logging. -/
 def finishLibraryPlacement (g : Game) (env : EvalEnv) (o : GameObject)
     (whose : DestOwnerSpec) (pos : LibraryPosSpec) (verb : ZoneVerb)
-    (mods : MoveMods) (cause : EventCause) : Game :=
+    (mods : MoveMods) (cause : EventCause) (suppressShuffle : Bool := false) : Game :=
   let _ := whose
   let dstP := o.owner
   let oName := g.name o
@@ -288,15 +288,18 @@ def finishLibraryPlacement (g : Game) (env : EvalEnv) (o : GameObject)
       s!"{g.playerName dstP} puts {oName} on the bottom of their library in a random order"
       (cause := some cause)
   else
-    let lpos := EvalExpr.evalLibraryPos g env pos
+    let willShuffle := mods.shuffleAfter || verb == .shuffleIntoLibrary || pos == .shuffledIn
+    let lpos :=
+      if willShuffle then .shuffledIn
+      else EvalExpr.evalLibraryPos g env pos
     let (g, _) := g.move o.id (.library dstP) none (verb := some verb)
       (libraryPosition := some lpos) (cause := some cause)
-    if mods.shuffleAfter || verb == .shuffleIntoLibrary || lpos == .shuffledIn then
+    if willShuffle || lpos == .shuffledIn then
       let g :=
         if (g.followMovedToZone? o.id (· == .library dstP)).isSome then
           g.logMsg s!"{g.playerName dstP} shuffles {oName} into their library"
         else g
-      g.shuffleThen dstP .none
+      if suppressShuffle then g else g.shuffleThen dstP .none
     else if (g.followMovedToZone? o.id (· == .library dstP)).isSome then
       let side := match lpos with | .top => "top" | .bottom => "bottom" | _ => "library"
       g.logMsg s!"{g.playerName dstP} puts {oName} on the {side} of their library"
@@ -829,7 +832,8 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
 def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
     (discardChooser? : Option PlayerId := none)
-    (coEnteringIds : Array ObjectId := #[]) :
+    (coEnteringIds : Array ObjectId := #[])
+    (suppressShuffle : Bool := false) :
     Game × Option InterpCont :=
   let oName := g.name o
   match dest, verb with
@@ -1008,11 +1012,12 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         s!"{g.playerName chooser} puts {oName} {topLabel} or on the bottom of its owner's library"
       (g, some (.afterLibraryTopBottom o.id whose pos verb { mods with choice? := none } cause))
     else
-      (finishLibraryPlacement g env o whose pos verb mods cause, none)
+      (finishLibraryPlacement g env o whose pos verb mods cause suppressShuffle, none)
 
 def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (ids : Array ObjectId) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
-    (cause : EventCause) (discardChooser? : Option PlayerId := none) :
+    (cause : EventCause) (discardChooser? : Option PlayerId := none)
+    (suppressShuffle : Bool := false) :
     Game × Array InterpCont := Id.run do
   if ids.isEmpty then
     return (g, #[])
@@ -1025,13 +1030,13 @@ def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | none => pure ()
       | some cur =>
         let (g1, cont?) := moveOneObject g env ctx cur dest verb mods cause discardChooser?
-          (coEnteringIds := ids.extract i ids.size)
+          (coEnteringIds := ids.extract i ids.size) (suppressShuffle := suppressShuffle)
         g := g1
         let rem := ids.extract (i + 1) ids.size
         if g.sbaPaused then
           let mut cs : Array InterpCont := #[]
           if !rem.isEmpty then
-            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser?)
+            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser? suppressShuffle)
           if let some cont := cont? then
             cs := cs.push cont
           if !cs.isEmpty then
@@ -1043,7 +1048,7 @@ def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         if openedPause || cont?.isSome then
           let mut cs : Array InterpCont := #[]
           if !rem.isEmpty then
-            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser?)
+            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser? suppressShuffle)
           if let some cont := cont? then
             cs := cs.push cont
           return (g, cs)
