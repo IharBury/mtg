@@ -59,6 +59,7 @@ structure EffectParseOpts where
   initTriggerPlayerRole? : Option PlayerExpr := none
   attachedHostCtx : Bool := false
   initLastActionVar? : Option VarId := none
+  initLastColorVar? : Option VarId := none
   isSpell : Bool := false
   initLastSubject? : Option ObjectExpr := none
   initNextVarIdx : Nat := 0
@@ -76,6 +77,7 @@ structure DiscourseCtx where
   lastSubject? : Option ObjectExpr := none
   lastPlayer? : Option PlayerExpr := none
   lastActionVar? : Option VarId := none
+  lastColorVar? : Option VarId := none
   nextVarIdx : Nat := 0
   boundX? : Option ValueExpr := none
   isTrigger : Bool := false

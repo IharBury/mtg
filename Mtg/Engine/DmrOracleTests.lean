@@ -2,6 +2,7 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.DominariaRemastered
 import Mtg.Engine.Catalog.EdgeOfEternitiesBonusSheet
 import Mtg.Engine.Catalog.FinalFantasyThroughTheAges
+import Mtg.Engine.Catalog.MysteryBooster2
 import Mtg.Engine.Catalog.OutlawsOfThunderJunctionBreakingNews
 import Mtg.Engine.Catalog.RavnicaClueEdition
 import Mtg.Engine.Catalog.StarTrekCommander
@@ -262,6 +263,23 @@ private def stepToChoiceDmr (g : Game) : Nat → Game
     | .resolutionChoice _ _ | .chooseReplacement _ _ => g
     | _ => stepToChoiceDmr (applyIdle g) n
 
+/-- Step through priority passes and stack resolution until the stack is empty
+and a player receives priority, recording whether any `.chooseBool` resolution
+prompt was ever offered along the way. -/
+private def settleTrackingBoolPrompt (g : Game) (fuel : Nat) (sawBool : Bool := false) :
+    Game × Bool :=
+  match fuel with
+  | 0 => (g, sawBool)
+  | n + 1 =>
+    let sawBool' :=
+      sawBool || match g.pending with
+        | .resolutionChoice _ (.chooseBool ..) => true
+        | _ => false
+    if g.over || (g.stack.isEmpty && g.pending == .none && !g.hasWaitingTriggers) then
+      (g, sawBool')
+    else
+      settleTrackingBoolPrompt (applyIdle g) n sawBool'
+
 private def testWalkerDmr : CardDef :=
   fromOracle [
     "Test Walker DMR",
@@ -442,6 +460,46 @@ private def testGoblinDmr : CardDef :=
     "1/1"
   ]
 
+private def testBlackSpellDmr : CardDef :=
+  fromOracle [
+    "Dark Spark DMR",
+    "{B}",
+    "Instant",
+    "You gain 1 life."
+  ]
+
+private def testColorlessSpellDmr : CardDef :=
+  fromOracle [
+    "Spatial Spark DMR",
+    "{C}",
+    "Instant",
+    "You gain 1 life."
+  ]
+
+private def testGreenArtifactDmr : CardDef :=
+  fromOracle [
+    "Emerald Relic DMR",
+    "{1}{G}",
+    "Artifact"
+  ]
+
+private def testStepColorArtTokensDmr : CardDef :=
+  fromOracle [
+    "Color Forge DMR",
+    "{1}{G}",
+    "Sorcery",
+    "Choose a color, then create a 1/1 green Saproling creature token for each artifact of that color."
+  ]
+
+private def testEntryColorArtTokensDmr : CardDef :=
+  fromOracle [
+    "Chromatic Loom DMR",
+    "{2}",
+    "Artifact",
+    "As this artifact enters, choose a color.",
+    "{T}: Create a 1/1 green Saproling creature token for each artifact of the chosen color."
+  ]
+
 /-! ### 1. Arboria (Rulings 15501, 15502, 15503, 15564) -/
 
 #guard
@@ -541,6 +599,58 @@ private def testGoblinDmr : CardDef :=
         (gNyxFirst.player me).manaPool.get .colorless == 1
     | _, _ => false
   | _ => false
+
+#guard
+  -- Forest + Contamination + Nyxbloom Ancient + Damping Sphere:
+  -- Legal CR 616.1 orderings yield BOTH {C} (Contamination -> Nyxbloom -> Sphere)
+  -- and {B} (Nyxbloom -> Sphere -> Contamination, or Nyxbloom -> Contamination).
+  -- Both solver planning and interactive tapping preserve both {B} and {C}!
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent dmrMain
+    dampingSphere me me) nyxbloomAncient me me) contamination me me) forest me me
+  let f := namedPermanent g0 "Forest"
+  let outcomes := g0.effectiveTappedManaOutcomes me (some f) #[.colored .green]
+  let solverHasB := outcomes.contains #[.colored .black]
+  let solverHasC := outcomes.contains #[.colorless]
+  let choicesB := g0.tapChoicesForSource f #[.colored .green] testBlackSpellDmr.manaCost
+  let tapHasB := choicesB.any (fun ch => ch.baseAdded == #[.colored .black])
+  let tapHasC := choicesB.any (fun ch => ch.baseAdded == #[.colorless])
+  let planB := (g0.planStandaloneManaPayment me testBlackSpellDmr.manaCost).isSome
+  let planC := (g0.planStandaloneManaPayment me testColorlessSpellDmr.manaCost).isSome
+  let gHand := addToHand (addToHand g0 testBlackSpellDmr me) testColorlessSpellDmr me
+  let bSpell := handCardNamed gHand me "Dark Spark DMR"
+  let cSpell := handCardNamed gHand me "Spatial Spark DMR"
+  let canCastB := (gHand.apply me (.cast bSpell.id)).isOk
+  let canCastC := (gHand.apply me (.cast cSpell.id)).isOk
+  let cont := namedPermanent g0 "Contamination"
+  let nyx := namedPermanent g0 "Nyxbloom Ancient"
+  let sphere := namedPermanent g0 "Damping Sphere"
+  let gPrompt1 := mustApply g0 me (.tapForMana f.id (.colored .green))
+  let liveOutcomesOk :=
+    match gPrompt1.pending with
+    | .chooseReplacement _ choices1 =>
+      let contId? := choices1.find? (fun (c : ReplacementId) => c.object == some cont.id)
+      let nyxId? := choices1.find? (fun (c : ReplacementId) => c.object == some nyx.id)
+      match contId?, nyxId? with
+      | some cid, some nid =>
+        -- Contamination first -> Nyxbloom triples {B} -> Damping Sphere replaces with {C}
+        let gC := Idle.settle (mustApply gPrompt1 me (.chooseReplacement cid)) 20
+        -- Nyxbloom first -> Damping Sphere replaces 3{G} with {C} -> Contamination replaces with {B}
+        let gAfterNyx := mustApply gPrompt1 me (.chooseReplacement nid)
+        let gB :=
+          match gAfterNyx.pending with
+          | .chooseReplacement _ choices2 =>
+            match choices2.find? (fun (c : ReplacementId) => c.object == some sphere.id) with
+            | some sid => Idle.settle (mustApply gAfterNyx me (.chooseReplacement sid)) 20
+            | none => gAfterNyx
+          | _ => gAfterNyx
+        (gC.player me).manaPool.get .colorless == 1 &&
+          (gC.player me).manaPool.get (.colored .black) == 0 &&
+          (gB.player me).manaPool.get (.colored .black) == 1 &&
+          (gB.player me).manaPool.get .colorless == 0
+      | _, _ => false
+    | _ => false
+  solverHasB && solverHasC && tapHasB && tapHasC && planB && planC &&
+    canCastB && canCastC && liveOutcomesOk
 
 #guard
   -- Ruling 15520: Damping Sphere counts spells cast BEFORE it entered!
@@ -798,16 +908,56 @@ private def testGoblinDmr : CardDef :=
 /-! ### 13. Gamekeeper (Ruling 15532) -/
 
 #guard
-  -- Ruling 15532: If Gamekeeper is exiled from GY before its dies trigger resolves, no cards are revealed!
+  -- Ruling 15532: If Gamekeeper is exiled from GY before its dies trigger resolves,
+  -- no chooseBool exile prompt is offered and no cards are revealed!
   let g0 := addToLibraryTop (addToLibraryTop (addPermanent dmrMain gamekeeper me me) hillGiant me) shock me
   let g0 := withBlackMana (addToHand g0 testExileGyDmr me) me 1
   let gk := namedPermanent g0 "Gamekeeper"
   let gDead := (g0.destroyPermanent gk).receivePriority me
   let gkGy := graveyardCard gDead me "Gamekeeper"
   let purge := handCardNamed gDead me "Grave Purge DMR"
-  let gExiled := Idle.settle (mustApply (mustApply (mustApply gDead me (.cast purge.id)) me (.target (.card gkGy.id))) me .pay) 40
-  !onBattlefield gExiled "Hill Giant" &&
-    (gExiled.player me).graveyard.all (fun id => (gExiled.object! id).name != "Shock")
+  let gPurgeCast := mustApply (mustApply (mustApply gDead me (.cast purge.id)) me (.target (.card gkGy.id))) me .pay
+  let (gExiled, sawBoolPrompt) := settleTrackingBoolPrompt gPurgeCast 40
+  -- Positive check: when Gamekeeper remains in the graveyard, the chooseBool prompt IS offered
+  -- and accepting it exiles Gamekeeper and puts Hill Giant onto the battlefield.
+  let gKeepPrompt := stepToChoiceDmr gDead 20
+  let keptPrompted :=
+    match gKeepPrompt.pending with
+    | .resolutionChoice _ (.chooseBool ..) => true
+    | _ => false
+  let gKeptDone := Idle.settle (mustApply gKeepPrompt me .accept) 40
+  !sawBoolPrompt &&
+    gExiled.stack.isEmpty &&
+    !onBattlefield gExiled "Hill Giant" &&
+    (gExiled.player me).graveyard.all (fun id => (gExiled.object! id).name != "Shock") &&
+    keptPrompted &&
+    onBattlefield gKeptDone "Hill Giant" &&
+    (gKeptDone.objects.any fun o => o.name == "Gamekeeper" && o.zone == .exile)
+
+#guard
+  -- Color-based token count preserves noun/qualifiers AND distinguishes step-chosen
+  -- color ("of that color") from entry-chosen color ("of the chosen color"):
+  -- board has a green artifact (Emerald Relic DMR) and a green nonartifact creature (Grizzly Bears).
+  -- 1) Step-chosen color ("for each artifact of that color") creates 1 Saproling (artifact only).
+  let gBase := addPermanent (addPermanent dmrMain testGreenArtifactDmr me me) grizzlyBears me me
+  let gStep := withGreenMana (addToHand gBase testStepColorArtTokensDmr me) me 2
+  let forge := handCardNamed gStep me "Color Forge DMR"
+  let gStepCast := mustApply (mustApply gStep me (.cast forge.id)) me .pay
+  let gStepChoice := stepToChoiceDmr gStepCast 20
+  let gStepDone := Idle.settle (mustApply gStepChoice me (.chooseMode 4)) 30
+  let stepSaps := (gStepDone.permanentsOf me).filter (·.name == "Saproling")
+  -- 2) Entry-chosen color ("As this artifact enters, choose a color." +
+  --    "{T}: Create a 1/1 green Saproling creature token for each artifact of the chosen color.")
+  --    preserves .chosenOnSource (does not invent step 0) and creates 1 Saproling (artifact only).
+  let gEntry0 := withGreenMana (addToHand gBase testEntryColorArtTokensDmr me) me 2
+  let loomCard := handCardNamed gEntry0 me "Chromatic Loom DMR"
+  let gEntryCast := mustApply (mustApply gEntry0 me (.cast loomCard.id)) me .pay
+  let gEntryChoice := stepToChoiceDmr gEntryCast 20
+  let gEntryOnBf := Idle.settle (mustApply gEntryChoice me (.chooseMode 4)) 30
+  let loom := namedPermanent gEntryOnBf "Chromatic Loom DMR"
+  let gEntryDone := Idle.settle (mustApply gEntryOnBf me (.activate loom.id 0)) 30
+  let entrySaps := (gEntryDone.permanentsOf me).filter (·.name == "Saproling")
+  stepSaps.size == 1 && entrySaps.size == 1
 
 /-! ### 14. Nightscape Familiar & Helm of Awakening (Rulings 15492, 15512, 15601, 15610) -/
 

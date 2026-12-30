@@ -607,43 +607,52 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
         (cache : Array (ManaType × Option Nat)) :
         Array TapManaChoice × Array (ManaType × Option Nat) :=
       if tup.isEmpty then (curOut, cache)
-      else
-        let scaledTup := g.effectiveTappedMana p (some o) tup
-        let extra := g.extraMountainRedUnitsFromTap o scaledTup
-        let dup :=
-          curOut.any (fun ch =>
-            ch.baseAdded == scaledTup && ch.extraRed == extra &&
-              ch.restriction == d.restriction && ch.riders == d.riders)
-        if dup then (curOut, cache)
-        else
-          let (resolvedSingle?, nextCache) :=
-            if !needSingleTapResolution || singleCands.isEmpty then (none, cache)
-            else Id.run do
-              let mut c := cache
-              let mut found? : Option ManaType := none
-              for t in singleCands do
-                if found?.isNone then
-                  let (idx?, c') := getSingleTapIdx t c
-                  c := c'
-                  if idx? == some abilityIdx && d.output.withType t == some tup then
-                    found? := some t
-              return (found?, c)
-          let ch : TapManaChoice := {
-            abilityIdx := abilityIdx
-            baseAdded := scaledTup
-            actionMana := tup
-            extraRed := extra
-            restriction := d.restriction
-            riders := d.riders
-            source := some o.id
-            fromTreasure := isTreasure
-            fromArtifact := isArtifact
-            fromCreature := g.isCreature o
-            fromSnow := isSnow
-            fromLegendary := isLegendary
-            singleTapType? := resolvedSingle?
-          }
-          (curOut.push ch, nextCache)
+      else Id.run do
+        let outcomes := g.effectiveTappedManaOutcomes p (some o) tup
+        let mut nextOut := curOut
+        let mut nextCache := cache
+        let mut resolvedSingleCache? : Option (Option ManaType) := none
+        for scaledTup in outcomes do
+          let extra := g.extraMountainRedUnitsFromTap o scaledTup
+          let dup :=
+            nextOut.any (fun ch =>
+              ch.baseAdded == scaledTup && ch.extraRed == extra &&
+                ch.restriction == d.restriction && ch.riders == d.riders)
+          if !dup then
+            let (resolvedSingle?, updatedCache) :=
+              match resolvedSingleCache? with
+              | some cached => (cached, nextCache)
+              | none =>
+                if !needSingleTapResolution || singleCands.isEmpty then (none, nextCache)
+                else Id.run do
+                  let mut c := nextCache
+                  let mut found? : Option ManaType := none
+                  for t in singleCands do
+                    if found?.isNone then
+                      let (idx?, c') := getSingleTapIdx t c
+                      c := c'
+                      if idx? == some abilityIdx && d.output.withType t == some tup then
+                        found? := some t
+                  return (found?, c)
+            nextCache := updatedCache
+            resolvedSingleCache? := some resolvedSingle?
+            let ch : TapManaChoice := {
+              abilityIdx := abilityIdx
+              baseAdded := scaledTup
+              actionMana := tup
+              extraRed := extra
+              restriction := d.restriction
+              riders := d.riders
+              source := some o.id
+              fromTreasure := isTreasure
+              fromArtifact := isArtifact
+              fromCreature := g.isCreature o
+              fromSnow := isSnow
+              fromLegendary := isLegendary
+              singleTapType? := resolvedSingle?
+            }
+            nextOut := nextOut.push ch
+        return (nextOut, nextCache)
     for i in [0 : defs.size] do
       let some d := defs[i]? | continue
       if g.isPlainTapManaAbilityDef p o d && g.manaAbilityDefUsable p o d then

@@ -587,6 +587,9 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       let (v1?, ctxMid0) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, actInstr with
+        | some v, .player (.choose _ .color)
+        | some v, .player (.choose _ .colorOrColorless) =>
+          { ctxMid0 with lastColorVar? := some v }
         | some v, .moveZone .attachedHost .graveyard .sacrifice _
         | some v, .permanent (.attach _ _ true) =>
           { ctxMid0 with lastSubject? := some (.stepObjects v) }

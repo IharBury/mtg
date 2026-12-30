@@ -469,16 +469,6 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if eLow.contains "of that type" then
         let v := c.lastActionVar?.getD ⟨0⟩
         ValueExpr.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype (.fromStep v)]))
-      else if (eLow.contains "of that color" || eLow.contains "of the chosen color") &&
-          !eLow.endsWith " this way" then
-        let v := c.lastActionVar?.getD ⟨0⟩
-        let baseP : ObjectPred :=
-          if eLow.contains "creature" then .all #[.hasType .creature, .hasColor (.fromStep v)]
-          else .hasColor (.fromStep v)
-        let fullP : ObjectPred :=
-          if eLow.contains "you control" then ObjectPred.andAll #[baseP, .controlledBy .you]
-          else baseP
-        ValueExpr.aggregate .count .one (.inZones .battlefield fullP)
       else if eLow == "dilemma you've faced this turn" || eLow == "dilemma you faced this turn" then
         ValueExpr.playerMetric .dilemmasFacedThisTurn .you
       else if eLow == "opponent you have" || eLow == "opponents you have" then
@@ -512,7 +502,14 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
         | _, _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
       else if let some np := parseNounPhrase eachStr then
-        ValueExpr.aggregate .count .one (.inZones np.filter.zones np.filter.pred)
+        let pred :=
+          match c.lastColorVar? with
+          | some v =>
+            ({ onObjectPred := fun
+                | .hasColor .chosenOnSource => .hasColor (.fromStep v)
+                | p => p } : ExprTransform).mapObjectPred np.filter.pred
+          | none => np.filter.pred
+        ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)
       else (parseValueWithCtx c ("for each " ++ eachStr)).orElse (fun _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr)) |>.getD (.const 1)
     if baseCnt == .const 1 then mult else .binary .mul baseCnt mult
 
@@ -553,7 +550,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                 | p => p } : ExprTransform).mapValueExpr cnt0
           | none => cnt0
         let cnt :=
-          match ctxVal.lastActionVar? with
+          match ctxVal.lastColorVar? with
           | some v =>
             if (eqLow.contains "of the chosen color" || eqLow.contains "of that color") &&
                 !eqLow.contains "those objects" then

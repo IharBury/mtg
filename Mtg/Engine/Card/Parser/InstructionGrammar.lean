@@ -86,6 +86,7 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
     lastSubject? := opts.initLastSubject?
     triggerPlayerRole? := opts.initTriggerPlayerRole?
     lastActionVar? := opts.initLastActionVar?
+    lastColorVar? := opts.initLastColorVar?
     diffThreshold? := opts.diffThreshold?
     lastCmpDiff? := opts.initLastCmpDiff?
     nextVarIdx :=
@@ -237,6 +238,9 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
               { ctx2a with lastPlayer? := some (.stepPlayers v) }
             | _ => ctx2a
           else ctx2a
+        | some v, .player (.choose _ .color)
+        | some v, .player (.choose _ .colorOrColorless) =>
+          { ctx2a with lastColorVar? := some v }
         | some v, .player (.choose _ .player)
         | some v, .player (.choose _ .opponent)
         | some v, .player (.choose _ (.opponentAtRandom _))

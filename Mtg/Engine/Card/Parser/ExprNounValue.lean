@@ -370,6 +370,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" blocking alone", .combatRole .blockingAlone),
   (" of the chosen type", .hasSubtype .chosenOnSource),
   (" of the chosen color", .hasColor .chosenOnSource),
+  (" of that color", .hasColor .chosenOnSource),
   (" in your commander's color identity", .hasColor .commanderIdentity),
   (" in your commanders color identity", .hasColor .commanderIdentity),
   (" drawn this turn", .history .drawnThisTurn),
