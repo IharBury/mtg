@@ -1,5 +1,6 @@
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Fallout
+import Mtg.Engine.Catalog.MurdersAtKarlovManorCommander
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
@@ -711,6 +712,70 @@ private def testEtbLogOnc : CardDef :=
   }
   resProtoOnly && resNormalRejected && resProtoOk &&
     checkLater effMove && checkLater effStack
+
+#guard
+  -- CR 702.37a / 708.2a: Under a paid exile grant capped at MV ≤ 3 (or restricted to non-green
+  -- spells), Krosan Colossus ({6}{G}{G}{G}, MV 9, Morph {6}{G}{G}) qualifies ONLY face down
+  -- (colorless 2/2 creature spell, MV 0). Even with 9 green mana on an empty main phase,
+  -- `CastSpell` must preserve the face-down permission and require face-down casting:
+  -- declining Morph is rejected (cannot bypass MV ≤ 3 or color filter to cast the 9/9),
+  -- while accepting Morph casts a face-down 2/2 creature for {3} and leaves 6 green mana.
+  let laterMv3Spec : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    freeCast := false
+    maxTotalManaValue? := some (.const 3)
+  }
+  let checkMorphOnlyGrant (eff : Effect) (expectMaxMv? : Option Nat) : Bool :=
+    let g0 := addToLibraryTop oncMain krosanColossus me
+    let g1 := Idle.settle (g0.applyUnifiedAbility me eff #[] none) 40
+    let exCol := g1.objects.find? (fun o => o.zone == .exile && o.name == "Krosan Colossus") |>.get!
+    let g9G := withGreenMana g1 me 9
+    let queriesOk := !g9G.canCastFrontFace me exCol && g9G.canCastMorphFaceDown me exCol
+    let gProp := mustApply g9G me (.cast exCol.id)
+    let propOk :=
+      gProp.pending == .chooseAlternativeCast me .morph &&
+      gProp.proposedSpell.any (fun pr =>
+        pr.mustCastFaceDown &&
+        pr.maxCastManaValue? == expectMaxMv? &&
+        pr.origPerm.any (fun pm => pm.maxManaValue? == expectMaxMv?))
+    let declineRejected := !(gProp.apply me (.announceAlternativeCast false)).isOk
+    let agentAccepts := match Agent.choose gProp me with
+      | some (.announceAlternativeCast true) => true
+      | _ => false
+    let gAcc := mustApply gProp me (.announceAlternativeCast true)
+    let gDone := Idle.settle (mustApply gAcc me .pay) 40
+    let fdCreatures := gDone.battlefield.filter fun o =>
+      gDone.controlledBy o me && o.status.faceDown && gDone.isCreature o
+    let poolLeft := (gDone.player me).manaPool.units.size
+    queriesOk && propOk && declineRejected && agentAccepts &&
+      fdCreatures.size == 1 &&
+      gDone.name fdCreatures[0]! == "" &&
+      fdCreatures[0]!.printed.name == "Krosan Colossus" &&
+      !(gDone.battlefield.any fun o => !o.status.faceDown && o.name == "Krosan Colossus") &&
+      gDone.power fdCreatures[0]! == 2 &&
+      gDone.toughness fdCreatures[0]! == 2 &&
+      gDone.colors fdCreatures[0]! == ColorSet.empty &&
+      poolLeft == 6
+  let effMoveMv3 : Effect := {
+    body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some laterMv3Spec }
+  }
+  let effStackMv3 : Effect := {
+    body := .bind ⟨0⟩ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile {})
+      (.stack (.mayCastOrPlay (.stepObjects ⟨0⟩) laterMv3Spec))
+  }
+  let nonGreenSpec : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    freeCast := false
+    filter? := some (.not (.hasColor (.literal .green)))
+  }
+  let effMoveNonGreen : Effect := {
+    body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some nonGreenSpec }
+  }
+  checkMorphOnlyGrant effMoveMv3 (some 3) &&
+    checkMorphOnlyGrant effStackMv3 (some 3) &&
+    checkMorphOnlyGrant effMoveNonGreen none
 
 /-! ### 4. Call the Coppercoats (15439, 15448, 15474) -/
 

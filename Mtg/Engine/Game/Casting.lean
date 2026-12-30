@@ -1772,7 +1772,7 @@ def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
           g.canPlayFaceDownFromOrigin prop.caster prop.original
             (resolutionCast := prop.resolutionCast && !prop.resolutionOnlyExplicitPerm) &&
           !g.spellNameForbidden "" &&
-          (g.proposalAltCleanPerm? prop morphSpellFace).isSome
+          (g.proposalAltCleanPerm? prop (morphCharacteristicFace face.disguiseCost?.isSome)).isSome
 
 /-- Whether `prop` may legally offer choosing Impending at CR 601.2b (CR 118.9a / 702.176a). -/
 def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=

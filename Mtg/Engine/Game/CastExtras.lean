@@ -376,7 +376,7 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
       !g.canPlayFaceDownFromOrigin prop.caster prop.original
         (resolutionCast := prop.resolutionCast && !prop.resolutionOnlyExplicitPerm) then
     throw "That card can't be cast face down from its current zone (CR 601.3 / 702.37b / 702.168b)"
-  let some morphPerm := g.proposalAltCleanPerm? prop morphSpellFace
+  let some morphPerm := g.proposalAltCleanPerm? prop (morphCharacteristicFace isDisguise)
     | checkCleanAltPermError g prop spell "Morph/disguise can be cast face down only when you could cast a creature spell (CR 702.37a–b / 702.168a–b)"
       return g
   let preSpell : GameObject :=
