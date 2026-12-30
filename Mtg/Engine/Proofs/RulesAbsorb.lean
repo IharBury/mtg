@@ -2892,7 +2892,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
   unfold markDamageOn
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
-    hredir, hredirP, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons, hnoConsRedir,
+    hredir, hredirP, redirectedPlayerInfectChoice?, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons, hnoConsRedir,
     hnoSplitRedir, hnoShuf, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack, hnoGain,
     hnoReflPrev, queuePreventedDamageReflexive, Bool.and_true, decide_true]
 
@@ -2956,7 +2956,7 @@ theorem markDamageOn_partial_absorb_prevented (g : Game) (o : GameObject) (n : I
   have htoNat : (Int.ofNat rem).toNat = rem := rfl
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
-    hredir, hredirP, Option.bind_none, Option.filter_none, hn, hnotPrev, hnoShield, hnoCons, hnoConsRedir,
+    hredir, hredirP, redirectedPlayerInfectChoice?, Option.bind_none, Option.filter_none, hn, hnotPrev, hnoShield, hnoCons, hnoConsRedir,
     hnoSplitRedir, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnotLeN,
     hremAmt, hremPosI, hprevAmt, hprevPos, Bool.and_true, decide_true, htoNat]
 
@@ -2973,13 +2973,15 @@ theorem dealDamageToPermanentCore_lifelink_post_absorb (g : Game) (o : GameObjec
     (hrep : g.replaceDamage n (src? := srcObj?) (srcEvent? := srcEvent?) (recipientPerm? := some o)
       (combat := false) (cause := cause) = rep)
     (hchoice : rep.choice? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hfull : rep.prevented = true ∧ rep.preventedByPermanentAll = true)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[]) :
     g.dealDamageToPermanentCore o n (some sourceName) deathtouch srcObj? srcEvent? cause false mkWorkStep =
       g.dealDamageToPermanentCore o n (some sourceName) deathtouch srcObj? srcEvent? cause true mkWorkStep := by
   unfold dealDamageToPermanentCore
-  simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, hrep, hchoice, hfull.1, hfull.2,
-    hnoSplitRedir, Array.isEmpty_empty, Bool.and_false, Bool.false_and, Bool.or_true, BEq.rfl]
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, hrep, hchoice, hnoRedirP,
+    redirectedPlayerInfectChoice?, Option.isNone_none, Option.isSome_none, hfull.1, hfull.2,
+    hnoSplitRedir, Array.isEmpty_empty, Bool.and_false, Bool.false_and, Bool.or_true, Bool.or_false, BEq.rfl]
 
 /-- CR 702.64a–b / CR 510.2: Combat damage from a battlefield attacker/blocker `src` to a
 battlefield creature `t` (`dealCombatStepToCreature`) routes directly through `Game.replaceDamage`

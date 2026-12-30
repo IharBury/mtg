@@ -39,7 +39,28 @@ def answerResolutionChoice (g : Game) (p : PlayerId) (answer : ChoiceAnswer) : E
   | .chooseObjects spec =>
     answerChooseObjects g p resolvingForObj spec answer
   -- 3. orderObjects
-  | .orderObjects ids dest _ onTop =>
+  | .orderObjects ids dest _ onTop copyOrder? =>
+    match copyOrder? with
+    | some cspec =>
+      let pushOrder (ordered : Array ObjectId) : Game :=
+        let spell? :=
+          (g.findObject? cspec.spellId).orElse fun _ =>
+            (g.lastKnownBefore? cspec.spellId).map Game.damageSourceObjectFromLki
+        match spell? with
+        | some spell =>
+          g.pushOrderedCopyTargets spell cspec.copier ordered cspec.nonlegendary cspec.enterMods? cspec.cause
+        | none => g
+      match answer with
+      | .objects ordered =>
+        if ordered.size != ids.size || ordered.toList.eraseDups.length != ordered.size ||
+            !ordered.all (ids.contains ·) then
+          throw "Order every copy target once (last listed resolves first)"
+        return (pushOrder ordered).finishResolutionChoice
+      | .decline =>
+        return (pushOrder ids).finishResolutionChoice
+      | _ =>
+        throw "Choose the order for the copies (last listed resolves first)"
+    | none =>
     let topOwner := match dest with | .library q => q | _ => p
     match answer with
     | .objects ordered =>

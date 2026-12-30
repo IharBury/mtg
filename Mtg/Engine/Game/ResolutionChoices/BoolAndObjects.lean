@@ -82,9 +82,11 @@ namespace Game
       | none => g
     let g := g.continueOpeningBegin (ids.extract 1 ids.size)
     return if wasAwaiting then g else g.finishResolutionChoice
-  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ | .optionalBottom cardId _ =>
+  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ =>
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
     return (g.logMsg s!"{g.playerName p} leaves {cName} on top of their library").finishResolutionChoice
+  | .optionalBottom _ _ =>
+    return (g.logMsg s!"{g.playerName p} leaves the card on top of their library").finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>
     return (g.applyRiddlesPiles controller faceUp faceDown true (alreadyRevealed := true)).finishResolutionChoice
   | .phyrexian _ | .phyrexianHybrid _ _ | .phyrexianColorless =>
@@ -470,10 +472,9 @@ namespace Game
   | .optionalBottom cardId cause? =>
     if let some pl := (g.findPlayer? p).filter (·.library.back? == some cardId) then
       let card? := g.findObject? cardId
-      let cName := card?.map g.name |>.getD "the card"
       let destOwner := card?.map (·.owner) |>.getD p
       let (g, _) := g.move cardId (.library destOwner) none (libraryPosition := some .bottom) (cause := cause?)
-      return (g.logMsg s!"{pl.name} puts {cName} on the bottom of their library").finishResolutionChoice
+      return (g.logMsg s!"{pl.name} puts a card on the bottom of their library").finishResolutionChoice
     else
       return g.finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>

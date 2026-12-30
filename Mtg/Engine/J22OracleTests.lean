@@ -697,6 +697,56 @@ private def testScryZeroJ22 : CardDef :=
     "Scry 0."
   ]
 
+private def testRetargetJ22 : CardDef :=
+  fromOracle [
+    "Shift Aim J22",
+    "{R}",
+    "Instant",
+    "You may choose new targets for target spell or ability."
+  ]
+
+private def testWorshipJ22 : CardDef :=
+  fromOracle [
+    "Life Floor J22",
+    "{3}{W}",
+    "Enchantment",
+    "If you control a creature, damage that would reduce your life total to less than 1 reduces it to 1 instead."
+  ]
+
+private def testPariahJ22 : CardDef :=
+  fromOracle [
+    "Redirect Ward J22",
+    "{2}{W}",
+    "Enchantment — Aura",
+    "Enchant creature",
+    "All damage that would be dealt to you is dealt to enchanted creature instead."
+  ]
+
+private def testBiteJ22 : CardDef :=
+  fromOracle [
+    "Fierce Bite J22",
+    "{G}",
+    "Instant",
+    "Target creature you control deals damage equal to its power to target creature you don't control."
+  ]
+
+private def testBigBodyJ22 : CardDef :=
+  fromOracle [
+    "Colossus J22",
+    "{5}{G}",
+    "Creature — Giant",
+    "6/6"
+  ]
+
+private def testEtbWitnessJ22 : CardDef :=
+  fromOracle [
+    "Entry Witness J22",
+    "{1}{W}",
+    "Creature — Human Cleric",
+    "1/2",
+    "Whenever another creature you control enters, you gain 2 life."
+  ]
+
 /-! ### 1. Karn Liberated (Rulings 15653, 15662, 15676, 15782, 15902, 15938) -/
 
 #guard
@@ -1223,11 +1273,305 @@ private def testScryZeroJ22 : CardDef :=
     mmPre == 5 &&
     onBattlefield gM2 "Grizzly Bears" &&
     (namedPermanent gM2 "Magnanimous Magistrate").status.counterCount .reprieve == 3
-  -- Zask, Skittering Swarmlord allows playing a Forest from graveyard!
+    -- Zask, Skittering Swarmlord allows playing a Forest from graveyard!
   let gZ0 := addToGraveyard (addPermanent j22Main zaskSkitteringSwarmlord me me) forest me
   let fGy := namedGraveyardCard gZ0 me "Forest"
   let gZ1 := mustApply gZ0 me (.playLand fGy.id)
   let zaskOk := onBattlefield gZ1 "Forest"
   emielOk && magOk && zaskOk
+
+/-! ### 20. Regression tests for PR review findings (Karn restart, Agrus Kos, Psychopath, Kothophed) -/
+
+#guard
+  -- Regression 1 (Karn restart history isolation): spells cast, turns taken, combat damage dealt,
+  -- and Yidaro cycling count from before Karn's -14 restart must NOT leak into the restarted game,
+  -- while the full `g.events` replay log stays intact.
+  let g0 := enterPermanent (addPermanent j22Main grizzlyBears me me) karnLiberated me
+  let g0 := g0.addCounters (namedPermanent g0 "Karn Liberated") .loyalty 20
+  -- Cast Shock pre-restart
+  let g1 := withRedMana (addToHand g0 shock me) me 1
+  let sh := handCardNamed g1 me "Shock"
+  let g1 := Idle.settle (mustApply (mustApply (mustApply g1 me (.cast sh.id)) me (.target (.player opp))) me .pay) 30
+  -- Deal combat damage to opp with Grizzly Bears pre-restart
+  let gAtk := skipToPending g1 .declareAttackers 30
+  let gPostCbt := skipTo (Idle.settle (mustApply gAtk me (.declareAttackers #[(namedPermanent gAtk "Grizzly Bears").id])) 40) .postcombatMain 40
+  let envMe : EvalEnv := { controller := me }
+  let dmgPreOk := EvalExpr.matchesPlayerFilter gPostCbt envMe
+    { relation := .opponent, pred := .wasDealtCombatDamageThisGameBy (.hasType .creature) } opp
+  -- Cycle Yidaro 3 times pre-restart
+  let cycleY (g : Game) : Game :=
+    let g := withRedMana (addToHand g yidaroWanderingMonster me) me 2
+    let yc := handCardNamed g me "Yidaro, Wandering Monster"
+    Idle.settle (mustApply (mustApply g me (.activate yc.id 0)) me .pay) 30
+  let gCyc3 := cycleY (cycleY (cycleY gPostCbt))
+  -- Advance to next P0 main phase so turnsTaken > 1, then activate Karn -14
+  let gNext := skipTo (skipTo gCyc3 .end 30) .precombatMain 80
+  let gNext := skipTo (skipTo gNext .end 30) .precombatMain 80
+  let karnN := namedPermanent gNext "Karn Liberated"
+  let gRestart := Idle.settle (mustApply gNext me (.activate karnN.id 2)) 80
+  let gPost := skipTo gRestart .precombatMain 80
+  let spellsPost := EvalExpr.evalValue gPost envMe (.playerMetric .spellsCastThisGame .you)
+  let myTurnsPost := EvalExpr.evalValue gPost envMe (.playerMetric .turnsTakenThisGame .you)
+  let oppTurnsPost := EvalExpr.evalValue gPost envMe (.playerMetric .turnsTakenThisGame (.matching .opponent .any))
+  let dmgPostIsolated := !EvalExpr.matchesPlayerFilter gPost envMe
+    { relation := .opponent, pred := .wasDealtCombatDamageThisGameBy (.hasType .creature) } opp
+  -- Cycling Yidaro ONCE in the restarted game must NOT put it onto the battlefield!
+  let gPostCyc1 := cycleY gPost
+  dmgPreOk &&
+    spellsPost == 0 &&
+    myTurnsPost == 1 &&
+    oppTurnsPost == 0 &&
+    dmgPostIsolated &&
+    !onBattlefield gPostCyc1 "Yidaro, Wandering Monster" &&
+    gPost.currentGameEvents.size < gPost.events.size
+
+#guard
+  -- Regression 2 (Karn simultaneous post-restart battlefield entry):
+  -- (a) Pirated Copy + Grizzly Bears exiled with Karn (+4 from hand) in EITHER order enter
+  --     simultaneously, so Pirated Copy cannot choose Grizzly Bears to copy (CR 614.12 / 727.6):
+  --     it enters as a 0/0 and goes to its owner's graveyard on SBA instead of becoming a 2/2 Bear!
+  -- (b) Entry Witness + Grizzly Bears entering simultaneously DO see each other's ETB triggers.
+  let runPair (firstCard secondCard : CardDef) : Game :=
+    let g0 := enterPermanent (addToHand (addToHand j22Main firstCard opp) secondCard opp) karnLiberated me
+    let g0 := g0.addCounters (namedPermanent g0 "Karn Liberated") .loyalty 30
+    let k1 := namedPermanent g0 "Karn Liberated"
+    let c1 := handCardNamed g0 opp firstCard.name
+    let g1 := mustApply (mustApply g0 me (.activate k1.id 0)) me (.target (.player opp))
+    let g1 := Idle.settle (mustApply (stepToChoiceJ22 g1 20) opp (.choosePermanents #[c1.id])) 30
+    let g2 := skipTo (skipTo g1 .end 30) .precombatMain 80
+    let g2 := skipTo (skipTo g2 .end 30) .precombatMain 80
+    let k2 := namedPermanent g2 "Karn Liberated"
+    let c2 := handCardNamed g2 opp secondCard.name
+    let g2 := mustApply (mustApply g2 me (.activate k2.id 0)) me (.target (.player opp))
+    let g2 := Idle.settle (mustApply (stepToChoiceJ22 g2 20) opp (.choosePermanents #[c2.id])) 30
+    let g3 := skipTo (skipTo g2 .end 30) .precombatMain 80
+    let g3 := skipTo (skipTo g3 .end 30) .precombatMain 80
+    let k3 := namedPermanent g3 "Karn Liberated"
+    let gRestart := Idle.settle (mustApply g3 me (.activate k3.id 2)) 80
+    skipTo gRestart .precombatMain 80
+  let gBearFirst := runPair grizzlyBears piratedCopy
+  let gCopyFirst := runPair piratedCopy grizzlyBears
+  let gWitness := runPair grizzlyBears testEtbWitnessJ22
+  (gBearFirst.battlefield.filter (·.name == "Grizzly Bears")).size == 1 &&
+    !onBattlefield gBearFirst "Pirated Copy" &&
+    ((gBearFirst.player opp).graveyard.any fun id => (gBearFirst.object! id).name == "Pirated Copy") &&
+    (gCopyFirst.battlefield.filter (·.name == "Grizzly Bears")).size == 1 &&
+    !onBattlefield gCopyFirst "Pirated Copy" &&
+    ((gCopyFirst.player opp).graveyard.any fun id => (gCopyFirst.object! id).name == "Pirated Copy") &&
+    onBattlefield gWitness "Grizzly Bears" &&
+    onBattlefield gWitness "Entry Witness J22" &&
+    (gWitness.player me).life == 22
+
+#guard
+  -- Regression 5 (Agrus Kos copy-order choice, Ruling 15999):
+  -- Controller chooses the order copies are pushed onto the stack (last listed resolves first),
+  -- with the original ability remaining underneath on the stack.
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent j22Main
+    agrusKosEternalSoldier me me) grizzlyBears me me) hillGiant me me) testTapPumpAbilityJ22 me me
+  let g0 := withWhiteMana g0 me 2
+  let agrus := namedPermanent g0 "Agrus Kos, Eternal Soldier"
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let giant := namedPermanent g0 "Hill Giant"
+  let mentor := namedPermanent g0 "Battle Mentor J22"
+  -- Activate Battle Mentor targeting Agrus Kos; since Battle Mentor itself is also a creature we
+  -- control, exclude Mentor by tapping/using a non-creature or just verify among the 3 copies!
+  -- Actually Battle Mentor IS a legal target too (3 other creatures: Bear, Giant, Mentor)!
+  let gOpt := stepToChoiceJ22 (mustApply (mustApply g0 me (.activate mentor.id 0)) me (.target (.permanent agrus.id))) 20
+  let gOrder := mustApply gOpt me .accept
+  let isOrderPrompt :=
+    match gOrder.pending with
+    | .resolutionChoice p (.orderObjects ids .stack _ true (some _)) =>
+      p == me && ids.size == 3 && ids.contains bear.id && ids.contains giant.id && ids.contains mentor.id
+    | _ => false
+  -- Order A: [mentor, bear, giant] -> giant copy is on TOP and resolves FIRST!
+  let gStackA := mustApply gOrder me (.choosePermanents #[mentor.id, bear.id, giant.id])
+  let stackAOk := gStackA.stack.size == 4 &&
+    gStackA.stack[0]!.targets == #[.permanent agrus.id] &&
+    gStackA.stack[1]!.targets == #[.permanent mentor.id] &&
+    gStackA.stack[2]!.targets == #[.permanent bear.id] &&
+    gStackA.stack[3]!.targets == #[.permanent giant.id]
+  let gStepA1 := passBoth gStackA
+  let firstAIsGiant :=
+    gStepA1.power (namedPermanent gStepA1 "Hill Giant") == 5 &&
+    gStepA1.power (namedPermanent gStepA1 "Grizzly Bears") == 2 &&
+    gStepA1.power (namedPermanent gStepA1 "Agrus Kos, Eternal Soldier") == 3
+  -- Order B: [mentor, giant, bear] -> bear copy is on TOP and resolves FIRST!
+  let gStackB := mustApply gOrder me (.choosePermanents #[mentor.id, giant.id, bear.id])
+  let stackBOk := gStackB.stack.size == 4 &&
+    gStackB.stack[0]!.targets == #[.permanent agrus.id] &&
+    gStackB.stack[3]!.targets == #[.permanent bear.id]
+  let gStepB1 := passBoth gStackB
+  let firstBIsBear :=
+    gStepB1.power (namedPermanent gStepB1 "Grizzly Bears") == 4 &&
+    gStepB1.power (namedPermanent gStepB1 "Hill Giant") == 3 &&
+    gStepB1.power (namedPermanent gStepB1 "Agrus Kos, Eternal Soldier") == 3
+  -- Fully settling resolves original targeting Agrus Kos last (5/6).
+  let gDoneA := Idle.settle gStepA1 40
+  isOrderPrompt && stackAOk && firstAIsGiant && stackBOk && firstBIsBear &&
+    gDoneA.power (namedPermanent gDoneA "Agrus Kos, Eternal Soldier") == 5
+
+#guard
+  -- Regression 6 (Agrus Kos `onlyTarget` on retargeting):
+  -- (a) Retargeting one slot of a 2-target ability from (Bear, Giant) to (Agrus Kos, Giant)
+  --     must NOT trigger Agrus Kos because Giant is still a target!
+  -- (b) Retargeting a 1-target ability from Bear to Agrus Kos MUST trigger Agrus Kos!
+  let rec settleTrackBool (g : Game) (fuel : Nat) (seen : Bool) : Game × Bool :=
+    match fuel with
+    | 0 => (g, seen)
+    | n + 1 =>
+      let seen' := seen || match g.pending with | .resolutionChoice _ (.chooseBool ..) => true | _ => false
+      if g.stack.isEmpty && g.pending == .none && !g.hasWaitingTriggers then (g, seen')
+      else settleTrackBool (applyIdle g) n seen'
+  -- Case A: 2-target ability retargeted to (Agrus Kos, Giant)
+  let gA0 := addPermanent (addPermanent (addPermanent (addPermanent j22Main
+    agrusKosEternalSoldier me me) grizzlyBears me me) hillGiant me me) testDualTargetAbilityJ22 me me
+  let gA0 := withWhiteMana (withRedMana (addToHand gA0 testRetargetJ22 me) me 2) me 2
+  let agrusA := namedPermanent gA0 "Agrus Kos, Eternal Soldier"
+  let bearA := namedPermanent gA0 "Grizzly Bears"
+  let giantA := namedPermanent gA0 "Hill Giant"
+  let twinA := namedPermanent gA0 "Twin Mentor J22"
+  let gA1 := mustApply (mustApply gA0 me (.activate twinA.id 0)) me (.targets #[.permanent bearA.id, .permanent giantA.id])
+  let abIdA := gA1.stack.back!.objectId
+  let retgtA := handCardNamed gA1 me "Shift Aim J22"
+  let gA2 := mustApply (mustApply (mustApply gA1 me (.cast retgtA.id)) me (.target (.card abIdA))) me .pay
+  let gARet := stepToChoiceJ22 gA2 20
+  -- Change slot 0 (Bear -> Agrus Kos), decline slot 1 (keeps Giant!)
+  let gARet1 := mustApply gARet me (.choosePermanents #[agrusA.id])
+  let gARet2 := mustApply gARet1 me .decline
+  let (gADone, sawAgrusDual) := settleTrackBool gARet2 40 false
+  -- Case B: 1-target ability retargeted from Bear to Agrus Kos
+  let gB0 := addPermanent (addPermanent (addPermanent j22Main
+    agrusKosEternalSoldier me me) grizzlyBears me me) testTapPumpAbilityJ22 me me
+  let gB0 := withWhiteMana (withRedMana (addToHand gB0 testRetargetJ22 me) me 2) me 2
+  let agrusB := namedPermanent gB0 "Agrus Kos, Eternal Soldier"
+  let bearB := namedPermanent gB0 "Grizzly Bears"
+  let mentorB := namedPermanent gB0 "Battle Mentor J22"
+  let gB1 := mustApply (mustApply gB0 me (.activate mentorB.id 0)) me (.target (.permanent bearB.id))
+  let abIdB := gB1.stack.back!.objectId
+  let retgtB := handCardNamed gB1 me "Shift Aim J22"
+  let gB2 := mustApply (mustApply (mustApply gB1 me (.cast retgtB.id)) me (.target (.card abIdB))) me .pay
+  let gBRet := stepToChoiceJ22 gB2 20
+  let gBRet1 := mustApply gBRet me (.choosePermanents #[agrusB.id])
+  let (_, sawAgrusSingle) := settleTrackBool gBRet1 40 false
+  !sawAgrusDual && sawAgrusSingle &&
+    gADone.power (namedPermanent gADone "Agrus Kos, Eternal Soldier") == 4 &&
+    gADone.power (namedPermanent gADone "Hill Giant") == 4 &&
+    gADone.power (namedPermanent gADone "Grizzly Bears") == 2
+
+#guard
+  -- Regression 7 (Goblin Psychopath simultaneous multi-blocker damage & double strike):
+  -- (a) Blocked by Grizzly Bears (2/2) + Hill Giant (3/3) and losing the flip: ALL 5 combat damage
+  --     (2 + 3) is redirected to controller (P0=15, P1=20) and NEITHER blocker takes any damage!
+  -- (b) With double strike and losing the flip: first-strike combat damage deals 5 to controller
+  --     and consumes the "next time" replacement effect, so regular combat damage deals 5 to opp!
+  -- Case A: multi-blocker
+  let gA0 := addPermanent (addPermanent (addPermanent j22Main goblinPsychopath me me) grizzlyBears opp opp) hillGiant opp opp
+  let gpA := namedPermanent gA0 "Goblin Psychopath"
+  let bearA := namedPermanent gA0 "Grizzly Bears"
+  let giantA := namedPermanent gA0 "Hill Giant"
+  let gA1 := mustApply (skipToPending gA0 .declareAttackers 30) me (.declareAttackers #[gpA.id])
+  let gAFlip := passBothRawJ22 gA1
+  let gALose := mustApply gAFlip me (.supplyIndex 1)
+  let gABlk := skipToPending gALose .declareBlockers 30
+  let gABlkd := mustApply gABlk opp (.declareBlockers #[(bearA.id, gpA.id), (giantA.id, gpA.id)])
+  let gAPost := skipTo (Idle.settle gABlkd 40) .postcombatMain 40
+  let multiOk :=
+    (gAPost.player me).life == 15 &&
+    (gAPost.player opp).life == 20 &&
+    onBattlefield gAPost "Grizzly Bears" &&
+    onBattlefield gAPost "Hill Giant" &&
+    (namedPermanent gAPost "Grizzly Bears").status.damage == 0 &&
+    (namedPermanent gAPost "Hill Giant").status.damage == 0
+  -- Case B: double strike unblocked
+  let gB0 := addPermanent j22Main goblinPsychopath me me
+  let gpB := namedPermanent gB0 "Goblin Psychopath"
+  let gB0 := gB0.createEffect (.keywordsUntilEot gpB.id #[Keyword.doubleStrike])
+  let gB1 := mustApply (skipToPending gB0 .declareAttackers 30) me (.declareAttackers #[gpB.id])
+  let gBFlip := passBothRawJ22 gB1
+  let gBPost := skipTo (Idle.settle (mustApply gBFlip me (.supplyIndex 1)) 60) .postcombatMain 60
+  let dsOk := (gBPost.player me).life == 15 && (gBPost.player opp).life == 15
+  multiOk && dsOk
+
+#guard
+  -- Regression 8 (Permanent->player redirected damage routes through normal player damage handling):
+  -- With controller at 3 life + Worship (life floor at 1), Goblin Psychopath losing the flip
+  -- leaves controller at 1 life in ALL three paths: (a) blocked combat, (b) unblocked combat,
+  -- and (c) noncombat permanent damage (Fierce Bite) redirected to controller via `markDamageOn`!
+  let setupWorship3 : Game :=
+    let g := addPermanent (addPermanent (addPermanent j22Main goblinPsychopath me me) testWorshipJ22 me me) testBigTargetJ22 opp opp
+    g.loseLife me 17
+  -- Case A: blocked combat damage redirected to controller -> clamped at 1 life!
+  let gA0 := setupWorship3
+  let gpA := namedPermanent gA0 "Goblin Psychopath"
+  let ogreA := namedPermanent gA0 "Hill Ogre J22"
+  let gA1 := mustApply (skipToPending gA0 .declareAttackers 30) me (.declareAttackers #[gpA.id])
+  let gALose := mustApply (passBothRawJ22 gA1) me (.supplyIndex 1)
+  let gABlk := mustApply (skipToPending gALose .declareBlockers 30) opp (.declareBlockers #[(ogreA.id, gpA.id)])
+  let gAPost := skipTo (Idle.settle gABlk 40) .postcombatMain 40
+  -- Case B: unblocked combat damage redirected to controller -> clamped at 1 life!
+  let gB0 := setupWorship3
+  let gpB := namedPermanent gB0 "Goblin Psychopath"
+  let gB1 := mustApply (skipToPending gB0 .declareAttackers 30) me (.declareAttackers #[gpB.id])
+  let gBPost := skipTo (Idle.settle (mustApply (passBothRawJ22 gB1) me (.supplyIndex 1)) 40) .postcombatMain 40
+  -- Case C: noncombat bite damage redirected to controller (combatOnly := false) -> clamped at 1 life!
+  let gC0 := withGreenMana (addToHand setupWorship3 testBiteJ22 me) me 2
+  let gpC := namedPermanent gC0 "Goblin Psychopath"
+  let ogreC := namedPermanent gC0 "Hill Ogre J22"
+  let gCRedir := gC0.createEffect
+    (.replacement { id := { kind := .redirectDamage, object := some gpC.id, player := some me },
+                    controller := some me, affectedPlayer := me,
+                    kind := .redirectDamageFromSource gpC.id me (combatOnly := false) (nextTimeOnly := true) }
+      .untilEndOfTurn)
+  let biteC := handCardNamed gCRedir me "Fierce Bite J22"
+  let gC2 := mustApply (mustApply gCRedir me (.cast biteC.id)) me (.target (.permanent gpC.id))
+  let gC3 := Idle.settle (mustApply (mustApply gC2 me (.target (.permanent ogreC.id))) me .pay) 40
+  (gAPost.player me).life == 1 &&
+    (namedPermanent gAPost "Hill Ogre J22").status.damage == 0 &&
+    (gBPost.player me).life == 1 &&
+    (gC3.player me).life == 1 &&
+    (namedPermanent gC3 "Hill Ogre J22").status.damage == 0
+
+#guard
+  -- Regression 9 (Unambiguous final redirection destination):
+  -- Blocked Goblin Psychopath loses flip (blocker -> controller) and controller has Pariah
+  -- attached to Colossus J22 (controller -> Colossus): ALL 5 damage goes to Colossus J22,
+  -- controller takes 0 damage (stays at 20 life), and blocker takes 0 damage!
+  let g0 := addPermanent (addPermanent (addPermanent j22Main goblinPsychopath me me) testBigBodyJ22 me me) grizzlyBears opp opp
+  let col := namedPermanent g0 "Colossus J22"
+  let g0 := addAttachedAura g0 testPariahJ22 col me me
+  let gp := namedPermanent g0 "Goblin Psychopath"
+  let bear := namedPermanent g0 "Grizzly Bears"
+  let g1 := mustApply (skipToPending g0 .declareAttackers 30) me (.declareAttackers #[gp.id])
+  let gLose := mustApply (passBothRawJ22 g1) me (.supplyIndex 1)
+  let gBlk := mustApply (skipToPending gLose .declareBlockers 30) opp (.declareBlockers #[(bear.id, gp.id)])
+  let gPost := skipTo (Idle.settle gBlk 40) .postcombatMain 40
+  (gPost.player me).life == 20 &&
+    (gPost.player opp).life == 20 &&
+    onBattlefield gPost "Grizzly Bears" &&
+    (namedPermanent gPost "Grizzly Bears").status.damage == 0 &&
+    (namedPermanent gPost "Colossus J22").status.damage == 5
+
+#guard
+  -- Regression 10 (Kothophed "owned by another player" includes teammates in 2HG):
+  -- Self-owned permanent dying does NOT trigger; teammate-owned permanent dying DOES trigger;
+  -- opponent-owned permanent dying DOES trigger!
+  let g0 := skipTo miniTwoHeadedGiant .precombatMain 60
+  let p0 := g0.activePlayer
+  let pMate := (g0.livingPlayers.find? fun pl => pl.id != p0 && g0.areTeammates p0 pl.id).get!.id
+  let pOpp := (g0.livingPlayers.find? fun pl => pl.id != p0 && !g0.areTeammates p0 pl.id).get!.id
+  let g0 := addPermanent g0 kothophedSoulHoarder p0 p0
+  let g0 := addPermanent (addPermanent (addPermanent g0 testElfJ22 p0 p0) testGoblinJ22 pMate pMate) grizzlyBears pOpp pOpp
+  let hand0 := (g0.player p0).hand.size
+  let life0 := (g0.player p0).life
+  -- 1. Own permanent dies -> NO trigger!
+  let g1 := Idle.settle ((g0.destroyPermanent (namedPermanent g0 "Wood Elf J22")).receivePriority p0) 30
+  let selfNoTrig := (g1.player p0).hand.size == hand0 && (g1.player p0).life == life0
+  -- 2. Teammate's permanent dies -> TRIGGERS (draws 1, loses 1 life)!
+  let g2 := Idle.settle ((g1.destroyPermanent (namedPermanent g1 "Cave Goblin J22")).receivePriority p0) 30
+  let mateTrig := (g2.player p0).hand.size == hand0 + 1 && (g2.player p0).life == life0 - 1
+  -- 3. Opponent's permanent dies -> TRIGGERS (draws 1 more, loses 1 more life)!
+  let g3 := Idle.settle ((g2.destroyPermanent (namedPermanent g2 "Grizzly Bears")).receivePriority p0) 30
+  let oppTrig := (g3.player p0).hand.size == hand0 + 2 && (g3.player p0).life == life0 - 2
+  selfNoTrig && mateTrig && oppTrig
 
 end Mtg.Engine.J22RulingTests.Part2

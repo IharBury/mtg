@@ -2374,8 +2374,12 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 groupPlayer? := some actor }
           | .object pred =>
             let batchStart := post.events.size - batch.size
+            let fullTgts : Array Target :=
+              match causeObj?.bind (fun co => post.stackEntry? co.id) with
+              | some se => se.targets
+              | none => activeTgts
             for o in permTgts do
-              let onlyOk := !onlyTarget || (!activeTgts.isEmpty && activeTgts.all (· == .permanent o.id))
+              let onlyOk := !onlyTarget || (!fullTgts.isEmpty && fullTgts.all (· == .permanent o.id))
               if onlyOk && post.evalTriggerPred src srcCtrl o pred (matchCtx? := matchCtx?) then
                 let firstOk :=
                   !firstTimeEachTurn ||

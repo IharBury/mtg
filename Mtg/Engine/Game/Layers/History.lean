@@ -1332,7 +1332,7 @@ def loggedTriggeredCountThisTurn (g : Game) (sourceId : ObjectId) (ab : Triggere
 /-- `ab` on `sourceId` has triggered at any time during this game (CR 603.2h / 400.7). -/
 def loggedTriggeredEver (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
     (grantorId? : Option ObjectId := none) : Bool :=
-  GameEvent.abilityTriggeredEver g.events sourceId ab grantorId?
+  GameEvent.abilityTriggeredEver g.currentGameEvents sourceId ab grantorId?
 
 /-- An ability on `sourceId` has triggered this turn (CR 603.2h). -/
 def loggedSourceTriggeredThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
@@ -1346,15 +1346,15 @@ def loggedLandsPlayed (g : Game) (p : PlayerId) : Nat :=
 
 /-- Graveyard id of the most recent attacking creature that died. -/
 def loggedLastDiedAttacker (g : Game) : Option ObjectId :=
-  GameEvent.lastDiedAttacker g.events
+  GameEvent.lastDiedAttacker g.currentGameEvents
 
 /-- Permanent that most recently became tapped. -/
 def loggedLastBecameTapped (g : Game) : Option ObjectId :=
-  GameEvent.lastBecameTapped g.events
+  GameEvent.lastBecameTapped g.currentGameEvents
 
 /-- Player most recently dealt combat damage. -/
 def loggedLastCombatDamagePlayer (g : Game) : Option PlayerId :=
-  GameEvent.lastCombatDamagePlayer g.events
+  GameEvent.lastCombatDamagePlayer g.currentGameEvents
 
 /-- The Sensational She-Hulk has dealt damage this turn. -/
 def loggedSheHulkDealtDamage (g : Game) : Bool :=

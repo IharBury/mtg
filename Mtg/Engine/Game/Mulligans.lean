@@ -94,43 +94,57 @@ def openingBeginCandidates (g : Game) : Array ObjectId :=
         | none => pure ()
     return ids
 
-/-- CR 727.1 (`Karn Liberated`): Put cards kept in exile onto the battlefield under their
-paired controllers after the restarted game's pregame procedure and before Turn 1 begins. -/
+/-- CR 727.1 (`Karn Liberated`): Put cards kept in exile onto the battlefield simultaneously
+under their paired controllers against the shared pre-entry battlefield (`preBattlefield`)
+after the restarted game's pregame procedure and before Turn 1 begins (CR 614.12 / 727.5).
+Pass 1 evaluates all as-enters choices and moves every kept card onto the battlefield against
+`preBf`; Pass 2 logs each entry and fires `afterPermanentEnters` once all have entered.
+When invoked with empty `entries` and empty `entered` (chained after the entry batch closes),
+starts Turn 1 of the restarted game. -/
 def continuePostRestartEnterWith (g : Game) (drain : TrampolineDrain)
-    (entries : Array (ObjectId × PlayerId)) : Game :=
-  let rec loop (g : Game) (idx : Nat) : Game :=
-    if h : idx < entries.size then
-      let (cid, ctrl) := entries[idx]'h
-      let rest := entries.extract (idx + 1) entries.size
-      match g.findObject? cid with
-      | some o =>
-        if o.zone == .exile && g.stillInGame ctrl then
-          -- CR 727.5 / 302.6: Permanents put onto the battlefield by a restarted game enter
-          -- before Turn 1 begins, so the starting player (and their teammates) already control
-          -- them continuously from the start of Turn 1 and they do not have summoning sickness.
-          let sick := !(ctrl == g.startingPlayer || g.areTeammates ctrl g.startingPlayer)
-          let (g, newId) := g.putOntoBattlefield cid ctrl
-            (summoningSick := sick)
-            (verb := some .put) (actor := some ctrl)
-            (cause := some (.oneShotEffect none none (some ctrl)))
-          if let .chooseReplacement .. := g.pending then
-            g.chainWork (.continuePostRestartEnter rest)
-          else
-            let g :=
-              match g.findObject? newId with
-              | some entered =>
-                if entered.isOnBattlefield then
-                  (g.logMsg s!"{g.name entered} enters the battlefield under {g.playerName ctrl}'s control").afterPermanentEnters entered
-                else g
-              | none => g
-            loop g (idx + 1)
-        else loop g (idx + 1)
-      | none => loop g (idx + 1)
-    else
-      g.logMsg s!"{g.playerName g.startingPlayer} takes the first turn"
-        |>.beginTurnWith drain
-  termination_by entries.size - idx
-  loop g 0
+    (entries : Array (ObjectId × PlayerId))
+    (entered : Array (ObjectId × PlayerId) := #[])
+    (preBattlefield : Option (Array GameObject) := none) : Game := Id.run do
+  let isPaused (gCur : Game) : Bool := gCur.sbaPaused || gCur.pending != .none
+  if isPaused g then
+    return g.chainWork (.continuePostRestartEnter entries entered preBattlefield)
+  if entries.isEmpty && entered.isEmpty then
+    return g.logMsg s!"{g.playerName g.startingPlayer} takes the first turn"
+      |>.beginTurnWith drain
+  let preBf := preBattlefield.getD g.battlefield
+  let mut g := g
+  let mut enteredAcc := entered
+  for i in [0:entries.size] do
+    let some (cid, ctrl) := entries[i]? | continue
+    match g.findObject? cid with
+    | none => pure ()
+    | some o =>
+      if o.zone == .exile && g.stillInGame ctrl then
+        -- CR 727.5 / 302.6: Permanents put onto the battlefield by a restarted game enter
+        -- before Turn 1 begins, so the starting player (and their teammates) already control
+        -- them continuously from the start of Turn 1 and they do not have summoning sickness.
+        let sick := !(ctrl == g.startingPlayer || g.areTeammates ctrl g.startingPlayer)
+        let coIds := (entries.extract i entries.size).map Prod.fst
+        let (g', _) := g.putOntoBattlefield cid ctrl
+          (summoningSick := sick)
+          (preBattlefield := some preBf)
+          (verb := some .put) (actor := some ctrl)
+          (cause := some (.oneShotEffect none none (some ctrl)))
+          (coEnteringIds := coIds)
+        g := g'
+        enteredAcc := enteredAcc.push (cid, ctrl)
+        if isPaused g then
+          let rem := entries.extract (i + 1) entries.size
+          return g.chainWork (.continuePostRestartEnter rem enteredAcc (some preBf))
+  for j in [0:enteredAcc.size] do
+    let some (fromId, ctrl) := enteredAcc[j]? | continue
+    if let some enteredObj := g.followMovedToZone? fromId (· == .battlefield) then
+      if enteredObj.isOnBattlefield then
+        g := (g.logMsg s!"{g.name enteredObj} enters the battlefield under {g.playerName ctrl}'s control").afterPermanentEnters enteredObj
+        if isPaused g then
+          let remEntered := enteredAcc.extract (j + 1) enteredAcc.size
+          return g.chainWork (.continuePostRestartEnter #[] remEntered (some preBf))
+  return g
 
 /-- Ask about the next “you may begin the game with this on the battlefield”
 card, or start the first turn when that was why the game was waiting. -/
@@ -147,7 +161,12 @@ partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest 
       if !g.postRestartEnter.isEmpty then
         let entries := g.postRestartEnter
         let g := g.change .clearPostRestartEnter
-        g.continuePostRestartEnterWith drain entries
+        let g1 := g.withBatch none fun g => g.continuePostRestartEnterWith drain entries
+        if g1.sbaPaused || g1.pending != .none then
+          g1.chainWork (.continuePostRestartEnter #[] #[] none)
+        else
+          g1.logMsg s!"{g1.playerName g1.startingPlayer} takes the first turn"
+            |>.beginTurnWith drain
       else
         g.logMsg s!"{g.playerName g.startingPlayer} takes the first turn"
           |>.beginTurnWith drain

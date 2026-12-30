@@ -364,7 +364,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" other than this planeswalker", .otherThan .this),
   (" other than this vehicle", .otherThan .this),
   (" other than this", .otherThan .this),
-  (" owned by another player", .ownedBy .opponent),
+  (" owned by another player", .not (.ownedBy .you)),
   (" with the same name", .shares .name .this),
   (" with the chosen name", .named .chosenOnSource),
   (" with that name", .named .chosenOnSource),

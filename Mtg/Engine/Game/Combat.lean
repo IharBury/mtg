@@ -429,6 +429,182 @@ private def computeSoloVsGroupCombat (g : Game) (p : PlayerId) (ids : Array Obje
         g.hasCanOnlyAttackAlone a && declaredReqs ≥ max bestSolo bestNonSolo && declaredReqs > 0
     (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)
 
+/-- Collect all active CR 508.1d "must attack [player] (or a planeswalker they control)
+with at least one creature if able" requirements (`Trove of Temptation`) applying to `p`. -/
+@[noinline] private def collectTroveAttackReqs (g : Game) (p : PlayerId) : Array (PlayerId × Bool) := Id.run do
+  let mut reqs : Array (PlayerId × Bool) := #[]
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    for ab in g.staticAbilities src do
+      let rules : Array (Option Condition × RuleModification) :=
+        match ab with
+        | .ruleModifying cond? rule => rule.flatten.map (cond?, ·)
+        | .continuous cond? _ mod =>
+          mod.flatten.foldl (fun acc m =>
+            match m with
+            | .applyRule rule => acc ++ rule.flatten.map (cond?, ·)
+            | _ => acc) #[]
+        | _ => #[]
+      for (cond?, r) in rules do
+        if cond?.all (EvalExpr.evalCondition g env) then
+          match r with
+          | .combat (.mustAttackWithAtLeastOne who target includePws) =>
+            if EvalExpr.matchesPlayerFilter g env who p then
+              for reqP in EvalExpr.evalPlayerFilter g env target do
+                if g.isLivingOpponentOf p reqP then
+                  reqs := reqs.push (reqP, includePws)
+          | _ => pure ()
+  return reqs
+
+/-- CR 508.1d: Validate all active `mustAttackWithAtLeastOne` (`Trove of Temptation`)
+requirements jointly with individual creature requirements, solo-only restrictions,
+per-player/per-planeswalker caps, and global attacker caps (including defender changes
+under a cap). -/
+@[noinline] private def validateTroveAttackRequirements (g : Game) (p : PlayerId)
+    (ids : Array ObjectId) : Except String Unit := do
+  let troveReqs := collectTroveAttackReqs g p
+  if troveReqs.isEmpty then return ()
+  let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
+  if eligible.isEmpty || g.maxAttackersEachCombat? == some 0 then return ()
+  let opps := g.livingOpponents p
+  let baseMustFor (c : GameObject) : Nat :=
+    if g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then
+      attacksIfAbleReqCount g ids c +
+        (g.effectiveGoadersOf c).size +
+        (allMustAttackOtherThanExclusions g c).size
+    else 0
+  let indPlayerScore (c : GameObject) (q : PlayerId) : Nat :=
+    let avoid := g.effectiveGoadersOf c ++ allMustAttackOtherThanExclusions g c
+    baseMustFor c +
+      (avoid.filter (· != q)).size +
+      ((g.requiredAttackPlayers c).filter (·.contains q)).size
+  let indPwScore (c : GameObject) (pw : GameObject) : Nat :=
+    baseMustFor c +
+      ((g.requiredAttackObjects c).filter (· == pw.id)).size
+  let canAttackPlayerCF (c : GameObject) (q : PlayerId) : Bool :=
+    g.maxAttackersAtPlayer q != some 0 && g.canAttackPlayerCostFree c p q
+  let canAttackPwCF (c : GameObject) (plId : PlayerId) (pw : GameObject) : Bool :=
+    g.attackTaxForCreature c plId true (some pw) == 0 &&
+      !(g.cantAttackJace p pw) &&
+      !g.playerCantAttackTarget p plId true &&
+      !g.creatureCantAttackDest c plId true (some pw)
+  let trovePlOnly (q : PlayerId) : Nat :=
+    (troveReqs.filter (fun (rp, incPw) => rp == q && !incPw)).size
+  let troveWithPw (q : PlayerId) : Nat :=
+    (troveReqs.filter (fun (rp, incPw) => rp == q && incPw)).size
+  -- Score the actual declaration `ids` on both individual requirements and Trove requirements.
+  let declaredInd : Nat :=
+    ids.foldl (fun acc id =>
+      acc + match g.findObject? id with
+        | some a =>
+          match a.status.attackingTarget with
+          | some (.player q) => indPlayerScore a q
+          | some (.planeswalker pwId) =>
+            match g.findObject? pwId with
+            | some pw => indPwScore a pw
+            | none => baseMustFor a
+          | _ => baseMustFor a
+        | none => 0) 0
+  let declaredTrove : Nat :=
+    (troveReqs.filter fun (reqP, incPw) =>
+      let reqPws := if incPw then (g.permanentsOf reqP).filter g.isPlaneswalker else #[]
+      ids.any fun aid =>
+        match g.findObject? aid with
+        | some a =>
+          a.status.attackingTarget == some (.player reqP) ||
+            (incPw &&
+              a.status.attackingPlaneswalker?.any fun pwid =>
+                reqPws.any (·.id == pwid))
+        | none => false).size
+  let declaredTotal := declaredInd + declaredTrove
+  -- 1. Best legal cost-free solo (1-attacker) declaration across all eligible creatures.
+  let bestSolo : Nat :=
+    eligible.foldl (fun best c =>
+      let bPl := opps.foldl (fun b pl =>
+        if canAttackPlayerCF c pl.id then
+          max b (indPlayerScore c pl.id + trovePlOnly pl.id + troveWithPw pl.id)
+        else b) best
+      opps.foldl (fun b pl =>
+        let tw := troveWithPw pl.id
+        ((g.permanentsOf pl.id).filter g.isPlaneswalker).foldl (fun b2 pw =>
+          if canAttackPwCF c pl.id pw then
+            max b2 (indPwScore c pw + tw)
+          else b2) b) bPl) 0
+  -- 2. Best legal cost-free non-solo declaration respecting global, per-player, and per-PW caps.
+  let nonSoloElig := eligible.filter (fun c => !g.hasCanOnlyAttackAlone c)
+  let globalCap : Nat :=
+    min nonSoloElig.size (g.maxAttackersEachCombat?.getD nonSoloElig.size)
+  let bestNonSolo : Nat :=
+    if globalCap == 0 || nonSoloElig.isEmpty then 0
+    else
+      -- Per opponent `pl`, build target options: player (if cap > 0) and each planeswalker.
+      -- For an opponent with `troveWithPw pl.id > 0`, at most ONE of their targets (either
+      -- the player or one of their planeswalkers) may carry the one-time `+troveWithPw` bonus.
+      let oppPlans : Array (Array (Option ObjectId)) :=
+        opps.map fun pl =>
+          let tw := troveWithPw pl.id
+          if tw == 0 then #[none]
+          else
+            let pws := ((g.permanentsOf pl.id).filter g.isPlaneswalker).map (·.id)
+            let plAvail := g.maxAttackersAtPlayer pl.id != some 0
+            let opts := (if plAvail then #[none] else #[]) ++ pws.map some
+            if opts.isEmpty then #[none] else opts
+      let totalCombos : Nat := oppPlans.foldl (fun acc opts => acc * max 1 opts.size) 1
+      let evalWithBonusChoice (bonusPwForOpp : Array (Option ObjectId)) : Nat := Id.run do
+        -- Buckets: (plId, pwOpt, cap, bonusWeight)
+        let mut buckets : Array (PlayerId × Option GameObject × Nat × Nat) := #[]
+        for hO : oi in [0 : opps.size] do
+          let pl := opps[oi]'hO.upper
+          let wPl := trovePlOnly pl.id
+          let wAny := troveWithPw pl.id
+          let chosenPw? := bonusPwForOpp.getD oi none
+          let plCap := min nonSoloElig.size ((g.maxAttackersAtPlayer pl.id).getD nonSoloElig.size)
+          if plCap > 0 then
+            let plBonus := wPl + (if chosenPw?.isNone then wAny else 0)
+            if plBonus > 0 then
+              buckets := buckets.push (pl.id, none, 1, plBonus)
+              if plCap > 1 then
+                buckets := buckets.push (pl.id, none, plCap - 1, 0)
+            else
+              buckets := buckets.push (pl.id, none, plCap, 0)
+          for pw in (g.permanentsOf pl.id).filter g.isPlaneswalker do
+            let pwCap := if g.planeswalkerAttackedByOneAtMost pw then 1 else nonSoloElig.size
+            let pwBonus := if chosenPw? == some pw.id then wAny else 0
+            if pwBonus > 0 then
+              buckets := buckets.push (pl.id, some pw, 1, pwBonus)
+              if pwCap > 1 then
+                buckets := buckets.push (pl.id, some pw, pwCap - 1, 0)
+            else
+              buckets := buckets.push (pl.id, some pw, pwCap, 0)
+        let bucketCaps := buckets.map fun (_, _, cap, _) => cap
+        let mut weightedEdges : Array (Nat × Nat × Nat) := #[]
+        for hC : ci in [0 : nonSoloElig.size] do
+          let c := nonSoloElig[ci]'hC.upper
+          for hB : bi in [0 : buckets.size] do
+            let (plId, pwOpt, _, bonus) := buckets[bi]'hB.upper
+            let w : Nat :=
+              match pwOpt with
+              | none =>
+                if canAttackPlayerCF c plId then indPlayerScore c plId + bonus else 0
+              | some pw =>
+                if canAttackPwCF c plId pw then indPwScore c pw + bonus else 0
+            if w > 0 then
+              weightedEdges := weightedEdges.push (ci, bi, w)
+        return maxWeightAssignCap nonSoloElig.size bucketCaps weightedEdges globalCap
+      if totalCombos ≤ 64 then
+        -- Enumerate all exact choices of which target (player vs. planeswalker) satisfies each opponent's Trove.
+        let combos : Array (Array (Option ObjectId)) :=
+          oppPlans.foldl (fun acc opts =>
+            acc.foldl (fun next prefixArr =>
+              opts.foldl (fun next2 opt => next2.push (prefixArr.push opt)) next) #[]) #[#[]]
+        combos.foldl (fun best combo => max best (evalWithBonusChoice combo)) 0
+      else
+        evalWithBonusChoice (Array.replicate opps.size none)
+  let overallMax := max bestSolo bestNonSolo
+  if declaredTotal < overallMax then
+    throw "Attack declaration does not satisfy the maximum number of attack requirements (CR 508.1d)"
+
 /-- Validate whole-declaration combat caps and attack requirements (CR 508.1c–d).
 Pure read-only check. -/
 def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array ObjectId) :
@@ -545,64 +721,10 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
               let curObj := (g.findObject? o.id).getD o
               if curObj.status.attackingPlaneswalker? != some tgtObjId then
                 throw s!"{g.name o} must attack {g.name pw} if able"
-  -- CR 508.1d (`Trove of Temptation`): Each matching player must attack a required player
-  -- (or a planeswalker they control) with at least one creature if able cost-free.
-  if !globalCapReached then
-    for src in g.battlefieldAndEmblems do
-      let srcCtrl := (g.controllerOf src).getD src.owner
-      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-      for ab in g.staticAbilities src do
-        let rules : Array (Option Condition × RuleModification) :=
-          match ab with
-          | .ruleModifying cond? rule => rule.flatten.map (cond?, ·)
-          | .continuous cond? _ mod =>
-            mod.flatten.foldl (fun acc m =>
-              match m with
-              | .applyRule rule => acc ++ rule.flatten.map (cond?, ·)
-              | _ => acc) #[]
-          | _ => #[]
-        for (cond?, r) in rules do
-          if cond?.all (EvalExpr.evalCondition g env) then
-            match r with
-            | .combat (.mustAttackWithAtLeastOne who target includePws) =>
-              if EvalExpr.matchesPlayerFilter g env who p then
-                for reqP in EvalExpr.evalPlayerFilter g env target do
-                  if g.isLivingOpponentOf p reqP then
-                    let reqPws :=
-                      if includePws then (g.permanentsOf reqP).filter g.isPlaneswalker else #[]
-                    let alreadySatisfied :=
-                      ids.any fun aid =>
-                        match g.findObject? aid with
-                        | some a =>
-                          a.status.attackingTarget == some (.player reqP) ||
-                            (includePws &&
-                              a.status.attackingPlaneswalker?.any fun pwid =>
-                                reqPws.any (·.id == pwid))
-                        | none => false
-                    if !alreadySatisfied then
-                      let playerCapOk :=
-                        match g.maxAttackersAtPlayer reqP with
-                        | some cap =>
-                          (g.battlefield.filter (fun a =>
-                            a.status.attacking && a.status.attackingTarget == some (.player reqP))).size < cap
-                        | none => true
-                      let canCreatureAttackReqCostFree (c : GameObject) : Bool :=
-                        (ids.contains c.id || g.canAttack c) &&
-                          ((playerCapOk && g.canAttackPlayerCostFree c p reqP) ||
-                           reqPws.any fun pw =>
-                             g.attackTaxForCreature c reqP true (some pw) == 0 &&
-                               !g.cantAttackJace p pw &&
-                               !g.playerCantAttackTarget p reqP true &&
-                               !g.creatureCantAttackDest c reqP true (some pw) &&
-                               !(g.planeswalkerAttackedByOneAtMost pw &&
-                                 g.battlefield.any (fun a =>
-                                   a.status.attacking && a.status.attackingPlaneswalker? == some pw.id)))
-                      let eligible := (g.permanentsOf p).filter canCreatureAttackReqCostFree
-                      if !eligible.isEmpty then
-                        let (_, _, _, declaredSoloMeetsMax) := computeSoloVsGroup ()
-                        if !declaredSoloMeetsMax then
-                          throw s!"You must attack {g.playerName reqP} (or a planeswalker they control) with at least one creature if able"
-            | _ => pure ()
+  -- CR 508.1d (`Trove of Temptation`): Jointly score all active "must attack [player]
+  -- (or a planeswalker they control) with at least one creature" requirements alongside
+  -- individual creature requirements and all attacker caps (including defender changes under a cap).
+  validateTroveAttackRequirements g p ids
 
 /-- CR 508.2 (Noctis, Heir Apparent): fire "at the beginning of that player's next
 declare attackers step" delayed triggers right after attackers are declared (even if none). -/
@@ -1222,36 +1344,6 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
                 acc := acc.insert sid (prevAmt + pkt.amount, prevSnap?.orElse (fun _ => some pkt.source))
   return acc
 
-@[noinline] def dealCombatStepToCreature (g : Game)
-    (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
-    (combatCause : Option EventCause) (k evBefore : Nat)
-    (srcId tid : ObjectId) (amt : Int) :
-    Game × Std.HashMap ObjectId (Nat × Option EventObject) × Bool :=
-  match (g.findObject? srcId).filter (·.isOnBattlefield),
-      (g.findObject? tid).filter (·.isOnBattlefield) with
-  | some src, some t =>
-    let srcEvent := g.snapshot src
-    let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
-      (recipientPerm? := some t) (combat := true) (cause := combatCause)
-    if let some (chooser, choices) := rep.choice? then
-      (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
-    else
-      let dealtAmt := rep.amount
-      let g := g.markDamageOn t amt
-        s!"{g.name src} deals {dealtAmt} combat damage to {g.name t}"
-        (deathtouch := g.hasDeathtouch src) (combat := true)
-        (source := some srcEvent) (sourceObj := some src)
-        (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
-      let dealtBySrc :=
-        match g.currentBatch with
-        | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
-        | none => dealtBySrc
-      if g.sbaPaused then
-        (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
-      else
-        (g, dealtBySrc, false)
-  | _, _ => (g, dealtBySrc, false)
-
 @[noinline] def dealCombatStepToPlayerPrevented (g : Game)
     (src : GameObject) (srcEvent : EventObject) (defn : PlayerId) (defnName : String)
     (rep : DamageReplacementResult) : Game := Id.run do
@@ -1290,7 +1382,8 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
 @[noinline] def dealCombatStepToPlayerDealt (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
     (fs : Bool) (evBefore : Nat) (src : GameObject) (srcEvent : EventObject)
-    (defn : PlayerId) (defnName : String) (rep : DamageReplacementResult) :
+    (defn : PlayerId) (defnName : String) (rep : DamageReplacementResult)
+    (redirected : Bool := false) :
     Game × Std.HashMap ObjectId (Nat × Option EventObject) := Id.run do
   let mut g := g
   let mut dealtBySrc := dealtBySrc
@@ -1366,18 +1459,25 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         g := g.logMsg s!"{defnName} gets {toxicAmt} poison counter(s) (toxic)"
   if !hasInf && !lifeCantChange then
     if cantLoseLife then
-      if src.status.blocked then
+      if redirected then
+        g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} (redirected; can't lose life, CR 119.8)"
+      else if src.status.blocked then
         g := g.logMsg s!"{g.name src} tramples for {toPlayer} to {defnName} (can't lose life, CR 119.8)"
       else
         g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} (can't lose life, CR 119.8)"
     else if g.damageReducesLifeToAtLeastOne defn then
-      if src.status.blocked then
+      if redirected then
+        g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName} (redirected)"
+      else if src.status.blocked then
         g := g.logMsg s!"{g.name src} tramples for {toPlayer} to {defnName}"
       else
         g := g.logMsg s!"{g.name src} deals {toPlayer} combat damage to {defnName}"
     else
       let defnLife := (g.findPlayer? defn).map (·.life) |>.getD 0
-      if src.status.blocked then
+      if redirected then
+        g := g.logMsg
+          s!"{g.name src} deals {toPlayer} combat damage to {defnName} ({defnLife} life, redirected)"
+      else if src.status.blocked then
         g := g.logMsg
           s!"{g.name src} tramples for {toPlayer} to {defnName} ({defnLife} life)"
       else
@@ -1386,6 +1486,138 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
   if let some (bid, _) := g.currentBatch then
     dealtBySrc := recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
   return (g, dealtBySrc)
+
+/-- Apply a resolved combat-damage replacement result whose final recipient is player `defn`
+(including combat damage originally aimed at a creature, planeswalker, or another player that
+was redirected to `defn` via `.redirectDamageFromSource`). Handles infect/toxic counter
+replacement choices, prevention side effects, deferred life-floor clamping, life-loss
+replacements, and split redirects identically across blocked and unblocked paths. -/
+@[noinline] def applyCombatDamageToPlayerRep (g : Game)
+    (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
+    (fs : Bool) (k evBefore : Nat) (src : GameObject) (srcEvent : EventObject)
+    (defn : PlayerId) (amt : Int) (rep : DamageReplacementResult)
+    (redirected : Bool := false) :
+    Game × Std.HashMap ObjectId (Nat × Option EventObject) × Bool :=
+  -- CR 616.1 (Melira + Vorinclex, ruling 15379): check player-counter replacement ordering
+  -- for combat infect and/or toxic BEFORE consuming `rep.applied` or recording combat damage,
+  -- so resuming `.dealAssignedCombatDamage k` cleanly re-runs step `k` with no duplicates.
+  let counterChoice? : Option (PlayerId × Array ReplacementId) :=
+    if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
+        (redirected && !g.stillInGame defn) ||
+        g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
+      none
+    else
+      let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
+      let hasInf := g.damageSourceHasInfect (some src) srcEvent || g.damageToPlayerAsInfectPreBatch defn
+      let counterPutter? :=
+        srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+      if hasInf then
+        (g.resolvePlayerCounterReplacements defn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+      else if srcEvent.toxic > 0 then
+        (g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+      else none
+  if let some (chooser, choices) := counterChoice? then
+    (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+  else
+  let g := g.consumeReplacementOrder rep.applied
+  let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
+  let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause) (deferEventRedirects := true)
+  if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
+    let g := g.markDamageOn redirObj amt
+      s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"
+      (deathtouch := g.hasDeathtouch src) (combat := true)
+      (source := some srcEvent) (sourceObj := some src)
+      (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
+    let dealtBySrc :=
+      match g.currentBatch with
+      | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+      | none => dealtBySrc
+    let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
+    if g.sbaPaused then
+      (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
+    else
+      (g, dealtBySrc, false)
+  else if redirected && !g.stillInGame defn then
+    (g, dealtBySrc, false)
+  else
+    let defnName := g.playerName defn
+    let g := rep.putCountersOnSource.foldl (fun g (sid, ck, cnt) =>
+      if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
+        let sCtrl := (g.findObject? sid).bind g.controllerOf
+        g.recordPutCounters sid ck cnt (byPlayer := sCtrl) (cause := rep.cause)
+      else g) g
+    let g := rep.millEachOpponentSpecs.foldl (fun g (millCtrl, millAmt, millSrcId?) =>
+      if millAmt > 0 && g.stillInGame millCtrl then
+        let opps := g.playersInOrderFrom g.activePlayer (fun pl => g.isLivingOpponentOf millCtrl pl.id)
+        if opps.isEmpty then g
+        else
+          let millCause := EventCause.oneShotEffect none millSrcId? (some millCtrl)
+          g.chainWork (.finishPostStep (.millOpponentsOnly opps millAmt (some millCause)))
+      else g) g
+    let (g, dealtBySrc) :=
+      if rep.prevented then
+        let g := dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep
+        if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
+        else
+          let g :=
+            g.applySplitRedirects rep.splitRedirectSpecs
+              (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
+          let dealtBySrc :=
+            match g.currentBatch with
+            | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+            | none => dealtBySrc
+          (g, dealtBySrc)
+      else
+        let (g, dealtBySrc) :=
+          dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep redirected
+        if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
+        else
+          let splitEvBefore := g.events.size
+          let g :=
+            g.applySplitRedirects rep.splitRedirectSpecs
+              (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
+          let dealtBySrc :=
+            match g.currentBatch with
+            | some (bid, _) => recordBatchCombatDamageSlice g.events bid splitEvBefore g.events.size dealtBySrc
+            | none => dealtBySrc
+          (g, dealtBySrc)
+    let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
+    if g.sbaPaused then
+      (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
+    else
+      (g, dealtBySrc, false)
+
+@[noinline] def dealCombatStepToCreature (g : Game)
+    (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
+    (combatCause : Option EventCause) (k evBefore : Nat)
+    (srcId tid : ObjectId) (amt : Int) (fs : Bool := false) :
+    Game × Std.HashMap ObjectId (Nat × Option EventObject) × Bool :=
+  match (g.findObject? srcId).filter (·.isOnBattlefield),
+      (g.findObject? tid).filter (·.isOnBattlefield) with
+  | some src, some t =>
+    let srcEvent := g.snapshot src
+    let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some srcEvent)
+      (recipientPerm? := some t) (combat := true) (cause := combatCause)
+    if let some (chooser, choices) := rep.choice? then
+      (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+    else if let some redirP := rep.redirectedToPlayer? then
+      applyCombatDamageToPlayerRep g dealtBySrc fs k evBefore src srcEvent redirP amt rep (redirected := true)
+    else
+      let dealtAmt := rep.amount
+      let g := g.markDamageOn t amt
+        s!"{g.name src} deals {dealtAmt} combat damage to {g.name t}"
+        (deathtouch := g.hasDeathtouch src) (combat := true)
+        (source := some srcEvent) (sourceObj := some src)
+        (replaced := some rep) (consumeOrder := true) (cause := rep.cause)
+      let dealtBySrc :=
+        match g.currentBatch with
+        | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
+        | none => dealtBySrc
+      if g.sbaPaused then
+        (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
+      else
+        (g, dealtBySrc, false)
+  | _, _ => (g, dealtBySrc, false)
 
 @[noinline] def dealCombatStepToPlayerOrPw (g : Game)
     (dealtBySrc : Std.HashMap ObjectId (Nat × Option EventObject))
@@ -1410,6 +1642,8 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
             (recipientPerm? := some pw) (combat := true) (cause := combatCause)
           if let some (chooser, choices) := rep.choice? then
             (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
+          else if let some redirP := rep.redirectedToPlayer? then
+            applyCombatDamageToPlayerRep g dealtBySrc fs k evBefore src srcEvent redirP amt rep (redirected := true)
           else
             let dealtAmt := rep.amount
             let g := g.markDamageOn pw amt s!"{g.name src} deals {dealtAmt} combat damage to {g.name pw}"
@@ -1432,96 +1666,11 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
       if let some (chooser, choices) := rep.choice? then
         (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
       else
-        -- CR 616.1 (Melira + Vorinclex, ruling 15379): check player-counter replacement ordering
-        -- for combat infect and/or toxic BEFORE consuming `rep.applied` or recording combat damage,
-        -- so resuming `.dealAssignedCombatDamage k` cleanly re-runs step `k` with no duplicates.
-        let effDefn :=
+        let (effDefn, wasRedirected) :=
           match rep.redirectedToPlayer? with
-          | some rp => if g.stillInGame rp then rp else defn
-          | none => defn
-        let counterChoice? : Option (PlayerId × Array ReplacementId) :=
-          if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
-              g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
-            none
-          else
-            let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
-            let hasInf := g.damageSourceHasInfect (some src) srcEvent || g.damageToPlayerAsInfectPreBatch effDefn
-            let counterPutter? :=
-              srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
-            if hasInf then
-              (g.resolvePlayerCounterReplacements effDefn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
-            else if srcEvent.toxic > 0 then
-              (g.resolvePlayerCounterReplacements effDefn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
-            else none
-        if let some (chooser, choices) := counterChoice? then
-          (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
-        else
-        let g := g.consumeReplacementOrder rep.applied
-        let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
-        let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)
-        let defn := effDefn
-        if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
-          let g := g.markDamageOn redirObj amt
-            s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"
-            (deathtouch := g.hasDeathtouch src) (combat := true)
-            (source := some srcEvent) (sourceObj := some src)
-            (replaced := some { rep with redirectedTo? := none }) (consumeOrder := false) (cause := rep.cause)
-          let dealtBySrc :=
-            match g.currentBatch with
-            | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
-            | none => dealtBySrc
-          let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
-          if g.sbaPaused then
-            (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
-          else
-            (g, dealtBySrc, false)
-        else
-          let defnName := g.playerName defn
-          let g := rep.putCountersOnSource.foldl (fun g (sid, k, cnt) =>
-            if cnt > 0 && (g.findObject? sid).any (·.isOnBattlefield) then
-              let sCtrl := (g.findObject? sid).bind g.controllerOf
-              g.recordPutCounters sid k cnt (byPlayer := sCtrl) (cause := rep.cause)
-            else g) g
-          let g := rep.millEachOpponentSpecs.foldl (fun g (millCtrl, millAmt, millSrcId?) =>
-            if millAmt > 0 && g.stillInGame millCtrl then
-              let opps := g.playersInOrderFrom g.activePlayer (fun pl => g.isLivingOpponentOf millCtrl pl.id)
-              if opps.isEmpty then g
-              else
-                let millCause := EventCause.oneShotEffect none millSrcId? (some millCtrl)
-                g.chainWork (.finishPostStep (.millOpponentsOnly opps millAmt (some millCause)))
-            else g) g
-          let (g, dealtBySrc) :=
-            if rep.prevented then
-              let g := dealCombatStepToPlayerPrevented g src srcEvent defn defnName rep
-              if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
-              else
-                let g :=
-                  g.applySplitRedirects rep.splitRedirectSpecs
-                    (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
-                let dealtBySrc :=
-                  match g.currentBatch with
-                  | some (bid, _) => recordBatchCombatDamageSlice g.events bid evBefore g.events.size dealtBySrc
-                  | none => dealtBySrc
-                (g, dealtBySrc)
-            else
-              let (g, dealtBySrc) :=
-                dealCombatStepToPlayerDealt g dealtBySrc fs evBefore src srcEvent defn defnName rep
-              if rep.splitRedirectSpecs.isEmpty then (g, dealtBySrc)
-              else
-                let splitEvBefore := g.events.size
-                let g :=
-                  g.applySplitRedirects rep.splitRedirectSpecs
-                    (g.hasDeathtouch src) true false (some srcEvent) (some src) rep.cause rep.applied
-                let dealtBySrc :=
-                  match g.currentBatch with
-                  | some (bid, _) => recordBatchCombatDamageSlice g.events bid splitEvBefore g.events.size dealtBySrc
-                  | none => dealtBySrc
-                (g, dealtBySrc)
-          let g := g.applyDrawHalfSpecs rep.drawHalfSpecs
-          if g.sbaPaused then
-            (g.chainWork (.dealAssignedCombatDamage (k + 1)), dealtBySrc, true)
-          else
-            (g, dealtBySrc, false)
+          | some rp => if g.stillInGame rp then (rp, rp != defn) else (defn, false)
+          | none => (defn, false)
+        applyCombatDamageToPlayerRep g dealtBySrc fs k evBefore src srcEvent effDefn amt rep (redirected := wasRedirected)
     else (g, dealtBySrc, false)
 
 @[noinline] private def dealCombatStepLifelink (g : Game)
@@ -1579,7 +1728,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
               s!"{g.name src} is not blocking any creatures and assigns no combat damage (CR 510.1d)"
       | some (.toCreature srcId tid amt) =>
         let (g', dealt', stop) :=
-          dealCombatStepToCreature g dealtBySrc combatCause k evBefore srcId tid amt
+          dealCombatStepToCreature g dealtBySrc combatCause k evBefore srcId tid amt (fs := fs)
         g := g'
         dealtBySrc := dealt'
         if stop then return g
@@ -1595,6 +1744,7 @@ def dealAssignedCombatDamageWith (g : Game) (drain : TrampolineDrain) (startIdx 
         if stop then return g
     let batchStart := g.openBatch.startIdx?.getD 0
     g := g.applyDeferredClampedDamageLossSince batchStart (combat := true) (cause := combatCause)
+    g := g.consumeUsedCombatEventRedirectsSince batchStart (cause := combatCause)
     g := g.change (.pending .none)
     return g
   if g.sbaPaused || (match g.pending with | .chooseReplacement .. => true | _ => false) then

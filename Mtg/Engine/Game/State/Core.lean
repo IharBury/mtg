@@ -989,6 +989,13 @@ when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
       (0, g.events.size)
   (min (max lo g.restartEventIdx) hi, hi)
 
+/-- Event slice belonging to the current game (`[g.restartEventIdx, g.events.size)`),
+preserving the full `g.events` replay log while isolating game-history queries across
+CR 727 game restarts (e.g. *Karn Liberated*). -/
+@[inline] def currentGameEvents (g : Game) : Array GameEvent :=
+  if g.restartEventIdx == 0 then g.events
+  else g.events.extract g.restartEventIdx g.events.size
+
 /-- Objects currently in a non-player-owned zone (`battlefield`, `stack`, `exile`,
 `command`, `ante`, `outside`), iterated via `g.stateIndex` instead of scanning all
 `g.objects`. For `.battlefield`, includes phased-out permanents (callers check

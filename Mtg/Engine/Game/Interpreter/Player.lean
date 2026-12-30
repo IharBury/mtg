@@ -788,7 +788,7 @@ def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement
       g.beginResolutionChoice p
         (.chooseBool s!"may put {cname} on the bottom of your library, or decline"
           (defaultAns := .decline) (kind := .optionalBottom cid (some cause)))
-        s!"{g.playerName p} may put {cname} on the bottom of their library"
+        s!"{g.playerName p} may put the top card of their library on the bottom of their library"
   | .exile =>
     g.withBatch (some cause) fun g =>
       g.exileCardsLoop rest (cause := some cause)

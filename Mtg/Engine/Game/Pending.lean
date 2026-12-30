@@ -1453,6 +1453,18 @@ inductive ProposalCostKind where
   | harmonizeTap
 deriving Inhabited, BEq
 
+/-- Payload for `ResolutionChoice.orderObjects` when ordering the targets of multiple
+copies created by a "for each other creature/permanent it could target" effect
+(CR 707.10 / Agrus Kos ruling 15999). Copies are pushed in the chosen order so the
+last-listed target resolves first, keeping the original underneath on the stack. -/
+structure CopyTargetsOrderSpec where
+  spellId : ObjectId
+  copier : PlayerId
+  nonlegendary : Bool := false
+  enterMods? : Option EnterMods := none
+  cause : EventCause
+deriving Inhabited, BEq
+
 /-- One of eight card-agnostic interactive choice primitives made while an
 effect resolves or a proposal pays its non-mana costs. -/
 inductive ResolutionChoice where
@@ -1462,8 +1474,10 @@ inductive ResolutionChoice where
       (sourceId : Option ObjectId := none) (guard : BoolChoiceGuard := {})
   /-- 2. Choose objects (cards/permanents) subject to `spec.policy` and run `spec.action`. -/
   | chooseObjects (spec : ObjectChoiceSpec)
-  /-- 3. Order `ids` into `dest` (`onTop = false` -> first listed on bottom; `onTop = true` -> last listed on top). -/
+  /-- 3. Order `ids` into `dest` (`onTop = false` -> first listed on bottom; `onTop = true` -> last listed on top),
+  or push ordered spell/ability copies when `copyOrder?` is present. -/
   | orderObjects (ids : Array ObjectId) (dest : Zone) (prompt : String) (onTop : Bool := false)
+      (copyOrder? : Option CopyTargetsOrderSpec := none)
   /-- 4. Choose a discrete option (mode, subtype, parity, keyword, player, color, counter kind, or attack target). -/
   | chooseOption (kind : OptionChoiceKind)
   /-- 5. Cast one of `spec.eligible` spells as part of resolution (CR 601.2 / 608.2g). -/

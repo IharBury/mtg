@@ -386,7 +386,7 @@ def playerAttackedTargetDuringLastTurn (g : Game) (attacker victim : PlayerId) :
       (attacker == g.startingPlayer || g.areTeammates attacker g.startingPlayer) &&
         !(g.turnNumber == 1 && skipCurTurn)
     let mut attacked := false
-    for e in g.events do
+    for e in g.currentGameEvents do
       if skipCurTurn && e.turn == g.turnNumber then
         break
       match e.change with
@@ -423,7 +423,7 @@ def playerCastOrPutNontokenDuringLastTurn (g : Game) (target : PlayerId) : Bool 
     (target == g.startingPlayer || g.areTeammates target g.startingPlayer) &&
       !(g.turnNumber == 1 && skipCurTurn)
   let mut didAction := false
-  for e in g.events do
+  for e in g.currentGameEvents do
     if skipCurTurn && e.turn == g.turnNumber then
       break
     match e.change with

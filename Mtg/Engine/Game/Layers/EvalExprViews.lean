@@ -804,22 +804,23 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .spellsCastThisTurn => Int.ofNat (GameEvent.spellsCast st.events st.turnNumber p lo hi)
   | .dilemmasFacedThisTurn => Int.ofNat (GameEvent.dilemmasFaced st.events st.turnNumber p lo hi)
   | .timesDescendedThisTurn => Int.ofNat (GameEvent.timesDescended st.events st.turnNumber p lo hi)
-  | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame st.events p)
-  | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame st.events p)
+  | .spellsCastThisGame => Int.ofNat (GameEvent.spellsCastThisGame st.currentGameEvents p)
+  | .extraTurnsBegunThisGame => Int.ofNat (GameEvent.extraTurnsBegunThisGame st.currentGameEvents p)
   | .timesRingTemptedThisGame =>
-    Int.ofNat (st.events.foldl (fun n e =>
+    Int.ofNat (st.currentGameEvents.foldl (fun n e =>
       match e.change with
       | .rules (.player (.ringTempted q _ _)) => if q == p then n + 1 else n
       | _ => n) 0)
   | .turnsTakenThisGame =>
     let sameTeam (a b : PlayerId) : Bool := a == b || st.areTeammates a b
-    let logged := GameEvent.turnsBegunThisGame st.events p sameTeam
-    let hasTurn1Log := st.events.any fun e =>
+    let gameEvs := st.currentGameEvents
+    let logged := GameEvent.turnsBegunThisGame gameEvs p sameTeam
+    let hasTurn1Log := gameEvs.any fun e =>
       e.turn == 1 && match e.change with | .rules (.turn (.turnBegan _ _)) => true | _ => false
     let turn1Bonus : Nat :=
       if hasTurn1Log then 0
       else
-        let anyTurnBegan := st.events.any fun e =>
+        let anyTurnBegan := gameEvs.any fun e =>
           match e.change with | .rules (.turn (.turnBegan _ _)) => true | _ => false
         let t1Player := if st.turnNumber == 1 && !anyTurnBegan then st.activePlayer else st.startingPlayer
         if sameTeam t1Player p then 1 else 0

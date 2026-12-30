@@ -758,7 +758,7 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
         let mut inCtrlCombat : Bool := false
         let mut curCombatAttacked : Array PlayerId := #[]
         let mut lastFinishedAttacked : Array PlayerId := #[]
-        for e in st.events do
+        for e in st.currentGameEvents do
           match e.change with
           | .rules (.turn (.turnBegan q _)) =>
             if inCtrlCombat then
@@ -1589,7 +1589,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
   | .playedFromHand =>
     match v.id? with
     | some oid =>
-      st.events.any fun e =>
+      st.currentGameEvents.any fun e =>
         match e.change with
         | .rules (.zone (.moved before after (.hand _) .battlefield _)) =>
           after.id == some oid && before.types.contains .land
@@ -1701,7 +1701,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
     | none => false
     | some oid =>
       let owner? := if yourZone then some env.controller else none
-      st.events.any fun e =>
+      st.currentGameEvents.any fun e =>
         match e.change with
         | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
           after.id == some oid && zoneMatchesKindAndOwner fromZ zk owner?
@@ -1776,7 +1776,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .oneShotEffect _ (some s) => s == srcId
         | .replaced _ orig => causeFromSource orig
         | _ => false
-      st.events.any fun e =>
+      st.currentGameEvents.any fun e =>
         match e.change, e.cause? with
         | .rules (.zone (.moved _ after fromZ .battlefield ..)), some c =>
           fromZ != .battlefield && after.id == some oid && causeFromSource c
@@ -1801,7 +1801,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
               (!combatOnly || pkt.combat) && recMatches pkt.recipient
         | _ => false) lo hi
     else
-      st.events.foldl (fun dealt e =>
+      st.currentGameEvents.foldl (fun dealt e =>
         match e.change with
         | .rules (.zone (.moved _ after _ .battlefield ..)) =>
           if after.id == some oid then false else dealt
@@ -2853,7 +2853,7 @@ def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             return seen
           distinctSrcs.size ≥ minDistinct
       | .wasDealtCombatDamageThisGameBy sourcePred =>
-        st.events.any fun e =>
+        st.currentGameEvents.any fun e =>
           match e.change with
           | .rules (.damage (.dealt pkts)) =>
             pkts.any fun pkt =>
@@ -3760,7 +3760,7 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         if pids.isEmpty || targetNames.isEmpty then 0
         else
           Int.ofNat (targetNames.foldl (fun acc nm =>
-            acc + GameEvent.cycledNamedCountThisGame st.events pids nm) 0)
+            acc + GameEvent.cycledNamedCountThisGame st.currentGameEvents pids nm) 0)
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other
 

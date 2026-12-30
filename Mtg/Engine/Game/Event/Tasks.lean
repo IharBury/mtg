@@ -651,8 +651,10 @@ inductive WorkStep where
   /-- CR 727.1 (`Karn Liberated`): Begin opening shuffles, opening hands, and mulligans for a restarted game. -/
   | beginRestartedGame
   /-- CR 727.1 (`Karn Liberated`): Finish putting remaining cards kept in exile onto the battlefield
-  after the restarted game's pregame procedure and before Turn 1 begins. -/
+  simultaneously after the restarted game's pregame procedure and before Turn 1 begins. -/
   | continuePostRestartEnter (entries : Array (ObjectId × PlayerId))
+      (entered : Array (ObjectId × PlayerId) := #[])
+      (preBattlefield : Option (Array GameObject) := none)
 deriving Inhabited, BEq
 
 /-- Replace the saved `etbResume?` state on a paused entering `WorkStep`. -/

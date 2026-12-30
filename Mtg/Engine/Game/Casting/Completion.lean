@@ -1249,8 +1249,8 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
     -- the number of times it's been cast from the command zone this game" (CR 603.7 / 903.8).
     let g :=
       if spell.isCommander && spell.owner == p then
-        let studyUnits := GameEvent.riderManaUnitCountSpentOn g.events spell.id .onCommanderCastScryCount
-        let cmdCasts := GameEvent.commanderCastCountFromCommand g.events p
+        let studyUnits := GameEvent.riderManaUnitCountSpentOn g.currentGameEvents spell.id .onCommanderCastScryCount
+        let cmdCasts := GameEvent.commanderCastCountFromCommand g.currentGameEvents p
         if studyUnits > 0 && cmdCasts > 0 then
           let scryAb : TriggeredAbility :=
             { word := .when

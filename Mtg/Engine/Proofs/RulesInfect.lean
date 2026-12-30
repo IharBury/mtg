@@ -910,7 +910,10 @@ theorem dealCombatStepToCreature_calls_markDamageOn_infect (g : Game)
     (ht : g.findObject? tid = some t) (htBf : t.isOnBattlefield = true)
     (hchoice :
       (g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
-        (recipientPerm? := some t) (combat := true) (cause := combatCause)).choice? = none) :
+        (recipientPerm? := some t) (combat := true) (cause := combatCause)).choice? = none)
+    (hnoRedirP :
+      (g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
+        (recipientPerm? := some t) (combat := true) (cause := combatCause)).redirectedToPlayer? = none) :
     let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
       (recipientPerm? := some t) (combat := true) (cause := combatCause)
     let g1 := g.markDamageOn t amt
@@ -921,7 +924,7 @@ theorem dealCombatStepToCreature_calls_markDamageOn_infect (g : Game)
     (g.dealCombatStepToCreature dealtBySrc combatCause k evBefore srcId tid amt).1 =
       if g1.sbaPaused then g1.chainWork (.dealAssignedCombatDamage (k + 1)) else g1 := by
   unfold dealCombatStepToCreature
-  simp only [hsrc, hsrcBf, ht, htBf, Option.filter, ↓reduceIte, hchoice]
+  simp only [hsrc, hsrcBf, ht, htBf, Option.filter, ↓reduceIte, hchoice, hnoRedirP]
   split <;> rfl
 
 /-- CR 701.14a / 702.90c: Fight damage (`Game.dealFightDamage`) routes through `Game.dealDamageFrom`
@@ -981,6 +984,7 @@ theorem dealDamageToPermanentCore_unnamed_calls_markDamageOn_infect (g : Game) (
     (hrep : g.replaceDamage n (src? := srcObj?) (srcEvent? := srcEvent?) (recipientPerm? := some o)
       (cause := cause) = rep)
     (hchoice : rep.choice? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoApp : rep.applied = #[])
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
@@ -1002,8 +1006,9 @@ theorem dealDamageToPermanentCore_unnamed_calls_markDamageOn_infect (g : Game) (
           (consumeOrder := false) (cause := cause) := by
   unfold dealDamageToPermanentCore
   rw [hrep]
-  simp only [hchoice, hnoApp, hnoCons, hnoConsRedir, hnoSplitRedir, consumeReplacementOrder, consumeFinitePreventions,
-    consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, Bool.or_true, Bool.and_true, ↓reduceIte]
+  simp only [hchoice, hnoRedirP, redirectedPlayerInfectChoice?, Option.isSome_none, Bool.and_false,
+    hnoApp, hnoCons, hnoConsRedir, hnoSplitRedir, consumeReplacementOrder, consumeFinitePreventions,
+    consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, Bool.or_true, Bool.and_true, Bool.true_or, ↓reduceIte]
 
 /-! ### 8. CR 702.90b,d–e / CR 108.4a / CR 120.3b,f–g / CR 120.8 / CR 122.1f / CR 122.6 / CR 614.1a / CR 615.1 — Player Damage (Poison Counters, No Life Loss) -/
 
@@ -1299,7 +1304,7 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
               (byPlayer := putter) (cause := dmgCause))
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)" := by
-  unfold dealDamageToPlayer
+  unfold dealDamageToPlayer applyResolvedDamageToPlayer
   dsimp only at hnoInfChoice
   simp only [hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false] at hnoInfChoice
   have hne0 : (rep.amount == 0) = false := by
@@ -1495,7 +1500,7 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
           else g
         let g := g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)"
         g.gainLife llCtrl rep.amount.toNat (cause := some dmgCause) := by
-  unfold dealDamageToPlayer
+  unfold dealDamageToPlayer applyResolvedDamageToPlayer
   dsimp only at hnoInfChoice
   simp only [hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false] at hnoInfChoice
   have hne0 : (rep.amount == 0) = false := by
@@ -1561,7 +1566,7 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
     g.dealDamageToPlayer pid n (preventable := true) (source := some src)
         (sourceSnap := some srcSnap) (cause := cause) (suppressLifelink := true) =
       g1.logMsg "damage from the source is prevented" := by
-  unfold dealDamageToPlayer
+  unfold dealDamageToPlayer applyResolvedDamageToPlayer
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, hnotUnprev, Bool.not_false,
     Bool.true_and, Bool.not_true, hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, hpl, hrep,
     hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,

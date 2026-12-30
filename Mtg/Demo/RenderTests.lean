@@ -5,6 +5,7 @@ import Mtg.Engine.Catalog.Bloomburrow
 import Mtg.Engine.Catalog.BloomburrowCommander
 import Mtg.Engine.Catalog.FinalFantasy
 import Mtg.Engine.Catalog.Foundations
+import Mtg.Engine.Catalog.Jumpstart2022
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.ModernHorizons3
 import Mtg.Engine.Catalog.MurdersAtKarlovManor
@@ -3278,6 +3279,43 @@ def freeCloudAfterDeath : Game :=
     !mentions bfStr.toLower "destroy creature" &&
     mentions stackStr "The Echoverse Fulcrum's ability Destroy all creatures" &&
     !mentions stackStr.toLower "destroy creature"
+
+-- Regression 11 (Kenessos looked-at card privacy):
+-- Looking at the top card of library with Kenessos must keep the non-sea-monster's name
+-- hidden from opponents across the prompt, accept (bottom), and decline (leave on top),
+-- while still showing the card name to the choosing player in their private prompt!
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let g0 := withBlueMana (addToLibraryTop (addPermanent afterDraw kenessosPriestOfThassa p0 p0) grizzlyBears p0) p0 4
+  let baseLog := g0.log.size
+  let ken := namedPermanent g0 "Kenessos, Priest of Thassa"
+  let gAct := mustApply (mustApply g0 p0 (.activate ken.id 0)) p0 .pay
+  let rec stepPrompt (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.pending with
+      | .resolutionChoice _ _ => g
+      | _ => stepPrompt (applyIdle g) n
+  let gPrompt := stepPrompt gAct 20
+  let promptSelf := snapshot gPrompt (some p0)
+  let promptOpp := snapshot gPrompt (some p1)
+  let promptOppLog := newLog gPrompt baseLog (some p1)
+  let promptRawLog := gPrompt.log.extract baseLog gPrompt.log.size
+  let gAccept := Idle.settle (mustApply gPrompt p0 .accept) 20
+  let acceptOppLog := newLog gAccept baseLog (some p1)
+  let acceptRawLog := gAccept.log.extract baseLog gAccept.log.size
+  let gDecline := Idle.settle (mustApply gPrompt p0 .decline) 20
+  let declineOppLog := newLog gDecline baseLog (some p1)
+  let declineRawLog := gDecline.log.extract baseLog gDecline.log.size
+  mentions promptSelf "Grizzly Bears" &&
+    !mentions promptOpp "Grizzly Bears" &&
+    !promptOppLog.any (fun s => mentions s "Grizzly Bears") &&
+    !promptRawLog.any (fun s => mentions s "Grizzly Bears") &&
+    !acceptOppLog.any (fun s => mentions s "Grizzly Bears") &&
+    !acceptRawLog.any (fun s => mentions s "Grizzly Bears") &&
+    !declineOppLog.any (fun s => mentions s "Grizzly Bears") &&
+    !declineRawLog.any (fun s => mentions s "Grizzly Bears")
 
 end Mtg.Demo.RenderTestsB
 end

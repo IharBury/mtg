@@ -133,6 +133,30 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
             return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause])
   return (g, #[])
 
+/-- Push one copy of `spell` for each permanent ID in `targetIds` in order (first pushed
+closest to the original on the stack, last pushed on top so it resolves first; CR 707.10 /
+Agrus Kos ruling 15999). -/
+def pushOrderedCopyTargets (g : Game) (spell : GameObject) (copier : PlayerId)
+    (targetIds : Array ObjectId) (nonlegendary : Bool) (enterMods? : Option EnterMods)
+    (cause : EventCause) : Game :=
+  let origEntry? := g.lastKnownStackEntryOf? spell.id copier
+  let origTargets := (origEntry?.map (·.targets)).getD #[]
+  let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
+  targetIds.foldl (fun g tid =>
+    match (g.findObject? tid).filter (·.isOnBattlefield) with
+    | none => g
+    | some cand =>
+      let (g, cid?) := g.copyStackSpellWithId spell copier (cause := some cause)
+        (nonlegendary := nonlegendary) (enterMods? := enterMods?)
+      match cid? with
+      | some cid =>
+        let copyTgts :=
+          if origTargets.isEmpty then #[.permanent cand.id]
+          else Array.replicate origTargets.size (.permanent cand.id)
+        let g := g.setStackEntryTargets cid copyTgts origDiv
+        g.logMsg s!"Copy of {g.name spell} targets {g.name cand}"
+      | none => g) g
+
 def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
     (op : StackOp) : Game × Option StepOutcome :=
   match op with
@@ -236,7 +260,6 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
             else
               let origEntry? := g.lastKnownStackEntryOf? spell.id copier
               let origTargets := (origEntry?.map (·.targets)).getD #[]
-              let origDiv := (origEntry?.map (·.dividedDamage)).getD #[]
               let spec := g.targetSpecOf spell
               let legalCand (c : GameObject) : Bool :=
                 match origEntry? with
@@ -255,17 +278,25 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
                 c.isOnBattlefield &&
                   !origTargets.contains (.permanent c.id) &&
                   legalCand c
-              otherCands.foldl (fun g cand =>
-                let (g, cid?) := g.copyStackSpellWithId spell copier (cause := some cause)
-                  (nonlegendary := nonlegendary) (enterMods? := enterMods?)
-                match cid? with
-                | some cid =>
-                  let copyTgts :=
-                    if origTargets.isEmpty then #[.permanent cand.id]
-                    else Array.replicate origTargets.size (.permanent cand.id)
-                  let g := g.setStackEntryTargets cid copyTgts origDiv
-                  g.logMsg s!"Copy of {g.name spell} targets {g.name cand}"
-                | none => g) g) g
+              let candIds := otherCands.map (·.id)
+              if candIds.size ≥ 2 && g.pending == .none then
+                -- CR 707.10 / Agrus Kos ruling 15999: controller chooses the order in which
+                -- the copies are put onto the stack (last listed resolves first, keeping the
+                -- original spell/ability underneath).
+                g.beginResolutionChoice copier
+                  (.orderObjects candIds .stack
+                    s!"order targets for copies of {g.name spell} (last listed resolves first)"
+                    (onTop := true)
+                    (copyOrder? := some {
+                      spellId := spell.id
+                      copier
+                      nonlegendary
+                      enterMods?
+                      cause
+                    }))
+                  s!"{g.playerName copier} chooses the order for copies of {g.name spell}"
+              else
+                g.pushOrderedCopyTargets spell copier candIds nonlegendary enterMods? cause) g
           (g1, none)
         | none, some ftExpr =>
           -- Frontline Heroism / Exterminator Magmarch: create the copy and force all of its

@@ -91,6 +91,14 @@ private def testTapPumpJ22R : CardDef :=
     "{T}: Target creature gets +2/+2 until end of turn."
   ]
 
+private def testOneAttackerCapJ22R : CardDef :=
+  fromOracle [
+    "Duel Arbiter J22R",
+    "{4}",
+    "Artifact",
+    "No more than one creature can attack each combat."
+  ]
+
 /-! ### 1. 3-Player Karn Liberated Restart — eliminated player stays out, Agent safety & replay -/
 
 #guard
@@ -204,18 +212,64 @@ private def testTapPumpJ22R : CardDef :=
     replayMatchesJ22 g0 gDone
 
 #guard
-  -- Agrus Kos + Battle Mentor copy & replay determinism
-  let g0 := addPermanent (addPermanent (addPermanent j22ReplayMain agrusKosEternalSoldier ⟨0⟩ ⟨0⟩)
-    grizzlyBears ⟨0⟩ ⟨0⟩) testTapPumpJ22R ⟨0⟩ ⟨0⟩
+  -- Agrus Kos + Battle Mentor copy-order choice, Agent safety & replay determinism
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent j22ReplayMain agrusKosEternalSoldier ⟨0⟩ ⟨0⟩)
+    grizzlyBears ⟨0⟩ ⟨0⟩) hillGiant ⟨0⟩ ⟨0⟩) testTapPumpJ22R ⟨0⟩ ⟨0⟩
   let g0 := withWhiteMana g0 ⟨0⟩ 2
   let agrus := namedPermanent g0 "Agrus Kos, Eternal Soldier"
   let mentor := namedPermanent g0 "Battle Mentor J22R"
   let gOpt := stepToChoiceJ22R (mustApply (mustApply g0 ⟨0⟩ (.activate mentor.id 0)) ⟨0⟩ (.target (.permanent agrus.id))) 20
-  let agentOk := agentCanActJ22 gOpt ⟨0⟩
-  let gDone := Idle.settle (mustApply gOpt ⟨0⟩ .accept) 40
-  agentOk &&
+  let agentOptOk := agentCanActJ22 gOpt ⟨0⟩
+  let gOrder := mustApply gOpt ⟨0⟩ .accept
+  let agentOrderOk :=
+    (match gOrder.pending with | .resolutionChoice ⟨0⟩ (.orderObjects _ .stack _ true (some _)) => true | _ => false) &&
+    agentCanActJ22 gOrder ⟨0⟩
+  let gDone :=
+    match Agent.choose gOrder ⟨0⟩ with
+    | some act => Idle.settle (mustApply gOrder ⟨0⟩ act) 40
+    | none => gOrder
+  agentOptOk && agentOrderOk &&
     gDone.power (namedPermanent gDone "Grizzly Bears") == 4 &&
+    gDone.power (namedPermanent gDone "Hill Giant") == 5 &&
     replayMatchesJ22 g0 gDone
+
+#guard
+  -- Regression 3 (Multiple opposing Troves of Temptation, CR 508.1d):
+  -- Both P0 and P2 control Trove of Temptation.
+  -- (a) With 1 creature, P1 cannot skip attacking, and attacking EITHER P0 OR P2 is legal (both score 1).
+  -- (b) With 2 creatures, attacking only P0 is rejected (score 1 < max 2), while splitting P0 + P2 succeeds!
+  let gOne := addPermanent (addPermanent (addPermanent j22Replay3p
+    troveOfTemptation ⟨0⟩ ⟨0⟩) troveOfTemptation ⟨2⟩ ⟨2⟩) grizzlyBears ⟨1⟩ ⟨1⟩
+  let gOneAtk := skipToPending (skipTo gOne .end 30) .declareAttackers 60
+  let b1 := namedPermanent gOneAtk "Grizzly Bears"
+  let oneEmptyRej := !(gOneAtk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  let oneAtkP0Ok := (gOneAtk.apply ⟨1⟩ (.declareAttackers #[b1.id] (each := #[some ⟨0⟩]))).isOk
+  let oneAtkP2Ok := (gOneAtk.apply ⟨1⟩ (.declareAttackers #[b1.id] (each := #[some ⟨2⟩]))).isOk
+  let gTwo := addPermanent gOne hillGiant ⟨1⟩ ⟨1⟩
+  let gTwoAtk := skipToPending (skipTo gTwo .end 30) .declareAttackers 60
+  let b2 := namedPermanent gTwoAtk "Grizzly Bears"
+  let hg2 := namedPermanent gTwoAtk "Hill Giant"
+  let twoOnlyP0Rej := !(gTwoAtk.apply ⟨1⟩ (.declareAttackers #[b2.id, hg2.id] (each := #[some ⟨0⟩, some ⟨0⟩]))).isOk
+  let twoSplitOk := (gTwoAtk.apply ⟨1⟩ (.declareAttackers #[b2.id, hg2.id] (each := #[some ⟨0⟩, some ⟨2⟩]))).isOk
+  oneEmptyRej && oneAtkP0Ok && oneAtkP2Ok && twoOnlyP0Rej && twoSplitOk
+
+#guard
+  -- Regression 4 (Global 1-attacker cap + opposing Trove of Temptation, CR 508.1d):
+  -- Under a 1-attacker global cap with P0 controlling Trove of Temptation, P1 attacking P2
+  -- is REJECTED even though it saturates the 1-attacker cap, while attacking P0 SUCCEEDS!
+  let gCap := addPermanent (addPermanent (addPermanent (addPermanent j22Replay3p
+    testOneAttackerCapJ22R ⟨0⟩ ⟨0⟩) troveOfTemptation ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩) hillGiant ⟨1⟩ ⟨1⟩
+  let gCapAtk := skipToPending (skipTo gCap .end 30) .declareAttackers 60
+  let bear := namedPermanent gCapAtk "Grizzly Bears"
+  let giant := namedPermanent gCapAtk "Hill Giant"
+  let emptyRej := !(gCapAtk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  let wrongDefRej := !(gCapAtk.apply ⟨1⟩ (.declareAttackers #[bear.id] (each := #[some ⟨2⟩]))).isOk
+  let overCapRej := !(gCapAtk.apply ⟨1⟩ (.declareAttackers #[bear.id, giant.id] (each := #[some ⟨0⟩, some ⟨0⟩]))).isOk
+  let gRight := Idle.settle (mustApply gCapAtk ⟨1⟩ (.declareAttackers #[bear.id] (each := #[some ⟨0⟩]))) 60
+  let gDone := skipTo gRight .postcombatMain 40
+  emptyRej && wrongDefRej && overCapRej &&
+    (gDone.player ⟨0⟩).life == 18 &&
+    replayMatchesJ22 gCap gDone
 
 #guard
   -- Yidaro 4th cycle onto battlefield + replay determinism
