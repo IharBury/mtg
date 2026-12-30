@@ -457,7 +457,11 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   let advS := if perm.asAdventureOnly then " as an Adventure" else ""
   let turnS := if perm.duringYourTurnOnly then " during your turn" else ""
   let taxS :=
-    if perm.extraGenericCost > 0 then s!". A spell cast this way costs \{{perm.extraGenericCost}} more to cast"
+    if perm.extraGenericCost > 0 then
+      if perm.extraGenericCostOpponentOnly then
+        s!". A spell cast by an opponent this way costs \{{perm.extraGenericCost}} more to cast"
+      else
+        s!". A spell cast this way costs \{{perm.extraGenericCost}} more to cast"
     else if perm.reduceGenericCost > 0 then s!". Spells cast this way cost \{{perm.reduceGenericCost}} less to cast"
     else ""
   let hasteSacS :=
@@ -772,8 +776,11 @@ def printMoveChoice (ctx : PrintCtx) (targets : TargetSpec) (ch : MoveChoiceSpec
     | some (false, m) => s!" with least {printObjectMetric m}"
     | none => ""
   let optS :=
-    if ch.onePerType.isEmpty then ""
-    else s!" one of each of {String.intercalate ", " (ch.onePerType.toList.map CardType.oracleWord)}"
+    if !ch.onePerType.isEmpty then
+      s!" one of each of {String.intercalate ", " (ch.onePerType.toList.map CardType.oracleWord)}"
+    else if !ch.onePerManaValue.isEmpty then
+      s!" up to one of each mana value {String.intercalate ", " (ch.onePerManaValue.toList.map toString)}"
+    else ""
   s!"{chooserS}{cntS}{filterS}{optS}{gcS}{extS}{randS}{randZoneS}{revS}{invS}{unlessS}"
 
 def printZoneSetPlace (ctx : PrintCtx) (targets : TargetSpec) (zs : ZoneSetSpec)
@@ -807,6 +814,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
   let isSimple :=
     simpleCount && ch.chooser == .controller && ch.filter?.isNone && simpleGc &&
     !ch.invertSelection && !ch.randomOwnerZone && !ch.revealFirst && ch.onePerType.isEmpty &&
+    ch.onePerManaValue.isEmpty &&
     ch.unlessMatching?.isNone && ch.extremeMetric?.isNone
   if isSimple then
     match objs with
@@ -855,7 +863,7 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
     | _ => s!"{printMoveChoice ctx targets ch} from {subj}"
   else if ch.chooser == .controller && ch.count == .exact (.const 1) &&
       ch.groupConstraint?.isNone && !ch.invertSelection && !ch.atRandom && !ch.revealFirst &&
-      ch.onePerType.isEmpty && ch.unlessMatching?.isNone && ch.extremeMetric?.isNone &&
+      ch.onePerType.isEmpty && ch.onePerManaValue.isEmpty && ch.unlessMatching?.isNone && ch.extremeMetric?.isNone &&
       ((ch.filter?.isSome && match objs with | .stepObjects _ => true | _ => false) ||
        (ch.filter?.isNone && match objs with | .filter (.stepObjects _) _ => true | _ => false)) then
     let (baseSubj, fPred) :=
@@ -1701,8 +1709,11 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
       s!"{chS} chooses a card exiled this way. {capitalizeAscii (printGrantPlayPerm ctx targets "the other cards exiled this way" castPerm)}"
     | .exileOnePerControlledColor castPerm =>
       s!"for each of those colors, you may exile a card of that color from among the revealed cards. {capitalizeAscii (printGrantPlayPerm ctx targets "the exiled cards" castPerm)}"
-    | .takeOnePerCardType dest =>
+    | .takeOnePerCardType dest none =>
       s!"for each card type, you may put a card of that type from among the revealed cards {printDestZone ctx targets dest}"
+    | .takeOnePerCardType dest (some ofObjs) =>
+      let ofS := printObjRef { ctx with plural := true, capitalize := false } targets ofObjs
+      s!"for each card type among {ofS}, you may put a card of that type from among the revealed cards {printDestZone ctx targets dest}"
     | .takeOnePerExactColorPair dest =>
       s!"for each color pair, choose a card that's exactly those colors from among them. Put the chosen cards {printDestZone ctx targets dest}"
     | .distributeEachOpponent dest mods =>

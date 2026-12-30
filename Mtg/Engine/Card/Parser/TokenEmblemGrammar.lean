@@ -303,6 +303,13 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
       if subs.isEmpty then return none
       mods := mods.push (.replaceCreatureSubtypes subs)
       continue
+    -- `"its power and toughness are equal to this creature's power and toughness"` (`Hulking Metamorph`)
+    if low == "its power and toughness are equal to this creature's power and toughness" ||
+        low == "its power and toughness are equal to this permanent's power and toughness" ||
+        low == "the token's power and toughness are equal to this permanent's power and toughness" ||
+        low == "the token's power and toughness are equal to this creature's power and toughness" then
+      mods := mods.push .keepSelfPT
+      continue
     -- `"it has no mana cost"` / `"the token has no mana cost"` (`Vizier of Many Faces`)
     if low == "it has no mana cost" || low == "the token has no mana cost" ||
         low == "they have no mana cost" || low == "has no mana cost" then

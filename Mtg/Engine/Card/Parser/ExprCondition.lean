@@ -49,6 +49,8 @@ private def staticExactCondMap : Std.HashMap String Condition :=
     ("you control a planeswalker", .exists (.inZones .battlefield (.all #[.hasType .planeswalker, .controlledBy .you]))),
     ("you control a commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you]))),
     ("you control your commander", .exists (.inZones .battlefield (.all #[.isCommander, .controlledBy .you, .ownedBy .you]))),
+    ("you control enchanted creature", .exists (.filter .attachedHost (.controlledBy .you))),
+    ("you control enchanted permanent", .exists (.filter .attachedHost (.controlledBy .you))),
     ("you control two or more other lands", .cmp .ge (.aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .hasType .land, .controlledBy .you]))) (.const 2)),
     ("you control two or fewer other lands", .cmp .le (.aggregate .count .one (.inZones .battlefield (.all #[.otherThan .this, .hasType .land, .controlledBy .you]))) (.const 2)),
     ("a creature died this turn", .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.hasType .creature)))),
@@ -141,7 +143,7 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     let rSl := LowerSlice.of rest
     if let some nStr := rSl.dropSuffixLow? " or more creature cards in your graveyard" then
       if let some n := parseNatWord? nStr then
-        return some (.cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.all #[.isKind .card, .hasType .creature]))) (.const n))
+        return some (.cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.all #[.hasType .creature, .isKind .card]))) (.const n))
     if let some nStr := rSl.dropSuffixLow? " or more other cards in your graveyard" then
       if let some n := parseNatWord? nStr then
         return some (.cmp .ge (.aggregate .count .one (.inZones .yourGraveyard (.otherThan .this))) (.const n))

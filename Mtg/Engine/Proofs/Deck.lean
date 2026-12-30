@@ -510,7 +510,10 @@ private theorem instructionManaColors_preserves_subset :
       | .player .chaosEnsues
       | .player (.chooseNamedAnchor ..)
       | .player (.eachPlayerCopiesLeftCreature ..)
-      | .player .humanTimeLordMetaCrisis =>
+      | .player .humanTimeLordMetaCrisis
+      | .player (.revealHandChooseAndGraveyardExile ..)
+      | .player (.twoFaceDownPilesTurnOneUp ..)
+      | .player (.eachRevealCountPutRest ..) =>
         exact colorSetSubset_refl a }
 
 private theorem foldl_colorSetSubset {α : Type} (xs : Array α) (init : ColorSet)

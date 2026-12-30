@@ -604,8 +604,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
                 onYesFinal := flattenInstrSeq #[onYes, fInstr]; ctxNext := ctx2; extraConsumed := 1
             else if s2Low == "you may choose new targets for the copy" || s2Low == "you may choose new targets for the copies" then
               match onYes with
-              | .stack (.copyStackObject obj cnt _ copier? ch1 nonLeg em ft gk) =>
-                onYesFinal := .stack (.copyStackObject obj cnt true copier? ch1 nonLeg em ft gk)
+              | .stack (.copyStackObject obj cnt _ copier? ch1 nonLeg em ft aa gk fT rad addT) =>
+                onYesFinal := .stack (.copyStackObject obj cnt true copier? ch1 nonLeg em ft aa gk fT rad addT)
                 extraConsumed := 1
               | _ => pure ()
             else if bYes && (match onYes with | .moveZone _ _ .mill _ => true | _ => false) &&

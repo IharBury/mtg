@@ -289,7 +289,7 @@ def desertManaMatters (g : Game) (prop? : Option ProposedSpell := none) : Bool :
         | some eff =>
           ({ expr := { shortCircuit := id
                        onValueExpr := fun v acc => acc || match v with
-                         | .manaSpent _ _ _ (some _) _ => true
+                         | .manaSpent _ _ _ (some _) _ _ => true
                          | _ => false } } : AstFold Bool).foldEffect false eff
 
 /-- Whether spending mana with a `.copySpellOrAbility` rider (e.g. *Sunken Palace*)

@@ -10,6 +10,7 @@ import Mtg.Engine.Card.Parser.ManaGrammar
 import Mtg.Engine.Card.Parser.DiscourseBind
 import Mtg.Engine.Card.Parser.TokenEmblemGrammar
 import Mtg.Engine.Card.Parser.RefObjCore
+import Mtg.Engine.Card.Parser.RefObjDest
 import Mtg.Engine.Card.Parser.RefObjValue
 
 /-!
@@ -260,6 +261,22 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
       else none
     if let some delta := delta? then
       return some (.player (.discardHandThenDrawDelta who delta), false, ctx)
+  -- `Over the Top`: `"Each player reveals a number of cards from the top of their library equal to the number of <pred> they control, puts all <putPred> they revealed this way onto the battlefield, and puts the rest <dest>"`
+  if let some ottRest := sl.dropPrefixLow? "each player reveals a number of cards from the top of their library equal to the number of " then
+    if let some (cntPart, afterCtrl) := splitFirstUnquotedCI? ottRest " they control, puts all " then
+      if let some (putPart, restDestPart) := splitFirstUnquotedCI? afterCtrl " they revealed this way onto the battlefield, and puts the rest " then
+        let putPred? : Option ObjectPred :=
+          let pLow := lower (cleanClause putPart)
+          if pLow == "permanent cards" then some .isPermanentCard
+          else (parseNounPhrase putPart).map (·.filter.pred)
+        let restDest? : Option DestZoneSpec :=
+          let rLow := lower (cleanClause restDestPart)
+          if rLow == "into their graveyard" || rLow == "into their graveyards" then some .graveyard
+          else (parseDestZoneWithMods? ctx restDestPart).map Prod.fst
+        match parseNounPhrase cntPart, putPred?, restDest? with
+        | some cntNp, some putPred, some restDest =>
+          return some (.player (.eachRevealCountPutRest cntNp.filter.pred putPred restDest), false, ctx)
+        | _, _, _ => pure ()
   -- `Planetary Annihilation`: `"Each player chooses <N> <noun> they control, then sacrifices the rest"`
   if let some restCh := sl.dropPrefixLow? "each player chooses " then
     if let some keepStr := dropSuffixCI? restCh " they control, then sacrifices the rest" then
@@ -1031,11 +1048,21 @@ private def rebindManaTriggerTr : AstTransform := {
                   (fun _ => dropSuffixCI? rest00 " and may choose a new target for the copy")))) with
         | some b => (b, true)
         | none => (rest00, false)
+      let (rest0b, addTypes) : String × Array CardType :=
+        match dropSuffixCI? rest0 " in addition to its other types" with
+        | some preInAdd =>
+          match splitFirstUnquotedCI? preInAdd ", except the copy is " with
+          | some (b, tyStr0) =>
+            let tyStr := ((dropPrefixCI? tyStr0 "an ").orElse fun _ => dropPrefixCI? tyStr0 "a ") |>.getD tyStr0
+            let tys := (splitWordsRaw (tyStr.replace " and " " ")).filterMap fun w => CardType.ofOracle? (lower w)
+            if !tys.isEmpty then (b, tys) else (rest0, #[])
+          | none => (rest0, #[])
+        | none => (rest0, #[])
       let (rest, nonleg) :=
-        match (dropSuffixCI? rest0 ", except the copy isn't legendary").orElse
-            (fun _ => dropSuffixCI? rest0 ", except the copies aren't legendary") with
+        match (dropSuffixCI? rest0b ", except the copy isn't legendary").orElse
+            (fun _ => dropSuffixCI? rest0b ", except the copies aren't legendary") with
         | some b => (b, true)
-        | none => (rest0, false)
+        | none => (rest0b, false)
       let (objStr, copies) : String × ValueExpr :=
         match splitFirstUnquotedCI? rest " for each " with
         | some (oPart, eachPart) =>
@@ -1089,7 +1116,7 @@ private def rebindManaTriggerTr : AstTransform := {
           pattern := .castSpell .you .anyObject
           duration := .untilEndOfTurn
           oneShot := true
-          effect := { targets := .none, body := .stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none false) }
+          effect := { targets := .none, body := .stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none false (addTypes := addTypes)) }
         }), false, ctx)
       if objLow == "the next loyalty ability you activate this turn when you activate it" ||
           objLow == "the next loyalty ability you activate this turn" then
@@ -1097,11 +1124,11 @@ private def rebindManaTriggerTr : AstTransform := {
           pattern := .activateAbility .you .anyObject (.loyalty 0)
           duration := .untilEndOfTurn
           oneShot := true
-          effect := { targets := .none, body := .stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true) }
+          effect := { targets := .none, body := .stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true (addTypes := addTypes)) }
         }), false, ctx)
       if objLow == "that spell or ability" || objLow == "that spell or activated ability" ||
           objLow == "that ability" || objLow == "that triggered ability" then
-        return some (.stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true), true, ctx)
+        return some (.stack (.copyStackObject .triggerSubject copies inlineRetarget none chooseOne nonleg none none true (addTypes := addTypes)), true, ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
         let allowAb :=
           match obj with
@@ -1114,7 +1141,7 @@ private def rebindManaTriggerTr : AstTransform := {
               | _ => false
             | none => false
           | _ => false
-        return some (.stack (.copyStackObject obj copies inlineRetarget none chooseOne nonleg none none allowAb), true, ctx1)
+        return some (.stack (.copyStackObject obj copies inlineRetarget none chooseOne nonleg none none allowAb (addTypes := addTypes)), true, ctx1)
     return none
   | "flip" =>
     if sl.low == "flip a coin" then

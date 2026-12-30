@@ -560,7 +560,9 @@ def resolvePlayPerm (g : Game) (env : EvalEnv) (spec : GrantPlayPermSpec)
     ignoreTiming := spec.castNow
     landsAllowed := spec.landsAllowed && !spec.waterbendManaValue && spec.altCost?.isNone
     allowLandsWithoutManaCost := spec.landsAllowed && spec.freeCast && !spec.waterbendManaValue && spec.altCost?.isNone
-    extraGenericCost := spec.extraGenericCost
+    extraGenericCost :=
+      if spec.extraGenericCostOpponentOnly && (beneficiary == env.controller || g.areTeammates env.controller beneficiary) then 0
+      else spec.extraGenericCost
     reduceGenericCost := spec.reduceGenericCost
     asAdventureOnly := spec.asAdventureOnly
     grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice

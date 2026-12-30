@@ -866,7 +866,10 @@ def all : Array NamedMeldCard := #[
   .ragnarokDivineDeliverance,
   .briselaVoiceOfNightmares,
   .chitteringHost,
-  .hanweirTheWrithingTownship
+  .hanweirTheWrithingTownship,
+  .mishraLostToPhyrexia,
+  .titaniaGaeaIncarnate,
+  .urzaPlaneswalker
 ]
 
 /-- The two physical front-face card names forming this meld pair (CR 701.42a / 713.1). -/
@@ -875,6 +878,9 @@ def frontFaceNames : NamedMeldCard → String × String
   | .briselaVoiceOfNightmares => ("Bruna, the Fading Light", "Gisela, the Broken Blade")
   | .chitteringHost => ("Graf Rats", "Midnight Scavengers")
   | .hanweirTheWrithingTownship => ("Hanweir Battlements", "Hanweir Garrison")
+  | .mishraLostToPhyrexia => ("Mishra, Claimed by Gix", "Phyrexian Dragon Engine")
+  | .titaniaGaeaIncarnate => ("Titania, Voice of Gaea", "Argoth, Sanctum of Nature")
+  | .urzaPlaneswalker => ("Urza, Lord Protector", "The Mightstone and Weakstone")
 
 /-- Printed Oracle characteristics of a CR 701.42 / 713 combined melded back-face card. -/
 def toCardDef : NamedMeldCard → CardDef
@@ -950,6 +956,136 @@ def toCardDef : NamedMeldCard → CardDef
             { tapped := true, attacking := true })
         }
       }]
+    }
+  | .mishraLostToPhyrexia => {
+      name := "Mishra, Lost to Phyrexia"
+      colorIndicator := some { black := true, red := true }
+      supertypes := #[.legendary]
+      types := #[.artifact, .creature]
+      subtypes := #[.phyrexian, .artificer]
+      power := some (.fixed 9)
+      toughness := some (.fixed 9)
+      triggeredAbilities := #[{
+        word := .whenever
+        pattern := .or TriggerPattern.thisEnters (.attacks (.sameAs .this))
+        effect := {
+          body := .chooseModes {
+            minModes := .const 3
+            maxModes := .const 3
+            modes := #[
+              { targets := TargetSpec.opponent
+                body := .moveZone (.inZones (.handOf (.target 0)) .anyObject) .graveyard .discard
+                  { choice? := some { chooser := .player (.target 0), count := .exact (.const 2) } } },
+              { targets := TargetSpec.anyTarget
+                body := .damage (.deal .this (.targetSlot 0) (.const 3)) },
+              { targets := TargetSpec.ofDomain (.object .battlefield (.any #[.hasType .artifact, .hasType .planeswalker]))
+                body := .moveZone (.target 0) .graveyard .destroy {} },
+              { body := .installEffect (.applyContinuous .untilEndOfTurn
+                  (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you]))
+                  (.grantKeywords #[Keyword.menace, Keyword.trample])) },
+              { body := .installEffect (.applyContinuous .untilEndOfTurn
+                  (.inZones .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)]))
+                  (.modifyPT (.const (-1)) (.const (-1)))) },
+              { body := .create (.tokens .you (.const 2) TokenSpec.powerstone { tapped := true }) }
+            ]
+          }
+        }
+      }]
+    }
+  | .titaniaGaeaIncarnate => {
+      name := "Titania, Gaea Incarnate"
+      colorIndicator := some { green := true }
+      supertypes := #[.legendary]
+      types := #[.creature]
+      subtypes := #[.elemental, .avatar]
+      power := some (.star 0)
+      toughness := some (.star 0)
+      keywords := #[Keyword.reach, Keyword.vigilance, Keyword.trample, Keyword.haste]
+      staticAbilities := #[
+        .characteristicDefining (.setPT
+          (some (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .land, .controlledBy .you]))))
+          (some (.aggregate .count .one (.inZones .battlefield (.all #[.hasType .land, .controlledBy .you])))))
+      ]
+      triggeredAbilities := #[{
+        word := .when
+        pattern := TriggerPattern.thisEnters
+        effect := {
+          body := .moveZone (.inZones .yourGraveyard (.all #[.hasType .land, .isKind .card]))
+            (.battlefield .controller) .put { tapped := true }
+        }
+      }]
+      activatedAbilities := #[{
+        cost := CostSpec.ofMana (ManaCost.ofGenericAndColors 3 [.green])
+        effect := {
+          targets := TargetSpec.ofDomain (.object .battlefield (.all #[.hasType .land, .controlledBy .you]))
+          body := .seq #[
+            .permanent (.modifyCounters (.put .plusOnePlusOne (.const 4)) (.target 0)),
+            .installEffect (.applyContinuous .indefinite (.target 0)
+              (.all #[
+                .modifyTypes { mode := .add, types := #[.creature], subtypes := #[.elemental] },
+                .setBasePT (some (.const 0)) (some (.const 0)),
+                .grantKeywords #[Keyword.haste]
+              ]))
+          ]
+        }
+      }]
+    }
+  | .urzaPlaneswalker => {
+      name := "Urza, Planeswalker"
+      colorIndicator := some { white := true, blue := true }
+      supertypes := #[.legendary]
+      types := #[.planeswalker]
+      subtypes := #[.urza]
+      loyalty := some 7
+      staticAbilities := #[
+        .ruleModifying none (.player (.extraAbilityActivation .loyalty
+          { zones := .battlefield, pred := .sameAs .this } 2 true))
+      ]
+      activatedAbilities := #[
+        { cost := CostSpec.ofItem (.loyalty (.plus 2))
+          timing := .loyalty
+          effect := {
+            body := .seq #[
+              .installEffect (.applyRule .untilEndOfTurn
+                (.costMod (.spells .you (.any #[.hasType .artifact, .hasType .instant, .hasType .sorcery]))
+                  (.reduceGeneric (.const 2)))),
+              .life (.gain .you (.const 2))
+            ]
+          } },
+        { cost := CostSpec.ofItem (.loyalty (.plus 1))
+          timing := .loyalty
+          effect := {
+            body := .seq #[
+              .player (.drawCards .you (.const 2)),
+              .moveZone (.inZones (.handOf .you) .anyObject) .graveyard .discard
+                { choice? := some { chooser := .player .you, count := .exact (.const 1) } }
+            ]
+          } },
+        { cost := CostSpec.ofItem (.loyalty .zero)
+          timing := .loyalty
+          effect := {
+            body := .create (.tokens .you (.const 2)
+              (.custom { types := #[.artifact, .creature], subtypes := #[.soldier],
+                         colors := ColorSet.empty, power? := some (.const 1), toughness? := some (.const 1),
+                         abilities := #[] }) {})
+          } },
+        { cost := CostSpec.ofItem (.loyalty (.minus 3))
+          timing := .loyalty
+          effect := {
+            targets := TargetSpec.ofDomain (.object .battlefield (.not (.hasType .land)))
+            body := .moveZone (.target 0) .exile .exile {}
+          } },
+        { cost := CostSpec.ofItem (.loyalty (.minus 10))
+          timing := .loyalty
+          effect := {
+            body := .seq #[
+              .installEffect (.applyContinuous .untilEndOfTurn
+                (.inZones .battlefield (.all #[.any #[.hasType .artifact, .hasType .planeswalker], .controlledBy .you]))
+                (.grantKeywords #[Keyword.indestructible])),
+              .moveZone (.inZones .battlefield (.not (.hasType .land))) .graveyard .destroy {}
+            ]
+          } }
+      ]
     }
 
 end NamedMeldCard

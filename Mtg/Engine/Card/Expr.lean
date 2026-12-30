@@ -405,6 +405,7 @@ inductive ValueExpr where
   | manaSymbols (colors : ColorSet) (objs : ObjectExpr) (fromStepColor? : Option VarId := none)
   | manaSpent (obj : ObjectExpr) (distinctColors : Bool := false) (fromArtifactOnly : Bool := false)
       (fromSubtype? : Option SubtypeRef := none) (fromCreatureOnly : Bool := false)
+      (ofColor? : Option ColorRef := none)
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
@@ -544,6 +545,8 @@ inductive EventPattern where
   | permanentDealtDamage (pred : ObjectPred)
   /-- A permanent matching `pred` entered or left the battlefield (e.g. Gandalf the White). -/
   | permanentEnteredOrLeft (pred : ObjectPred)
+  /-- A player played a card (either played a land or cast a spell) from `zone` (e.g. Visions of Phyrexia). -/
+  | playedCardFromZone (zone : ZoneKind)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Turn-history predicate evaluated over `Game.events` (`Condition.turnHistory`). -/

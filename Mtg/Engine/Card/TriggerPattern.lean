@@ -175,6 +175,8 @@ deriving Inhabited, BEq, HasTextChange
 /-- Player action watched by `TriggerPattern.playerAction`. -/
 inductive PlayerActionTrigger where
   | scry
+  /-- CR 701.22 (The Temporal Anchor): Player chooses to put one or more cards on the bottom of their library while scrying (binds `eventAmount` to the number put on bottom). -/
+  | scryToBottom
   | surveil
   | proliferate
   /-- CR 701.56a: Player time travels. -/
@@ -736,6 +738,7 @@ def label : TriggerPattern → String
   | .becomesTarget _ _ _ _ _ => "becomes-target trigger"
   | .spellCountered _ _ => "countered-spell trigger"
   | .playerAction _ .scry _ _ => "scry trigger"
+  | .playerAction _ .scryToBottom _ _ => "scry-bottom trigger"
   | .playerAction _ .surveil _ _ => "surveil trigger"
   | .playerAction _ .investigate _ _ => "investigate trigger"
   | .playerAction _ .winClash _ _ => "clash-win trigger"

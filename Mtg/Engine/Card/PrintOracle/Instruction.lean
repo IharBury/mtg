@@ -30,8 +30,11 @@ namespace PrintOracle
     | .self, k, .playerMetric .life who, false =>
       let poss := if who == .you then "your" else s!"{toOracleStr who { ctx with capitalize := false }}'s"
       s!"This permanent enters with X {k.oracleName} counters on it, where X is {poss} life total."
-    | .self, k, .manaSpent .this true false none false, false =>
+    | .self, k, .manaSpent .this true false none false none, false =>
       s!"This permanent enters with {k.countersPhrase 1} on it for each color of mana spent to cast it."
+    | .self, k, .binary .mul (.const n) (.binary .divFloor (.manaSpent .this false false none false (some (.literal c))) (.const 2)), false =>
+      let sym := match c with | .white => "{W}{W}" | .blue => "{U}{U}" | .black => "{B}{B}" | .red => "{R}{R}" | .green => "{G}{G}"
+      s!"This permanent enters with {k.countersPhrase n.toNat} on it for each {sym} spent to cast it."
     | .self, k, amt@(.binary ..), false =>
       s!"This permanent enters with a number of {k.oracleName} counters on it equal to {toOracleStr amt { ctx with capitalize := false }}."
     | .self, k, amt@(.aggregate .count .one (.inZones { zones := #[.hand], owner := .any } .isCard)), false =>
@@ -51,7 +54,7 @@ namespace PrintOracle
     | .matching sc, k, .const n, true =>
       let (subj, _) := renderScopeSubject ctx sc
       s!"{capitalizeAscii subj} enter with {englishNumber n.toNat} additional {k.oracleName} counters on them."
-    | .matching sc, k, .manaSpent .candidate false true none false, true =>
+    | .matching sc, k, .manaSpent .candidate false true none false none, true =>
       let (subj, _) := renderScopeSubject ctx sc
       s!"{capitalizeAscii subj} enter with an additional {k.oracleName} counter on them for each mana from an artifact source spent to cast them."
     | .matching sc, k, amt, add =>
@@ -787,6 +790,9 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
       match sc.pred with
       | .all #[.hasColor (.literal c), .controlledBy { relation := .you, pred := .any }] =>
         s!"{indefinite c.englishName} {c.englishName} source you control"
+      | .all #[.any #[.hasColor (.literal c), .hasType t], .controlledBy { relation := .you, pred := .any }] =>
+        if sc.zones == ZoneSetSpec.allZones then s!"{indefinite c.englishName} {c.englishName} or {t.oracleWord} source you control"
+        else s!"{indefinite c.englishName} {c.englishName} or {t.oracleWord} permanent you control"
       | .controlledBy { relation := .you, pred := .any } => "a source you control"
       | _ =>
         let s := toOracleStr sc { ctx with plural := false, capitalize := false }
@@ -840,6 +846,9 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
         else match sc.pred with
         | .all #[.hasColor (.literal c), .controlledBy { relation := .you, pred := .any }] =>
           s!"{indefinite c.englishName} {c.englishName} source you control"
+        | .all #[.any #[.hasColor (.literal c), .hasType t], .controlledBy { relation := .you, pred := .any }] =>
+          if sc.zones == ZoneSetSpec.allZones then s!"{indefinite c.englishName} {c.englishName} or {t.oracleWord} source you control"
+          else s!"{indefinite c.englishName} {c.englishName} or {t.oracleWord} permanent you control"
         | .all #[.otherThan .this, .controlledBy { relation := .you, pred := .any }] =>
           if sc.zones == ZoneSetSpec.allZones then "another source you control"
           else "another permanent you control"
@@ -877,6 +886,9 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
       match sc.pred with
       | .all #[.hasColor (.literal c), .controlledBy { relation := .you, pred := .any }] =>
         s!"{indefinite c.englishName} {c.englishName} source you control"
+      | .all #[.any #[.hasColor (.literal c), .hasType t], .controlledBy { relation := .you, pred := .any }] =>
+        if sc.zones == ZoneSetSpec.allZones then s!"{indefinite c.englishName} {c.englishName} or {t.oracleWord} source you control"
+        else s!"{indefinite c.englishName} {c.englishName} or {t.oracleWord} permanent you control"
       | .all #[.otherThan .this, .controlledBy { relation := .you, pred := .any }] =>
         if sc.zones == ZoneSetSpec.allZones then "another source you control"
         else "another permanent you control"
@@ -1651,9 +1663,14 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx base
   | .unattach objs =>
     applyCap ctx s!"unattach {printObjRef ctx targets objs anaphor0}"
-  | .meld partnerPred res =>
+  | .meld partnerPred res tapped attacking =>
     let pS := toOracleStr partnerPred { ctx with plural := false, capitalize := false }
-    applyCap ctx s!"exile {ctx.selfRef} and {indefinite pS} {pS}, then meld them into {res.oracleName}"
+    let tapAtkS :=
+      if tapped && attacking then ". It enters tapped and attacking"
+      else if tapped then ". It enters tapped"
+      else if attacking then ". It enters attacking"
+      else ""
+    applyCap ctx s!"exile {ctx.selfRef} and {indefinite pS} {pS}, then meld them into {res.oracleName}{tapAtkS}"
   | .attachToPlayer a w atRandom =>
     let aS := printObjRef ctx targets a anaphor0
     let wS := printPlayerRef ctx targets w anaphor0
@@ -2531,11 +2548,14 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
     applyCap ctx base
   | .mutualTopCardRevealLifeLoss players =>
     applyCap ctx s!"{printPlayerRef ctx targets players anaphor0} each reveal the top card of their library. They each lose life equal to the mana value of the card revealed by the other player. Then they each put the card they revealed into their hand"
-  | .chooseUpToThenSacrificeRest filter maxKeep destroyInstead =>
+  | .chooseUpToThenSacrificeRest filter maxKeep destroyInstead destroyFilter? =>
     let noun := toOracleStr filter { ctx with plural := maxKeep != 1, capitalize := false }
     let numS := if maxKeep == 1 then "a" else englishNumber maxKeep
     if destroyInstead then
-      let nounPl := toOracleStr filter { ctx with plural := true, capitalize := false }
+      let destF := destroyFilter?.getD filter
+      let nounPl :=
+        if destF == .anyObject then "permanents"
+        else toOracleStr destF { ctx with plural := true, capitalize := false }
       applyCap ctx s!"each player chooses {numS} {noun} they control. Destroy all other {nounPl}"
     else
       applyCap ctx s!"each player chooses {numS} {noun} they control, then sacrifices the rest"
@@ -2838,6 +2858,29 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
       applyCap ctx "reveal cards from the top of your planar deck until you reveal a plane card. Planeswalk to it, except don't planeswalk away from any plane. Put the rest of the revealed cards on the bottom of your planar deck in any order"
     else
       applyCap ctx s!"reveal cards from the top of your planar deck until you reveal {englishNumber cnt} plane cards. Simultaneously planeswalk to both of them. Put all other cards revealed this way on the bottom of your planar deck in any order"
+  | .revealHandChooseAndGraveyardExile who handPred gyPred =>
+    let whoS := printPlayerRef ctx targets who anaphor0
+    let hpS := toOracleStr handPred { ctx with plural := false, capitalize := false }
+    let gpS := toOracleStr gyPred { ctx with plural := false, capitalize := false }
+    applyCap ctx s!"{whoS} reveals their hand. You choose {indefinite hpS} {hpS} card from it, then choose {indefinite gpS} {gpS} card from their graveyard. Exile the chosen cards"
+  | .twoFaceDownPilesTurnOneUp pileSize chooser chosenDest otherDest =>
+    let cntS := englishNumber pileSize
+    let chS :=
+      if chooser == .opponents then "An opponent"
+      else capitalizeAscii (printPlayerRef ctx targets chooser anaphor0)
+    let d1S := printDestZone ctx targets chosenDest
+    let d2S := printDestZone ctx targets otherDest
+    applyCap ctx s!"exile the top {cntS} cards of your library in a face-down pile, then exile the top {cntS} cards of your library in another face-down pile. Look at the cards in each pile, then turn a pile of your choice face up. {chS} chooses one of those piles. Put that pile {d1S} and the other {d2S}"
+  | .eachRevealCountPutRest countPred putPred restDest =>
+    let cpS := toOracleStr countPred { ctx with plural := true, capitalize := false }
+    let ppS :=
+      if putPred == .isPermanentCard then "permanent cards"
+      else s!"{toOracleStr putPred { ctx with plural := true, capitalize := false }} cards"
+    let rdS :=
+      match restDest with
+      | .graveyard => "into their graveyard"
+      | other => printDestZone ctx targets other
+    applyCap ctx s!"each player reveals a number of cards from the top of their library equal to the number of {cpS} they control, puts all {ppS} they revealed this way onto the battlefield, and puts the rest {rdS}"
 
 private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : TurnOp) (anaphor0 : Array Nat) : String :=
@@ -2964,7 +3007,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         "that spell or ability"
       else printObjRef ctx targets objs anaphor0
     applyCap ctx s!"counter {subjS}{exS}{castS}{bfS}"
-  | .copyStackObject objs copies mayRetarget copier? chooseOne nonlegendary enterMods? forEachOther? allowAbility grantKws fixedTarget? radiateAll =>
+  | .copyStackObject objs copies mayRetarget copier? chooseOne nonlegendary enterMods? forEachOther? allowAbility grantKws fixedTarget? radiateAll addTypes =>
     let subj :=
       if chooseOne then
         match objs with
@@ -2999,7 +3042,14 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       | some 1 => ""
       | some n => s!" {englishNumber n} times"
       | none => s!" X times, where X is {printVal ctx copies}"
-    let nonlegS := if nonlegendary then ", except the copy isn't legendary" else ""
+    let nonlegS :=
+      let parts :=
+        (if nonlegendary then ["the copy isn't legendary"] else []) ++
+        (if !addTypes.isEmpty then
+          let tyS := String.intercalate " " (addTypes.toList.map CardType.oracleWord)
+          [s!"the copy is {indefinite tyS} {tyS} in addition to its other types"]
+        else [])
+      if parts.isEmpty then "" else s!", except {String.intercalate " and " parts}"
     let emS := match enterMods? with
       | some em =>
         let kwParts := em.grantKeywordsIndefinite.toList.map (KeywordAbility.toOracleStr { capitalize := false })
@@ -5002,7 +5052,15 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
   match i with
   | .noop => ""
   | .seq steps =>
-    printSeqCore recPrint ctx targets steps anaphor0
+    match steps with
+    | #[.player (.drawCards .you (.objectStat .manaValue (.target tIdx)) false false),
+        .bind vOpp (.player (.choose .you .opponent))
+          (.installEffect (.applyContinuous .indefinite (.target tIdx2) (.gainControl (.stepPlayers vOpp2))))] =>
+      if tIdx == tIdx2 && vOpp == vOpp2 then
+        let tS := printObjRef ctx targets (.target tIdx) anaphor0
+        applyCap ctx s!"draw cards equal to the mana value of {tS}. An opponent gains control of that permanent"
+      else printSeqCore recPrint ctx targets steps anaphor0
+    | _ => printSeqCore recPrint ctx targets steps anaphor0
   | .bind v step cont =>
     let revealChooseMove? : Option String :=
       match step, cont with

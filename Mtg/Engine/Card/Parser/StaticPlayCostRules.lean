@@ -625,6 +625,9 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
           | none => (parseNounPhrase scopeStr).map (·.filter.pred) |>.getD (.hasType .planeswalker)
       return some #[.ruleModifying none (.play (.activateLoyaltyAsInstant .you pred))]
     if let some scopeStr := dropSuffixCI? loyRest " twice each turn rather than only once" then
+      let scopeNorm := cleanClause (replaceCardNameOutsideQuotes scopeStr cardName "this permanent")
+      if isSelfObjectPhrase scopeNorm then
+        return some #[.ruleModifying none (.player (.extraAbilityActivation .loyalty StaticAbility.scopeSelf 2 true))]
       if let some np := parseNounPhrase scopeStr then
         return some #[.ruleModifying none (.player (.extraAbilityActivation .loyalty np.filter 2 true))]
     if let some preOnly := dropSuffixCI? loyRest " times each turn rather than only once" then

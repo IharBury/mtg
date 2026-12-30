@@ -13,7 +13,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16108
+#guard uniqueOracleRulingCount == 16252
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -94,8 +94,9 @@ open Mtg.Engine
 #guard uniqueOncOracleRulingCount == 257
 #guard uniqueDmrOracleRulingCount == 309
 #guard uniqueJ22OracleRulingCount == 996
+#guard uniqueBroOracleRulingCount == 225
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 16108
+#guard uniqueOracleRulings.back!.id == 16252
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -187,6 +188,7 @@ open Mtg.Engine
 #guard uniqueOncOracleRulings.all (fun r => r.sets.any (· == "onc"))
 #guard uniqueDmrOracleRulings.all (fun r => r.sets.any (· == "dmr"))
 #guard uniqueJ22OracleRulings.all (fun r => r.sets.any (· == "j22"))
+#guard uniqueBroOracleRulings.all (fun r => r.sets.any (· == "bro"))
 
 /-! ### Pairwise set-overlap invariants (single-pass `HashMap` check) -/
 
@@ -853,8 +855,27 @@ private def expectedSetPairOverlapsChunk9 : Array (String × String × Nat) := #
   ("sir", "j22", 37), ("one", "j22", 13), ("onc", "j22", 23), ("dmr", "j22", 31)
 ]
 
+private def expectedSetPairOverlapsChunk10 : Array (String × String × Nat) := #[
+  ("hobhoc", "bro", 7), ("msh", "bro", 0), ("fra", "bro", 0), ("frc", "bro", 5), ("trk", "bro", 1),
+  ("trc", "bro", 4), ("sds", "bro", 1), ("mbc", "bro", 1), ("mba", "bro", 0), ("spg", "bro", 3),
+  ("slz", "bro", 1), ("prm", "bro", 0), ("msc", "bro", 5), ("mar", "bro", 5), ("sos", "bro", 1),
+  ("soc", "bro", 7), ("soa", "bro", 2), ("tmt", "bro", 1), ("tmc", "bro", 0), ("pza", "bro", 0),
+  ("ecl", "bro", 0), ("ecc", "bro", 0), ("tla", "bro", 2), ("tle", "bro", 13), ("spm", "bro", 0),
+  ("spe", "bro", 0), ("om1", "bro", 0), ("omb", "bro", 3), ("eoe", "bro", 3), ("eoc", "bro", 3),
+  ("eos", "bro", 2), ("fin", "bro", 6), ("fic", "bro", 8), ("fca", "bro", 7), ("tdm", "bro", 1),
+  ("tdc", "bro", 11), ("dft", "bro", 2), ("drc", "bro", 2), ("inr", "bro", 2), ("j25", "bro", 12),
+  ("fdn", "bro", 8), ("fdc", "bro", 3), ("mb2", "bro", 9), ("eb2", "bro", 0), ("dsk", "bro", 0),
+  ("dsc", "bro", 10), ("blb", "bro", 1), ("blc", "bro", 7), ("acr", "bro", 2), ("m3c", "bro", 9),
+  ("mh3", "bro", 5), ("otj", "bro", 2), ("otp", "bro", 4), ("otc", "bro", 12), ("big", "bro", 0),
+  ("pip", "bro", 1), ("mkm", "bro", 2), ("clu", "bro", 3), ("mkc", "bro", 3), ("rvr", "bro", 4),
+  ("lcc", "bro", 2), ("lci", "bro", 5), ("rex", "bro", 0), ("ltr", "bro", 7), ("ltc", "bro", 8),
+  ("who", "bro", 3), ("woe", "bro", 0), ("woc", "bro", 3), ("wot", "bro", 2), ("cmm", "bro", 5),
+  ("mat", "bro", 3), ("moc", "bro", 4), ("mul", "bro", 0), ("mom", "bro", 8), ("sis", "bro", 0),
+  ("sir", "bro", 2), ("one", "bro", 4), ("onc", "bro", 0), ("dmr", "bro", 0), ("j22", "bro", 5)
+]
+
 private def expectedSetPairOverlaps : Array (String × String × Nat) :=
-  #[expectedSetPairOverlapsChunk1, expectedSetPairOverlapsChunk2, expectedSetPairOverlapsChunk3, expectedSetPairOverlapsChunk4, expectedSetPairOverlapsChunk5, expectedSetPairOverlapsChunk6, expectedSetPairOverlapsChunk7, expectedSetPairOverlapsChunk8, expectedSetPairOverlapsChunk9].flatten
+  #[expectedSetPairOverlapsChunk1, expectedSetPairOverlapsChunk2, expectedSetPairOverlapsChunk3, expectedSetPairOverlapsChunk4, expectedSetPairOverlapsChunk5, expectedSetPairOverlapsChunk6, expectedSetPairOverlapsChunk7, expectedSetPairOverlapsChunk8, expectedSetPairOverlapsChunk9, expectedSetPairOverlapsChunk10].flatten
 
 #guard
   let counts := setPairOverlapCounts
@@ -938,5 +959,6 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) :=
 #guard (uniqueOncOracleRulings.filter (fun r => r.id ≥ 15436)).size == 51
 #guard (uniqueDmrOracleRulings.filter (fun r => r.id ≥ 15487)).size == 157
 #guard (uniqueJ22OracleRulings.filter (fun r => r.id ≥ 15644)).size == 465
+#guard (uniqueBroOracleRulings.filter (fun r => r.id ≥ 16109)).size == 144
 
 end Mtg.Engine.Tests.OracleDataGuards

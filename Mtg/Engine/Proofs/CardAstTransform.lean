@@ -452,7 +452,8 @@ theorem id_mapInspectAction (a : InspectAction) :
   | _ =>
     simp [mapInspectAction, ExprTransform.id_mapObjectPred,
       id_mapDestZoneSpec, id_mapMoveMods, ExprTransform.id_mapPlayerExpr,
-      ExprTransform.id_mapValueExpr, id_mapGrantPlayPermSpec]
+      ExprTransform.id_mapValueExpr, id_mapGrantPlayPermSpec,
+      option_map_id_of ExprTransform.id_mapObjectExpr]
 
 theorem id_mapInspectLibrarySpec (s : InspectLibrarySpec) :
     ({} : AstTransform).mapInspectLibrarySpec s = s := by
@@ -483,7 +484,7 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
     id_mapInspectLibrarySpec, id_mapSearchLibrarySpec, ExprTransform.id_mapObjectExpr,
     id_mapExprCountRange, ExprTransform.id_mapObjectPred, id_mapDestZoneSpec, id_mapMoveMods,
     option_map_id_of id_mapExprCountRange, id_mapManaProductionSpec,
-    option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapCondition,
+    option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapObjectPred, option_map_id_of ExprTransform.id_mapCondition,
     option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapPlayerExpr,
     id_mapResolutionChoiceKind, ExprTransform.id_mapPlayerFilter,
     ExprTransform.id_mapObjectFilter,

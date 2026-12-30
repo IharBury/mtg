@@ -1465,7 +1465,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     s!"half {printValueExpr { ctx with capitalize := false } x}, rounded up"
   | .add, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} plus {printValueExpr { ctx with capitalize := false } b}"
-  | .sub, .objectStat .manaValue .triggerSubject, .manaSpent .triggerSubject false false none false =>
+  | .sub, .objectStat .manaValue .triggerSubject, .manaSpent .triggerSubject false false none false none =>
     "the difference"
   | .sub, a, b =>
     s!"{printValueExpr { ctx with capitalize := false } a} minus {printValueExpr { ctx with capitalize := false } b}"
@@ -1543,15 +1543,21 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
     else
       let colNames := String.intercalate " and " (cols.toList.map Color.englishName)
       s!"the number of {colNames} mana symbols in the mana costs of {printObjectExpr { ctx with plural := true, capitalize := false } objs}"
-  | .manaSpent obj false false none false =>
+  | .manaSpent obj false false none false none =>
     s!"the amount of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj true false none false =>
+  | .manaSpent obj true false none false none =>
     s!"the number of colors of mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj _ true none _ =>
+  | .manaSpent obj _ false none false (some cr) =>
+    let colS := match cr with
+      | .literal c => c.englishName
+      | .chosenOnSource | .fromStep _ => "chosen color"
+      | .commanderIdentity => "commander's color identity"
+    s!"the amount of {colS} mana spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
+  | .manaSpent obj _ true none _ _ =>
     s!"the amount of mana from an artifact source spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj _ _ none true =>
+  | .manaSpent obj _ _ none true _ =>
     s!"the amount of mana from creatures spent to cast {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
-  | .manaSpent obj _ _ (some sr) _ =>
+  | .manaSpent obj _ _ (some sr) _ _ =>
     let subS := match sr with
       | .literal s => s.englishName
       | .chosenOnSource | .fromStep _ => "chosen type"
@@ -1897,6 +1903,8 @@ where
         | some z => s!" from anywhere other than {renderZonePhrase z}"
         | none => ""
       s!"{whoS} played {noun}{fromS} {whenS}"
+    | .playedCardFromZone z =>
+      s!"{whoS} played a card from {renderZonePhrase z} {whenS}"
     | .drewCard 1 => s!"{whoS} drew a card {whenS}"
     | .drewCard n => s!"{whoS} drew {englishNumber n} or more cards {whenS}"
     | .discardedCard (.all #[]) => s!"{whoS} discarded a card {whenS}"
@@ -2023,10 +2031,10 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     s!"{ctx.selfRef} has {englishNumber n.toNat} or fewer {k.oracleName} counters on it"
   | .cmp .ge (.counterCount none .this) (.const n) =>
     s!"there are {englishNumber n.toNat} or more counters on it"
-  | .cmp .lt (.manaSpent (.target i) false false none false) (.objectStat .manaValue (.target j)) =>
+  | .cmp .lt (.manaSpent (.target i) false false none false none) (.objectStat .manaValue (.target j)) =>
     if i == j then "the amount of mana spent to cast that spell was less than its mana value"
-    else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false none false)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
-  | .cmp .lt (.manaSpent .triggerSubject false false none false) (.objectStat .manaValue .triggerSubject) =>
+    else s!"{printValueExpr { ctx with capitalize := false } (.manaSpent (.target i) false false none false none)} is {renderCmpBound .lt (printValueExpr { ctx with capitalize := false } (.objectStat .manaValue (.target j)))}"
+  | .cmp .lt (.manaSpent .triggerSubject false false none false none) (.objectStat .manaValue .triggerSubject) =>
     "the amount of mana spent to cast it was less than its mana value"
   | .cmp op a b =>
     s!"{printValueExpr { ctx with capitalize := false } a} is {renderCmpBound op (printValueExpr { ctx with capitalize := false } b)}"
@@ -2308,6 +2316,27 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
            .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .firebend)),
            .turnHistory (.eventOccurredThisTurn { relation := .you, pred := .any } (.bent .airbend))] =>
     "you've waterbent, earthbent, firebent, and airbent this turn"
+  | .all #[.all #[.exists .this, .forAll .this (.all #[.combatRole .attacking, .ownedBy { relation := .you, pred := .any }, .controlledBy { relation := .you, pred := .any }])],
+           .exists (.inZones { zones := #[.battlefield], owner := .any } (.all ps))] =>
+    let restPs := ps.filter fun
+      | .combatRole .attacking | .ownedBy { relation := .you, pred := .any } | .controlledBy { relation := .you, pred := .any } => false
+      | _ => true
+    let partnerS := printObjectPredParts { ctx with plural := false, capitalize := false } (ObjectPred.andAll restPs) .battlefield
+    s!"{ctx.selfRef} and {indefinite partnerS} {partnerS} are attacking, and you both own and control them"
+  | .all #[c1, .all #[.exists .this, .forAll .this (.all #[.ownedBy { relation := .you, pred := .any }, .controlledBy { relation := .you, pred := .any }])],
+           .exists (.inZones { zones := #[.battlefield], owner := .any } (.all ps))] =>
+    let restPs := ps.filter fun
+      | .ownedBy { relation := .you, pred := .any } | .controlledBy { relation := .you, pred := .any } => false
+      | _ => true
+    let partnerS := printObjectPredParts { ctx with plural := false, capitalize := false } (ObjectPred.andAll restPs) .battlefield
+    s!"{printCondition { ctx with capitalize := false } c1} and you both own and control {ctx.selfRef} and {indefinite partnerS} {partnerS}"
+  | .all #[c1, .exists .this, .forAll .this (.all #[.ownedBy { relation := .you, pred := .any }, .controlledBy { relation := .you, pred := .any }]),
+           .exists (.inZones { zones := #[.battlefield], owner := .any } (.all ps))] =>
+    let restPs := ps.filter fun
+      | .ownedBy { relation := .you, pred := .any } | .controlledBy { relation := .you, pred := .any } => false
+      | _ => true
+    let partnerS := printObjectPredParts { ctx with plural := false, capitalize := false } (ObjectPred.andAll restPs) .battlefield
+    s!"{printCondition { ctx with capitalize := false } c1} and you both own and control {ctx.selfRef} and {indefinite partnerS} {partnerS}"
   | .all #[.all #[.exists .this, .forAll .this (.all #[.ownedBy { relation := .you, pred := .any }, .controlledBy { relation := .you, pred := .any }])],
            .exists (.inZones { zones := #[.battlefield], owner := .any } (.all ps))] =>
     let restPs := ps.filter fun

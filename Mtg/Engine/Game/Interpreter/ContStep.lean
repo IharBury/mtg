@@ -543,14 +543,14 @@ namespace Game
     let (g1, cs) := stepAttachOnePerHost g chooser remHosts remEqs' chosenPairs' cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
-  | .meldWithChosen srcId res cause =>
+  | .meldWithChosen srcId res cause tapped attacking =>
     match g.findObject? srcId, ids[0]?.bind g.findObject? with
     | some liveSrc, some livePartner =>
       if liveSrc.isOnBattlefield && livePartner.isOnBattlefield &&
           liveSrc.id != livePartner.id &&
           liveSrc.owner == ctx.controller && g.controlledBy liveSrc ctx.controller &&
           livePartner.owner == ctx.controller && g.controlledBy livePartner ctx.controller then
-        g := execMeldPair g ctx.controller liveSrc livePartner res cause
+        g := execMeldPair g ctx.controller liveSrc livePartner res cause tapped attacking
     | _, _ => pure ()
   | .forEachChosenObjects v body =>
     let liveIds := ids.filter fun id => (g.findObject? id).isSome
@@ -585,6 +585,52 @@ namespace Game
     let (g1, cs) := stepOnePerTypeMove g env ctx chooser allCands remTypes picked' dest verb mods cause
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
+  | .onePerManaValueMove chooser allCands remMvs picked filter? dest verb mods cause =>
+    let picked' := ids.foldl (fun acc id => if acc.contains id then acc else acc.push id) picked
+    let env := interpEnv g ctx
+    let (g1, cs) := stepOnePerManaValueMove g env ctx chooser allCands remMvs picked' filter? dest verb mods cause
+    g := g1
+    if !cs.isEmpty then stack := stack ++ cs
+  | .dreamsHandThenGyExile victim gyPred cause =>
+    let handChosen := ids.filter fun id => (g.findObject? id).isSome
+    let env := interpEnv g ctx
+    let gyCands :=
+      (((g.findPlayer? victim).map (·.graveyard)).getD #[]).filterMap fun id =>
+        (g.findObject? id).filter fun o =>
+          isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) gyPred
+    if !gyCands.isEmpty && g.stillInGame ctx.controller then
+      g := g.beginResolutionChoice ctx.controller
+        (.chooseObjects {
+          candidates := gyCands.map (·.id)
+          prompt := s!"choose a matching card from {g.playerName victim}'s graveyard to exile"
+          policy := .range 1 1 false
+          defaultPick := .first 1
+          action := .resumeInterp
+          liveZone? := some .graveyard
+        })
+        s!"{g.playerName ctx.controller} chooses a card from {g.playerName victim}'s graveyard"
+      stack := stack.push (.onObjectsChoice (.dreamsGyExile handChosen cause))
+    else if !handChosen.isEmpty then
+      g := g.withBatch (some cause) fun g =>
+        handChosen.foldl (fun g oid =>
+          match g.findObject? oid with
+          | some o =>
+            let nm := g.name o
+            let (g', _) := g.move oid .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
+            g'.logMsg s!"{g'.playerName ctx.controller} exiles {nm}"
+          | none => g) g
+  | .dreamsGyExile handChosen cause =>
+    let gyChosen := ids.filter fun id => (g.findObject? id).isSome
+    let allToExile := (handChosen ++ gyChosen).filter fun id => (g.findObject? id).isSome
+    if !allToExile.isEmpty then
+      g := g.withBatch (some cause) fun g =>
+        allToExile.foldl (fun g oid =>
+          match g.findObject? oid with
+          | some o =>
+            let nm := g.name o
+            let (g', _) := g.move oid .exile none (verb := some .exile) (actor := some ctx.controller) (cause := some cause)
+            g'.logMsg s!"{g'.playerName ctx.controller} exiles {nm}"
+          | none => g) g
   | .exploitSacrifice exploiterId exploiterSnap controller cause =>
     if let some sacId := ids[0]? then
       if let some sacObj := g.findObject? sacId then
@@ -3513,7 +3559,7 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       let (g1, _, conts) := promptInspectTakeMatching g chooser ownersLooked eligible loEff hi d1 m1 rest
         cause revealTaken (some (f2, cnt2, d2, m2)) (requireAtLeastOne := requireAtLeastOne) (pendingFirstPicks := #[])
       (g1, { ctx, queue, pc, stack := stack ++ conts })
-  | .chooseSplitPileChooser pile1 pile2 chosenDest otherDest cause chosenOpp? =>
+  | .chooseSplitPileChooser pile1 pile2 chosenDest otherDest cause chosenOpp? faceDownPile2 =>
     let opp? :=
       chosenOpp?.filter g.stillInGame
         |>.orElse (fun _ => g.firstLivingOpponent? ctx.controller)
@@ -3525,8 +3571,13 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       let p1Desc := fmtPile pile1
       let p2Desc := fmtPile pile2
       let defaultAns : BoolDefault := if pile1.size ≥ pile2.size then .accept else .decline
+      let promptStr :=
+        if faceDownPile2 then
+          s!"choose the face-up pile [{p1Desc}] (accept) or the face-down pile ({pile2.size} card(s)) (decline)"
+        else
+          s!"choose Pile 1 [{p1Desc}] (accept) or Pile 2 [{p2Desc}] (decline)"
       let g1 := g.beginResolutionChoice opp
-        (.chooseBool s!"choose Pile 1 [{p1Desc}] (accept) or Pile 2 [{p2Desc}] (decline)"
+        (.chooseBool promptStr
           (defaultAns := defaultAns)
           (guard := { subjectPlayer? := some opp }))
         s!"{g.playerName opp} chooses one of the piles"
@@ -3537,6 +3588,61 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       let (g1, cs) := g.withBatchReturn (some cause) fun g =>
         execMoveLoopStep g env ctx allIds chosenDest .put {} cause
       (g1, { ctx, queue, pc, stack := stack ++ cs })
+  | .hostileNegotiationsTurnUp pileA pileB chooserExpr chosenDest otherDest cause answer? =>
+    let turnA := answer?.getD true
+    let faceUpPile := (if turnA then pileA else pileB).filter fun id => (g.findObject? id).isSome
+    let faceDownPile := (if turnA then pileB else pileA).filter fun id => (g.findObject? id).isSome
+    let g := faceUpPile.foldl (fun g oid => g.change (.object oid (.faceDown false))) g
+    let fmtPile (xs : Array ObjectId) : String :=
+      if xs.isEmpty then "(empty)"
+      else String.intercalate ", " (xs.filterMap fun id => (g.findObject? id).map g.name).toList
+    let p1Desc := fmtPile faceUpPile
+    let g := g.logMsg s!"{g.playerName ctx.controller} turns a pile face up: [{p1Desc}] (other pile has {faceDownPile.size} face-down card(s))"
+    let env := interpEnv g ctx
+    let liveChooserOpts := (EvalExpr.evalPlayer g env chooserExpr).filter g.stillInGame
+    if liveChooserOpts.size > 1 && g.stillInGame ctx.controller then
+      let g1 := g.beginResolutionChoice ctx.controller
+        (.chooseOption (.player liveChooserOpts none "choose an opponent to choose one of the piles"))
+        s!"{g.playerName ctx.controller} chooses an opponent to choose one of the piles"
+      (g1, { ctx, queue, pc, stack := stack.push (.ext (.chooseSplitPileChooser faceUpPile faceDownPile chosenDest otherDest cause none true)) })
+    else
+      match liveChooserOpts[0]?.orElse (fun _ => g.firstLivingOpponent? ctx.controller) with
+      | some opp =>
+        let defaultAns : BoolDefault := if faceUpPile.size ≥ faceDownPile.size then .accept else .decline
+        let promptStr := s!"choose the face-up pile [{p1Desc}] (accept) or the face-down pile ({faceDownPile.size} card(s)) (decline)"
+        let g1 := g.beginResolutionChoice opp
+          (.chooseBool promptStr
+            (defaultAns := defaultAns)
+            (guard := { subjectPlayer? := some opp }))
+          s!"{g.playerName opp} chooses one of the piles"
+        (g1, { ctx, queue, pc, stack := stack.push (.afterSplitPilePick faceUpPile faceDownPile chosenDest otherDest cause none (some opp)) })
+      | none =>
+        let allIds := faceUpPile ++ faceDownPile
+        let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+          execMoveLoopStep g env ctx allIds chosenDest .put {} cause
+        (g1, { ctx, queue, pc, stack := stack ++ cs })
+  | .overTheTopRest restPairs restDest cause =>
+    let liveRest := restPairs.filter fun (_, oid) => (g.findObject? oid).isSome
+    if liveRest.isEmpty then
+      (g, { ctx, queue, pc, stack })
+    else
+      let g1 := g.withBatch (some cause) fun g =>
+        liveRest.foldl (fun g (p, oid) =>
+          match g.findObject? oid with
+          | none => g
+          | some o =>
+            let nm := g.name o
+            let dstZ : Zone :=
+              match restDest with
+              | .graveyard => .graveyard o.owner
+              | .exile => .exile
+              | .hand _ => .hand o.owner
+              | .library _ _ _ _ => .library o.owner
+              | .command => .command
+              | .battlefield _ => .battlefield
+            let (g', _) := g.move oid dstZ none (actor := some p) (cause := some cause)
+            g'.logMsg s!"{g'.playerName p} puts {nm} into {dstZ}") g
+      (g1, { ctx, queue, pc, stack })
   | .collectEvidenceXStep payer onYes onNo cause chosenX? chosenIds? =>
     match chosenX?, chosenIds? with
     | some (some 0), _ =>

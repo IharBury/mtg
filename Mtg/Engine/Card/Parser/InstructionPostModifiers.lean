@@ -115,7 +115,8 @@ open Mtg.Engine.OracleNorm
 
 @[noinline] private def tryFoldExtraGenericCost? (steps : Array (Option VarId × Instruction))
     (hsteps : 0 < steps.size)
-    (v? : Option VarId) (prev : Instruction) (costTail : String) (st : EffectLoopState) :
+    (v? : Option VarId) (prev : Instruction) (costTail : String) (st : EffectLoopState)
+    (opponentOnly : Bool := false) :
     Option EffectLoopState := do
   let (manaStr, isLess) ←
     match dropSuffixCI? costTail " more to cast" with
@@ -126,7 +127,9 @@ open Mtg.Engine.OracleNorm
   guard (genAmt > 0)
   let patchGpp (gpp : GrantPlayPermSpec) : GrantPlayPermSpec :=
     if isLess then { gpp with reduceGenericCost := gpp.reduceGenericCost + genAmt }
-    else { gpp with extraGenericCost := gpp.extraGenericCost + genAmt }
+    else { gpp with
+      extraGenericCost := gpp.extraGenericCost + genAmt
+      extraGenericCostOpponentOnly := gpp.extraGenericCostOpponentOnly || opponentOnly }
   let pInstr ←
     match prev with
     | .stack (.mayCastOrPlay o gpp) => some (.stack (.mayCastOrPlay o (patchGpp gpp)))
@@ -1110,14 +1113,14 @@ open Mtg.Engine.OracleNorm
         boundVar?.map .stepObjects |>.orElse fun _ => ctxCur.lastSubject? |>.orElse fun _ => ctxCur.lastActionVar?.map .stepObjects
       else (parseObjWithCtx ctxCur s).map Prod.fst
     match prev with
-    | .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _)) =>
+    | .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _ rad addT)) =>
       if let some ft := resolveFt st.ctx tgtStr (some bv) then
-        return some { st with steps := steps.set (steps.size - 1) (v?, .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft)))) (by omega), idx := idx + 1 }
-    | .seq #[tokI@(.create (.tokens ..)), .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _)] =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft) rad addT))) (by omega), idx := idx + 1 }
+    | .seq #[tokI@(.create (.tokens ..)), .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _ rad addT)] =>
       let (bv, ctx1) := st.ctx.allocVar
       if let some ft := resolveFt ctx1 tgtStr (some bv) then
-        return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft)))) (by omega), idx := idx + 1 }
-    | .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _) =>
+        return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (v?, .bind bv tokI (.stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft) rad addT))) (by omega), idx := idx + 1 }
+    | .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks _ rad addT) =>
       if h2 : steps.size >= 2 then
         let (prevV?, prevInstr) := steps[steps.size - 2]'(by omega)
         match prevInstr with
@@ -1131,11 +1134,11 @@ open Mtg.Engine.OracleNorm
           if let some ft := resolveFt ctx1 tgtStr (some bv) then
             return some { st with
               ctx := ctx1
-              steps := steps1.setIfInBounds (steps1.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft)))
+              steps := steps1.setIfInBounds (steps1.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft) rad addT))
               idx := idx + 1 }
         | _ => pure ()
       if let some ft := resolveFt st.ctx tgtStr none then
-        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft))) (by omega), idx := idx + 1 }
+        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl em? fe? aa gks (some ft) rad addT)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"Excess damage is dealt to that creature's controller instead."` (`Ravenous Tyrannosaurus`)
@@ -1234,27 +1237,27 @@ open Mtg.Engine.OracleNorm
       if hj : j < steps.size then
         let (vj?, stj) := steps[j]
         match stj with
-        | .stack (.copyStackObject o n _ cp? co nl em? fe? aa) =>
-          return some { st with steps := steps.set j (vj?, .stack (.copyStackObject o n true cp? co nl em? fe? aa)) hj, idx := idx + 1 }
-        | .optional w c (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) noI mt =>
-          return some { st with steps := steps.set j (vj?, .optional w c (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) noI mt) hj, idx := idx + 1 }
-        | .ifCond c (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) e =>
-          return some { st with steps := steps.set j (vj?, .ifCond c (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) e) hj, idx := idx + 1 }
-        | .ifCond c (.optional w c2 (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) noI mt) e =>
-          return some { st with steps := steps.set j (vj?, .ifCond c (.optional w c2 (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) noI mt) e) hj, idx := idx + 1 }
+        | .stack (.copyStackObject o n _ cp? co nl em? fe? aa gks ft rad addT) =>
+          return some { st with steps := steps.set j (vj?, .stack (.copyStackObject o n true cp? co nl em? fe? aa gks ft rad addT)) hj, idx := idx + 1 }
+        | .optional w c (.stack (.copyStackObject o n _ cp? co nl em? fe? aa gks ft rad addT)) noI mt =>
+          return some { st with steps := steps.set j (vj?, .optional w c (.stack (.copyStackObject o n true cp? co nl em? fe? aa gks ft rad addT)) noI mt) hj, idx := idx + 1 }
+        | .ifCond c (.stack (.copyStackObject o n _ cp? co nl em? fe? aa gks ft rad addT)) e =>
+          return some { st with steps := steps.set j (vj?, .ifCond c (.stack (.copyStackObject o n true cp? co nl em? fe? aa gks ft rad addT)) e) hj, idx := idx + 1 }
+        | .ifCond c (.optional w c2 (.stack (.copyStackObject o n _ cp? co nl em? fe? aa gks ft rad addT)) noI mt) e =>
+          return some { st with steps := steps.set j (vj?, .ifCond c (.optional w c2 (.stack (.copyStackObject o n true cp? co nl em? fe? aa gks ft rad addT)) noI mt) e) hj, idx := idx + 1 }
         | .optional w c (.seq xs) noI mt =>
           if hxs : 0 < xs.size then
             match xs[xs.size - 1]'(by omega) with
-            | .stack (.copyStackObject o n _ cp? co nl em? fe? aa) =>
-              let xs' := xs.set (xs.size - 1) (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) (by omega)
+            | .stack (.copyStackObject o n _ cp? co nl em? fe? aa gks ft rad addT) =>
+              let xs' := xs.set (xs.size - 1) (.stack (.copyStackObject o n true cp? co nl em? fe? aa gks ft rad addT)) (by omega)
               return some { st with steps := steps.set j (vj?, .optional w c (.seq xs') noI mt) hj, idx := idx + 1 }
             | _ => pure ()
-        | .optional w c (.bind bv s1 (.ifCond c2 (.stack (.copyStackObject o n _ cp? co nl em? fe? aa)) e2)) noI mt =>
-          return some { st with steps := steps.set j (vj?, .optional w c (.bind bv s1 (.ifCond c2 (.stack (.copyStackObject o n true cp? co nl em? fe? aa)) e2)) noI mt) hj, idx := idx + 1 }
+        | .optional w c (.bind bv s1 (.ifCond c2 (.stack (.copyStackObject o n _ cp? co nl em? fe? aa gks ft rad addT)) e2)) noI mt =>
+          return some { st with steps := steps.set j (vj?, .optional w c (.bind bv s1 (.ifCond c2 (.stack (.copyStackObject o n true cp? co nl em? fe? aa gks ft rad addT)) e2)) noI mt) hj, idx := idx + 1 }
         | .installEffect (.createDelayedTrigger spec) =>
           match spec.effect.body with
-          | .stack (.copyStackObject o n _ cp? co nl em? fe? aa) =>
-            let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl em? fe? aa) } }
+          | .stack (.copyStackObject o n _ cp? co nl em? fe? aa gks ft rad addT) =>
+            let spec' := { spec with effect := { spec.effect with body := .stack (.copyStackObject o n true cp? co nl em? fe? aa gks ft rad addT) } }
             return some { st with steps := steps.set j (vj?, .installEffect (.createDelayedTrigger spec')) hj, idx := idx + 1 }
           | _ => pure ()
         | _ => pure ()
@@ -1285,10 +1288,10 @@ open Mtg.Engine.OracleNorm
       else return none
     if let some em := parseCopyEm copyGainsRest then
       match prev with
-      | .stack (.copyStackObject o n ct cp? co nl none fe? aa gks) =>
-        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks)) (by omega), idx := idx + 1 }
-      | .optional w c (.stack (.copyStackObject o n ct cp? co nl none fe? aa gks)) noI mt =>
-        return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks)) noI mt) (by omega), idx := idx + 1 }
+      | .stack (.copyStackObject o n ct cp? co nl none fe? aa gks ft rad addT) =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks ft rad addT)) (by omega), idx := idx + 1 }
+      | .optional w c (.stack (.copyStackObject o n ct cp? co nl none fe? aa gks ft rad addT)) noI mt =>
+        return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks ft rad addT)) noI mt) (by omega), idx := idx + 1 }
       | _ => pure ()
 
   -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`, `Transcendent Dragon`) modifiers
@@ -1544,6 +1547,22 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
         let condCtx := { ctx1 with lastActionVar? := some vBind }
         if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
           return some { ctx := ctx1, steps := steps.set (steps.size - 1) (none, .repeatWhile cond vBind prev) (by omega), idx := idx + 1 }
+
+    -- `"It enters tapped and attacking."` / `"It enters tapped."` / `"It enters attacking."` after `PermanentOp.meld` (`Mishra, Claimed by Gix`)
+    if sLow == "it enters tapped and attacking" || sLow == "it enters tapped" || sLow == "it enters attacking" then
+      let tapM := sLow.contains "tapped"
+      let atkM := sLow.contains "attacking"
+      let patchMeld : Instruction → Option Instruction
+        | .permanent (.meld pp mc t a) => some (.permanent (.meld pp mc (t || tapM) (a || atkM)))
+        | .ifCond c (.permanent (.meld pp mc t a)) e => some (.ifCond c (.permanent (.meld pp mc (t || tapM) (a || atkM))) e)
+        | _ => none
+      if let some patched := patchMeld prev then
+        return some { st with steps := steps.set (steps.size - 1) (v?, patched) (by omega), idx := idx + 1 }
+
+    -- `"A spell cast by an opponent this way costs {N} more to cast."` (`Soul Partition`)
+    if let some costTail := sl.dropPrefixLow? "a spell cast by an opponent this way costs " then
+      if let some st' := tryFoldExtraGenericCost? steps hsteps v? prev costTail st (opponentOnly := true) then
+        return some st'
 
     -- `"A/Each spell cast this way costs {N} more/less to cast."` / `"Spells [you] cast this way cost {N} less to cast."`
     if let some costTail := (sl.dropPrefixLow? "a spell cast this way costs ").orElse fun _ =>

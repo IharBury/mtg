@@ -110,6 +110,8 @@ private def exactActRestrMap : Std.HashMap String (ActRestrictions → ActRestri
       fun r => { r with condition? := conjoinCond? r.condition? .isYourTurn, turnLimit? := some 1 }),
     ("activate only as a sorcery and only once each turn",
       fun r => { r with timing := .sorcery, turnLimit? := some 1 }),
+    ("activate only as a sorcery and only once",
+      fun r => { r with timing := .sorcery, lifetimeLimit? := some 1 }),
     ("activate only if this card is in your graveyard", fun r => { r with extraZones? := some #[.graveyard] }),
     ("activate only from your graveyard", fun r => { r with extraZones? := some #[.graveyard] }),
     ("activate only if this card is in your hand", fun r => { r with extraZones? := some #[.hand] }),

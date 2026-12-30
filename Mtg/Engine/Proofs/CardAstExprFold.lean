@@ -387,7 +387,10 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     exact foldObjectExpr_rel h _ o
   · split
     · rename_i who _ _; exact foldPlayerExpr_rel h _ who
-    · rename_i o _ _ fs? _ _ _; exact step_if h.trans (foldObjectExpr_rel h _ o) (f.foldOption_rel R h.refl _ (foldSubtypeRef_rel h) _ fs?)
+    · rename_i o _ _ fs? _ oc? _ _
+      exact step_if h.trans
+        (step_if h.trans (foldObjectExpr_rel h _ o) (f.foldOption_rel R h.refl _ (foldSubtypeRef_rel h) _ fs?))
+        (f.foldOption_rel R h.refl _ (foldColorRef_rel h) _ oc?)
     · rename_i pf _ _; exact foldPlayerFilter_rel h _ pf
     · rename_i pf pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
     · rename_i p tv ev _ _
@@ -428,7 +431,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     exact f.foldOption_rel R h.refl _ (foldObjectPred_rel h) acc sp?
   | drewCard _ | milledCard _ | gainedLife _ | lostLife _
   | activatedLoyalty | activatedExhaust | beheld _ | proliferated | facedDilemma _ | bent _
-  | descended _ | committedCrime | searchedLibrary => exact h.refl acc
+  | descended _ | committedCrime | searchedLibrary | playedCardFromZone _ => exact h.refl acc
 
 theorem foldEventHistoryPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (hp : EventHistoryPred) :

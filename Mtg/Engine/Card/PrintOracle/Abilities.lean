@@ -143,6 +143,8 @@ def printCopyModPhraseCore? (h : PrintOracleHooks) : CopyModification → Option
     some "it has no mana cost"
   | .setStartingLoyalty n =>
     some s!"its starting loyalty is {n}"
+  | .keepSelfPT =>
+    some "its power and toughness are equal to this creature's power and toughness"
 
 def printCustomTokenNounCore (h : PrintOracleHooks) (s : CustomTokenSpec) : String :=
   let supParts := s.supertypes.toList.map Supertype.oracleWord

@@ -1170,14 +1170,18 @@ private def manaSpentFold : AstFold StaticManaSpentInterest := {
   expr := {
     onValueExpr := fun v acc =>
       match v with
-      | .manaSpent _ distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
+      | .manaSpent _ distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly ofColor? =>
         let m : StaticManaSpentInterest :=
-          if fromArtifactOnly then { fromArtifact := true }
-          else if fromCreatureOnly then { fromCreature := true, anyAmount := true }
-          else if fromSubtype? == some (.literal .treasure) then
-            { fromTreasure := true, anyAmount := true }
-          else if distinctColors then { anyColorCount := true }
-          else { anyAmount := true }
+          match ofColor? with
+          | some (.literal c) => { colors := #[c], anyAmount := true }
+          | some _ => { anyColorCount := true, anyAmount := true }
+          | none =>
+            if fromArtifactOnly then { fromArtifact := true }
+            else if fromCreatureOnly then { fromCreature := true, anyAmount := true }
+            else if fromSubtype? == some (.literal .treasure) then
+              { fromTreasure := true, anyAmount := true }
+            else if distinctColors then { anyColorCount := true }
+            else { anyAmount := true }
         acc.merge m
       | _ => acc
     onManaSpentPred := fun mp acc => acc.merge (manaSpentPredStaticInterest mp)

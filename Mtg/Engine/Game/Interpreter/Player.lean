@@ -1117,7 +1117,8 @@ they control (players controlling `≤ keepCount` matching permanents keep all o
 players simultaneously sacrifice all other matching permanents they control (CR 608.2d / 101.4). -/
 def stepChooseUpToKeepThenSacrificeRest (g : Game) (filter : ObjectPred) (keepCount : Nat)
     (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × Array ObjectId))
-    (cause : EventCause) (destroyInstead : Bool := false) : Game := Id.run do
+    (cause : EventCause) (destroyInstead : Bool := false)
+    (destroyFilter? : Option ObjectPred := none) : Game := Id.run do
   let mut chosen := chosen
   for i in [0:remainingPlayers.size] do
     if let some p := remainingPlayers[i]? then
@@ -1133,20 +1134,21 @@ def stepChooseUpToKeepThenSacrificeRest (g : Game) (filter : ObjectPred) (keepCo
               prompt := s!"choose {keepCount} matching permanent(s) you control to keep"
               policy := .range keepCount keepCount false
               defaultPick := .first keepCount
-              action := .chooseUpToKeepThenSacrificeRest filter keepCount tail chosen cause destroyInstead
+              action := .chooseUpToKeepThenSacrificeRest filter keepCount tail chosen cause destroyInstead destroyFilter?
               liveZone? := some .battlefield
             })
             s!"{g.playerName p} chooses {keepCount} matching permanent(s) to keep"
         else
           chosen := chosen.push (p, matched)
   if destroyInstead then
-    -- Fall of the First Civilization Ch III: destroy all other matching permanents.
+    -- Fall of the First Civilization Ch III / Urza's Sylex: destroy all other matching permanents.
+    let effDestroyFilter := destroyFilter?.getD filter
     let allKept : Array ObjectId := chosen.foldl (fun acc (_, ids) => acc ++ ids) #[]
     let mut toDestroy : Array ObjectId := #[]
     for o in g.battlefield do
       let ctrl := (g.controllerOf o).getD o.owner
       let env : EvalEnv := { controller := ctrl }
-      if EvalExpr.evalObjectPred g env (.live o) filter && !allKept.contains o.id then
+      if EvalExpr.evalObjectPred g env (.live o) effDestroyFilter && !allKept.contains o.id then
         toDestroy := toDestroy.push o.id
     if toDestroy.isEmpty then return g
     return g.destroyPermanentsLoop toDestroy (cause := some cause)
@@ -2586,9 +2588,16 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (g.permanentsOf ctx.controller).any fun o => (g.colors o).contains col
     let g1 := g.stepExileOnePerControlledColor ctx.controller controlledCols.toArray allShown #[] castPerm rest effCause
     (g1, none, #[])
-  | .takeOnePerCardType dest =>
+  | .takeOnePerCardType dest onlyTypesOf? =>
     let allShown := ownersLooked.foldl (fun acc (_, xs) => acc ++ xs) #[]
-    let g1 := g.stepTakeOnePerCardType ctx.controller atraxaCardTypes allShown #[] dest rest effCause
+    let allowedTypes : Array CardType :=
+      match onlyTypesOf? with
+      | none => atraxaCardTypes
+      | some ofExpr =>
+        let views := EvalExpr.evalObjects g env ofExpr
+        atraxaCardTypes.filter fun ct =>
+          views.any fun v => EvalExpr.evalObjectPred g env v (.hasType ct)
+    let g1 := g.stepTakeOnePerCardType ctx.controller allowedTypes allShown #[] dest rest effCause
     (g1, none, #[])
   | .takeOnePerExactColorPair dest =>
     let allShown := ownersLooked.foldl (fun acc (_, xs) => acc ++ xs) #[]
@@ -2712,11 +2721,15 @@ def execExileUntilTotalMvLoop (g : Game) (ctx : InterpCtx)
               gpp.filter?.all (evalCastFilter g env o)
         if !castable.isEmpty then
           let maxCasts := gpp.maxCasts?.getD castable.size
+          let effExtraGeneric :=
+            if gpp.extraGenericCostOpponentOnly &&
+                (caster == env.controller || g.areTeammates env.controller caster) then 0
+            else gpp.extraGenericCost
           let spec : ResolutionCastSpec :=
             { ResolutionCastSpec.exileCasts castable maxCasts with
               withoutPaying := gpp.freeCast
               anyMana := gpp.anyManaColor || gpp.anyManaType
-              extraGenericCost := gpp.extraGenericCost
+              extraGenericCost := effExtraGeneric
               landsAllowed := gpp.landsAllowed
               payLifeInsteadOfMana := gpp.payLifeInsteadOfMana }
           g := g.beginResolutionChoice caster (.castDuringResolution spec)
@@ -3093,8 +3106,15 @@ any leftover cards via `rest`. -/
           (g.permanentsOf ctx.controller).any fun o => (g.colors o).contains col
         let g1 := g.stepExileOnePerControlledColor ctx.controller controlledCols.toArray looked #[] castPerm spec.rest cause
         (g1, none, #[])
-      | .takeOnePerCardType dest =>
-        let g1 := g.stepTakeOnePerCardType ctx.controller atraxaCardTypes looked #[] dest spec.rest cause
+      | .takeOnePerCardType dest onlyTypesOf? =>
+        let allowedTypes : Array CardType :=
+          match onlyTypesOf? with
+          | none => atraxaCardTypes
+          | some ofExpr =>
+            let views := EvalExpr.evalObjects g env ofExpr
+            atraxaCardTypes.filter fun ct =>
+              views.any fun v => EvalExpr.evalObjectPred g env v (.hasType ct)
+        let g1 := g.stepTakeOnePerCardType ctx.controller allowedTypes looked #[] dest spec.rest cause
         (g1, none, #[])
       | .takeOnePerExactColorPair dest =>
         let g1 := g.stepTakeOnePerExactColorPair ctx.controller allTenColorPairs looked #[] dest spec.rest cause
@@ -4007,8 +4027,12 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
         (.chooseOption (.color 0 none "choose a color: 0 white, 1 blue, 2 black, 3 red, 4 green"))
         s!"{g.playerName chooser} chooses a color", none, #[])
     | .cardName =>
+      let nameTarget :=
+        match ctx.sourceId with
+        | some sid => if (g.findObject? sid).isSome then some sid else g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
+        | none => g.resolvingAbility.orElse (fun _ => g.resolvingSpell)
       (g.beginResolutionChoice chooser
-        (.chooseOption (.cardName ctx.sourceId "choose a card name"))
+        (.chooseOption (.cardName nameTarget "choose a card name"))
         s!"{g.playerName chooser} chooses a card name", none, #[])
     | .landCardName =>
       (g.beginResolutionChoice chooser
@@ -4685,9 +4709,9 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let evalPids := (EvalExpr.evalPlayer g env who).filter g.stillInGame
     let pids := g.apnapOrder.filter evalPids.contains
     (g.stepChooseParty pids pids #[] cause, none, #[])
-  | .chooseUpToThenSacrificeRest filter maxKeep destroyInstead =>
+  | .chooseUpToThenSacrificeRest filter maxKeep destroyInstead destroyFilter? =>
     let pids := g.apnapOrder.filter g.stillInGame
-    (g.stepChooseUpToKeepThenSacrificeRest filter maxKeep pids #[] cause destroyInstead, none, #[])
+    (g.stepChooseUpToKeepThenSacrificeRest filter maxKeep pids #[] cause destroyInstead destroyFilter?, none, #[])
   | .exileAndCloakPile objExpr topCnt enterTapped =>
     let liveObjs := (resolveLiveObjects g env objExpr).filter (fun o => !o.printed.isToken)
     let topN := (EvalExpr.evalValue g env topCnt).toNat
@@ -5537,6 +5561,149 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let order := g.apnapOrder.filter g.stillInGame
     let (g1, out?) := g.stepMetaCrisisChooseFirst order #[] cause
     (g1, out?, #[])
+  | .revealHandChooseAndGraveyardExile whoExpr handPred gyPred =>
+    let victims := (EvalExpr.evalPlayer g env whoExpr).filter g.stillInGame
+    match victims[0]? with
+    | none => (g, some { succeeded := false }, #[])
+    | some victim =>
+      let g := g.revealHand victim
+      let handCands :=
+        (g.discardableHandIds victim).filterMap fun id =>
+          (g.findObject? id).filter fun o => EvalExpr.evalObjectPred g env (.live o) handPred
+      let gyCands :=
+        (((g.findPlayer? victim).map (·.graveyard)).getD #[]).filterMap fun id =>
+          (g.findObject? id).filter fun o =>
+            isDiscardableCard o && EvalExpr.evalObjectPred g env (.live o) gyPred
+      if !handCands.isEmpty && g.stillInGame ctx.controller then
+        let g1 := g.beginResolutionChoice ctx.controller
+          (.chooseObjects {
+            candidates := handCands.map (·.id)
+            prompt := s!"choose a matching card from {g.playerName victim}'s hand to exile"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+          })
+          s!"{g.playerName ctx.controller} chooses a card from {g.playerName victim}'s hand"
+        (g1, none, #[.onObjectsChoice (.dreamsHandThenGyExile victim gyPred cause)])
+      else if !gyCands.isEmpty && g.stillInGame ctx.controller then
+        let g1 := g.beginResolutionChoice ctx.controller
+          (.chooseObjects {
+            candidates := gyCands.map (·.id)
+            prompt := s!"choose a matching card from {g.playerName victim}'s graveyard to exile"
+            policy := .range 1 1 false
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := some .graveyard
+          })
+          s!"{g.playerName ctx.controller} chooses a card from {g.playerName victim}'s graveyard"
+        (g1, none, #[.onObjectsChoice (.dreamsGyExile #[] cause)])
+      else
+        (g, some { succeeded := false }, #[])
+  | .twoFaceDownPilesTurnOneUp pileSize chooserExpr chosenDest otherDest =>
+    if !g.stillInGame ctx.controller then (g, none, #[])
+    else
+      let exilePile (g : Game) (n : Nat) : Game × Array ObjectId := Id.run do
+        let topIds : Array ObjectId :=
+          match g.findPlayer? ctx.controller with
+          | some pl =>
+            let takeN := min n pl.library.size
+            (pl.library.extract (pl.library.size - takeN) pl.library.size).reverse
+          | none => #[]
+        if topIds.isEmpty then return (g, #[])
+        let mut g := g
+        let mut exiledIds : Array ObjectId := #[]
+        for oid in topIds do
+          if (g.findObject? oid).isSome then
+            let (g', newId) := g.move oid .exile none (verb := some .exile)
+              (actor := some ctx.controller) (faceDown? := some true) (cause := some cause)
+            g := g'
+            if (g.findObject? newId).any (·.zone == .exile) then
+              exiledIds := exiledIds.push newId
+        return (g, exiledIds)
+      let (g1, (pileA, pileB)) :=
+        g.withBatchReturn (some cause) fun g =>
+          let (gA, pA) := exilePile g pileSize
+          let (gB, pB) := exilePile gA pileSize
+          (gB, (pA, pB))
+      let g1 := g1.logMsg s!"{g1.playerName ctx.controller} exiles {pileA.size} card(s) face down into Pile 1 and {pileB.size} card(s) face down into Pile 2"
+      if pileA.isEmpty && pileB.isEmpty then
+        (g1, some { succeeded := false }, #[])
+      else
+        let fmtSelfPile (xs : Array ObjectId) : String :=
+          if xs.isEmpty then "(empty)"
+          else String.intercalate ", " (xs.filterMap fun id => (g1.findObject? id).map (·.printed.name)).toList
+        let pADesc := fmtSelfPile pileA
+        let pBDesc := fmtSelfPile pileB
+        let g2 := g1.beginResolutionChoice ctx.controller
+          (.chooseBool
+            s!"turn a pile face up: Pile 1 [{pADesc}] (accept) or Pile 2 [{pBDesc}] (decline)"
+            (defaultAns := if pileA.size ≥ pileB.size then .accept else .decline)
+            (guard := { subjectPlayer? := some ctx.controller }))
+          s!"{g1.playerName ctx.controller} chooses a face-down pile to turn face up"
+        (g2, none, #[.ext (.hostileNegotiationsTurnUp pileA pileB chooserExpr chosenDest otherDest cause none)])
+  | .eachRevealCountPutRest countPred putPred restDest =>
+    let pids := g.apnapOrder.filter g.stillInGame
+    let counts : Array (PlayerId × Nat) := pids.map fun p =>
+      let pEnv : EvalEnv := { env with controller := p }
+      let n := ((g.permanentsOf p).filter fun o => EvalExpr.evalObjectPred g pEnv (.live o) countPred).size
+      (p, n)
+    let (g1, toPut, toRest) := Id.run do
+      let mut g := g
+      let mut putPairs : Array (PlayerId × ObjectId) := #[]
+      let mut restPairs : Array (PlayerId × ObjectId) := #[]
+      for (p, n) in counts do
+        if n > 0 then
+          let topIds : Array ObjectId :=
+            match g.findPlayer? p with
+            | some pl =>
+              let takeN := min n pl.library.size
+              (pl.library.extract (pl.library.size - takeN) pl.library.size).reverse
+            | none => #[]
+          if !topIds.isEmpty then
+            g := g.record (GameEvent.revealed g.turnNumber p topIds (cause := some cause))
+            let pEnv : EvalEnv := { env with controller := p }
+            for oid in topIds do
+              if let some o := g.findObject? oid then
+                g := g.logMsg s!"{g.playerName p} reveals {g.name o}"
+                if EvalExpr.evalObjectPred g pEnv (.live o) putPred then
+                  putPairs := putPairs.push (p, oid)
+                else
+                  restPairs := restPairs.push (p, oid)
+      return (g, putPairs, restPairs)
+    if toPut.isEmpty then
+      let g2 :=
+        if toRest.isEmpty then g1
+        else g1.withBatch (some cause) fun g =>
+          toRest.foldl (fun g (p, oid) =>
+            match g.findObject? oid with
+            | none => g
+            | some o =>
+              let nm := g.name o
+              let dstZ : Zone :=
+                match restDest with
+                | .graveyard => .graveyard o.owner
+                | .exile => .exile
+                | .hand _ => .hand o.owner
+                | .library _ _ _ _ => .library o.owner
+                | .command => .command
+                | .battlefield _ => .battlefield
+              let (g', _) := g.move oid dstZ none (actor := some p) (cause := some cause)
+              g'.logMsg s!"{g'.playerName p} puts {nm} into {dstZ}") g
+      (g2, some { succeeded := !toRest.isEmpty }, #[])
+    else
+      let preBf := g1.battlefield
+      let coIds := toPut.map Prod.snd
+      let g2 := g1.withBatch (some cause) fun g =>
+        toPut.foldl (fun g (p, oid) =>
+          match g.findObject? oid with
+          | none => g
+          | some o =>
+            let nm := g.name o
+            let (g', _) := g.move oid .battlefield (some p)
+              (actor := some p) (preBattlefield := some preBf)
+              (coEnteringIds := coIds) (cause := some cause)
+            g'.logMsg s!"{g'.playerName p} puts {nm} onto the battlefield") g
+      (g2, none, #[.ext (.overTheTopRest toRest restDest cause)])
   | .giveCounters .. | .removeCounters .. | .doubleCounters .. | .secretNumberBid ..
   | .flipCoin .. | .flipCoinForEach .. | .rollDie .. | .emptyManaPool .. | .clash .. =>
     execPlayerCountersAndMisc g env ctx op cause

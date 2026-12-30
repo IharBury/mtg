@@ -238,7 +238,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
         (alt?.any fun (_, d4, _) => movesDest d4)
     | .moveAll dest _ _
     | .distributeEachOpponent dest _
-    | .takeOnePerCardType dest
+    | .takeOnePerCardType dest _
     | .takeOnePerExactColorPair dest =>
       if fromOutside then destIsLibrary dest else !destIsLibrary dest
     | .sequentialPicks picks _ =>
@@ -285,6 +285,8 @@ def movesToOrFromLibraryFold : AstFold Bool := {
       | .player (.exileAndCloakPile ..) => true
       | .player (.eachMayExileHandAndDraw _) => true
       | .player (.revealHandOrTopAndPut ..) => true
+      | .player (.twoFaceDownPilesTurnOneUp ..) => true
+      | .player (.eachRevealCountPutRest ..) => true
       | .create (.temptingOfferTokens _ _ _ dc) => dc > 0
       | .optional _ (some cost) _ _ _ => cost.movesToOrFromLibrary
       | .unlessPays _ cost _ => cost.movesToOrFromLibrary

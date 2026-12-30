@@ -21,12 +21,13 @@ combined `.retargetStackObjects` prompt. -/
 def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : GameObject)
     (copiesN : Nat) (cause : EventCause) (nonlegendary : Bool := false)
     (enterMods? : Option EnterMods := none)
-    (grantKeywordsToBoth : Array KeywordAbility := #[]) : Game × Array ObjectId × Array ObjectId :=
+    (grantKeywordsToBoth : Array KeywordAbility := #[])
+    (addTypes : Array CardType := #[]) : Game × Array ObjectId × Array ObjectId :=
   if copiesN == 0 then (g, #[], #[])
   else if spell.zone == .stack then
     let (g, copies) := (List.range copiesN).foldl (fun (acc : Game × Array ObjectId) _ =>
       let (g, cid?) := acc.1.copyStackSpellWithId spell copier (cause := some cause)
-        (nonlegendary := nonlegendary) (enterMods? := enterMods?)
+        (nonlegendary := nonlegendary) (enterMods? := enterMods?) (addTypes := addTypes)
       match cid? with
       | some cid => (g, acc.2.push cid)
       | none => (g, acc.2)) (g, #[])
@@ -82,11 +83,12 @@ def copySingleStackOrCardCollecting (g : Game) (copier : PlayerId) (spell : Game
 def copySingleStackOrCard (g : Game) (copier : PlayerId) (spell : GameObject)
     (copiesN : Nat) (mayNewTargets : Bool) (cause : EventCause)
     (nonlegendary : Bool := false) (enterMods? : Option EnterMods := none)
-    (grantKeywordsToBoth : Array KeywordAbility := #[]) : Game :=
+    (grantKeywordsToBoth : Array KeywordAbility := #[])
+    (addTypes : Array CardType := #[]) : Game :=
   if copiesN == 0 || !g.stillInGame copier then g
   else
     let (g1, _, targetedCopies) :=
-      copySingleStackOrCardCollecting g copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth
+      copySingleStackOrCardCollecting g copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth addTypes
     if !mayNewTargets || targetedCopies.isEmpty then g1
     else
       g1.beginResolutionChoice copier (.retargetStackObjects targetedCopies 0 #[] true)
@@ -195,7 +197,7 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
         some { objects := countered, movedCount := countered.size, succeeded := !countered.isEmpty }
       else none
     (g1, ov?)
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? forEachOtherLegalTarget? _allowAbility grantKeywordsToBoth fixedTarget? radiateAllTargets =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? chooseOne nonlegendary enterMods? forEachOtherLegalTarget? _allowAbility grantKeywordsToBoth fixedTarget? radiateAllTargets addTypes =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, none)
     else
@@ -350,7 +352,7 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
           (g1, none)
         | none, none =>
           let (g, allCopies, targetedCopies) := targets.foldl (fun (acc : Game × Array ObjectId × Array ObjectId) spell =>
-            let (g1, allCs, tgtCs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth
+            let (g1, allCs, tgtCs) := copySingleStackOrCardCollecting acc.1 copier spell copiesN cause nonlegendary enterMods? grantKeywordsToBoth addTypes
             (g1, acc.2.1 ++ allCs, acc.2.2 ++ tgtCs)) (g, #[], #[])
           let g1 :=
             if !mayNewTargets || targetedCopies.isEmpty then g
@@ -787,7 +789,7 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
         acc ++ g1.followMovedAllToZone oid (· == .exile)) #[]
       if exiledCards.isEmpty then (g1, none, #[])
       else (offerResolutionCastOrPlay g1 env ctx exiledCards freeSpec cause, none, #[])
-  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true nonlegendary enterMods? _ _ grantKeywordsToBoth _ _ =>
+  | .copyStackObject objsExpr copiesExpr mayNewTargets copier? true nonlegendary enterMods? _ _ grantKeywordsToBoth _ _ addTypes =>
     let copiesN := (EvalExpr.evalValue g env copiesExpr).toNat
     if copiesN == 0 then (g, none, #[])
     else
@@ -809,7 +811,7 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
               s!"{g.playerName copier} chooses an exiled card to copy"
             (g1, none, #[.onObjectsChoice (.copyChosenLinkedCard copiesN mayNewTargets (some copier) cause nonlegendary enterMods?)])
           else
-            (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause nonlegendary enterMods? grantKeywordsToBoth, none, #[])
+            (copySingleStackOrCard g copier (objs[0]'h0) copiesN mayNewTargets cause nonlegendary enterMods? grantKeywordsToBoth addTypes, none, #[])
         else (g, none, #[])
   | .chooseNewTargets objsExpr optional (some ftExpr) =>
     if !g.stillInGame ctx.controller then (g, none, #[])

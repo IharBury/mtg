@@ -535,8 +535,8 @@ def parseDelayedTriggerClause?
           else effBody0
         let effBody :=
           match pat, effBody1 with
-          | .activateAbility .., .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe false gks) =>
-            .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe true gks)
+          | .activateAbility .., .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe false gks ft rad addT) =>
+            .stack (.copyStackObject .triggerSubject copies mayRet copier chooseOne nonleg em fe true gks ft rad addT)
           | _, _ => effBody1
         let eff : Effect := { targets := subCtx'.toTargetSpec, body := effBody }
         return some (.installEffect (.createDelayedTrigger {

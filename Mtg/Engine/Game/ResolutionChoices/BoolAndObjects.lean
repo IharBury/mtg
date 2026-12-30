@@ -35,7 +35,8 @@ namespace Game
       | some (.ext (.revealHandOrTopStep ..))
       | some (.ext (.optionalSplitDestChoice ..))
       | some (.ext (.inspectAltDestChoice ..))
-      | some (.ext (.sinProdderStep ..)) => true
+      | some (.ext (.sinProdderStep ..))
+      | some (.ext (.hostileNegotiationsTurnUp ..)) => true
       | _ => false
     let g :=
       if hasInterpFrame then g.deliverBoolChoice false 0
@@ -891,8 +892,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, #[])) cause).finishResolutionChoice
   | .chooseParty allPlayers rem chosen cause =>
     return (g.stepChooseParty allPlayers rem (chosen.push (p, #[])) cause).finishResolutionChoice
-  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead =>
-    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, #[])) cause destroyInstead).finishResolutionChoice
+  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead destroyFilter? =>
+    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, #[])) cause destroyInstead destroyFilter?).finishResolutionChoice
   | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred rem chosen cause
     let g2 := match out? with
@@ -1499,8 +1500,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     return (g.stepChooseSubsetTotalPower maxPower rem (chosen.push (p, ids)) cause).finishResolutionChoice
   | .chooseParty allPlayers rem chosen cause =>
     return (g.stepChooseParty allPlayers rem (chosen.push (p, ids)) cause).finishResolutionChoice
-  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead =>
-    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, ids)) cause destroyInstead).finishResolutionChoice
+  | .chooseUpToKeepThenSacrificeRest filter keepCount rem chosen cause destroyInstead destroyFilter? =>
+    return (g.stepChooseUpToKeepThenSacrificeRest filter keepCount rem (chosen.push (p, ids)) cause destroyInstead destroyFilter?).finishResolutionChoice
   | .eachDiscardOrSacrifice cardPred permPred rem chosen cause =>
     let chosen' := match ids[0]? with | some oid => chosen.push (p, oid) | none => chosen
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred rem chosen' cause

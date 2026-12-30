@@ -371,6 +371,7 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
     let normSpellLow := pLower (replaceCardNameOutsideQuotes body c.name "this spell")
     let looksLikeSpellStatic :=
       bLow.startsWith "this spell costs " ||
+      (bLow.startsWith "during " && bLow.contains "this spell costs ") ||
       bLow.startsWith "x can't be greater than " ||
       bLow.startsWith "this spell can't be countered" ||
       bLow.contains "this spell can't be countered" ||

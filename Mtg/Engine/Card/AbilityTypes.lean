@@ -950,6 +950,9 @@ inductive NamedMeldCard where
   | briselaVoiceOfNightmares
   | chitteringHost
   | hanweirTheWrithingTownship
+  | mishraLostToPhyrexia
+  | titaniaGaeaIncarnate
+  | urzaPlaneswalker
 deriving DecidableEq, Inhabited, BEq
 
 namespace NamedMeldCard
@@ -959,6 +962,9 @@ def oracleName : NamedMeldCard → String
   | .briselaVoiceOfNightmares => "Brisela, Voice of Nightmares"
   | .chitteringHost => "Chittering Host"
   | .hanweirTheWrithingTownship => "Hanweir, the Writhing Township"
+  | .mishraLostToPhyrexia => "Mishra, Lost to Phyrexia"
+  | .titaniaGaeaIncarnate => "Titania, Gaea Incarnate"
+  | .urzaPlaneswalker => "Urza, Planeswalker"
 
 def ofName? (s : String) : Option NamedMeldCard :=
   match s.trimAscii.copy with
@@ -966,6 +972,9 @@ def ofName? (s : String) : Option NamedMeldCard :=
   | "Brisela, Voice of Nightmares" => some .briselaVoiceOfNightmares
   | "Chittering Host" => some .chitteringHost
   | "Hanweir, the Writhing Township" => some .hanweirTheWrithingTownship
+  | "Mishra, Lost to Phyrexia" => some .mishraLostToPhyrexia
+  | "Titania, Gaea Incarnate" => some .titaniaGaeaIncarnate
+  | "Urza, Planeswalker" => some .urzaPlaneswalker
   | _ => none
 
 end NamedMeldCard
@@ -1019,6 +1028,9 @@ structure GrantPlayPermSpec where
   filter? : Option ObjectPred := none
   /-- Extra generic mana cost added to spells cast via this permission (e.g. Zero, Incorporeal Sensate). -/
   extraGenericCost : Nat := 0
+  /-- When true, `extraGenericCost` applies only when an opponent of the effect's controller
+  casts the spell (e.g. Soul Partition). -/
+  extraGenericCostOpponentOnly : Bool := false
   /-- Optional additional cost required in addition to other costs when casting spells via this
   permission (e.g. Ogre Battlecaster paying `{R}{R}` in addition to its other costs). -/
   extraCost? : Option CostSpec := none
@@ -1120,6 +1132,9 @@ structure MoveChoiceSpec where
   /-- Choose up to one permanent of each listed `CardType` (a multi-type permanent may satisfy
   multiple types; CR 608.2c, e.g. Tragic Arrogance). -/
   onePerType : Array CardType := #[]
+  /-- Choose up to one matching card for each listed mana value, then move all chosen cards
+  simultaneously (CR 608.2c, e.g. Queen Kayla bin-Kroog: mana values 1, 2, and 3). -/
+  onePerManaValue : Array Nat := #[]
   /-- First pick a random player whose matching zone is non-empty, then pick from that player's zone (MB2 Call from the Grave). -/
   randomOwnerZone : Bool := false
   /-- For each player in turn order, `chooser` must choose one matching object controlled by that
@@ -1390,8 +1405,10 @@ inductive PermanentOp where
   /-- CR 701.3d: Unattach matching permanent(s) from whatever they are attached to. -/
   | unattach (objs : ObjectExpr)
   /-- CR 701.42 / 713: Exile this permanent and a partner permanent matching `partnerPred`
-  that you both own and control, then meld them into `result`. -/
+  that you both own and control, then meld them into `result` (entering tapped and/or
+  attacking when set, e.g. Mishra, Claimed by Gix). -/
   | meld (partnerPred : ObjectPred) (result : NamedMeldCard)
+      (tapped : Bool := false) (attacking : Bool := false)
   /-- CR 303.4d / 701.3: Attach a player-enchanting Aura to player `who` (optionally chosen at random). -/
   | attachToPlayer (attachment : ObjectExpr) (who : PlayerExpr) (atRandom : Bool := false)
   | transform (objs : ObjectExpr)
@@ -1577,9 +1594,11 @@ inductive InspectAction where
   /-- For each color among permanents you control, you may exile a revealed card of that color,
   then grant `castPerm` to the exiled cards (Sanar, Innovative First-Year). -/
   | exileOnePerControlledColor (castPerm : GrantPlayPermSpec)
-  /-- For each card type, you may put a card of that type from among the revealed cards into
-  `dest` (Atraxa, Grand Unifier; multi-type cards may be chosen for any one of their types). -/
+  /-- For each card type (or each card type among `onlyTypesOf?`, e.g. Hurkyl, Master Wizard),
+  you may put a card of that type from among the revealed cards into `dest` (Atraxa, Grand Unifier;
+  multi-type cards may be chosen for any one of their types). -/
   | takeOnePerCardType (dest : DestZoneSpec := .hand .controller)
+      (onlyTypesOf? : Option ObjectExpr := none)
   /-- For each two-color pair (WU, UB, BR, RG, GW, WB, UR, BG, RW, GU), choose up to one card
   that's exactly those two colors from among the revealed cards and put them into `dest`
   (Niv-Mizzet Reborn). -/
@@ -1811,6 +1830,7 @@ inductive PlayerOp where
   sacrifice (or destroy when `destroyInstead := true`, e.g. Fall of the First Civilization) all other
   matching permanents they control (Planetary Annihilation). -/
   | chooseUpToThenSacrificeRest (filter : ObjectPred) (maxKeep : Nat) (destroyInstead : Bool := false)
+      (destroyFilter? : Option ObjectPred := none)
   /-- Each player in `players` (sequentially in turn order, CR 608.2d) chooses to discard a card
   matching `cardPred` or sacrifice a permanent matching `permPred`; binds all objects put into a
   graveyard this way into `stepObjects` (Eumidian Wastewaker). -/
@@ -2042,6 +2062,22 @@ inductive PlayerOp where
   - Otherwise (Spatial Merging, `count := 2`): planeswalk away from current plane/phenomenon and
     simultaneously planeswalk to all `count` revealed planes, putting all other revealed cards on bottom. -/
   | planeswalkRevealPlanes (count : Nat := 1) (keepExisting : Bool := false) (chaosOnly : Bool := false)
+  /-- `who` reveals their hand; controller chooses a card matching `handPred` from it, then chooses
+  a card matching `gyPred` from `who`'s graveyard; exile the chosen cards simultaneously
+  (CR 608.2c, e.g. Dreams of Steel and Oil). -/
+  | revealHandChooseAndGraveyardExile (who : PlayerExpr) (handPred : ObjectPred) (gyPred : ObjectPred)
+  /-- Exile top `pileSize` cards of your library in a face-down pile, then top `pileSize` in
+  another face-down pile; controller looks at both piles and turns one pile of their choice face up;
+  `chooser` chooses one of those piles to put into `chosenDest` and the other into `otherDest`
+  (CR 700.3, e.g. Hostile Negotiations). -/
+  | twoFaceDownPilesTurnOneUp (pileSize : Nat := 3) (chooser : PlayerExpr := .matching .opponent .any)
+      (chosenDest : DestZoneSpec := .hand .controller) (otherDest : DestZoneSpec := .graveyard)
+  /-- Each player reveals a number of cards from the top of their library equal to the number of
+  permanents matching `countPred` they control, simultaneously puts all revealed cards matching
+  `putPred` onto the battlefield under their control, and puts the rest into `restDest`
+  (CR 101.4, e.g. Over the Top). -/
+  | eachRevealCountPutRest (countPred : ObjectPred) (putPred : ObjectPred := .isPermanentCard)
+      (restDest : DestZoneSpec := .graveyard)
 deriving Inhabited, BEq, HasTextChange
 
 namespace PlayerOp
@@ -2116,6 +2152,8 @@ inductive StackOp where
       -- When true (Glimmervoid Basin / Radiate), copies the single-target spell for each other spell,
       -- permanent, card not on the battlefield, and/or player the spell could legally target.
       (radiateAllTargets : Bool := false)
+      -- Extra card types added to the spell copy (CR 707.10f / 707.9b, e.g. Tawnos, the Toymaker: artifact in addition to other types).
+      (addTypes : Array CardType := #[])
   | chooseNewTargets (objs : ObjectExpr) (optional : Bool := true)
       (fixedTarget? : Option ObjectExpr := none)
   | mayCastOrPlay (objs : ObjectExpr) (perm : GrantPlayPermSpec)

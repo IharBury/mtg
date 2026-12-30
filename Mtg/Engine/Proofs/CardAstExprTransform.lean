@@ -286,7 +286,7 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     rw [id_mapObjectExpr o, rebuildValueExprSingleObj_id hso]
   · split
     · rename_i who _ _; rw [id_mapPlayerExpr who]
-    · rename_i o _ _ fs? _ _ _; rw [id_mapObjectExpr o]; cases fs? <;> simp [id_mapSubtypeRef]
+    · rename_i o _ _ fs? _ oc? _ _; rw [id_mapObjectExpr o]; cases fs? <;> cases oc? <;> simp [id_mapSubtypeRef, id_mapColorRef]
     · rename_i pf _ _; rw [id_mapPlayerFilter pf]
     · rename_i pf pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
     · rename_i p tv ev _ _; rw [id_mapCastContextPred p, id_mapValueExpr tv, id_mapValueExpr ev]

@@ -820,8 +820,26 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
         some ObjectFilter.equippedCreature
       else if sLow == "enchanted permanent" then
         some ObjectFilter.enchantedPermanent
-      else (parseNounPhrase srcStr).map fun np =>
-        if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
+      else
+        let orSrc? : Option ObjectFilter :=
+          match dropSuffixCI? srcStr " source you control" with
+          | some pre0 =>
+            let pre := ((dropPrefixCI? pre0 "an ").orElse fun _ => dropPrefixCI? pre0 "a ") |>.getD pre0
+            match splitFirstCI? pre " or " with
+            | some (aStr, bStr) =>
+              let parseAtom (w : String) : Option ObjectPred :=
+                match parseColorWord? (cleanClause w) with
+                | some c => some (.hasColor (.literal c))
+                | none => (CardType.ofOracle? (lower (cleanClause w))).map .hasType
+              match parseAtom aStr, parseAtom bStr with
+              | some pa, some pb =>
+                some { zones := .allZones, pred := .all #[.any #[pa, pb], .controlledBy .you] }
+              | _, _ => none
+            | none => none
+          | none => none
+        orSrc?.orElse fun _ =>
+          (parseNounPhrase srcStr).map fun np =>
+            if sLow.contains "source" then { np.filter with zones := .allZones } else np.filter
     if let (some srcSc, some rec) := (srcSc?, rec?) then
       let rLow := lower replPart
       if let some (_, afterPlus) := splitFirstCI? replPart "that much damage plus " then
@@ -2126,7 +2144,13 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
             match parseStaticCondition? condStr cardName with
             | some cond => (a, none, some cond)
             | none => (afterWith00, none, none)
-          | none => (afterWith00, none, none)
+          | none =>
+            match splitLastCI? afterWith00 " unless " with
+            | some (a, condStr) =>
+              match parseStaticCondition? condStr cardName with
+              | some cond => (a, none, some (.not cond))
+              | none => (afterWith00, none, none)
+            | none => (afterWith00, none, none)
       let wrapWithCond (kind : CounterKind) (v : ValueExpr) : StaticAbility :=
         match enterCond? with
         | some cond => .replacement (some cond) (.entersWithCounters .self kind v false)
@@ -2456,7 +2480,8 @@ private def parseCardContinuousStatic? (sl : LowerSlice) : Option (Array StaticA
       let numWord := (afterAre.splitOn " ").headD ""
       if let some n := parseNatWord? numWord then
         return some #[StaticAbility.hexproofIndestructibleIfLore n]
-  if selfLow.contains "for each mountain you control" && selfLow.contains "gets +" && selfLow.contains "/+0" then
+  if selfLow.contains "for each mountain you control" && selfLow.contains "gets +" && selfLow.contains "/+0" &&
+      !selfLow.startsWith "as long as " && !selfLow.startsWith "if " && !selfLow.startsWith "during " then
     if let some (_, afterPlus) := sl.splitFirstLow? "gets +" false then
       let digits := (afterPlus.takeWhile Char.isDigit).copy
       if let some n := digits.toNat? then

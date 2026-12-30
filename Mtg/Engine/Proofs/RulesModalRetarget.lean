@@ -3397,26 +3397,30 @@ theorem copyStackSpellWithId_preserves_modal_fields (g : Game) (src : GameObject
         copyObj.abilityEffect = src.abilityEffect ∧
         copyObj.triggeredAbility = src.triggeredAbility) := by
   unfold copyStackSpellWithId
-  simp only [hlive, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcop, hnoMods]
+  simp only [hlive, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hcop, hnoMods,
+    Array.isEmpty_empty, Bool.or_false]
   refine ⟨trivial, ?_⟩
   let copyId : ObjectId := ⟨g.nextObjectId⟩
+  let baseSnap := g.snapshot src
+  let applyCopyMod (c : CardDef) : CardDef :=
+    if nonlegendary then
+      { c with
+        supertypes := c.supertypes.filter (· != Supertype.legendary)
+        otherFace := c.otherFace.map fun (f : CardDef) =>
+          { f with supertypes := f.supertypes.filter (· != Supertype.legendary) } }
+    else c
   let copySnap : EventObject :=
     if src.status.faceDown then
       let masked := g.copiableValues src
-      let effMasked :=
-        if nonlegendary then
-          { masked with
-            supertypes := masked.supertypes.filter (· != Supertype.legendary)
-            otherFace := masked.otherFace.map fun (f : CardDef) =>
-              { f with supertypes := f.supertypes.filter (· != Supertype.legendary) } }
-        else masked
-      { g.snapshot src with
+      let effMasked := if nonlegendary then applyCopyMod masked else masked
+      { baseSnap with
         id := some copyId
         name := ""
         owner := controller
         controller := some controller
         zone := .stack
-        supertypes := if nonlegendary then (g.snapshot src).supertypes.filter (· != Supertype.legendary) else (g.snapshot src).supertypes
+        supertypes := if nonlegendary then baseSnap.supertypes.filter (· != Supertype.legendary) else baseSnap.supertypes
+        types := baseSnap.types
         isCopy := true
         isCommander := false
         printed := some effMasked
@@ -3425,20 +3429,16 @@ theorem copyStackSpellWithId_preserves_modal_fields (g : Game) (src : GameObject
         faceDown := true }
     else
       let effCard? : Option CardDef :=
-        if nonlegendary then
-          some { g.copiableValues src with
-            supertypes := (g.copiableValues src).supertypes.filter (· != Supertype.legendary)
-            otherFace := (g.copiableValues src).otherFace.map fun (f : CardDef) =>
-              { f with supertypes := f.supertypes.filter (· != Supertype.legendary) } }
-        else none
-      { g.snapshot src with
+        if nonlegendary then some (applyCopyMod (g.copiableValues src)) else none
+      { baseSnap with
         id := some copyId
         owner := controller
         controller := some controller
         zone := .stack
-        supertypes := if nonlegendary then (g.snapshot src).supertypes.filter (· != Supertype.legendary) else (g.snapshot src).supertypes
-        printed := effCard?.orElse (fun _ => (g.snapshot src).printed)
-        copiable := effCard?.orElse (fun _ => (g.snapshot src).copiable)
+        supertypes := if nonlegendary then baseSnap.supertypes.filter (· != Supertype.legendary) else baseSnap.supertypes
+        types := baseSnap.types
+        printed := effCard?.orElse (fun _ => baseSnap.printed)
+        copiable := effCard?.orElse (fun _ => baseSnap.copiable)
         isCopy := true
         isCommander := false }
   let resolvedCause : EventCause :=
