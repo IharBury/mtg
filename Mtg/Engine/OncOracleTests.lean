@@ -2,6 +2,7 @@ import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Fallout
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
+import Mtg.Engine.Catalog.SecretsOfStrixhavenMysticalArchive
 import Mtg.Engine.Deck
 import Mtg.Engine.Game
 import Mtg.Engine.Agent
@@ -299,6 +300,17 @@ private def testHalvarMdfcOnc : CardDef :=
     "Legendary Artifact — Equipment",
     "Equipped creature gets +2/+0 and has vigilance.",
     "Equip {1}{W}"
+  ]
+
+private def testPhyrexianFleshgorgerOnc : CardDef :=
+  fromOracle [
+    "Phyrexian Fleshgorger",
+    "{7}",
+    "Artifact Creature — Phyrexian Wurm",
+    "7/5",
+    "Prototype {1}{B}{B} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)",
+    "Menace, lifelink",
+    "Ward—Pay life equal to Phyrexian Fleshgorger's power."
   ]
 
 private def testArtifactLandOnc : CardDef :=
@@ -605,6 +617,100 @@ private def testEtbLogOnc : CardDef :=
     !onBattlefield gDone "Norn's Decree" &&
     onBattlefield gDone "Short Sword ONC" &&
     (gDone.objects.any fun o => o.zone == .graveyard me && o.name == "Wear")
+
+#guard
+  -- CR 118.9c: Alternative payment costs (Overload {6}{U} on Cyclonic Rift, normal {1}{U} MV 2)
+  -- do not change a spell's mana value. Under a paid exile permission capped at MV 2, Cyclonic
+  -- Rift qualifies and Overload is offered when seven mana is available.
+  let hexBear : CardDef := fromOracle ["Hex Bear ONC", "{1}{G}", "Creature — Bear", "2/2", "Hexproof"]
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent oncMain hexBear opp opp) testPlainEquipOnc opp opp) mountain opp opp) grizzlyBears me me
+  let g0 := addToLibraryTop g0 cyclonicRift me
+  let permSpec : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    maxTotalManaValue? := some (.const 2)
+  }
+  let eff : Effect := {
+    body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some permSpec }
+  }
+  let g1 := Idle.settle (g0.applyUnifiedAbility me eff #[] none) 40
+  let exRift := g1.objects.find? (fun o => o.zone == .exile && o.name == "Cyclonic Rift") |>.get!
+  let g7U := withBlueMana g1 me 7
+  let gProp := mustApply g7U me (.cast exRift.id)
+  let overloadOffered := gProp.pending == .chooseAlternativeCast me .overload &&
+    (gProp.apply me (.announceAlternativeCast true)).isOk
+  let gOver := Idle.settle (mustApply (mustApply gProp me (.announceAlternativeCast true)) me .pay) 40
+  overloadOffered &&
+    !onBattlefield gOver "Hex Bear ONC" &&
+    !onBattlefield gOver "Short Sword ONC" &&
+    (gOver.handObjects opp).any (·.name == "Hex Bear ONC") &&
+    (gOver.handObjects opp).any (·.name == "Short Sword ONC") &&
+    onBattlefield gOver "Mountain" &&
+    onBattlefield gOver "Grizzly Bears"
+
+#guard
+  -- CR 702.160a / 719.3b: Prototype characteristics (Phyrexian Fleshgorger: normal {7} 7/5,
+  -- prototype {1}{B}{B} 3/3) determine the spell's mana value (3, not 7). Under a paid grant
+  -- capped at MV 3, only the prototype face is permitted—both during resolution and for later
+  -- casting (via both `grantPlayPermToMoved` and `Interpreter/Stack.lean`), even with 7 mana.
+  -- (a) Resolution cast (`castNow := true`, paid, MV ≤ 3):
+  let castNowSpec : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    freeCast := false
+    castNow := true
+    maxTotalManaValue? := some (.const 3)
+  }
+  let effRes : Effect := {
+    body := .bind ⟨0⟩ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile {})
+      (.stack (.mayCastOrPlay (.stepObjects ⟨0⟩) castNowSpec))
+  }
+  let gRes0 := withBlackMana (addToLibraryTop oncMain testPhyrexianFleshgorgerOnc me) me 7
+  let gPrompt := stepToChoiceOnc (gRes0.applyUnifiedAbility me effRes #[] none) 30
+  let fgRes := gPrompt.objects.find? (fun o => o.zone == .exile && o.name == "Phyrexian Fleshgorger") |>.get!
+  let resProtoOnly := match gPrompt.pending with
+    | .resolutionChoice p (.castDuringResolution spec) =>
+      p == me && spec.allowedFaces == some #[(fgRes.id, .prototyped)] &&
+        (match gPrompt.defaultResolutionCastAction? me spec fgRes.id with
+         | some (.castPrototyped cid) => cid == fgRes.id
+         | _ => false)
+    | _ => false
+  let resNormalRejected := !(gPrompt.apply me (.cast fgRes.id)).isOk
+  let gResCast := Idle.settle (mustApply (mustApply gPrompt me (.castPrototyped fgRes.id)) me .pay) 40
+  let resProtoOk :=
+    onBattlefield gResCast "Phyrexian Fleshgorger" &&
+    (let f := namedPermanent gResCast "Phyrexian Fleshgorger"
+     gResCast.power f == 3 && gResCast.toughness f == 3 && (gResCast.colors f).contains .black)
+  -- (b) Later casting (non-immediate paid MV ≤ 3 grant on both `grantPlayPermToMoved` and `Stack.lean`):
+  let laterSpec : GrantPlayPermSpec := {
+    duration := .untilEndOfTurn
+    landsAllowed := false
+    freeCast := false
+    maxTotalManaValue? := some (.const 3)
+  }
+  let checkLater (eff : Effect) : Bool :=
+    let g0 := addToLibraryTop oncMain testPhyrexianFleshgorgerOnc me
+    let g1 := Idle.settle (g0.applyUnifiedAbility me eff #[] none) 40
+    let exFg := g1.objects.find? (fun o => o.zone == .exile && o.name == "Phyrexian Fleshgorger") |>.get!
+    let perms := g1.playPermissionsFor me exFg
+    let g7B := withBlackMana g1 me 7
+    let normalRejected := !g7B.canCastFrontFace me exFg && !(g7B.apply me (.cast exFg.id)).isOk
+    let protoAllowed := g7B.canCastPrototyped me exFg
+    let gProto := Idle.settle (mustApply (mustApply g7B me (.castPrototyped exFg.id)) me .pay) 40
+    perms.size == 1 && perms[0]!.maxManaValue? == some 3 &&
+      normalRejected && protoAllowed &&
+      onBattlefield gProto "Phyrexian Fleshgorger" &&
+      (let f := namedPermanent gProto "Phyrexian Fleshgorger"
+       gProto.power f == 3 && gProto.toughness f == 3 && (gProto.colors f).contains .black)
+  let effMove : Effect := {
+    body := .moveZone (.topOfLibrary .you (.const 1)) .exile .exile { grantPlayPerm? := some laterSpec }
+  }
+  let effStack : Effect := {
+    body := .bind ⟨0⟩ (.moveZone (.topOfLibrary .you (.const 1)) .exile .exile {})
+      (.stack (.mayCastOrPlay (.stepObjects ⟨0⟩) laterSpec))
+  }
+  resProtoOnly && resNormalRejected && resProtoOk &&
+    checkLater effMove && checkLater effStack
 
 /-! ### 4. Call the Coppercoats (15439, 15448, 15474) -/
 
