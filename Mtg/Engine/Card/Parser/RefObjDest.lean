@@ -320,6 +320,10 @@ private structure GrantPlayPeelState where
   if let some r := (LowerSlice.of s).dropPrefixLow? "during any turn you attacked with a commander, " then
     let cond := Condition.cmp .ge (.countTurnEvents .attacked .you .isCommander) (.const 1)
     st := { st with spec := { st.spec with duration := .indefinite, condition? := some cond }, hasDur := true }; s := r
+  -- Peel Neyali `"During any turn you attacked with a token, "`
+  if let some r := (LowerSlice.of s).dropPrefixLow? "during any turn you attacked with a token, " then
+    let cond := Condition.cmp .ge (.countTurnEvents .attacked .you (.isToken true)) (.const 1)
+    st := { st with spec := { st.spec with duration := .indefinite, condition? := some cond }, hasDur := true }; s := r
   -- Peel Goblin Researcher `"During any turn you attacked with this creature, "`
   if let some r := ((LowerSlice.of s).dropPrefixLow? "during any turn you attacked with this creature, ").orElse
       (fun _ => (LowerSlice.of s).dropPrefixLow? "during any turn you attacked with this permanent, ") then

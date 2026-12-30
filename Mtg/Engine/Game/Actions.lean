@@ -53,7 +53,10 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     match g.pending with
     | .resolutionChoice _ (.castDuringResolution ..) => g.castPrototypedDuringResolution p id
     | _ => g.castSpell p id (asPrototyped := true)
-  | .castSplitRight id => g.castSpell p id (asSplitRight := true)
+  | .castSplitRight id =>
+    match g.pending with
+    | .resolutionChoice _ (.castDuringResolution ..) => g.castSplitRightDuringResolution p id
+    | _ => g.castSpell p id (asSplitRight := true)
   | .castFused id => g.castSpell p id (asFused := true)
   | .castWithSneak id attackerId => g.castSpell p id (sneakAttacker := some attackerId)
   | .castWithBeamMeUp id creatureId => g.castSpell p id (beamMeUpCreature := some creatureId)

@@ -1558,6 +1558,8 @@ theorem playManaCost_undaunted_eq_explicit_static (g : Game) (card : GameObject)
     (hnoFreeRG : g.pendingFreeRGCreature = none)
     (hmc : face1.manaCost = face2.manaCost)
     (hname : face1.name = face2.name)
+    (hpow : face1.power = face2.power)
+    (htou : face1.toughness = face2.toughness)
     (hcda : g.faceCdaCharacteristics card face1 = g.faceCdaCharacteristics card face2)
     (hpeers : ∀ o ∈ g.battlefield ++ g.zoneObjects .command,
       ∀ ab ∈ g.staticAbilities o, ab = KeywordAbility.undauntedCostMod)
@@ -1577,7 +1579,7 @@ theorem playManaCost_undaunted_eq_explicit_static (g : Game) (card : GameObject)
   have hnonEmpty2 : face2.manaCost.symbols.isEmpty = false := hmc ▸ hnonEmpty
   have hprinted : g.actualPrintedManaCost? card face1 = g.actualPrintedManaCost? card face2 := by
     unfold actualPrintedManaCost?
-    simp only [hname]
+    simp only [hname, hmc, hpow, htou]
   have ht : (g.faceCdaBase card face1).types = (g.faceCdaBase card face2).types :=
     congrArg Prod.fst hcda
   have hs : (g.faceCdaBase card face1).supertypes = (g.faceCdaBase card face2).supertypes :=

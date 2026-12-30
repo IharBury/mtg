@@ -1315,6 +1315,51 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
         g.withBatchReturn (some cause) fun g =>
           execCounterOpStep g ctx (live.map (·.id)) mode cause
 
+/-- Goldwardens' Gambit (Ruling 15484): collect at most one distinct Equipment choice per
+remaining host token without mutating the board, then attach all chosen `(eqId, hostId)` pairs
+simultaneously in one batch so the same Equipment cannot be moved across multiple tokens. -/
+def stepAttachOnePerHost (g : Game) (chooser : PlayerId) (remHosts : Array ObjectId)
+    (remEqs : Array ObjectId) (chosenPairs : Array (ObjectId × ObjectId))
+    (cause : EventCause) : Game × Array InterpCont :=
+  let rec go (i : Nat) : Game × Array InterpCont :=
+    if hi : i < remHosts.size then
+      let hostId := remHosts[i]'hi
+      match g.findObject? hostId with
+      | some host =>
+        if !host.isOnBattlefield || !g.stillInGame chooser then go (i + 1)
+        else
+          let legalEqs := remEqs.filter fun eid =>
+            (g.findObject? eid).any fun eq =>
+              eq.isOnBattlefield && g.controlledBy eq chooser && g.canAttachSourceTo eq host
+          if legalEqs.isEmpty then go (i + 1)
+          else
+            let tailHosts := remHosts.extract (i + 1) remHosts.size
+            (g.beginResolutionChoice chooser
+              (.chooseObjects {
+                candidates := legalEqs
+                prompt := s!"may attach an Equipment to {g.name host}"
+                policy := .range 0 1 true
+                defaultPick := .agentCanAttachTo host.id
+                action := .resumeInterp
+                liveZone? := some .battlefield
+              })
+              s!"{g.playerName chooser} may attach an Equipment to {g.name host}",
+             #[.onObjectsChoice (.attachOnePerHost chooser host.id tailHosts remEqs chosenPairs cause)])
+      | none => go (i + 1)
+    else
+      if chosenPairs.isEmpty then (g, #[])
+      else
+        (g.withBatch (some cause) fun g =>
+          chosenPairs.foldl (fun g (eqId, hId) =>
+            match g.findObject? eqId, g.findObject? hId with
+            | some liveEq, some liveH =>
+              if liveEq.isOnBattlefield && liveH.isOnBattlefield then
+                g.attachSourceToWithExpiry liveEq liveH
+              else g
+            | _, _ => g) g, #[])
+  termination_by remHosts.size - i
+  if !g.stillInGame chooser then (g, #[]) else go 0
+
 @[noinline] private def execPermanentAttach (g : Game) (ctx : InterpCtx) (env : EvalEnv)
     (attExpr toExpr : ObjectExpr) (chooseFromPool : Bool) : Game × Array InterpCont :=
   let hosts := (resolveLiveObjects g env toExpr).filter (·.isOnBattlefield)
@@ -1365,6 +1410,8 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     else if chooseFromPool then
       let atts := (resolveLiveObjects g env attExpr).filter (·.isOnBattlefield)
       if atts.isEmpty || !g.stillInGame ctx.controller then (g, #[])
+      else if hosts.size > 1 then
+        stepAttachOnePerHost g ctx.controller (hosts.map (·.id)) (atts.map (·.id)) #[] (interpCause g ctx)
       else
         let anyNum :=
           attExpr == .inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you]) &&

@@ -297,6 +297,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("a creature is attacking you", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.attackingPlayer .you)]))),
     ("that player has another opponent who isn't being attacked",
       .cmp .ge (.playerMetric .one (.matching .anyPlayer (.all #[.not (.matchesExpr .you), .isOpponentOf .activePlayer, .not .beingAttacked]))) (.const 1)),
+    ("one or more players being attacked are poisoned",
+      .cmp .ge (.playerMetric .one (.matching .anyPlayer (.all #[.beingAttacked, .metric .poisonCounters .ge (.const 1)]))) (.const 1)),
     ("a creature is attacking", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole .attacking]))),
     ("a creature is blocking", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole .blocking]))),
     ("there is an attacking creature", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole .attacking]))),

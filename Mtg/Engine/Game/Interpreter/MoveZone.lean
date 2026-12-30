@@ -543,7 +543,15 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
 @[noinline] private def execMoveZoneDirect (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
     (cause : EventCause) : Game × Array InterpCont :=
-  let targets := resolveMoveZoneDirectTargets g env ctx objs dest verb mods
+  let targets0 := resolveMoveZoneDirectTargets g env ctx objs dest verb mods
+  -- CR 701.17a / ONC ruling 15446 (Grafted Exoskeleton): a player can only sacrifice a
+  -- permanent they control. Imperative `"sacrifice it"` / `"sacrifice that permanent"` on
+  -- `.this` / `.triggerSubject` does nothing if the ability's controller no longer controls it.
+  let targets :=
+    if verb == .sacrifice && dest == .graveyard &&
+        (match objs with | .this | .triggerSubject => true | _ => false) then
+      targets0.filter (fun o => g.controlledBy o ctx.controller)
+    else targets0
   if targets.isEmpty then
     let g :=
       match objs, dest with

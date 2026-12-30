@@ -3320,7 +3320,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     (onlyExplicitPerm payLifeInsteadOfMana : Bool) (asBackFace : Bool := false)
     (asAdventure : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
     (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
-    (mustCastFaceDown : Bool := false) :
+    (mustCastFaceDown : Bool := false) (asSplitRight : Bool := false) :
     Except String (GameObject × CardDef × Option PlayPermission) := do
   let some o := g.findObject? id | throw "There is no card to cast"
   if !isCastableObject o && !(o.isCopy && !o.printed.isToken && o.zone != .stack && o.zone != .battlefield) then
@@ -3328,6 +3328,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
   let bc := g.playBaseCard o
   let evalO := unmaskExiledForPlay o
   let oName := bc.name
+  let isSplitCast :=
+    asSplitRight || (!castTransformed && !asBackFace && !asAdventure && !asOmen && !asPrototyped && bc.isSplitCard)
   let rawFace ←
     if castTransformed then
       match g.transformedBackFaceCardDef? o with
@@ -3349,9 +3351,15 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       match bc.prototypeSpec? with
       | some (mc, pw, tw) => pure (bc.prototypedCardDef mc pw tw)
       | none => throw s!"{oName} does not have prototype (CR 702.160a)"
+    else if asSplitRight then
+      match bc.rightSplitCardDef? with
+      | some rf => pure rf
+      | none => throw s!"{oName} is not a split card (CR 709)"
+    else if bc.isSplitCard then
+      pure bc.leftSplitCardDef
     else
       pure bc
-  let kwFace := { rawFace with keywords := if asBackFace || asAdventure || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords evalO }
+  let kwFace := { rawFace with keywords := if asBackFace || asAdventure || asOmen || asPrototyped || isSplitCast then rawFace.keywords else g.currentKeywords evalO }
   let perms := g.playPermissionsFor p o
   let hasPayLifePerm := perms.any (·.payLifeEqualManaValue)
   let hasNonPayLifePerm :=
@@ -3384,7 +3392,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
          else
           g.timingAllowsCast p morphSpellFace (ignorePending := true) (card? := some o)))
   let canMorph :=
-    !asBackFace && !asAdventure && !asOmen && !forcedPerm && allowFaceDown && kwFace.morphCost?.isSome &&
+    !asBackFace && !asAdventure && !asOmen && !asSplitRight && !forcedPerm && allowFaceDown && kwFace.morphCost?.isSome &&
       g.canPlayFaceDownFromOrigin p o (resolutionCast := !onlyExplicitPerm) &&
       !g.spellNameForbidden "" &&
       (g.spellCastRuleForbiddenError? p o (morphCharacteristicFace kwFace.disguiseCost?.isSome)).isNone &&
@@ -3393,7 +3401,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     !g.castSpellsOnlyAsSorcery p &&
       (ignoreTiming || rawPerm.any (·.ignoreTiming) ||
         g.timingAllowsCast p rawFace (ignorePending := true) (card? := some o))
-  let faceIsLand := if asBackFace || asAdventure || asOmen then rawFace.isLand else g.isLand evalO
+  let faceIsLand := if asBackFace || asAdventure || asOmen || isSplitCast then rawFace.isLand else g.isLand evalO
   let frontLegalExceptTiming :=
     !faceIsLand && !g.spellNameForbidden rawFace.name && g.graveyardCastThresholdMet p o.id rawFace
   if g.cantCastSpellsThisTurn p then
@@ -3482,7 +3490,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (castTransformed : Bool := false)
     (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
     (bottomOfLibraryOnGraveyard : Bool := false)
-    (madnessCast : Bool := false) (mustCastFaceDown : Bool := false) : Game :=
+    (madnessCast : Bool := false) (mustCastFaceDown : Bool := false)
+    (asSplitRight : Bool := false) : Game :=
   let clearCkpt (g : Game) : Game :=
     if g.hasProposalScope then g.change .clearProposalScope else g
   let effBackFace := asBackFace || castTransformed
@@ -3490,10 +3499,12 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       maxManaValue? onlyExplicitPerm payLifeInsteadOfMana (asBackFace := effBackFace)
       (asAdventure := asAdventure) (asOmen := asOmen)
       (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped)
-      (mustCastFaceDown := mustCastFaceDown) with
+      (mustCastFaceDown := mustCastFaceDown) (asSplitRight := asSplitRight) with
   | .error msg => (clearCkpt g).logMsg msg
   | .ok (o, rawFace, rawPerm) =>
-    let name := if effBackFace || asAdventure || asOmen || asPrototyped || isFaceDownExiled o then rawFace.name else g.name o
+    let isSplitCast :=
+      asSplitRight || (!effBackFace && !asAdventure && !asOmen && !asPrototyped && (g.playBaseCard o).isSplitCard)
+    let name := if effBackFace || asAdventure || asOmen || asPrototyped || isSplitCast || isFaceDownExiled o then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
         ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec? madnessCast
@@ -3507,8 +3518,8 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
       origPerm
       way
       isCopy := some o.isCopy
-      overridePrinted := if effBackFace || asAdventure || asOmen || asPrototyped then some rawFace else none
-      adventurerCard := if asAdventure || asOmen then some o.printed else none
+      overridePrinted := if effBackFace || asAdventure || asOmen || asPrototyped || isSplitCast then some rawFace else none
+      adventurerCard := if asAdventure || asOmen || isSplitCast then some o.printed else none
       asBackFace := effBackFace
       unprototypedCard := if asPrototyped then some (g.baseCard o) else none
       asPrototyped

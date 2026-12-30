@@ -386,26 +386,10 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
       let liveObjs := ids.filterMap g.findObject?
       let beneficiary? := resolveLivingPlayerOpt g env permSpec.beneficiary? ctx.controller
       let maxMv? := permSpec.maxTotalManaValue?.map (fun v => (EvalExpr.evalValue g env v).toNat)
-      let forcedCopyPerm := permSpec.freeCast || permSpec.payLifeInsteadOfMana
-      let canMorphObj (o : GameObject) : Bool :=
-        let evalO := Game.unmaskExiledForPlay o
-        ({ g.playBaseCard o with keywords := g.currentKeywords evalO }).morphCost?.isSome &&
-          !forcedCopyPerm && !g.spellNameForbidden ""
       let eligible := ids.filter fun id =>
         (g.findObject? id).any fun o =>
-          let evalO := Game.unmaskExiledForPlay o
-          let bc := g.playBaseCard o
-          let altFaces : Array CardDef :=
-            (bc.adventure.map (·.toCardDef)).toArray ++
-            (bc.omenFace.map (·.toCardDef)).toArray ++
-            (g.modalBackFaceCardDef? o).toArray
-          let anyCastFaceWithinMv (m : Nat) : Bool :=
-            (!g.isLand evalO && g.faceManaValue o none ≤ m) ||
-              altFaces.any (fun f => !f.isLand && g.faceManaValue o (some f) ≤ m)
           isCastableObject o &&
-            (!g.isLand evalO || permSpec.landsAllowed || canMorphObj o || altFaces.any (!·.isLand)) &&
-            permSpec.filter?.all (evalCastFilter g env evalO) &&
-            maxMv?.all anyCastFaceWithinMv
+            !(matchingCastFaces g env o none permSpec maxMv?).isEmpty
       if permSpec.asFlashback then
         eligible.foldl (fun g id =>
           match g.findObject? id with
@@ -455,7 +439,13 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
           let evalO := Game.unmaskExiledForPlay o
           let bc := g.playBaseCard o
           match fk with
-          | .front => g.isArtifact evalO || g.isInstantOrSorcery evalO
+          | .front =>
+            if bc.isSplitCard then
+              let lf := bc.leftSplitCardDef
+              lf.isArtifact || lf.isInstant || lf.isSorcery
+            else g.isArtifact evalO || g.isInstantOrSorcery evalO
+          | .splitRight =>
+            bc.rightSplitCardDef?.any fun rf => rf.isArtifact || rf.isInstant || rf.isSorcery
           | .faceDown => false
           | .adventure => bc.adventure.any (fun a => a.toCardDef.isArtifact || a.toCardDef.isInstant || a.toCardDef.isSorcery)
           | .omen => bc.omenFace.any (fun om => om.toCardDef.isArtifact || om.toCardDef.isInstant || om.toCardDef.isSorcery)
@@ -532,6 +522,7 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
         | some beneficiary =>
         if !permSpec.freeCast && !permSpec.payLifeInsteadOfMana && permSpec.condition?.isNone &&
             permSpec.extraGenericCost == 0 && permSpec.reduceGenericCost == 0 &&
+            permSpec.grantKeywords.isEmpty && permSpec.filter?.isNone &&
             (permSpec.anyManaColor || permSpec.anyManaType) &&
             !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
             !permSpec.asAdventureOnly && !permSpec.grantCreatureHasteAndEndStepSacrifice &&

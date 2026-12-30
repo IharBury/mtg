@@ -674,7 +674,8 @@ def foldGrantPlayPermSpec {α : Type} (f : AstFold α) (acc : α) (g : GrantPlay
   let acc := f.foldOption f.expr.foldPlayerExpr acc g.beneficiary?
   let acc := f.foldOption f.foldCostSpec acc g.altCost?
   let acc := f.foldOption f.expr.foldObjectExpr acc g.lesserMvThanObj?
-  f.foldOption f.expr.foldObjectPred acc g.optionalFreeCastFilter?
+  let acc := f.foldOption f.expr.foldObjectPred acc g.optionalFreeCastFilter?
+  f.foldArray f.foldKeywordAbility acc g.grantKeywords
 
 def foldDelayedReturnSpec {α : Type} (f : AstFold α) (acc : α) : DelayedReturnSpec → α
   | .immediately _ u _ | .returnThenExileAtEndStep _ u =>

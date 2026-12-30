@@ -932,7 +932,16 @@ def hasCastableFaceWithinBudget (g : Game) (o : GameObject) (budget : Nat)
   let canFaceDown : Bool :=
     allows .faceDown && !isFreeOrPayLife &&
       ({ bc with keywords := g.currentKeywords evalO }).morphCost?.isSome
-  (allows .front && !g.isLand evalO && g.objectManaValue evalO ≤ budget) ||
+  let frontBudgetOk : Bool :=
+    allows .front &&
+      if bc.isSplitCard then
+        let lf := bc.leftSplitCardDef
+        !lf.isLand && lf.manaCost.manaValue ≤ budget
+      else !g.isLand evalO && g.objectManaValue evalO ≤ budget
+  let splitRightBudgetOk : Bool :=
+    allows .splitRight &&
+      bc.rightSplitCardDef?.any (fun rf => !rf.isLand && rf.manaCost.manaValue ≤ budget)
+  frontBudgetOk || splitRightBudgetOk ||
     canFaceDown ||
     (allows .adventure &&
       bc.adventure.any (fun a => !a.toCardDef.isLand && a.toCardDef.manaCost.manaValue ≤ budget)) ||
@@ -957,6 +966,8 @@ def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
       let bc := g.playBaseCard o
       let altFaces : Array (CastFaceKind × CardDef) := Id.run do
         let mut fs : Array (CastFaceKind × CardDef) := #[]
+        if let some rf := bc.rightSplitCardDef? then
+          fs := fs.push (.splitRight, rf)
         if let some adv := bc.adventure then
           fs := fs.push (.adventure, adv.toCardDef)
         if let some om := bc.omenFace then
@@ -981,13 +992,23 @@ def filterLiveResolutionCastIds (g : Game) (spec : ResolutionCastSpec)
             Int.ofNat mv ≤ mx
       let frontTypeOk : Bool :=
         spec.allowsFace id .front &&
-          (match spec.filter with
-           | .fromExileNonland => isCastableObject o && (!g.isLand evalO || spec.landsAllowed)
-           | .fromLibrary _ => true
-           | .fromHandInstantOrSorcery _ => g.isInstantOrSorcery evalO
-           | .fromGraveyardArtifactInstantOrSorcery => g.isArtifact evalO || g.isInstantOrSorcery evalO
-           | .any => !o.printed.isToken && (!g.isLand evalO || spec.landsAllowed)) &&
-          faceMvOk none (g.isLand evalO)
+          if bc.isSplitCard then
+            let lf := bc.leftSplitCardDef
+            (match spec.filter with
+             | .fromExileNonland => isCastableObject o && (!lf.isLand || spec.landsAllowed)
+             | .fromLibrary _ => true
+             | .fromHandInstantOrSorcery _ => lf.isInstant || lf.isSorcery
+             | .fromGraveyardArtifactInstantOrSorcery => lf.isArtifact || lf.isInstant || lf.isSorcery
+             | .any => !o.printed.isToken && (!lf.isLand || spec.landsAllowed)) &&
+            faceMvOk (some lf) lf.isLand
+          else
+            (match spec.filter with
+             | .fromExileNonland => isCastableObject o && (!g.isLand evalO || spec.landsAllowed)
+             | .fromLibrary _ => true
+             | .fromHandInstantOrSorcery _ => g.isInstantOrSorcery evalO
+             | .fromGraveyardArtifactInstantOrSorcery => g.isArtifact evalO || g.isInstantOrSorcery evalO
+             | .any => !o.printed.isToken && (!g.isLand evalO || spec.landsAllowed)) &&
+            faceMvOk none (g.isLand evalO)
       let faceDownOk : Bool :=
         spec.allowsFace id .faceDown &&
           !spec.withoutPaying && !spec.payLifeInsteadOfMana &&

@@ -170,6 +170,9 @@ structure PlayPermission where
   /-- CR 702.170d: This permission may only be used any time the player could cast a sorcery
   (even if the card is an instant or has flash, e.g. a plotted card). -/
   sorcerySpeedOnly : Bool := false
+  /-- Optional inclusive mana-value cap (`mv ≤ cap`) enforced per cast face
+  (CR 601.2 / 709.3 / 712.8 / 715.3 / 721.3, e.g. `GrantPlayPermSpec.maxTotalManaValue?`). -/
+  maxManaValue? : Option Nat := none
   /-- Triple Triad: optional mana-value cap (`mv < cap`, strictly less than the controller's own exiled card). -/
   maxManaValueExclusive? : Option Nat := none
   /-- Only the Adventure face may be cast via this permission (Hildibrand Manderville). -/
@@ -205,6 +208,9 @@ structure PlayPermission where
   /-- When true alongside `onceSourceId?`, track the once-per-turn cap per `(player, sourceId)`
   rather than globally per `sourceId` (CR 810 shared team turns, e.g. Ian Malcolm, Chaotician). -/
   oncePerPlayer : Bool := false
+  /-- Keywords granted to spells cast via this permission (CR 601.2f / 702.41a,
+  e.g. Chiss-Goria, Forge Tyrant granting affinity for artifacts). -/
+  grantKeywords : Array KeywordAbility := #[]
 deriving Inhabited, BEq
 
 /-- Frozen Layer-6 ability-retention and evaluated ability/count snapshot carried

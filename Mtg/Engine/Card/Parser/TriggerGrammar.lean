@@ -144,7 +144,7 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
           if let some (pred, isBatch) := parseTriggerSubjectPred? lhsSubj cardName then
             return some (.attacksWithGreaterPower pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
 
-  -- Battalion (`<self> and at least N other creatures attack`) and filtered partner (`<self> and at least one other <pred> attack`, e.g. Valor's Reach Tag Team)
+  -- Battalion (`<self> and at least N other creatures attack`) and filtered partner (`<self|equipped creature> and at least one other <pred> attack`, e.g. Valor's Reach Tag Team, Glimmer Lens)
   if let some (lhsSelf, restAtLeast) := sl.splitFirstLow? " and at least " false then
     if isSelfObjectPhrase lhsSelf then
       if let some nStr := (dropSuffixCI? restAtLeast " other creatures attack").orElse
@@ -156,6 +156,12 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         if let some predStr := dropSuffixCI? afterOneOther " attack" then
           if let some np := parseNounPhrase predStr then
             return some (.attacks (.sameAs .this) .any false 1 none false none false (some np.filter.pred),
+              .perOccurrence, .unlimited, #[.battlefield])
+    else if let some afterOneOther := dropPrefixCI? restAtLeast "one other " then
+      if let some predStr := dropSuffixCI? afterOneOther " attack" then
+        if let some (attPred, _) := parseTriggerSubjectPred? lhsSelf cardName then
+          if let some np := parseNounPhrase predStr then
+            return some (.attacks attPred .any false 1 none false none false (some np.filter.pred),
               .perOccurrence, .unlimited, #[.battlefield])
 
   -- Unblocked attackers (`<subj> attack[s] [<tgt>] and aren't/isn't blocked`)
@@ -275,6 +281,9 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       (" becomes blocked", fun p _ => TriggerPattern.becomesBlocked p)
     ] do
     if let some subjStr0 := combatSl.dropSuffixLow? sfx then
+      if sfx == " attacks" && lower subjStr0 == "a player" then
+        return some (.attacks (.hasType .creature) .any (firstTimeEachTurn := isFirstTimeAtk),
+          .oncePerBatch, .unlimited, #[.battlefield])
       let (subjStr, minN, forceBatch) : String × Nat × Bool :=
         match splitFirstCI? subjStr0 " or more " with
         | some (nStr, restS) =>

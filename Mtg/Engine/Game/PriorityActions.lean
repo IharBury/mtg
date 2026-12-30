@@ -1187,7 +1187,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                    (flashback := fb?)
                    (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
              if o.zone == .exile then
-               let perms := g.playPermissionsFor p o
+               let perms := (g.playPermissionsFor p o).filter fun pm =>
+                 !pm.asAdventureOnly && g.playPermMatchesFace o pm (some rawFace)
                let nullPerm : Option PlayPermission :=
                  g.exiledBySourcePlayPermission? p o
                perms.any (fun pm =>
@@ -1196,7 +1197,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                    pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := some pm)
                      (useImplicitPermissions := false)) (some pm)) ||
-                 ((perms.isEmpty || g.mayCastExiledBySource p o) &&
+                 (((g.playPermissionsFor p o).isEmpty || g.mayCastExiledBySource p o ||
+                     g.hasSelfStaticPlayFromZone p o rawFace .exile) &&
                    g.timingAllowsCast p rawFace (card? := some o) &&
                    (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                    payOk (g.playManaCost casterObj rawFace (origPerm := nullPerm)
@@ -1753,7 +1755,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
                     (faceOverride? := some face)
               if o.zone == .exile then
-                let advPerms := (g.playPermissionsFor p o).filter (!·.fromAdventure)
+                let advPerms := (g.playPermissionsFor p o).filter fun pm =>
+                  !pm.fromAdventure && g.playPermMatchesFace o pm (some face)
                 let nullPerm : Option PlayPermission :=
                   g.exiledBySourcePlayPermission? p o
                 advPerms.any (fun pm =>
@@ -1762,7 +1765,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payAdv (g.playManaCost casterObj face (origPerm := some pm)
                       (useImplicitPermissions := false)) (some pm)) ||
-                  ((advPerms.isEmpty || g.mayCastExiledBySource p o) &&
+                  (((g.playPermissionsFor p o).isEmpty || g.mayCastExiledBySource p o) &&
                     g.timingAllowsCast p face (card? := some o) &&
                     (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payAdv (g.playManaCost casterObj face (origPerm := nullPerm)
@@ -1856,7 +1859,8 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
                     (faceOverride? := some face)
               if o.zone == .exile then
-                let omenPerms := (g.playPermissionsFor p o).filter (!·.asAdventureOnly)
+                let omenPerms := (g.playPermissionsFor p o).filter fun pm =>
+                  !pm.asAdventureOnly && g.playPermMatchesFace o pm (some face)
                 let nullPerm : Option PlayPermission := g.exiledBySourcePlayPermission? p o
                 omenPerms.any (fun pm =>
                   ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p face (card? := some o)) &&
@@ -1864,7 +1868,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payOmen (g.playManaCost casterObj face (origPerm := some pm)
                       (useImplicitPermissions := false)) (some pm)) ||
-                  ((omenPerms.isEmpty || g.mayCastExiledBySource p o) &&
+                  (((g.playPermissionsFor p o).isEmpty || g.mayCastExiledBySource p o) &&
                     g.timingAllowsCast p face (card? := some o) &&
                     (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
                     payOmen (g.playManaCost casterObj face (origPerm := nullPerm)
@@ -1940,21 +1944,37 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
             | some backFace =>
               let backObj : GameObject :=
                 { o with controller := some p, printed := backFace, status := { o.status with transformed := true } }
-              subfaceFreerunningOk o backObj backFace ||
+              let payBack (perm? : Option PlayPermission) : Bool :=
                 let targetRed := g.maxSpellTargetGenericReduction p backObj backFace
-                let cost := (g.playManaCost backObj backFace (flashback := some false)
+                let cost := (g.playManaCost backObj backFace (origPerm := perm?) (flashback := some false)
                   (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g backObj backFace cost
                   (o.zone == .hand p) (some o.zone.kind)
+              subfaceFreerunningOk o backObj backFace ||
+                if o.zone == .exile then
+                  let backPerms := (g.playPermissionsFor p o).filter fun pm =>
+                    !pm.asAdventureOnly && g.playPermMatchesFace o pm (some backFace)
+                  let nullPerm : Option PlayPermission := g.exiledBySourcePlayPermission? p o
+                  backPerms.any (fun pm =>
+                    ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) || g.timingAllowsCast p backFace (card? := some o)) &&
+                      (!pm.payLifeEqualManaValue || g.canPayLife p (g.faceManaValue o (some backFace))) &&
+                      pm.extraCost?.all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+                      payBack (some pm)) ||
+                    (((g.playPermissionsFor p o).isEmpty || g.mayCastExiledBySource p o) &&
+                      g.timingAllowsCast p backFace (card? := some o) &&
+                      (nullPerm.bind (·.extraCost?)).all (fun ec => g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+                      payBack nullPerm)
+                else payBack none
             | none => false)
         let canCastSplit := playable.any (fun o =>
           (g.canCastSplitRight p o &&
             match (g.playBaseCard o).rightSplitCardDef? with
             | some rf =>
               let rObj : GameObject := { unmaskExiledForPlay o with controller := some p, printed := rf }
+              let perm? := if o.zone == .exile then g.playPermissionFor? p o (face? := some rf) else none
               subfaceFreerunningOk o rObj rf ||
                 let targetRed := g.maxSpellTargetGenericReduction p rObj rf
-                let cost := (g.playManaCost rObj rf (flashback := some false)
+                let cost := (g.playManaCost rObj rf (origPerm := perm?) (flashback := some false)
                   (useImplicitPermissions := false)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g rObj rf cost
                   (o.zone == .hand p) (some o.zone.kind)
@@ -1977,8 +1997,9 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
               let protoFace := (g.playBaseCard o).prototypedCardDef mc pw tw
               let protoObj : GameObject :=
                 { unmaskExiledForPlay o with controller := some p, printed := protoFace, unprototypedCard := some (g.playBaseCard o) }
+              let perm? := if o.zone == .exile then g.playPermissionFor? p o (face? := some protoFace) else none
               let targetRed := g.maxSpellTargetGenericReduction p protoObj protoFace
-              let cost := (g.playManaCost protoObj protoFace (flashback := some false)
+              let cost := (g.playManaCost protoObj protoFace (origPerm := perm?) (flashback := some false)
                 (useImplicitPermissions := false)).reduceGeneric targetRed
               canPayManaOrPhyrexian g protoObj protoFace cost
                 (o.zone == .hand p) (some o.zone.kind)

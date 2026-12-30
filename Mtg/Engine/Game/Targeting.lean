@@ -877,6 +877,25 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
         let startIdx := outSlots.size
         match slot.forEach? with
         | some pf =>
+          let poisonAtAnnouncement (pl : Player) : Nat :=
+            match propIdx? with
+            | none => pl.poison
+            | some idx =>
+              let later := g.events.extract (idx + 1) g.events.size
+              let delta : Int := later.foldl (fun acc ev =>
+                match ev.change with
+                | .rules (.permanent (.counters (.player q) .poison (.put n) _)) =>
+                  if q == pl.id then acc + Int.ofNat n else acc
+                | .rules (.permanent (.counters (.player q) .poison (.removed n) _)) =>
+                  if q == pl.id then acc - Int.ofNat n else acc
+                | _ => acc) 0
+              (Int.ofNat pl.poison - delta).toNat
+          let matchesForEachPred (pl : Player) : Bool :=
+            match pf.pred with
+            | .any => true
+            | .metric .poisonCounters op (.const rhs) =>
+              op.eval (Int.ofNat (poisonAtAnnouncement pl)) rhs
+            | _ => EvalExpr.evalPlayerPred g { controller := p } pl.id pf.pred
           let matchesForEach (pl : Player) : Bool :=
             inGameAtAnnouncement pl &&
               (match pf.relation with
@@ -885,7 +904,7 @@ def expandForEachSpec (g : Game) (p : PlayerId) (spec : TargetSpec)
                | .opponent => pl.id != p && !g.areTeammates p pl.id
                | .teammate => pl.id != p && g.areTeammates p pl.id
                | .yourTeam => pl.id == p || g.areTeammates p pl.id) &&
-              (pf.pred == .any || EvalExpr.evalPlayerPred g { controller := p } pl.id pf.pred)
+              matchesForEachPred pl
           let matched := g.players.filter matchesForEach
           let count :=
             if allowsZero then CountRange.ofBounds 0 (max 1 slot.count.maxCount)

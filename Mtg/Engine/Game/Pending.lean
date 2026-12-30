@@ -1294,11 +1294,13 @@ inductive ResolutionCastFilter where
 deriving DecidableEq, Inhabited, BEq
 
 /-- Castable/playable face of a card permitted during
-`ResolutionChoice.castDuringResolution` (CR 601.2 / 702.37 / 712.8 / 715.3 /
-718.3 / 721.3). `.front` represents the printed front face (spell or land) and
-`.faceDown` represents casting the card face down via morph/disguise. -/
+`ResolutionChoice.castDuringResolution` (CR 601.2 / 702.37 / 709.3 / 712.8 / 715.3 /
+718.3 / 721.3). `.front` represents the printed front face (spell, land, or left
+half of a split card), `.splitRight` represents the right half of a split card,
+and `.faceDown` represents casting the card face down via morph/disguise. -/
 inductive CastFaceKind where
   | front
+  | splitRight
   | faceDown
   | backFace
   | adventure

@@ -537,6 +537,11 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   if let some pre := (sl.dropSuffixLow? " attacking you or a planeswalker you control").orElse
       (fun _ => sl.dropSuffixLow? " attacking you and/or planeswalkers you control") then
     return some (pre, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayerOrPlaneswalker .you)] ++ extraPreds)
+  if let some pre := (sl.dropSuffixLow? " attacking your opponents and/or planeswalkers they control").orElse
+      (fun _ => (sl.dropSuffixLow? " attacking each opponent or a planeswalker they control").orElse
+        (fun _ => (sl.dropSuffixLow? " attacking an opponent or a planeswalker they control").orElse
+          (fun _ => sl.dropSuffixLow? " attacking your opponents or planeswalkers they control"))) then
+    return some (pre, zones, explicitZone, ctrlPreds, #[.combatRole (.attackingPlayerOrPlaneswalker .opponents)] ++ extraPreds)
   if let some (lhs, rhs) := sl.splitLastLow? " attacking " false then
     let ll := lower lhs
     let rl := lower rhs

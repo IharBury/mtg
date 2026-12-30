@@ -492,6 +492,9 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
   else if perm.mayLookAt && perm.anyManaType && perm.landsAllowed && !perm.ownerDrawsOnPlay then
     let lookDurS := if perm.duration == .whileInZone .this .exile then "for as long as they remain exiled" else durS
     s!"{whoS} may look at and play those cards {lookDurS}. If {whoS} cast a spell this way, {whoS} may spend mana as though it were mana of any type to cast it"
+  else if perm.mayLookAt && perm.anyManaColor && perm.landsAllowed && !perm.ownerDrawsOnPlay then
+    let lookDurS := if perm.duration == .whileInZone .this .exile then "for as long as those cards remain exiled" else durS
+    s!"{lookDurS}, {whoS} may look at and play those cards, and {whoS} may spend mana as though it were mana of any color to cast those spells"
   else if perm.mayLookAt && perm.anyManaColor && !perm.ownerDrawsOnPlay then
     let lookDurS := if perm.duration == .whileInZone .this .exile then "for as long as those cards remain exiled" else durS
     let filtS := match perm.filter? with
@@ -508,6 +511,10 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you attacked with a commander, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else if perm.duration == .indefinite &&
+      perm.condition? == some (.cmp .ge (.countTurnEvents .attacked .you (.isToken true)) (.const 1)) &&
+      perm.beneficiary?.isNone && perm.filter?.isNone then
+    s!"during any turn you attacked with a token, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
+  else if perm.duration == .indefinite &&
       perm.condition? == some (.turnHistory (.eventOccurredThisTurn .you (.attackedWith (.sameAs .this) 1 false))) &&
       perm.beneficiary?.isNone && perm.filter?.isNone then
     s!"during any turn you attacked with this creature, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
@@ -521,7 +528,10 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     s!"during any turn you attacked with {englishNumber n} or more creatures, {whoS} may {verb} {countS}{noun}{advS}{mvS}{payS}{fbS}{taxS}{hasteSacS}{tappedLandS}{exS}{botS}"
   else
     let lookVerb := if perm.mayLookAt && perm.landsAllowed then "look at and play" else verb
-    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{parityS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}{playDmgS}{optFreeS}"
+    let grantKwS :=
+      if perm.grantKeywords.isEmpty then ""
+      else s!". If {whoS} do, it has {KeywordAbility.joinedAnd perm.grantKeywords}"
+    s!"{copyPfx}{whoS} may {lookVerb} {countS}{noun}{advS}{mvS}{lesserMvS}{nowS}{payS}{parityS}{fbS}{condS}{taxS}{hasteSacS}{extraModeS}{tappedLandS}{exS}{botS}{ownerDrawS}{playDmgS}{optFreeS}{grantKwS}"
 
 def printTypeSetMod (m : TypeSetMod) : String :=
   let sups := m.supertypes.toList.map Supertype.englishName

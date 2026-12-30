@@ -371,7 +371,13 @@ def printEffectCore (h : PrintOracleHooks) (ctx : PrintCtx) (e : Effect) : Strin
         let who :=
           if pf == PlayerFilter.opponent then "each opponent"
           else if pf == PlayerFilter.any then "each player"
-          else s!"each {ToOracle.toOracle { ctx with capitalize := false } pf}"
+          else
+            let raw := ToOracle.toOracle { ctx with capitalize := false } pf
+            let core :=
+              if raw.startsWith "an " then (raw.drop 3).copy
+              else if raw.startsWith "a " then (raw.drop 2).copy
+              else raw
+            s!"each {core}"
         let innerDom :=
           if pf == PlayerFilter.opponent then slot.domain.substituteOpponent .thatPlayer
           else slot.domain
@@ -439,7 +445,13 @@ def printEffectCore (h : PrintOracleHooks) (ctx : PrintCtx) (e : Effect) : Strin
         let who :=
           if pf == PlayerFilter.opponent then "each opponent"
           else if pf == PlayerFilter.any then "each player"
-          else s!"each {ToOracle.toOracle { ctx with capitalize := false } pf}"
+          else
+            let raw := ToOracle.toOracle { ctx with capitalize := false } pf
+            let core :=
+              if raw.startsWith "an " then (raw.drop 3).copy
+              else if raw.startsWith "a " then (raw.drop 2).copy
+              else raw
+            s!"each {core}"
         let innerDom :=
           if pf == PlayerFilter.opponent then slot1.domain.substituteOpponent .thatPlayer
           else slot1.domain

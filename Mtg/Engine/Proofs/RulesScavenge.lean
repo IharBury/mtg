@@ -365,7 +365,8 @@ theorem costPickAllows_exile_graveyard_self_false_of_exileGraveyardSource
   unfold costPickAllows costItemAllowsObject
   simp [ZoneSetSpec.yourGraveyard, objectId_bne_self_sc, hgy, GameObject.isOnBattlefield,
     show (ZoneKind.hand == ZoneKind.graveyard) = false from rfl,
-    show (ZoneKind.battlefield == ZoneKind.graveyard) = false from rfl]
+    show (ZoneKind.battlefield == ZoneKind.graveyard) = false from rfl,
+    show (ZoneKind.stack == ZoneKind.graveyard) = false from rfl]
 
 /-- CR 118.3 / 702.97a: When `exileGraveyardSource = true` (as on Scavenge), a card in `p`'s
 graveyard cannot also be chosen to pay a `"Put [count] card(s) from your graveyard on ...

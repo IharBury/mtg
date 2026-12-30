@@ -312,7 +312,8 @@ def costItemAllowsObject (g : Game) (p : PlayerId) (sourceId : Option ObjectId)
       (zones.zones.contains .graveyard && o.owner == p && o.zone == .graveyard p && isDiscardableCard o &&
         (!exileGraveyardSource || other)) ||
       (zones.zones.contains .hand && inHand && (!discardOrExileHandSource || other)) ||
-      (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other))
+      (zones.zones.contains .battlefield && perm && (!sacrificeOrExileSource || other)) ||
+      (zones.zones.contains .stack && o.zone == .stack && g.controlledBy o p)
     inZone && EvalExpr.evalObjectPred g env (.live o) pred
   | .putIntoGraveyard _ zones (.filter pred) =>
     let inZone :=

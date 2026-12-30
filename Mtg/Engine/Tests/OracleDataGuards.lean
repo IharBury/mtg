@@ -13,7 +13,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15435
+#guard uniqueOracleRulingCount == 15486
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -91,8 +91,9 @@ open Mtg.Engine
 #guard uniqueSisOracleRulingCount == 112
 #guard uniqueSirOracleRulingCount == 444
 #guard uniqueOneOracleRulingCount == 232
+#guard uniqueOncOracleRulingCount == 257
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 15435
+#guard uniqueOracleRulings.back!.id == 15486
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -181,6 +182,7 @@ open Mtg.Engine
 #guard uniqueSisOracleRulings.all (fun r => r.sets.any (· == "sis"))
 #guard uniqueSirOracleRulings.all (fun r => r.sets.any (· == "sir"))
 #guard uniqueOneOracleRulings.all (fun r => r.sets.any (· == "one"))
+#guard uniqueOncOracleRulings.all (fun r => r.sets.any (· == "onc"))
 
 /-! ### Pairwise set-overlap invariants (single-pass `HashMap` check) -/
 
@@ -790,8 +792,27 @@ private def expectedSetPairOverlapsChunk6 : Array (String × String × Nat) := #
   ("moc", "one", 20), ("mul", "one", 13), ("mom", "one", 1), ("sis", "one", 6), ("sir", "one", 0)
 ]
 
+private def expectedSetPairOverlapsChunk7 : Array (String × String × Nat) := #[
+  ("hobhoc", "onc", 16), ("msh", "onc", 2), ("fra", "onc", 20), ("frc", "onc", 56), ("trk", "onc", 5),
+  ("trc", "onc", 64), ("sds", "onc", 6), ("mbc", "onc", 27), ("mba", "onc", 0), ("spg", "onc", 27),
+  ("slz", "onc", 27), ("prm", "onc", 5), ("msc", "onc", 94), ("mar", "onc", 22), ("sos", "onc", 10),
+  ("soc", "onc", 61), ("soa", "onc", 17), ("tmt", "onc", 1), ("tmc", "onc", 26), ("pza", "onc", 2),
+  ("ecl", "onc", 14), ("ecc", "onc", 52), ("tla", "onc", 8), ("tle", "onc", 22), ("spm", "onc", 2),
+  ("spe", "onc", 0), ("om1", "onc", 2), ("omb", "onc", 8), ("eoe", "onc", 7), ("eoc", "onc", 42),
+  ("eos", "onc", 1), ("fin", "onc", 11), ("fic", "onc", 89), ("fca", "onc", 17), ("tdm", "onc", 4),
+  ("tdc", "onc", 78), ("dft", "onc", 3), ("drc", "onc", 36), ("inr", "onc", 23), ("j25", "onc", 34),
+  ("fdn", "onc", 21), ("fdc", "onc", 52), ("mb2", "onc", 30), ("eb2", "onc", 0), ("dsk", "onc", 2),
+  ("dsc", "onc", 63), ("blb", "onc", 5), ("blc", "onc", 79), ("acr", "onc", 8), ("m3c", "onc", 64),
+  ("mh3", "onc", 19), ("otj", "onc", 11), ("otp", "onc", 28), ("otc", "onc", 73), ("big", "onc", 3),
+  ("pip", "onc", 58), ("mkm", "onc", 2), ("clu", "onc", 24), ("mkc", "onc", 80), ("rvr", "onc", 25),
+  ("lcc", "onc", 83), ("lci", "onc", 6), ("rex", "onc", 5), ("ltr", "onc", 8), ("ltc", "onc", 68),
+  ("who", "onc", 61), ("woe", "onc", 2), ("woc", "onc", 46), ("wot", "onc", 1), ("cmm", "onc", 100),
+  ("mat", "onc", 10), ("moc", "onc", 104), ("mul", "onc", 9), ("mom", "onc", 9), ("sis", "onc", 9),
+  ("sir", "onc", 17), ("one", "onc", 25)
+]
+
 private def expectedSetPairOverlaps : Array (String × String × Nat) :=
-  #[expectedSetPairOverlapsChunk1, expectedSetPairOverlapsChunk2, expectedSetPairOverlapsChunk3, expectedSetPairOverlapsChunk4, expectedSetPairOverlapsChunk5, expectedSetPairOverlapsChunk6].flatten
+  #[expectedSetPairOverlapsChunk1, expectedSetPairOverlapsChunk2, expectedSetPairOverlapsChunk3, expectedSetPairOverlapsChunk4, expectedSetPairOverlapsChunk5, expectedSetPairOverlapsChunk6, expectedSetPairOverlapsChunk7].flatten
 
 #guard
   let counts := setPairOverlapCounts
@@ -872,5 +893,6 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) :=
 #guard (uniqueSisOracleRulings.filter (fun r => r.id ≥ 15116)).size == 44
 #guard (uniqueSirOracleRulings.filter (fun r => r.id ≥ 15160)).size == 138
 #guard (uniqueOneOracleRulings.filter (fun r => r.id ≥ 15298)).size == 138
+#guard (uniqueOncOracleRulings.filter (fun r => r.id ≥ 15436)).size == 51
 
 end Mtg.Engine.Tests.OracleDataGuards

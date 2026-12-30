@@ -77,6 +77,7 @@ import Mtg.Engine.Catalog.MarchOfTheMachine
 import Mtg.Engine.Catalog.ShadowsOfThePast
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
+import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 
 /-!
 # Supported catalog
@@ -172,5 +173,6 @@ open Catalog
     ++ Catalog.shadowsOfThePastCards
     ++ Catalog.shadowsOverInnistradRemasteredCards
     ++ Catalog.phyrexiaAllWillBeOneCards
+    ++ Catalog.phyrexiaAllWillBeOneCommanderCards
 
 end Mtg.Engine

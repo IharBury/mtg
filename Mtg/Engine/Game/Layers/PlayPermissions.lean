@@ -139,6 +139,158 @@ def cardTypeSlotOffset : CardType → Nat
   | .scheme => 13
   | .conspiracy => 14
 
+/-- Relax `.isKind .spell` (which checks `zone == .stack`) to `.not (.hasType .land)` when
+evaluating a `PlayPermission.filter?` against a card outside the stack (CR 112.1 / 601.2). -/
+private def relaxPlayPermFilterPred (pred : ObjectPred) : ObjectPred :=
+  ExprTransform.mapObjectPred
+    { onObjectPred := fun | .isKind .spell => .not (.hasType .land) | p => p } pred
+
+/-- Un-substituted printed mana cost of `card` when cast as `face` (`none` when
+cast face-down via Morph, whose mana value is `0` per CR 702.37c / 708.2a).
+Recognizes Prototype, Adventure, Omen, Prepare, split-card halves, and modal
+back faces (CR 709.3 / 712.8 / 715.3 / 719.3b / 721.3) while ignoring
+alternative payment costs substituted onto `face.manaCost` (CR 118.9c). -/
+def actualPrintedManaCost? (g : Game) (card : GameObject) (face : CardDef) : Option ManaCost :=
+  if (card.zone != .exile && card.status.faceDown) || face.name == "" then none
+  else
+    let bc :=
+      if card.zone == .exile && card.status.faceDown then g.unmaskedCopiableValues card
+      else g.baseCard card
+    let protoCost? : Option ManaCost :=
+      if face.name == bc.name then
+        bc.prototypeSpec?.bind fun (mc, p, t) =>
+          if face.manaCost == mc &&
+              face.power == some (.fixed p) &&
+              face.toughness == some (.fixed t) then
+            some mc
+          else none
+      else none
+    match protoCost? with
+    | some mc => some mc
+    | none =>
+      match bc.adventure.filter (·.name == face.name) with
+      | some adv => some adv.manaCost
+      | none =>
+        match bc.omenFace.filter (·.name == face.name) with
+        | some om => some om.manaCost
+        | none =>
+          match bc.prepareFace.filter (·.name == face.name) with
+          | some pf => some pf.manaCost
+          | none =>
+            match bc.splitFace.filter (·.name == face.name) with
+            | some sf => some sf.manaCost
+            | none =>
+              match bc.otherFace with
+              | some of =>
+                if of.name == face.name then some of.manaCost
+                else
+                  match of.adventure.filter (·.name == face.name) with
+                  | some adv => some adv.manaCost
+                  | none =>
+                    match of.prepareFace.filter (·.name == face.name) with
+                    | some pf => some pf.manaCost
+                    | none => some bc.manaCost
+              | none => some bc.manaCost
+
+/-- Whether `perm.filter?` and any mana-value cap (`maxManaValue?` / `maxManaValueExclusive?`)
+accept `o` when played or cast using the characteristics of `face?` (`none` uses `o`'s
+current/front face, restoring the actual printed mana cost per CR 118.9c so alternative
+payment costs such as Overload do not alter the spell's mana value or colors). -/
+def playPermMatchesFace (g : Game) (o : GameObject) (perm : PlayPermission)
+    (face? : Option CardDef) : Bool :=
+  let unmasked := unmaskExiledForPlay o
+  let actualFace? : Option CardDef :=
+    face?.map fun fc =>
+      match g.actualPrintedManaCost? o fc with
+      | some mc => if mc == fc.manaCost then fc else { fc with manaCost := mc }
+      | none => if fc.name.isEmpty then { fc with manaCost := { symbols := #[] } } else fc
+  let faceObj : GameObject :=
+    match actualFace? with
+    | none => unmasked
+    | some fc =>
+      if !fc.name.isEmpty && fc == g.playBaseCard o then unmasked
+      else
+        { unmasked with
+          printed := fc
+          status := { unmasked.status with faceDown := false, transformed := false } }
+  let predOk :=
+    match perm.filter? with
+    | none => true
+    | some pred =>
+      let relaxedPred := relaxPlayPermFilterPred pred
+      g.evalStaticPredFull faceObj perm.player faceObj relaxedPred
+  let mvOk :=
+    if perm.maxManaValue?.isNone && perm.maxManaValueExclusive?.isNone then true
+    else
+      let isLandFace :=
+        match actualFace? with
+        | some fc => fc.isLand
+        | none => g.isLand unmasked
+      if isLandFace && perm.landsAllowed then true
+      else
+        let mv :=
+          match actualFace? with
+          | some fc => if fc.name.isEmpty then 0 else fc.manaValue
+          | none => g.objectManaValue unmasked
+        perm.maxManaValue?.all (mv ≤ ·) &&
+          perm.maxManaValueExclusive?.all (mv < ·)
+  predOk && mvOk
+
+/-- Whether `perm.filter?` and any mana-value cap (`maxManaValue?` / `maxManaValueExclusive?`)
+accept at least one castable or playable face of `o` permitted by `perm` (front face, split
+halves, Adventure, Omen, modal back face, Prototype, or face-down Morph/Disguise; CR 601.2 /
+708.2a / 709.3 / 712.8 / 715.3 / 719.3 / 721.3). -/
+def playPermMatchesAnyCastableFace (g : Game) (o : GameObject) (perm : PlayPermission) : Bool :=
+  if perm.filter?.isNone && perm.maxManaValue?.isNone && perm.maxManaValueExclusive?.isNone then
+    true
+  else
+    let evalO := unmaskExiledForPlay o
+    let bc := g.playBaseCard o
+    let frontOk :=
+      !perm.asAdventureOnly &&
+        if bc.isSplitCard then
+          let lf := bc.leftSplitCardDef
+          (!lf.isLand && g.playPermMatchesFace o perm (some lf)) ||
+            (bc.rightSplitCardDef?.any fun rf => !rf.isLand && g.playPermMatchesFace o perm (some rf))
+        else
+          (!g.isLand evalO || perm.landsAllowed) && g.playPermMatchesFace o perm none
+    let advOk :=
+      !perm.fromAdventure &&
+        bc.adventure.any fun adv =>
+          let f := adv.toCardDef
+          !f.isLand && g.playPermMatchesFace o perm (some f)
+    let omenOk :=
+      !perm.asAdventureOnly &&
+        bc.omenFace.any fun om =>
+          let f := om.toCardDef
+          !f.isLand && g.playPermMatchesFace o perm (some f)
+    let backOk :=
+      !perm.asAdventureOnly &&
+        bc.otherFace.any fun back =>
+          ((!back.isLand && !back.manaCost.symbols.isEmpty) ||
+            (bc.isModalDfc && back.isLand && perm.landsAllowed)) &&
+            g.playPermMatchesFace o perm (some back)
+    let protoOk :=
+      !perm.asAdventureOnly &&
+        bc.prototypeSpec?.any fun (mc, pw, tw) =>
+          let f := bc.prototypedCardDef mc pw tw
+          !f.isLand && g.playPermMatchesFace o perm (some f)
+    let isCleanPerm : Bool :=
+      !perm.withoutManaCost && !perm.payLifeEqualManaValue && perm.prepareSource.isNone &&
+        perm.foretellCost?.isNone && !perm.waterbendManaValue && perm.altCost?.isNone
+    let morphOk :=
+      !perm.asAdventureOnly && isCleanPerm &&
+        let kwFace := { bc with keywords := g.currentKeywords evalO }
+        kwFace.morphCost?.isSome &&
+          let fdFace : CardDef :=
+            { name := ""
+              types := #[.creature]
+              power := some (.fixed 2)
+              toughness := some (.fixed 2)
+              keywords := if kwFace.disguiseCost?.isSome then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
+          g.playPermMatchesFace o perm (some fdFace)
+    frontOk || advOk || omenOk || backOk || protoOk || morphOk
+
 /-- Check subtype and general `Condition` gates on an exile play permission
 (using saved departure permissions once the card leaves exile for the stack). -/
 private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermission)
@@ -177,10 +329,7 @@ private def playPermConditionHolds (g : Game) (o : GameObject) (perm : PlayPermi
     if perm.oncePerPlayer then !g.optionalOnceUsedByPlayerThisTurn perm.player sid
     else !g.optionalOnceUsedThisTurn sid
   let filterOk :=
-    onStackNow || !liveInExile ||
-      perm.filter?.all (fun pred =>
-        let unmaskedObj := if o.status.faceDown then { o with status := { o.status with faceDown := false } } else o
-        g.evalStaticPredFull unmaskedObj perm.player unmaskedObj pred)
+    onStackNow || !liveInExile || g.playPermMatchesAnyCastableFace o perm
   let nonlandTypeOk :=
     onStackNow || !liveInExile ||
       perm.onePerNonlandCardTypeGroup?.all (fun base =>
@@ -322,32 +471,6 @@ where
 to play `o` from exile (CR 601.1a / 611.2a). -/
 def playPermissionsFor (g : Game) (p : PlayerId) (o : GameObject) : Array PlayPermission :=
   g.resolvePlayPermissions o (some p)
-
-/-- Un-substituted printed mana cost of `card` when cast as `face` (`none` when
-cast face-down via Morph, whose mana value is `0` per CR 702.37c / 708.2a). -/
-def actualPrintedManaCost? (g : Game) (card : GameObject) (face : CardDef) : Option ManaCost :=
-  if (card.zone != .exile && card.status.faceDown) || face.name == "" then none
-  else
-    let bc :=
-      if card.zone == .exile && card.status.faceDown then g.unmaskedCopiableValues card
-      else g.baseCard card
-    match bc.adventure.filter (·.name == face.name) with
-    | some adv => some adv.manaCost
-    | none =>
-      match bc.prepareFace.filter (·.name == face.name) with
-      | some pf => some pf.manaCost
-      | none =>
-        match bc.otherFace with
-        | some of =>
-          if of.name == face.name then some of.manaCost
-          else
-            match of.adventure.filter (·.name == face.name) with
-            | some adv => some adv.manaCost
-            | none =>
-              match of.prepareFace.filter (·.name == face.name) with
-              | some pf => some pf.manaCost
-              | none => some bc.manaCost
-        | none => some bc.manaCost
 
 /-- Layer-3 text-changed, CR 604.3 / 613.3 CDA-evaluated, and Layer-5 color-evaluated
 `(types, supertypes, colors)` of `card` when cast as `face` (CR 601.2a,f / 613.1c–e / 708.2a). -/

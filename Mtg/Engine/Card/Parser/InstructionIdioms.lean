@@ -10915,12 +10915,279 @@ cards and their canonical `PrintOracle` round-trip forms. -/
 
   return none
 
+/-- ONC (Phyrexia: All Will Be One Commander) multi-sentence idioms (`Chiss-Goria, Forge Tyrant`,
+`Call the Coppercoats`, `Geth's Summons`, `Glissa's Retriever`, `Goldwardens' Gambit`,
+`Hate Mirage`, `Phyresis Outbreak`, `Synthesis Pod`, `Wurmquake`). -/
+@[noinline] private def tryParseOncMultiSentenceIdiom? (cardName : String) (sents : Array String)
+    (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
+  let { ctx, steps, idx } := st
+  let sLow := sl.low
+  let selfNorm := lower (cleanClause (replaceCardNameOutsideQuotes sl.orig cardName "this permanent"))
+  let _ := selfNorm
+
+  -- 1. `Chiss-Goria, Forge Tyrant`: exile top 5; may cast up to 1 artifact spell from among them this turn; if you do, it has affinity for artifacts
+  if sLow == "exile the top five cards of your library" || sLow == "exile the top 5 cards of your library" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if (s1 == "you may cast an artifact spell from among them this turn" ||
+          s1 == "you may cast up to 1 of artifact spells from among those cards until end of turn") &&
+          s2 == "if you do, it has affinity for artifacts" then
+        let (vEx, ctx1) := ctx.allocVar
+        let exI : Instruction := .moveZone (.topOfLibrary .you (.const 5)) .exile .exile {}
+        let affKw : KeywordAbility :=
+          .affinity { zones := .battlefield, pred := .all #[.hasType .artifact, .controlledBy .you] }
+        let castI : Instruction := .stack (.mayCastOrPlay (.stepObjects vEx) {
+          duration := .untilEndOfTurn
+          landsAllowed := false
+          maxCasts? := some 1
+          filter? := some (.hasType .artifact)
+          grantKeywords := #[affKw]
+        })
+        return some {
+          ctx := { ctx1 with lastActionVar? := some vEx }
+          steps := steps.push (none, .bind vEx exI castI)
+          idx := idx + 3
+        }
+
+  -- 2. `Call the Coppercoats`: choose any number of target opponents; create X 1/1 white Human Soldier tokens where X is creatures those opponents control
+  if sLow == "choose any number of target opponents" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "create x 1/1 white human soldier creature tokens, where x is the number of creatures those opponents control" ||
+          s1 == "create a number of 1/1 white human soldier creature tokens equal to the number of creatures those opponents control" ||
+          s1 == "create a number of 1/1 white human soldier creature tokens equal to the number of creatures those players control" ||
+          (s1.startsWith "create " && s1.contains "1/1 white human soldier creature token" &&
+            (s1.contains "creatures those opponents control" || s1.contains "creatures those players control" ||
+              s1.contains "creatures target opponent controls" || s1.contains "creatures any number of target opponents control")) then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent, count := .anyNumber }
+        let soldierTok : TokenSpec := .custom {
+          types := #[.creature], subtypes := #[.human, .soldier], colors := ColorSet.singleton .white,
+          power? := some (.const 1), toughness? := some (.const 1)
+        }
+        let cnt : ValueExpr :=
+          .aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr .allTargets }]))
+        return some {
+          ctx := { ctx1 with lastPlayer? := some (.target tIdx) }
+          steps := steps.push (none, .create (.tokens .you cnt soldierTok {}))
+          idx := idx + 2
+        }
+  if sLow.startsWith "create " && sLow.contains "1/1 white human soldier creature token" &&
+      sLow.contains "creatures any number of target opponents control" then
+    let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent, count := .anyNumber }
+    let soldierTok : TokenSpec := .custom {
+      types := #[.creature], subtypes := #[.human, .soldier], colors := ColorSet.singleton .white,
+      power? := some (.const 1), toughness? := some (.const 1)
+    }
+    let cnt : ValueExpr :=
+      .aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .matchesExpr .allTargets }]))
+    return some {
+      ctx := { ctx1 with lastPlayer? := some (.target tIdx) }
+      steps := steps.push (none, .create (.tokens .you cnt soldierTok {}))
+      idx := idx + 1
+    }
+
+  -- 3. `Geth's Summons`: return up to 1 target creature card from your GY; Corrupted — for each opponent with 3+ poison as you cast, put up to 1 target creature card from that player's GY onto battlefield under your control
+  if sLow == "return up to one target creature card from your graveyard to the battlefield" ||
+      sLow == "return up to one target creature card from your graveyard onto the battlefield under your control" ||
+      sLow == "put up to one target creature card from your graveyard onto the battlefield under your control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "for each opponent who has three or more poison counters as you cast this spell, put up to one target creature card from that player's graveyard onto the battlefield under your control" ||
+          (s1.startsWith "for each opponent who has " && s1.contains "poison counters" &&
+            s1.contains "creature card" && s1.contains "onto the battlefield under your control") then
+        let crCardPred : ObjectPred := .all #[.hasType .creature, .isKind .card]
+        let (t0, ctx1) := ctx.pushTargetSlot { domain := .object .yourGraveyard crCardPred, count := .upTo 1 }
+        let poisOpp : PlayerFilter := { relation := .opponent, pred := .metric .poisonCounters .ge (.const 3) }
+        let (_, ctx2) := ctx1.pushTargetSlot {
+          domain := .object { zones := #[.graveyard], owner := .matching .thatPlayer } crCardPred
+          count := .upTo 1
+          forEach? := some poisOpp
+        }
+        let body : Instruction := .seq #[
+          .moveZone (.target t0) (.battlefield .controller) .put {},
+          .moveZone (.filter .allTargets (.ownedBy .opponent)) (.battlefield .controller) .put {}
+        ]
+        return some { ctx := ctx2, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 4. `Glissa's Retriever`: exile it; when you do, return up to X target cards from your graveyard to your hand, where X is opponents with 3+ poison counters
+  if sLow == "exile it" || sLow == "exile this permanent" || sLow == "exile this creature" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "when you do, return up to x target cards from your graveyard to your hand, where x is the number of opponents who have three or more poison counters" ||
+          ((s1.startsWith "when you do, return up to x target card" || s1.startsWith "if you do, when you do, return up to x target card") &&
+            s1.contains "graveyard" && s1.contains "hand" && s1.contains "poison counters") then
+        let (vEx, ctx1) := ctx.allocVar
+        let poisOppCnt : ValueExpr :=
+          .playerMetric .one (.matching .opponent (.metric .poisonCounters .ge (.const 3)))
+        let reflAb : TriggeredAbility := {
+          word := .when
+          pattern := .thisEnters
+          effect := {
+            targets := { slots := #[{
+              domain := .object .yourGraveyard (.isKind .card)
+              count := .upToX
+              xBound? := some poisOppCnt
+            }] }
+            body := .moveZone (.target 0) (.hand .owner) .returnToHand {}
+          }
+        }
+        return some {
+          ctx := { ctx1 with lastActionVar? := some vEx }
+          steps := steps.push (none, .bind vEx (.moveZone .this .exile .exile {}) (.ifCond (.stepSucceeded vEx) (.queueReflexiveTrigger reflAb) .noop))
+          idx := idx + 2
+        }
+
+  -- 5. `Goldwardens' Gambit`: create five 2/2 red Rebel tokens with haste until EOT; for each of those tokens, may attach an Equipment you control to it
+  if sLow == "create five 2/2 red rebel creature tokens" ||
+      sLow == "create five 2/2 red rebel creature tokens that gain haste until end of turn" then
+    let mkGambit (consumed : Nat) : EffectLoopState :=
+      let (vTok, ctx1) := ctx.allocVar
+      let rebelTok : TokenSpec := .custom {
+        types := #[.creature], subtypes := #[.rebel], colors := ColorSet.singleton .red,
+        power? := some (.const 2), toughness? := some (.const 2)
+      }
+      let createI : Instruction := .create (.tokens .you (.const 5) rebelTok { grantKeywordsUntilEot := #[.simple .haste] })
+      let attI : Instruction := .permanent (.attach (.inZones .battlefield (.all #[.hasSubtype (.literal .equipment), .controlledBy .you])) (.stepObjects vTok) true)
+      { ctx := { ctx1 with lastActionVar? := some vTok }, steps := steps.push (none, .bind vTok createI attI), idx := idx + consumed }
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if s1 == "they gain haste until end of turn" &&
+          s2 == "for each of those tokens, you may attach an equipment you control to it" then
+        return some (mkGambit 3)
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "for each of those tokens, you may attach an equipment you control to it" ||
+          (s1.startsWith "attach equipment you control to " && s1.contains "may") ||
+          s1 == "you may attach an equipment you control to those tokens" ||
+          s1 == "you may attach an equipment you control to those permanents" ||
+          s1 == "you may attach an equipment you control to those objects" then
+        return some (mkGambit 2)
+
+  -- 6. `Hate Mirage`: choose up to two target creatures you don't control; for each, create a token copy that gains haste and exiles at next end step
+  if sLow == "choose up to two target creatures you don't control" then
+    if h3 : idx + 3 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      if s1 == "for each of those creatures, create a token that's a copy of that creature" &&
+          s2 == "those tokens gain haste" &&
+          s3 == "exile them at the beginning of the next end step" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+          count := .upTo 2
+        }
+        let (vEach, ctx2) := ctx1.allocLoopVar
+        let body : Instruction := .forEach (.eachObject (.target tIdx)) vEach
+          (.create (.tokens .you (.const 1) (.copyOf (.stepObjects vEach) #[])
+            { grantKeywordsIndefinite := #[.simple .haste], delayedAction? := some .exileAtEndStep }))
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 4 }
+  if sLow == "for each up to two target creatures you don't control, create a token that's a copy of it" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      if (s1 == "that token gains haste" || s1 == "those tokens gain haste") &&
+          s2 == "exile them at the beginning of the next end step" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)])
+          count := .upTo 2
+        }
+        let (vEach, ctx2) := ctx1.allocLoopVar
+        let body : Instruction := .forEach (.eachObject (.target tIdx)) vEach
+          (.create (.tokens .you (.const 1) (.copyOf (.stepObjects vEach) #[])
+            { grantKeywordsIndefinite := #[.simple .haste], delayedAction? := some .exileAtEndStep }))
+        return some { ctx := { ctx2 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, body), idx := idx + 3 }
+
+  -- 7. `Phyresis Outbreak`: each opponent gets a poison counter; then for each opponent, creatures that player controls get -N/-N until EOT where N is their poison counters
+  if sLow == "each opponent gets a poison counter" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "then each creature your opponents control gets -1/-1 until end of turn for each poison counter its controller has" ||
+          ((s1.startsWith "for each opponent, creatures that player controls get " ||
+            s1.startsWith "for each an opponent, creatures that player controls get ") &&
+            s1.contains "poison counters" && s1.contains "until end of turn") then
+        let (vOpp, ctx1) := ctx.allocLoopVar
+        let negPois : ValueExpr := .binary .mul (.const (-1)) (.playerMetric (.counterCount .poison) (.stepPlayers vOpp))
+        let debuffI : Instruction :=
+          .forEach (.eachPlayer .opponent) vOpp
+            (.installEffect (.applyContinuous .untilEndOfTurn
+              (.inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.stepPlayers vOpp))]))
+              (.modifyPT negPois negPois)))
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .seq #[.player (.giveCounters .opponents .poison (.const 1)), debuffI])
+          idx := idx + 2
+        }
+
+  -- 8. `Synthesis Pod`: target opponent reveals until MV = 1 + cost-exiled spell's MV; exile that card, shuffle, may cast now without paying mana cost
+  if (sLow == "target opponent reveals cards from the top of their library until they reveal a card with mana value equal to 1 plus the exiled spell's mana value" ||
+      (sLow.startsWith "reveal cards from the top of target opponent's library until you reveal " &&
+        sLow.contains "1 plus" && sLow.contains "mana value")) then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let mkPod (consumed : Nat) : EffectLoopState :=
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let (vRev, ctx2) := ctx1.allocVar
+        let (vEx, ctx3) := ctx2.allocVar
+        let mvPred : ObjectPred :=
+          .stat .manaValue .eq (.binary .add (.const 1) (.objectStat .manaValue .costPaidObjects)) false
+        let revI : Instruction := .player (.inspectLibrary {
+          source := .revealUntil (.target tIdx) mvPred (.const 1) false
+          action := .none
+          rest := .leaveInPlace
+          chooser := .you
+        })
+        let exI : Instruction := .moveZone (.filter (.stepObjects vRev) mvPred) .exile .exile {}
+        let shufI : Instruction := .player (.shuffle (.target tIdx))
+        let castI : Instruction := .stack (.mayCastOrPlay (.stepObjects vEx) {
+          duration := .untilEndOfTurn, landsAllowed := false, freeCast := true, castNow := true
+        })
+        { ctx := { ctx3 with lastPlayer? := some (.target tIdx), lastActionVar? := some vEx }
+          steps := steps.push (none, .bind vRev revI (.bind vEx exI (.seq #[shufI, castI])))
+          idx := idx + consumed }
+      if s1 == "exile that card, then that player shuffles" &&
+          s2 == "you may cast that exiled card without paying its mana cost" then
+        return some (mkPod 3)
+      if h3 : idx + 3 < sents.size then
+        let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+        if s1.startsWith "exile those cards matching " && s2 == "that player shuffles" &&
+            s3.startsWith "you may cast " && s3.contains "without paying" then
+          return some (mkPod 4)
+
+  -- 9. `Wurmquake`: create an X/X green Phyrexian Wurm with trample and toxic 1 (X = mana spent); then for each opponent with 3+ poison, create another one of those tokens
+  if sLow == "create an x/x green phyrexian wurm creature token with trample and toxic 1, where x is the amount of mana spent to cast this spell" ||
+      (sLow.startsWith "create a " && sLow.contains "mana spent to cast" &&
+        sLow.contains "green phyrexian wurm creature token" && sLow.contains "trample" && sLow.contains "toxic 1") then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      if s1 == "then for each opponent with three or more poison counters, you create another one of those tokens" ||
+          (s1.startsWith "create a number of " && s1.contains "green phyrexian wurm creature token" &&
+            s1.contains "poison counters") then
+        let manaSpentV : ValueExpr := .manaSpent .this false false none false
+        let wurmTok : TokenSpec := .custom {
+          types := #[.creature], subtypes := #[.phyrexian, .wurm], colors := ColorSet.singleton .green,
+          power? := some manaSpentV, toughness? := some manaSpentV,
+          keywords := #[.simple .trample, .toxic 1]
+        }
+        let poisOppCnt : ValueExpr :=
+          .playerMetric .one (.matching .opponent (.metric .poisonCounters .ge (.const 3)))
+        let body : Instruction := .seq #[
+          .create (.tokens .you (.const 1) wurmTok {}),
+          .create (.tokens .you poisOppCnt wurmTok {})
+        ]
+        return some { ctx, steps := steps.push (none, body), idx := idx + 2 }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseOncMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseOneMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseSirMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseMomMultiSentenceIdiom? opts.cardName sents sl st then return some r

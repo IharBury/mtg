@@ -131,7 +131,8 @@ namespace Game
 looked-at spells, graveyard casts, and hand casts). -/
 def validateResolutionCast (g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false)
-    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false) : Except String GameObject := do
+    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false)
+    (asSplitRight : Bool := false) : Except String GameObject := do
   if !spec.eligible.contains id then
     throw "That card can't be cast this way"
   if let .multiExile castsLeft := spec.cleanup then
@@ -142,7 +143,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   let evalO := unmaskExiledForPlay o
   let bc := g.playBaseCard o
   let oName := bc.name
-  let isFrontCall := !asBackFace && !asAdventure && !asOmen && !asPrototyped
+  let isFrontCall := !asBackFace && !asAdventure && !asOmen && !asPrototyped && !asSplitRight
   let allowsFront := spec.allowsFace id .front
   let allowsFaceDown := spec.allowsFace id .faceDown
   if isFrontCall then
@@ -153,6 +154,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       if asAdventure then .adventure
       else if asOmen then .omen
       else if asBackFace then .backFace
+      else if asSplitRight then .splitRight
       else .prototyped
     if !spec.allowsFace id fk then
       throw s!"That face of {oName} can't be cast this way"
@@ -160,10 +162,11 @@ def validateResolutionCast (g : Game) (p : PlayerId)
   -- restrictions but still obeys active-turn and land-play-per-turn rules.
   if isFrontCall && allowsFront && spec.landsAllowed && g.isLand evalO then
     return (← validateResolutionPlayLand g p spec o)
-  if asBackFace && !asAdventure && !asOmen && !asPrototyped && spec.landsAllowed && (g.modalLandBackFaceCardDef? o).isSome then
+  if asBackFace && !asAdventure && !asOmen && !asPrototyped && !asSplitRight && spec.landsAllowed && (g.modalLandBackFaceCardDef? o).isSome then
     return (← validateResolutionPlayLand g p spec o)
   let effBackFace := asBackFace || spec.castTransformed
-  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped
+  let isSplitCast := asSplitRight || (isFrontCall && !spec.castTransformed && bc.isSplitCard)
+  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped || isSplitCast
   let rawFace ←
     if spec.castTransformed then
       match g.transformedBackFaceCardDef? o with
@@ -185,10 +188,16 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       match bc.prototypeSpec? with
       | some (mc, pw, tw) => pure (bc.prototypedCardDef mc pw tw)
       | none => throw s!"{oName} does not have prototype (CR 702.160a)"
+    else if asSplitRight then
+      match bc.rightSplitCardDef? with
+      | some rf => pure rf
+      | none => throw s!"{oName} is not a split card (CR 709)"
+    else if bc.isSplitCard then
+      pure bc.leftSplitCardDef
     else
       pure bc
   validateResolutionCastFilter g p spec id o rawFace isAltFace
-  let kwFace := { rawFace with keywords := if effBackFace || asAdventure || asOmen || asPrototyped then rawFace.keywords else g.currentKeywords evalO }
+  let kwFace := { rawFace with keywords := if effBackFace || asAdventure || asOmen || asPrototyped || isSplitCast then rawFace.keywords else g.currentKeywords evalO }
   let perms := g.playPermissionsFor p o
   let isFreeCopy :=
     match spec.cleanup with
@@ -230,7 +239,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
       spec.maxManaValue?.all (0 ≤ ·)
   if isFrontCall && !allowsFront && !canMorph then
     throw s!"That face of {oName} can't be cast this way"
-  let faceIsLand := if effBackFace || asAdventure || asOmen then rawFace.isLand else g.isLand evalO
+  let faceIsLand := if effBackFace || asAdventure || asOmen || isSplitCast then rawFace.isLand else g.isLand evalO
   if faceIsLand && !canMorph then
     match spec.filter with
     | .any => throw s!"{rawFace.name} can't be cast this way"
@@ -297,11 +306,14 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 @[noinline] private def executeResolutionCastMultiFreeCopies (gPre g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (card : GameObject)
     (budget castsLeft : Nat) (asBackFace : Bool := false)
-    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false) :
+    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false)
+    (asSplitRight : Bool := false) :
     Except String Game := do
   let bc := g.playBaseCard card
   let effBackFace := asBackFace || spec.castTransformed
-  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped
+  let isSplitCast :=
+    asSplitRight || (!effBackFace && !asAdventure && !asOmen && !asPrototyped && bc.isSplitCard)
+  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped || isSplitCast
   let face : CardDef :=
     if spec.castTransformed then (g.transformedBackFaceCardDef? card).getD bc
     else if asBackFace then (g.modalBackFaceCardDef? card).getD bc
@@ -309,6 +321,8 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     else if asOmen then (bc.omenFace.map (·.toCardDef)).getD bc
     else if asPrototyped then
       (bc.prototypeSpec?.map fun (mc, pw, tw) => bc.prototypedCardDef mc pw tw).getD bc
+    else if asSplitRight then (bc.rightSplitCardDef?).getD bc
+    else if bc.isSplitCard then bc.leftSplitCardDef
     else bc
   let mv := g.faceManaValue card (some face)
   let perms := g.playPermissionsFor p card
@@ -340,7 +354,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     way
     isCopy := some true
     overridePrinted := if isAltFace then some face else none
-    adventurerCard := if asAdventure || asOmen then some card.printed else none
+    adventurerCard := if asAdventure || asOmen || isSplitCast then some card.printed else none
     asBackFace := effBackFace
     unprototypedCard := if asPrototyped then some bc else none
     asPrototyped
@@ -374,9 +388,10 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 @[noinline] private def executeResolutionCastWithCleanup (gPre : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (postCleanup : PostCastCleanup)
     (withoutManaCost onlyExplicitPerm grantHaste : Bool) (asBackFace : Bool := false)
-    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false) : Game :=
+    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false)
+    (asSplitRight : Bool := false) : Game :=
   let effBackFace := asBackFace || spec.castTransformed
-  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped
+  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped || asSplitRight
   let (allowFaceDown, mustCastFaceDown) := resolutionCastFaceDownFlags spec id isAltFace
   let g := gPre.pushProposalScope p (.spell false)
   let g := if g.continuations.isEmpty then g.change (.pushContinuationFrame {}) else g
@@ -400,6 +415,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (asPrototyped := asPrototyped)
     (allowFaceDown := allowFaceDown)
     (mustCastFaceDown := mustCastFaceDown)
+    (asSplitRight := asSplitRight)
   if g.pending != .none then g
   else if g.proposedSpell.isNone && g.postCastCleanup.isSome then
     let g := g.runPostCastCleanup
@@ -408,9 +424,10 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 
 @[noinline] private def executeResolutionCastMultiExile (gPre : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (castsLeft : Nat) (asBackFace : Bool := false)
-    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false) : Game :=
+    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false)
+    (asSplitRight : Bool := false) : Game :=
   let effBackFace := asBackFace || spec.castTransformed
-  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped
+  let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped || asSplitRight
   let (allowFaceDown, mustCastFaceDown) := resolutionCastFaceDownFlags spec id isAltFace
   let rest := spec.eligible.filter (· != id)
   let keepForCease := castsLeft == 1 && spec.ceaseCopiesOnFinish && !rest.isEmpty
@@ -440,6 +457,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (asPrototyped := asPrototyped)
     (allowFaceDown := allowFaceDown)
     (mustCastFaceDown := mustCastFaceDown)
+    (asSplitRight := asSplitRight)
   let castDidNotMove :=
     g.pending == .none && g.proposedSpell.isNone &&
       (g.followMovedToZone? id (· == .stack)).isNone
@@ -456,27 +474,31 @@ def validateResolutionCast (g : Game) (p : PlayerId)
 configured `ResolutionCastCleanup`. -/
 def executeResolutionCast (gPre g : Game) (p : PlayerId)
     (spec : ResolutionCastSpec) (id : ObjectId) (asBackFace : Bool := false)
-    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false) : Except String Game := do
-  let card ← validateResolutionCast g p spec id (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen) (asPrototyped := asPrototyped)
+    (asAdventure : Bool := false) (asOmen : Bool := false) (asPrototyped : Bool := false)
+    (asSplitRight : Bool := false) : Except String Game := do
+  let card ← validateResolutionCast g p spec id (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen) (asPrototyped := asPrototyped) (asSplitRight := asSplitRight)
   -- CR 305.1 / 608.2g: playing a land directly as part of resolution.
-  if !asBackFace && !asAdventure && !asOmen && !asPrototyped && spec.allowsFace id .front && spec.landsAllowed && g.isLand (unmaskExiledForPlay card) then
+  if !asBackFace && !asAdventure && !asOmen && !asPrototyped && !asSplitRight && spec.allowsFace id .front && spec.landsAllowed && g.isLand (unmaskExiledForPlay card) then
     return executeResolutionPlayLand g p spec id
-  if asBackFace && !asAdventure && !asOmen && !asPrototyped && spec.landsAllowed && (g.modalLandBackFaceCardDef? card).isSome then
+  if asBackFace && !asAdventure && !asOmen && !asPrototyped && !asSplitRight && spec.landsAllowed && (g.modalLandBackFaceCardDef? card).isSome then
     return executeResolutionPlayLand g p spec id (asBackFace := true)
   match spec.cleanup with
   | .multiFreeCopies budget castsLeft =>
     executeResolutionCastMultiFreeCopies gPre g p spec id card budget castsLeft
       (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen) (asPrototyped := asPrototyped)
+      (asSplitRight := asSplitRight)
   | .bottomExiledRandom owner others =>
     let postCleanup : PostCastCleanup :=
       if owner == p then .cascadeBottom p id others else .grimaBottom owner id others
     return executeResolutionCastWithCleanup gPre p spec id postCleanup
       spec.withoutPaying spec.onlyExplicitPerm spec.grantHasteWhileControlled
       (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen) (asPrototyped := asPrototyped)
+      (asSplitRight := asSplitRight)
   | .bottomLookedRandom allLooked =>
     return executeResolutionCastWithCleanup gPre p spec id (.lookedBottom p id allLooked)
       spec.withoutPaying false false
       (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen) (asPrototyped := asPrototyped)
+      (asSplitRight := asSplitRight)
   | .ceaseCopy =>
     let isFree :=
       let perms := gPre.playPermissionsFor p card
@@ -484,12 +506,14 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
     return executeResolutionCastWithCleanup gPre p spec id (.copyCeaseToExist id)
       isFree true spec.grantHasteWhileControlled
       (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen) (asPrototyped := asPrototyped)
+      (asSplitRight := asSplitRight)
   | .multiExile castsLeft =>
     return executeResolutionCastMultiExile gPre p spec id castsLeft
       (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen) (asPrototyped := asPrototyped)
+      (asSplitRight := asSplitRight)
   | .none | .investigateOnDecline .. =>
     let effBackFace := asBackFace || spec.castTransformed
-    let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped
+    let isAltFace := effBackFace || asAdventure || asOmen || asPrototyped || asSplitRight
     let (allowFaceDown, mustCastFaceDown) := resolutionCastFaceDownFlags spec id isAltFace
     let g := gPre.pushProposalScope p (.spell false)
     let g := g.change (.pending .none)
@@ -513,6 +537,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
       (castTransformed := spec.castTransformed)
       (allowFaceDown := allowFaceDown)
       (mustCastFaceDown := mustCastFaceDown)
+      (asSplitRight := asSplitRight)
     let g' :=
       if spec.ceaseCopiesOnFinish && g'.pending == .none && g'.proposedSpell.isNone then
         g'.ceaseExiledCopies spec.eligible
@@ -653,7 +678,10 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
   let rawFace? : Option CardDef :=
     match fk with
     | .front =>
-      if spec.castTransformed then g.transformedBackFaceCardDef? o else some bc
+      if spec.castTransformed then g.transformedBackFaceCardDef? o
+      else if bc.isSplitCard then some bc.leftSplitCardDef
+      else some bc
+    | .splitRight => bc.rightSplitCardDef?
     | .faceDown => none
     | .adventure => bc.adventure.map (·.toCardDef)
     | .omen => bc.omenFace.map (·.toCardDef)
@@ -662,7 +690,7 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
   match rawFace? with
   | none => false
   | some rawFace =>
-  let isAltFace := fk != .front || spec.castTransformed
+  let isAltFace := fk != .front || spec.castTransformed || bc.isSplitCard
   let filterOk :=
     match spec.filter with
     | .any => true
@@ -786,12 +814,13 @@ def defaultResolutionCastAction? (g : Game) (p : PlayerId) (spec : ResolutionCas
           g.opponentsCantCastOnActiveTurn p then
         none
       else
-        let faces : Array CastFaceKind := #[.front, .faceDown, .adventure, .omen, .backFace, .prototyped]
+        let faces : Array CastFaceKind := #[.front, .splitRight, .faceDown, .adventure, .omen, .backFace, .prototyped]
         faces.findSome? fun fk =>
           if canDefaultCastSpellFace g p spec o fk then
             match fk with
             | .front | .faceDown =>
               some (if spec.acceptSingle && !forAgent && spec.cleanup != .none then .accept else .cast id)
+            | .splitRight => some (.castSplitRight id)
             | .adventure => some (.castAdventure id)
             | .omen => some (.castOmen id)
             | .backFace => some (.castBackFace id)

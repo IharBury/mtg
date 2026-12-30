@@ -891,7 +891,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           else if let some r := dropPrefixCI? s "taps " then "tap " ++ r
           else if let some r := dropPrefixCI? s "puts " then "put " ++ r
           else if ml.startsWith "discards " || ml.startsWith "loses " || ml.startsWith "gains " ||
-              ml.startsWith "draws " || ml.startsWith "sacrifices " || ml.startsWith "mills " then
+              ml.startsWith "draws " || ml.startsWith "sacrifices " || ml.startsWith "mills " ||
+              ml.startsWith "gets " then
             match ctx1.lastPlayer? with
             | some _ => "that player " ++ s
             | none => s
