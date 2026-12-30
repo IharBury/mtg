@@ -582,6 +582,12 @@ def hasDirectMoveZoneTargets (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           (EvalExpr.evalPlayer g env whoExpr).foldl (fun g p =>
             g.logMsg s!"{g.playerName p} discards 0 card(s)") g
         else g
+      | .filter .this (.inZone .graveyard), .library _ _ _ _ =>
+        -- CR 701.24 / Yidaro, Wandering Monster ruling: even if Yidaro left the graveyard
+        -- before the cycling trigger resolves, you still shuffle your library.
+        if verb == .shuffleIntoLibrary && g.stillInGame ctx.controller then
+          g.shuffleThen ctx.controller .none
+        else g
       | _, _ => g
     (g, #[])
   else if h1tok : (match objs with | .triggerSubject => true | _ => false) && dest == .hand .owner &&
@@ -684,7 +690,7 @@ def hasDirectMoveZoneTargets (g : Game) (env : EvalEnv) (ctx : InterpCtx)
   else if h1 : targets.size = 1 then
     let o := targets[0]'(by omega)
     match dest with
-    | .library _ _ true =>
+    | .library _ _ true _ | .library _ _ _ true =>
       let (g, cont?) := moveOneObject g env ctx o dest verb mods cause
       (g, cont?.toArray)
     | _ =>
@@ -695,7 +701,7 @@ def hasDirectMoveZoneTargets (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       (g, cont?.toArray)
   else
     match dest with
-    | .library _whose .bottomRandom false =>
+    | .library _whose .bottomRandom false false =>
       -- CR 400.3: each object goes to its owner's library in a random order per owner (CR 101.4 APNAP).
       let ownerOrder : Array PlayerId :=
         targets.foldl (fun acc o => if acc.contains o.owner then acc else acc.push o.owner)

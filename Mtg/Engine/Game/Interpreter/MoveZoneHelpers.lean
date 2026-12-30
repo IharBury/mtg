@@ -261,7 +261,9 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | none => g
     let isFaceDown := movedAll.any (·.status.faceDown)
     let impulseNextTurn := mods.grantPlayPerm?.any fun gp =>
-      !gp.castNow && match gp.duration with | .untilEndOfNextTurnOf _ => true | _ => false
+      !gp.castNow && match gp.duration with
+        | .untilEndOfNextTurnOf _ | .untilEndOfStepOnNextTurnOf _ _ => true
+        | _ => false
     -- CR 406.3: Never publish the hidden card name in the public game log for face-down exiles.
     if isFaceDown then
       if impulseNextTurn then
@@ -987,18 +989,19 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
   | .battlefield under, _ =>
     let dstP := resolveDestPlayer g env o under
     moveOneObjectToBattlefield g env ctx o dstP mods cause coEnteringIds
-  | .library whose pos ownerChoosesTopBottom, _ =>
-    if ownerChoosesTopBottom && o.isOnBattlefield then
+  | .library whose pos ownerChoosesTopBottom ctrlChoosesTopBottom, _ =>
+    if (ownerChoosesTopBottom && o.isOnBattlefield) || ctrlChoosesTopBottom then
+      let chooser := if ctrlChoosesTopBottom then ctx.controller else o.owner
       let topLabel : String :=
         match pos with
         | .fromTop (.const 1) => "second from the top"
         | .fromTop (.const 2) => "third from the top"
         | _ => "top"
       let defaultIdx : Nat := if topLabel == "top" then 1 else 0
-      let g := g.beginResolutionChoice o.owner
+      let g := g.beginResolutionChoice chooser
         (.chooseOption (.mode (.interp true topLabel (some o.id) false defaultIdx (some ctx.controller))
           #[0, 1] s!"choose {topLabel} (mode 1) or bottom (mode 2)"))
-        s!"{g.playerName o.owner} puts {oName} {topLabel} or on the bottom of their library"
+        s!"{g.playerName chooser} puts {oName} {topLabel} or on the bottom of its owner's library"
       (g, some (.afterLibraryTopBottom o.id whose pos verb { mods with choice? := none } cause))
     else
       (finishLibraryPlacement g env o whose pos verb mods cause, none)
@@ -1209,6 +1212,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             payLifeInsteadOfMana := permSpec.payLifeInsteadOfMana
             anyMana := permSpec.anyManaColor || permSpec.anyManaType
             extraGenericCost := permSpec.extraGenericCost
+            extraCostSpec? := permSpec.extraCost?
             altCostSpec? := permSpec.altCost?
             grantCreatureHasteAndEndStepSacrifice := permSpec.grantCreatureHasteAndEndStepSacrifice
             ceaseCopiesOnFinish

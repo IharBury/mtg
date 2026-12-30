@@ -206,7 +206,8 @@ def currentSharedTurnState (g : Game) (limit? : Option Nat := none) :
     for h : i in [0:endIdx] do
       let ev := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))
       match ev.change with
-      | .engine (.startingPlayer v) =>
+      | .engine (.startingPlayer v)
+      | .engine (.restartGame v _) =>
         seats := #[v]
         seatsExtra := false
         seenStartOrTurnBegan := true

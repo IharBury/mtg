@@ -45,6 +45,7 @@ def mkChainedCostPickChoice (g : Game) (p : PlayerId) (pick : CostPick)
     policy := .costPick pick sourceId (canDecline := false)
     defaultPick :=
       if pick.requiresSharedCardType then .shareCardType pick.count
+      else if pick.requiresSharedCreatureType then .shareCreatureType pick.count
       else if pick.requiresDistinctNames then .distinctNames pick.count
       else .first pick.count
     action := .payPickThen pick .noop sourceId restPicks paidTimes

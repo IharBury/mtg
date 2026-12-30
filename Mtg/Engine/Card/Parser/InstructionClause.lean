@@ -1368,7 +1368,22 @@ def applyInsteadStep (cond : Condition) (altBody : Instruction) (altTargets : Ta
     else
       (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
   else
-    (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
+    -- `Emiel the Blessed`: `"you may pay {G/W}. If you do, put a +1/+1 counter on it. If it's a Unicorn, put two +1/+1 counters on it instead."`
+    -- When the previous step is an optional-cost instruction and the replacement branch does not
+    -- carry its own optional cost, fold the conditional replacement inside `onYes` so paying the
+    -- cost remains required for the upgraded effect.
+    let altHasOwnOpt : Bool := match altBody with | .optional _ (some _) .. => true | _ => false
+    if h1s : steps.size = 1 then
+      match steps[0]'(by omega) with
+      | (v?, .optional who (some cost) onYes .noop mt) =>
+        if !condHasCastPred cond && altTargets.slots.isEmpty && !altHasOwnOpt then
+          (#[(v?, .optional who (some cost) (.ifCond cond altBody onYes) .noop mt)], ctx')
+        else
+          (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
+      | _ =>
+        (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
+    else
+      (#[(none, .ifCond cond altBody (assembleBoundSteps steps))], ctx')
 
 private def keepTypesOnAnimTransform : AstTransform := {
   onContinuousModPost := fun

@@ -136,12 +136,21 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           insteadIdx? := some k
           break
     if let some endK := insteadIdx? then
-      if let some (condStr, firstThen) := splitFirstUnquotedCI? ifRest ", " then
-        let condCtx :=
-          if steps.size >= 1 && (steps.back?.bind Prod.fst) == ctx.lastActionVar? then
-            { ctx with lastActionVar? := none }
-          else ctx
-        if let some cond := parseInstrCondition? condStr cardName (some condCtx) then
+      let condCtx :=
+        if steps.size >= 1 && (steps.back?.bind Prod.fst) == ctx.lastActionVar? then
+          { ctx with lastActionVar? := none }
+        else ctx
+      let condAndFirst? : Option (Condition × String) :=
+        match splitFirstUnquotedCI? ifRest ", " with
+        | some (cStr, ft) =>
+          match parseInstrCondition? cStr cardName (some condCtx) with
+          | some c => some (c, ft)
+          | none =>
+            match splitLastUnquotedCI? ifRest ", " with
+            | some (cStr2, ft2) => (parseInstrCondition? cStr2 cardName (some condCtx)).map (·, ft2)
+            | none => none
+        | none => none
+      if let some (cond, firstThen) := condAndFirst? then
           let mut thenSents : Array String := #[]
           if endK == idx then
             thenSents := #[(dropSuffixCI? firstThen " instead").getD firstThen]
@@ -453,8 +462,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           steps := steps.push (none, .optional .you none (.moveZone obj .exile .exile { mods with becomesPlotted := true }) .noop maxTimes)
           idx := idx + 2
         }
-    -- `"You may look at the top X cards of your library... If you do, put one of those cards ..."` (`Cream of the Crop`)
-    if (mbLow.startsWith "look at " || mbLow.startsWith "reveal ") && fLow.startsWith "put " then
+    -- `"You may look at the top X cards of your library... If you do, put/reveal ..."` (`Cream of the Crop`, `Planar Atlas`)
+    if (mbLow.startsWith "look at " || mbLow.startsWith "reveal ") && (fLow.startsWith "put " || fLow.startsWith "reveal ") then
       let fakeSents : Array String := #[mayBody, followStr] ++ sents.extract (idx + 2) sents.size
       if let some (inspI, inspConsumed, ctxInsp) := parseInspectLibrarySeq? ctx fakeSents 0 then
         if inspConsumed >= 2 then
@@ -535,6 +544,26 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
             (some v, if hasExileCost then { c with lastActionWasExile := true } else c)
           else (none, ctxWithCostSlots)
         let ctxForYes1 := match mayBoundX? with | some xv => { ctxForYes with boundX? := some xv } | none => ctxForYes
+        -- Multi-sentence `"copy that ability/spell for each <filter> that [the] ability/spell could target. Each copy targets a different one of those ..."` (`Agrus Kos, Eternal Soldier`)
+        if let some (tail, isAb) :=
+            ((dropPrefixCI? followStr "copy that ability for each ").map (·, true)).orElse
+              (fun _ => (dropPrefixCI? followStr "copy that spell for each ").map (·, false)) then
+          let filterStr? :=
+            if isAb then
+              (dropSuffixCI? tail " that ability could target").orElse fun _ => dropSuffixCI? tail " that the ability could target"
+            else
+              (dropSuffixCI? tail " that the spell could target").orElse fun _ => dropSuffixCI? tail " that spell could target"
+          if let some filterStr := filterStr? then
+            if h2 : idx + 2 < sents.size then
+              let s2Low := lower (cleanClause sents[idx + 2])
+              if s2Low.startsWith "each copy targets a different one of those " then
+                if let some np := parseNounPhrase filterStr then
+                  let copyI : Instruction := .stack (.copyStackObject .triggerSubject (.const 1) false none false false none (some np.filter) isAb)
+                  return some {
+                    ctx := ctxForYes1
+                    steps := steps.push (none, .optional .you (some cost0) copyI .noop maxTimes)
+                    idx := idx + 3
+                  }
         -- Multi-sentence library inspection inside `"you may pay <cost>. If you do, look at / reveal ..."` (`Trail of Crumbs`)
         if fLow.startsWith "look at " || fLow.startsWith "reveal " then
           let fakeSents : Array String := #[followStr] ++ sents.extract (idx + 2) sents.size
@@ -559,7 +588,14 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
           if h2 : idx + 2 < sents.size then
             let s2 := cleanClause sents[idx + 2]
             let s2Low := lower s2
-            if let some elseStr := (dropPrefixCI? s2 "otherwise, ").orElse (fun _ => dropPrefixCI? s2 "if you don't, ") then
+            if let some elseStr := dropPrefixCI? s2 "otherwise, " then
+              if let some (eInstr, _, ctx2) := parseSingleClause qp ctxBase elseStr then
+                match onYes with
+                | .ifCond ic it .noop =>
+                  onYesFinal := .ifCond ic it eInstr; ctxNext := ctx2; extraConsumed := 1
+                | _ =>
+                  onNo := eInstr; ctxNext := ctx2; extraConsumed := 1
+            else if let some elseStr := dropPrefixCI? s2 "if you don't, " then
               if let some (eInstr, _, ctx2) := parseSingleClause qp ctxBase elseStr then
                 onNo := eInstr; ctxNext := ctx2; extraConsumed := 1
             else if (match onYes with | .permanent (.setTapped _ true _) => true | _ => false) &&

@@ -1589,7 +1589,7 @@ private theorem playManaCost_direct_eq_af (g : Game) (card : GameObject) (face :
     let (faceTypes, faceSups, _) := g.faceCdaCharacteristics card face
     let cmdTax :=
       if card.zone == .command && card.isCommander then
-        2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
+        2 * GameEvent.commanderCastCountFromCommandFor g.currentGameEvents caster card.printed
       else 0
     let tax := mods.increase + cmdTax + g.spellCostIncreaseByRule caster
     let effInc := if tax == 0 then increase else increase.addCost (ManaCost.ofGeneric tax)
@@ -1637,7 +1637,7 @@ theorem playManaCost_affinity_exact (g : Game) (card : GameObject) (face : CardD
     (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then
-        2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
+        2 * GameEvent.commanderCastCountFromCommandFor g.currentGameEvents caster card.printed
       else 0
     let totInc := if cmdTax == 0 then increase else increase.addCost (ManaCost.ofGeneric cmdTax)
     let withInc := face.manaCost.addCost totInc
@@ -1677,7 +1677,7 @@ theorem playManaCost_affinity_altCost (g : Game) (card : GameObject) (altFace : 
     (hnoTax : g.spellCostIncreaseByRule caster = 0) :
     let cmdTax :=
       if card.zone == .command && card.isCommander then
-        2 * GameEvent.commanderCastCountFromCommandFor g.events caster card.printed
+        2 * GameEvent.commanderCastCountFromCommandFor g.currentGameEvents caster card.printed
       else 0
     let totInc := if cmdTax == 0 then increase else increase.addCost (ManaCost.ofGeneric cmdTax)
     let withInc := altFace.manaCost.addCost totInc

@@ -1181,6 +1181,8 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.finishAuraSwap ctrl srcId handCardId srcName handName cause
   | .finishAuraSwapOutgoing ctrl srcName handName =>
     g.finishAuraSwapOutgoing ctrl srcName handName
+  | .continuePostRestartEnter entries entered preBattlefield =>
+    g.continuePostRestartEnterWith drain entries entered preBattlefield
   | _ => g
 
 /-- Single-step executor for `TaskFrame.work step` on the trampoline. -/

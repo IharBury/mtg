@@ -432,6 +432,11 @@ def applySpellCopyEnterMods (g : Game) (o : GameObject)
         { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
       g.createEffect (.layered (.objects #[o.id]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
         (cause := some cause)
+    | some .sacrificeAtYourEndStep =>
+      let trig : TriggeredAbility :=
+        { pattern := .stepYourEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+      g.createEffect (.layered (.objects #[o.id]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
+        (cause := some cause)
     | _ => g
 
 /-- Resolve a mutating creature spell (CR 702.140b–d / 731.2): if its target is

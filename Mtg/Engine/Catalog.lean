@@ -115,8 +115,8 @@ Shadows over Innistrad Remastered (SIR) live in
 `Mtg.Engine.Catalog.ShadowsOverInnistradRemastered`. Cards from Phyrexia: All
 Will Be One (ONE) live in `Mtg.Engine.Catalog.PhyrexiaAllWillBeOne`. Cards from
 Phyrexia: All Will Be One Commander (ONC) live in
-`Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander`. Cards from Dominaria
-Remastered (DMR) live in `Mtg.Engine.Catalog.DominariaRemastered`.
+`Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander`. Cards from Dominaria Remastered (DMR) live in `Mtg.Engine.Catalog.DominariaRemastered`.
+Cards from Jumpstart 2022 (J22) live in `Mtg.Engine.Catalog.Jumpstart2022`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

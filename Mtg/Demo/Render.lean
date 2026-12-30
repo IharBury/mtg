@@ -1487,6 +1487,11 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .permanent oid => ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
       | .card oid => ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
     s!"choose recipient for {amount} damage: {String.intercalate ", " names}"
+  | .divideDamageAtResolution srcId _ remaining candidates _ _ =>
+    let srcName := ((g.findObject? srcId).map g.name).getD s!"#{srcId.raw}"
+    let names := renderIndexed candidates fun oid =>
+      ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
+    s!"divide {remaining} damage from {srcName}: {String.intercalate ", " names}"
   | .optionalChooseTypeBehold count =>
     s!"may choose a creature type and behold {count} creatures of that type (name <type>, or decline)"
   | .miracleReveal cardId cost =>
@@ -1556,6 +1561,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
         s!"may search for {kind}: accept, or decline"
     | .beginOnBattlefield ids =>
       s!"may begin the game with it on the battlefield ({ids.size} left): accept, or decline"
+    | .optionalBottom _ _ =>
+      if canSeeScry g viewer p then prompt
+      else "may put the top card of their library on the bottom of their library"
     | _ => prompt
   -- 2. chooseObjects
   | .chooseObjects spec =>
@@ -1587,8 +1595,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
         s!"searching library for {kind}"
     | none => spec.prompt
   -- 3. orderObjects
-  | .orderObjects ids _ _ onTop =>
-    if onTop then
+  | .orderObjects ids _ prompt onTop copyOrder? =>
+    if copyOrder?.isSome then
+      s!"{prompt}: choose <id> ... with the last target resolving first"
+    else if onTop then
       s!"put {ids.size} card(s) on top in any order: choose <id> ... with the last card on top"
     else
       s!"put {ids.size} card(s) on the bottom in any order: choose <id> ... with the first card on the bottom"
@@ -2187,14 +2197,15 @@ def objectChoiceBlock (g : Game) (viewer : Option PlayerId := none) : Option Str
           some <| s!"{who}: {spec.prompt} (hidden)\n  decline (cannot choose cards from outside the game under CR 724.5b)"
         else
           some s!"{who}: {spec.prompt} (hidden)"
-  | .resolutionChoice p (.orderObjects ids _ prompt onTop) =>
+  | .resolutionChoice p (.orderObjects ids _ prompt onTop copyOrder?) =>
     let live := ids.filter fun id => (g.findObject? id).isSome
     if live.isEmpty then none
     else
       let who := g.playerName p
       if canSeeOrderObjects g viewer p live then
         let hint :=
-          if onTop then "  choose <id>... (last card on top)"
+          if copyOrder?.isSome then "  choose <id>... (last target resolves first)"
+          else if onTop then "  choose <id>... (last card on top)"
           else "  choose <id>... (first card on bottom)"
         let lines := live.toList.map fun id => s!"  {objectChoiceCandidateLine g id}"
         some <| String.intercalate "\n" (s!"{who}: {prompt}" :: hint :: lines)

@@ -85,8 +85,9 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                       | _ => false
                     patOk && toZ != .battlefield && !before.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
-                  | .permanentReturnedToHand pred, .rules (.zone (.moved before _ .battlefield (.hand _) ..)) =>
+                  | .permanentReturnedToHand pred intoMatchingHand, .rules (.zone (.moved before _ .battlefield (.hand handOwner) ..)) =>
                     !before.phasedOut &&
+                      (!intoMatchingHand || handOwner == controller) &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
                   | .castSpell pred, .rules (.cast (.spellCast eo _ _)) =>
                     g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
@@ -2151,7 +2152,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 else if spellPred == .not (.hasType .creature) then
                   post.loggedNoncreatureSpells casterP == n
                 else
-                  let cnt := post.events.foldl (fun acc ev =>
+                  let cnt := post.currentGameEvents.foldl (fun acc ev =>
                     if ev.turn != post.turnNumber then acc
                     else match ev.change with
                       | .rules (.cast (.spellCast eo q _)) =>
@@ -2291,7 +2292,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               lastKnownPower := lkp, groupPlayer? := some ctrl,
               groupSourceId? := some causeObj.id }
       | _ => pure ()
-    | .becomesTarget subjFilter byCtrl srcKind firstTimeEachTurn =>
+    | .becomesTarget subjFilter byCtrl srcKind firstTimeEachTurn onlyTarget =>
       let alreadyTargeted (targetId : ObjectId) (beforeIdx : Nat) : Bool := Id.run do
         let (lo, _) := post.turnEventRange post.turnNumber
         let hi := min beforeIdx post.events.size
@@ -2373,8 +2374,13 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 groupPlayer? := some actor }
           | .object pred =>
             let batchStart := post.events.size - batch.size
+            let fullTgts : Array Target :=
+              match causeObj?.bind (fun co => post.stackEntry? co.id) with
+              | some se => se.targets
+              | none => activeTgts
             for o in permTgts do
-              if post.evalTriggerPred src srcCtrl o pred (matchCtx? := matchCtx?) then
+              let onlyOk := !onlyTarget || (!fullTgts.isEmpty && fullTgts.all (· == .permanent o.id))
+              if onlyOk && post.evalTriggerPred src srcCtrl o pred (matchCtx? := matchCtx?) then
                 let firstOk :=
                   !firstTimeEachTurn ||
                     (!hits.any (fun h => h.groupSourceId? == some o.id) &&
@@ -2563,7 +2569,7 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
                 | _ => n) lo hi
             stepCount == 1) &&
           (!firstOfGame ||
-            let gameStepCount := post.events.foldl (fun n ev =>
+            let gameStepCount := post.currentGameEvents.foldl (fun n ev =>
               match ev.change with
               | .rules (.turn (.stepBegan s _)) => if s == step then n + 1 else n
               | _ => n) 0

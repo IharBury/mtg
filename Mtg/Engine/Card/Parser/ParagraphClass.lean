@@ -363,6 +363,11 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
       let sa : StaticAbility := .ruleModifying (some noHand) (.play (.spellCantBeCountered none false))
       let prevLine := "If you have no cards in hand, damage that would be dealt by this spell can't be prevented."
       return .ok ({ c with staticAbilities := c.staticAbilities.push sa }, #[prevLine] ++ spellParas)
+    if bNoDot == "if x is 5 or more, this spell can't be countered and the damage can't be prevented" then
+      let xGe5 : Condition := .cmp .ge .chosenX (.const 5)
+      let sa : StaticAbility := .ruleModifying (some xGe5) (.play (.spellCantBeCountered none false))
+      let prevLine := "If X is 5 or more, damage that would be dealt by this spell can't be prevented."
+      return .ok ({ c with staticAbilities := c.staticAbilities.push sa }, #[prevLine] ++ spellParas)
     let normSpellLow := pLower (replaceCardNameOutsideQuotes body c.name "this spell")
     let looksLikeSpellStatic :=
       bLow.startsWith "this spell costs " ||

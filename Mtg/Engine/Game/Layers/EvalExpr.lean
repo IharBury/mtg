@@ -142,11 +142,12 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
             matchesOwnerOrCtrl before.controller &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
         | _ => false
-    | .permanentReturnedToHand pred =>
+    | .permanentReturnedToHand pred intoMatchingHand =>
       anyEventOnTurn fun i e =>
         match e.change with
-        | .rules (.zone (.moved before _ .battlefield (.hand _) _ _ _ _ false)) =>
-          !before.phasedOut && matchesOwnerOrCtrl before.controller &&
+        | .rules (.zone (.moved before _ .battlefield (.hand handOwner) _ _ _ _ false)) =>
+          !before.phasedOut &&
+            (if intoMatchingHand then pids.contains handOwner else matchesOwnerOrCtrl before.controller) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki before) pred
         | _ => false
     | .sacrificedPermanent pred =>
@@ -670,6 +671,8 @@ def evalDurationWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
   | .untilControllersNextUntap => env.sourceId.map EffectDuration.untilControllersNextUntap
   | .untilEndOfNextTurnOf who =>
     ((evalPlayerWith ops g env who)[0]?).map EffectDuration.untilEndOfNextTurnOf
+  | .untilEndOfStepOnNextTurnOf who st =>
+    ((evalPlayerWith ops g env who)[0]?).map (EffectDuration.untilEndOfStepOnNextTurnOf · (.step st))
   | .duringNextTurnOf who =>
     ((evalPlayerWith ops g env who)[0]?).map (EffectDuration.duringNextTurnOf · g.turnNumber)
   | .untilAnotherExiledWith obj =>

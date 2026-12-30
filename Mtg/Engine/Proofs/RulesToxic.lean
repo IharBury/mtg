@@ -920,6 +920,7 @@ theorem dealCombatStepToPlayerOrPw_player_dealt_uses_snapshot_toxic (g : Game)
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -948,14 +949,14 @@ theorem dealCombatStepToPlayerOrPw_player_dealt_uses_snapshot_toxic (g : Game)
     (g.dealCombatStepToPlayerOrPw dealtBySrc fs combatCause k evBefore srcId amt).1 =
       if g1.sbaPaused then g1.chainWork (.dealAssignedCombatDamage (k + 1)) else g1 := by
   refine ⟨snapshot_toxic_eq_evalLayer6 g src, ?_⟩
-  unfold dealCombatStepToPlayerOrPw
+  unfold dealCombatStepToPlayerOrPw applyCombatDamageToPlayerRep
   dsimp only at hnoCounterChoice
   simp only [hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false] at hnoCounterChoice
   cases ht : src.status.attackingTarget with
   | none =>
     simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoPrev, hnoRedir, Bool.false_or, Bool.or_false,
-      hnoCounterChoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoPrev, hnoRedir, hnoRedirP, Bool.false_or, Bool.or_false,
+      Bool.false_and, hnoCounterChoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
       consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoSplitRedir, Option.bind_none,
       hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, applyDrawHalfSpecs_empty_tox]
     generalize (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src (g.snapshot src)
@@ -965,8 +966,8 @@ theorem dealCombatStepToPlayerOrPw_player_dealt_uses_snapshot_toxic (g : Game)
     cases t with
     | player _ =>
       simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoPrev, hnoRedir, Bool.false_or, Bool.or_false,
-        hnoCounterChoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hnoPrev, hnoRedir, hnoRedirP, Bool.false_or, Bool.or_false,
+        Bool.false_and, hnoCounterChoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
         consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoSplitRedir, Option.bind_none,
         hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, applyDrawHalfSpecs_empty_tox]
       generalize (g.dealCombatStepToPlayerDealt dealtBySrc fs evBefore src (g.snapshot src)
@@ -996,6 +997,7 @@ theorem dealCombatStepToPlayerOrPw_player_prevented_no_toxic (g : Game)
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -1005,20 +1007,20 @@ theorem dealCombatStepToPlayerOrPw_player_prevented_no_toxic (g : Game)
     let g1 := g.dealCombatStepToPlayerPrevented src (g.snapshot src) defn (g.playerName defn) rep
     (g.dealCombatStepToPlayerOrPw dealtBySrc fs combatCause k evBefore srcId amt).1 =
       if g1.sbaPaused then g1.chainWork (.dealAssignedCombatDamage (k + 1)) else g1 := by
-  unfold dealCombatStepToPlayerOrPw
+  unfold dealCombatStepToPlayerOrPw applyCombatDamageToPlayerRep
   cases ht : src.status.attackingTarget with
   | none =>
     simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hprev, Bool.true_or, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
-      consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none,
+      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hprev, Bool.true_or, Bool.false_and, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+      consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none,
       hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, applyDrawHalfSpecs_empty_tox]
     split <;> rfl
   | some t =>
     cases t with
     | player _ =>
       simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hprev, Bool.true_or, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
-        consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none,
+        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hprev, Bool.true_or, Bool.false_and, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
+        consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none,
         hnoPutSrc, hnoMill, hnoDrawHalf, Array.foldl_empty, applyDrawHalfSpecs_empty_tox]
       split <;> rfl
     | planeswalker pid => exact absurd ht (hnotPw pid)
@@ -1040,7 +1042,8 @@ theorem dealCombatStepToPlayerOrPw_planeswalker_no_toxic (g : Game)
     (hpwBf : pw.isOnBattlefield = true)
     (hrep : g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
       (recipientPerm? := some pw) (combat := true) (cause := combatCause) = rep)
-    (hchoice : rep.choice? = none) :
+    (hchoice : rep.choice? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl) :
     let g1 := g.markDamageOn pw amt s!"{g.name src} deals {rep.amount} combat damage to {g.name pw}"
       (deathtouch := g.hasDeathtouch src) (combat := true)
       (source := some (g.snapshot src)) (sourceObj := some src)
@@ -1049,7 +1052,7 @@ theorem dealCombatStepToPlayerOrPw_planeswalker_no_toxic (g : Game)
       if g1.sbaPaused then g1.chainWork (.dealAssignedCombatDamage (k + 1)) else g1 := by
   unfold dealCombatStepToPlayerOrPw
   simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, htgt, Option.isSome_some,
-    Option.bind_some, hpw, hpwBf, hrep, hchoice]
+    Option.bind_some, hpw, hpwBf, hrep, hchoice, hnoRedirP]
   split <;> rfl
 
 /-- CR 702.164c / 120.3h / 310.6 / 506.2: Combat damage dealt by a creature with Toxic to an attacked
@@ -1066,7 +1069,8 @@ theorem dealCombatStepToPlayerOrPw_battle_no_toxic (g : Game)
     (hbatBf : bat.isOnBattlefield = true)
     (hrep : g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
       (recipientPerm? := some bat) (combat := true) (cause := combatCause) = rep)
-    (hchoice : rep.choice? = none) :
+    (hchoice : rep.choice? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl) :
     let g1 := g.markDamageOn bat amt s!"{g.name src} deals {rep.amount} combat damage to {g.name bat}"
       (deathtouch := g.hasDeathtouch src) (combat := true)
       (source := some (g.snapshot src)) (sourceObj := some src)
@@ -1075,7 +1079,7 @@ theorem dealCombatStepToPlayerOrPw_battle_no_toxic (g : Game)
       if g1.sbaPaused then g1.chainWork (.dealAssignedCombatDamage (k + 1)) else g1 := by
   unfold dealCombatStepToPlayerOrPw
   simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, htgt, Option.isSome_some,
-    Option.bind_some, hbat, hbatBf, hrep, hchoice]
+    Option.bind_some, hbat, hbatBf, hrep, hchoice, hnoRedirP]
   split <;> rfl
 
 /-- CR 702.164c / 614.9: When combat damage to a defending player is redirected to a battlefield
@@ -1101,6 +1105,7 @@ theorem dealCombatStepToPlayerOrPw_redirected_to_permanent_no_toxic (g : Game)
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hredir : rep.redirectedTo? = some redirId)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hfindRedir : g.findObject? redirId = some redirObj)
     (hredirBf : redirObj.isOnBattlefield = true)
     (hnoDrawHalf : rep.drawHalfSpecs = #[]) :
@@ -1112,11 +1117,11 @@ theorem dealCombatStepToPlayerOrPw_redirected_to_permanent_no_toxic (g : Game)
       (cause := rep.cause)
     (g.dealCombatStepToPlayerOrPw dealtBySrc fs combatCause k evBefore srcId amt).1 =
       if g1.sbaPaused then g1.chainWork (.dealAssignedCombatDamage (k + 1)) else g1 := by
-  unfold dealCombatStepToPlayerOrPw
+  unfold dealCombatStepToPlayerOrPw applyCombatDamageToPlayerRep
   cases ht : src.status.attackingTarget with
   | none =>
     simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hredir, Option.isSome_some, Bool.or_true, Bool.true_or,
+      Bool.false_eq_true, hlivingOpp, hrep, hchoice, hredir, hnoRedirP, Option.isSome_some, Bool.or_true, Bool.true_or,
       hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
       consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Option.bind_some,
       hfindRedir, hredirBf, hnoDrawHalf, applyDrawHalfSpecs_empty_tox, Array.foldl_empty]
@@ -1125,7 +1130,7 @@ theorem dealCombatStepToPlayerOrPw_redirected_to_permanent_no_toxic (g : Game)
     cases t with
     | player _ =>
       simp only [hsrc, hsrcBf, Option.filter, ↓reduceIte, Option.isSome_none,
-        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hredir, Option.isSome_some, Bool.or_true, Bool.true_or,
+        Bool.false_eq_true, hlivingOpp, hrep, hchoice, hredir, hnoRedirP, Option.isSome_some, Bool.or_true, Bool.true_or,
         hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder,
         consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Option.bind_some,
         hfindRedir, hredirBf, hnoDrawHalf, applyDrawHalfSpecs_empty_tox, Array.foldl_empty]
@@ -1144,7 +1149,10 @@ theorem dealCombatStepToCreature_routes_to_markDamageOn_toxic (g : Game)
     (ht : g.findObject? tid = some t) (htBf : t.isOnBattlefield = true)
     (hchoice :
       (g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
-        (recipientPerm? := some t) (combat := true) (cause := combatCause)).choice? = none) :
+        (recipientPerm? := some t) (combat := true) (cause := combatCause)).choice? = none)
+    (hnoRedirP :
+      (g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
+        (recipientPerm? := some t) (combat := true) (cause := combatCause)).redirectedToPlayer? = none) :
     let rep := g.replaceDamage amt (src? := some src) (srcEvent? := some (g.snapshot src))
       (recipientPerm? := some t) (combat := true) (cause := combatCause)
     let g1 := g.markDamageOn t amt
@@ -1155,7 +1163,7 @@ theorem dealCombatStepToCreature_routes_to_markDamageOn_toxic (g : Game)
     (g.dealCombatStepToCreature dealtBySrc combatCause k evBefore srcId tid amt).1 =
       if g1.sbaPaused then g1.chainWork (.dealAssignedCombatDamage (k + 1)) else g1 := by
   unfold dealCombatStepToCreature
-  simp only [hsrc, hsrcBf, ht, htBf, Option.filter, ↓reduceIte, hchoice]
+  simp only [hsrc, hsrcBf, ht, htBf, Option.filter, ↓reduceIte, hchoice, hnoRedirP]
   split <;> rfl
 
 private theorem array_any_eq_false_of_forall_tox {α : Type} (xs : Array α) (p : α → Bool)
@@ -1282,6 +1290,7 @@ theorem dealDamageToPlayer_noncombat_toxic_no_poison (g : Game) (pid : PlayerId)
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -1358,7 +1367,7 @@ theorem dealDamageToPlayer_noncombat_toxic_no_poison (g : Game) (pid : PlayerId)
           else g
         let curLife := (g.findPlayer? pid).map (·.life) |>.getD (pl.life - (lossAmt : Int))
         g.logMsg s!"{pl.name} is dealt {rep.amount} damage ({curLife} life)" := by
-  unfold dealDamageToPlayer
+  unfold dealDamageToPlayer applyResolvedDamageToPlayer
   have hne0 : (rep.amount == 0) = false := by
     have : rep.amount ≠ 0 := by omega
     simp [beq_false_of_ne, this]
@@ -1366,7 +1375,7 @@ theorem dealDamageToPlayer_noncombat_toxic_no_poison (g : Game) (pid : PlayerId)
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
     hnoInfPre.1, hnoInfPre.2, Option.getD_some, Bool.false_or, ite_self,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    Bool.or_true, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
     applyDrawHalfSpecs_empty_tox, Array.foldl_empty,
     hnoPrev, hne0, Option.isSome_some, Bool.and_false, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_tox

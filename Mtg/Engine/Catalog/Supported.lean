@@ -79,6 +79,7 @@ import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Catalog.DominariaRemastered
+import Mtg.Engine.Catalog.Jumpstart2022
 
 /-!
 # Supported catalog
@@ -176,5 +177,6 @@ open Catalog
     ++ Catalog.phyrexiaAllWillBeOneCards
     ++ Catalog.phyrexiaAllWillBeOneCommanderCards
     ++ Catalog.dominariaRemasteredCards
+    ++ Catalog.jumpstart2022Cards
 
 end Mtg.Engine

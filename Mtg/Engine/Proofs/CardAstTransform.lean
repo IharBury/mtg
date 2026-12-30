@@ -412,7 +412,7 @@ theorem id_mapRecipientExpr (r : RecipientExpr) :
 
 theorem id_mapDamageOp (op : DamageOp) : ({} : AstTransform).mapDamageOp op = op := by
   cases op <;> simp [mapDamageOp, ExprTransform.id_mapObjectExpr, id_mapRecipientExpr,
-    ExprTransform.id_mapValueExpr, ExprTransform.id_mapCondition]
+    ExprTransform.id_mapValueExpr, ExprTransform.id_mapCondition, ExprTransform.id_mapPlayerExpr]
 
 theorem id_mapLifeOp (op : LifeOp) : ({} : AstTransform).mapLifeOp op = op := by
   cases op <;> simp [mapLifeOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
@@ -492,7 +492,8 @@ theorem id_mapPlayerOp (op : PlayerOp) : ({} : AstTransform).mapPlayerOp op = op
 
 theorem id_mapTurnOp (op : TurnOp) : ({} : AstTransform).mapTurnOp op = op := by
   cases op <;> simp [mapTurnOp, ExprTransform.id_mapPlayerExpr, ExprTransform.id_mapValueExpr,
-    option_map_id_of id_mapRuleModification, option_map_id_of ExprTransform.id_mapObjectPred]
+    option_map_id_of id_mapRuleModification, option_map_id_of ExprTransform.id_mapObjectPred,
+    option_map_id_of ExprTransform.id_mapObjectExpr, option_map_id_of ExprTransform.id_mapPlayerExpr]
 
 theorem id_mapStackOp (op : StackOp) : ({} : AstTransform).mapStackOp op = op := by
   cases op <;> simp [mapStackOp, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapValueExpr,
@@ -519,7 +520,7 @@ private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
     ExprTransform.id_mapObjectFilter, ExprTransform.id_mapValueExpr,
     ExprTransform.id_mapPlayerFilter, option_map_id_of ExprTransform.id_mapPlayerFilter,
     option_map_id_of ExprTransform.id_mapValueExpr, option_map_id_of ExprTransform.id_mapObjectPred,
-    ExprTransform.id_mapRecipientFilter, ExprTransform.id_mapObjectExpr,
+    ExprTransform.id_mapRecipientFilter, ExprTransform.id_mapObjectExpr, ExprTransform.id_mapPlayerExpr,
     array_map_id_of id_mapKeywordAbility,
     array_map_id_of (f := fun (x : Int × Int × KeywordAbility) => (x.1, x.2.1, ({} : AstTransform).mapKeywordAbility x.2.2))
       (fun ⟨_, _, _⟩ => by simp [id_mapKeywordAbility]),
@@ -814,7 +815,7 @@ termination_by sizeOf eff
 theorem id_mapActivatedAbility (ab : ActivatedAbility) :
     ({} : AstTransform).mapActivatedAbility ab = ab := by
   match ab with
-  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor, spendManaAsAnyColor⟩ =>
+  | ⟨cost, effect, timing, activeZones, turnLimit?, lifetimeLimit?, condition?, costReductions, tag?, anyPlayerCanActivate, opponentsOnlyCanActivate, xCantBeZero, cantBeCopied, convokeCreatures, spendOnlyChosenColor, spendOnlyColorOnX?, spendManaAsAnyColor⟩ =>
     unfold mapActivatedAbility; dsimp only [id]
     rw [id_mapCostSpec cost, id_mapEffect effect,
         option_map_id_of ExprTransform.id_mapCondition,

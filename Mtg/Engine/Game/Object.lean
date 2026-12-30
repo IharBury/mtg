@@ -702,6 +702,11 @@ inductive EventCause where
   | replaced (replacement : ReplacementId) (original : EventCause)
 deriving DecidableEq, Inhabited, BEq
 
+/-- True when `eid` appears as a replacement effect in `EventCause.replaced` wrappers. -/
+def EventCause.containsReplacementEffectId (eid : EffectId) : EventCause → Bool
+  | .replaced rid inner => rid.effectId == some eid || inner.containsReplacementEffectId eid
+  | _ => false
+
 /-- Extract the `EffectId` if this cause is (or replaces) a one-shot effect (CR 610). -/
 def EventCause.oneShotEffectId? : EventCause → Option EffectId
   | .oneShotEffect id _ _ => id

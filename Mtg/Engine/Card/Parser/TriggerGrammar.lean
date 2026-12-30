@@ -333,31 +333,42 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
       | _, _ => pure ()
 
   -- Targeting (`"<subj> becomes the target of ..."`)
-  for (sfx, byCtrl, srcKind) in [
-      (" becomes the target of a spell or ability you control", PlayerFilter.you, TargetingSourceKind.spellOrAbility),
-      (" become the target of a spell or ability you control", PlayerFilter.you, TargetingSourceKind.spellOrAbility),
-      (" becomes the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility),
-      (" become the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility),
-      (" becomes the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility),
-      (" become the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility),
-      (" becomes the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility),
-      (" become the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility),
-      (" becomes the target of a backup ability", PlayerFilter.any, TargetingSourceKind.backupAbility),
-      (" become the target of a backup ability", PlayerFilter.any, TargetingSourceKind.backupAbility),
-      (" becomes the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability),
-      (" become the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability),
-      (" becomes the target of a spell you control", PlayerFilter.you, TargetingSourceKind.spell),
-      (" become the target of a spell you control", PlayerFilter.you, TargetingSourceKind.spell),
-      (" becomes the target of a spell or ability", PlayerFilter.any, TargetingSourceKind.spellOrAbility),
-      (" become the target of a spell or ability", PlayerFilter.any, TargetingSourceKind.spellOrAbility),
-      (" becomes the target of a spell", PlayerFilter.any, TargetingSourceKind.spell),
-      (" become the target of a spell", PlayerFilter.any, TargetingSourceKind.spell)
+  for (sfx, byCtrl, srcKind, onlyTgt) in [
+      (" becomes the target of a spell or ability you control that targets only it", PlayerFilter.you, TargetingSourceKind.spellOrAbility, true),
+      (" becomes the target of a spell or ability an opponent controls that targets only it", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility, true),
+      (" becomes the target of a spell or ability that targets only it", PlayerFilter.any, TargetingSourceKind.spellOrAbility, true),
+      (" becomes the target of an ability you control that targets only it", PlayerFilter.you, TargetingSourceKind.ability, true),
+      (" becomes the target of an ability an opponent controls that targets only it", PlayerFilter.opponent, TargetingSourceKind.ability, true),
+      (" becomes the target of an ability that targets only it", PlayerFilter.any, TargetingSourceKind.ability, true),
+      (" becomes the target of a spell that targets only it", PlayerFilter.any, TargetingSourceKind.spell, true),
+      (" becomes the target of a spell or ability you control", PlayerFilter.you, TargetingSourceKind.spellOrAbility, false),
+      (" become the target of a spell or ability you control", PlayerFilter.you, TargetingSourceKind.spellOrAbility, false),
+      (" becomes the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility, false),
+      (" become the target of a spell or ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spellOrAbility, false),
+      (" becomes the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility, false),
+      (" become the target of an activated ability you control", PlayerFilter.you, TargetingSourceKind.activatedAbility, false),
+      (" becomes the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility, false),
+      (" become the target of an activated ability", PlayerFilter.any, TargetingSourceKind.activatedAbility, false),
+      (" becomes the target of a backup ability", PlayerFilter.any, TargetingSourceKind.backupAbility, false),
+      (" become the target of a backup ability", PlayerFilter.any, TargetingSourceKind.backupAbility, false),
+      (" becomes the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability, false),
+      (" become the target of an ability you control", PlayerFilter.you, TargetingSourceKind.ability, false),
+      (" becomes the target of an ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.ability, false),
+      (" become the target of an ability an opponent controls", PlayerFilter.opponent, TargetingSourceKind.ability, false),
+      (" becomes the target of a spell you control", PlayerFilter.you, TargetingSourceKind.spell, false),
+      (" become the target of a spell you control", PlayerFilter.you, TargetingSourceKind.spell, false),
+      (" becomes the target of a spell an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spell, false),
+      (" become the target of a spell an opponent controls", PlayerFilter.opponent, TargetingSourceKind.spell, false),
+      (" becomes the target of a spell or ability", PlayerFilter.any, TargetingSourceKind.spellOrAbility, false),
+      (" become the target of a spell or ability", PlayerFilter.any, TargetingSourceKind.spellOrAbility, false),
+      (" becomes the target of a spell", PlayerFilter.any, TargetingSourceKind.spell, false),
+      (" become the target of a spell", PlayerFilter.any, TargetingSourceKind.spell, false)
     ] do
     if let some subjStr := combatSl.dropSuffixLow? sfx then
       if lower subjStr == "a player or permanent" then
-        return some (.becomesTarget .playerOrPermanent byCtrl srcKind isFirstTimeAtk, .perOccurrence, .unlimited, #[.battlefield])
+        return some (.becomesTarget .playerOrPermanent byCtrl srcKind isFirstTimeAtk onlyTgt, .perOccurrence, .unlimited, #[.battlefield])
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
-        return some (.becomesTarget (.object pred) byCtrl srcKind isFirstTimeAtk, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+        return some (.becomesTarget (.object pred) byCtrl srcKind isFirstTimeAtk onlyTgt, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   return none
 
 /-- Parse combined transform-or-enter triggers such as *Corruption of Towashi*

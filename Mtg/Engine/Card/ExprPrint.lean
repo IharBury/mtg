@@ -378,6 +378,7 @@ private def printCastPred : CastContextPred → String
     s!"this spell was cast from {zS}"
   | .castDuringYourMainPhase _ => "you cast this spell during your main phase"
   | .manaSpentMatches .fromTreasure _ => "mana from a Treasure was spent to cast this spell"
+  | .manaSpentMatches .fromSnow _ => "{S} was spent to cast this spell"
   | .manaSpentMatches .fromSource _ => "mana produced by this permanent was spent to cast this spell"
   | .manaSpentMatches (.ofColor c) _ =>
     s!"{c.englishName} mana was spent to cast this spell"
@@ -1715,6 +1716,22 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .sumPowerDiedThisTurn pred =>
     let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
     s!"the total power of {predS} that died this turn"
+  | .countersPutThisTurn who k? pred =>
+    let kS := match k? with | some k => s!"{k.oracleName} " | none => ""
+    let whoS :=
+      if who == .you then "you've"
+      else s!"{printPlayerFilter { ctx with capitalize := false } who} has"
+    let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield
+    s!"the number of {kS}counters {whoS} put on {predS} this turn"
+  | .cycledNamedCountThisGame who nm =>
+    let whoS :=
+      if who == .you then "you've"
+      else s!"{printPlayerExpr { ctx with capitalize := false } who} has"
+    let nmS := match nm with
+      | .literal s => s
+      | .chosenOnSource => "the chosen name"
+      | .anyChosenOnSource => "a chosen name"
+    s!"the number of times {whoS} cycled a card named {nmS} this game"
   | .binary op a b => printValueBinary ctx op a b
 
 end
@@ -1821,14 +1838,17 @@ where
     | .sacrificedPermanent pred =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       s!"{whoS} sacrificed {indefinite noun} {noun} {whenS}"
-    | .permanentReturnedToHand pred =>
+    | .permanentReturnedToHand pred intoMatchingHand =>
       let noun := printObjectPredParts { ctx with plural := false, capitalize := false } pred .battlefield
       let toHand :=
         match who with
         | { relation := .you, pred := .any } => "your hand"
         | { relation := .anyPlayer, pred := .any } => "its owner's hand"
         | pf => s!"{printPlayerFilter { ctx with capitalize := false } pf}'s hand"
-      s!"{indefinite noun} {noun} was returned to {toHand} from the battlefield {whenS}"
+      if intoMatchingHand then
+        s!"{indefinite noun} {noun} was put into {toHand} from the battlefield {whenS}"
+      else
+        s!"{indefinite noun} {noun} was returned to {toHand} from the battlefield {whenS}"
     | .attackedWith (.all #[]) 1 thisCombat =>
       let w := if thisCombat then "this combat" else whenS
       s!"{whoS} attacked {w}"
@@ -2398,6 +2418,14 @@ instance : ToOracle DurationExpr where
       | .untilEndOfNextTurnOf .you => "until the end of your next turn"
       | .untilEndOfNextTurnOf who =>
         s!"until the end of {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
+      | .untilEndOfStepOnNextTurnOf .you .endOfCombat =>
+        "until end of combat on your next turn"
+      | .untilEndOfStepOnNextTurnOf who .endOfCombat =>
+        s!"until end of combat on {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
+      | .untilEndOfStepOnNextTurnOf .you st =>
+        s!"until the end of {st.englishName} on your next turn"
+      | .untilEndOfStepOnNextTurnOf who st =>
+        s!"until the end of {st.englishName} on {printPlayerExpr { ctx with capitalize := false } who}'s next turn"
       | .untilNextStepOf .you st => s!"until your next {st.englishName}"
       | .untilNextStepOf who st =>
         s!"until {printPlayerExpr { ctx with capitalize := false } who}'s next {st.englishName}"

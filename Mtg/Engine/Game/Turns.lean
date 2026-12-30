@@ -15,15 +15,27 @@ namespace Game
 
 /-- Expire effects lasting until the end of `st` (CR 500.5). -/
 def expireAtStepEnd (g : Game) (st : Step) : Game :=
-  g.expireEffectsByDuration (fun _ d => d == .untilEndOfStepOrPhase (.step st))
+  g.expireEffectsByDuration
+    (fun eid d =>
+      d == .untilEndOfStepOrPhase (.step st) ||
+        match d with
+        | .untilEndOfStepOnNextTurnOf q (.step s) =>
+          s == st && (g.activePlayer == q || g.areTeammates g.activePlayer q) &&
+            g.hasTurnBegunSince eid q
+        | _ => false)
     (some (.turnBased .expireAtStepEnd))
 
 /-- Expire effects lasting until the end of `ph` or (for `.combat`) until end of combat
 (CR 500.5 / 500.5a / 511.2). -/
 def expireAtPhaseEnd (g : Game) (ph : Phase) : Game :=
   let g := g.expireEffectsByDuration
-    (fun _ d =>
+    (fun eid d =>
       d == .untilEndOfStepOrPhase (.phase ph) ||
+        (match d with
+         | .untilEndOfStepOnNextTurnOf q (.phase p2) =>
+           p2 == ph && (g.activePlayer == q || g.areTeammates g.activePlayer q) &&
+             g.hasTurnBegunSince eid q
+         | _ => false) ||
         (ph == .combat &&
           (d == .untilEndOfCombat ||
             match d with
@@ -140,6 +152,9 @@ def expirePlayPermissions (g : Game) (endingPlayer : PlayerId)
               else
                 (q == endingPlayer || g.areTeammates q endingPlayer) &&
                   g.isSharedTurnFinalSeat && g.hasTurnBegunSince eid q
+            | .untilEndOfStepOnNextTurnOf q _ =>
+              departed && !(g.teamMembers endingPlayer).any g.stillInGame &&
+                (q == endingPlayer || g.areTeammates q endingPlayer)
             | _ => false
           if expires then g.expireEffectById eid (cause := cause) (preState? := some pre)
           else g
@@ -425,7 +440,7 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
           | .layered _ (.copy _) d | .layered _ (.control _) d | .gameRule (.commandEmblem _) d =>
             match d with
             | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q
-            | .duringNextTurnOf q _ => matchesDeparted q
+            | .untilEndOfStepOnNextTurnOf q _ | .duringNextTurnOf q _ => matchesDeparted q
             | _ => false
           | .playerRule q .lifeCantChange (.untilNextTurnOf q')
           | .playerRule q .protectionFromEverything (.untilNextTurnOf q')
@@ -439,7 +454,7 @@ def expireUntilNextTurnEffects (g : Game) (p : PlayerId) : Game :=
           | e =>
             match e.duration with
             | .untilNextTurnOf q | .untilNextStepOf q _ | .untilEndOfNextTurnOf q
-            | .duringNextTurnOf q _ => matchesDeparted q
+            | .untilEndOfStepOnNextTurnOf q _ | .duringNextTurnOf q _ => matchesDeparted q
             | _ => false
         let expireSelfProtAndLife (g0 : Game) (_ : Game) (_ : Array ObjectId) : Game :=
           targets.foldl (fun acc t =>

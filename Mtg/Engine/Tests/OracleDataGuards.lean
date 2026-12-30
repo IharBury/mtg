@@ -13,7 +13,7 @@ namespace Mtg.Engine.Tests.OracleDataGuards
 
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15643
+#guard uniqueOracleRulingCount == 16108
 #guard uniqueHobHocOracleRulingCount == 359
 #guard uniqueMshOracleRulingCount == 376
 #guard uniqueFraOracleRulingCount == 178
@@ -93,8 +93,9 @@ open Mtg.Engine
 #guard uniqueOneOracleRulingCount == 232
 #guard uniqueOncOracleRulingCount == 257
 #guard uniqueDmrOracleRulingCount == 309
+#guard uniqueJ22OracleRulingCount == 996
 #guard uniqueOracleRulings[0]!.id == 1
-#guard uniqueOracleRulings.back!.id == 15643
+#guard uniqueOracleRulings.back!.id == 16108
 #guard uniqueHobHocOracleRulings[0]!.id == 1
 #guard uniqueHobHocOracleRulings.back!.id == 359
 #guard (uniqueOracleRulings.map (·.id)).toList ==
@@ -185,6 +186,7 @@ open Mtg.Engine
 #guard uniqueOneOracleRulings.all (fun r => r.sets.any (· == "one"))
 #guard uniqueOncOracleRulings.all (fun r => r.sets.any (· == "onc"))
 #guard uniqueDmrOracleRulings.all (fun r => r.sets.any (· == "dmr"))
+#guard uniqueJ22OracleRulings.all (fun r => r.sets.any (· == "j22"))
 
 /-! ### Pairwise set-overlap invariants (single-pass `HashMap` check) -/
 
@@ -832,8 +834,27 @@ private def expectedSetPairOverlapsChunk8 : Array (String × String × Nat) := #
   ("sir", "dmr", 14), ("one", "dmr", 13), ("onc", "dmr", 26)
 ]
 
+private def expectedSetPairOverlapsChunk9 : Array (String × String × Nat) := #[
+  ("hobhoc", "j22", 14), ("msh", "j22", 7), ("fra", "j22", 17), ("frc", "j22", 14), ("trk", "j22", 7),
+  ("trc", "j22", 21), ("sds", "j22", 6), ("mbc", "j22", 6), ("mba", "j22", 0), ("spg", "j22", 28),
+  ("slz", "j22", 18), ("prm", "j22", 10), ("msc", "j22", 29), ("mar", "j22", 36), ("sos", "j22", 9),
+  ("soc", "j22", 56), ("soa", "j22", 16), ("tmt", "j22", 9), ("tmc", "j22", 5), ("pza", "j22", 4),
+  ("ecl", "j22", 22), ("ecc", "j22", 19), ("tla", "j22", 19), ("tle", "j22", 16), ("spm", "j22", 4),
+  ("spe", "j22", 0), ("om1", "j22", 2), ("omb", "j22", 5), ("eoe", "j22", 9), ("eoc", "j22", 19),
+  ("eos", "j22", 9), ("fin", "j22", 18), ("fic", "j22", 39), ("fca", "j22", 31), ("tdm", "j22", 8),
+  ("tdc", "j22", 47), ("dft", "j22", 9), ("drc", "j22", 49), ("inr", "j22", 39), ("j25", "j22", 194),
+  ("fdn", "j22", 91), ("fdc", "j22", 79), ("mb2", "j22", 34), ("eb2", "j22", 0), ("dsk", "j22", 8),
+  ("dsc", "j22", 43), ("blb", "j22", 15), ("blc", "j22", 40), ("acr", "j22", 4), ("m3c", "j22", 68),
+  ("mh3", "j22", 38), ("otj", "j22", 18), ("otp", "j22", 15), ("otc", "j22", 57), ("big", "j22", 4),
+  ("pip", "j22", 51), ("mkm", "j22", 10), ("clu", "j22", 54), ("mkc", "j22", 52), ("rvr", "j22", 44),
+  ("lcc", "j22", 52), ("lci", "j22", 10), ("rex", "j22", 2), ("ltr", "j22", 11), ("ltc", "j22", 42),
+  ("who", "j22", 20), ("woe", "j22", 10), ("woc", "j22", 17), ("wot", "j22", 11), ("cmm", "j22", 105),
+  ("mat", "j22", 13), ("moc", "j22", 90), ("mul", "j22", 18), ("mom", "j22", 12), ("sis", "j22", 12),
+  ("sir", "j22", 37), ("one", "j22", 13), ("onc", "j22", 23), ("dmr", "j22", 31)
+]
+
 private def expectedSetPairOverlaps : Array (String × String × Nat) :=
-  #[expectedSetPairOverlapsChunk1, expectedSetPairOverlapsChunk2, expectedSetPairOverlapsChunk3, expectedSetPairOverlapsChunk4, expectedSetPairOverlapsChunk5, expectedSetPairOverlapsChunk6, expectedSetPairOverlapsChunk7, expectedSetPairOverlapsChunk8].flatten
+  #[expectedSetPairOverlapsChunk1, expectedSetPairOverlapsChunk2, expectedSetPairOverlapsChunk3, expectedSetPairOverlapsChunk4, expectedSetPairOverlapsChunk5, expectedSetPairOverlapsChunk6, expectedSetPairOverlapsChunk7, expectedSetPairOverlapsChunk8, expectedSetPairOverlapsChunk9].flatten
 
 #guard
   let counts := setPairOverlapCounts
@@ -916,5 +937,6 @@ private def expectedSetPairOverlaps : Array (String × String × Nat) :=
 #guard (uniqueOneOracleRulings.filter (fun r => r.id ≥ 15298)).size == 138
 #guard (uniqueOncOracleRulings.filter (fun r => r.id ≥ 15436)).size == 51
 #guard (uniqueDmrOracleRulings.filter (fun r => r.id ≥ 15487)).size == 157
+#guard (uniqueJ22OracleRulings.filter (fun r => r.id ≥ 15644)).size == 465
 
 end Mtg.Engine.Tests.OracleDataGuards

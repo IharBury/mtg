@@ -673,7 +673,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let w := playerClause ctx who
     let ftS := if limit == .nthEachTurn 1 then " for the first time each turn" else ""
     if mustBeCycle then
-      let objS := if cp == .anyObject then "a card" else subjPhrase ctx cp
+      let objS :=
+        if cp == .anyObject then "a card"
+        else if cp == .otherThan .this then "another card"
+        else subjPhrase ctx cp
       s!"{w} {pluralVerb who "cycles" "cycle"} {objS}{ftS}"
     else if grouping == .oncePerBatch || grouping == .perPlayerInBatch then
       if cp == .anyObject then
@@ -1262,6 +1265,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       let manaS :=
         match manaSpent? with
         | some .fromTreasure => ", if mana from a Treasure was spent to cast it"
+        | some .fromSnow => ", if {S} was spent to cast it"
         | some .fromSource => ", if mana produced by this permanent was spent to cast it"
         | some (.ofColor c) => s!", if {c.englishName} mana was spent to cast it"
         | some .byAnotherPlayer => ", if another player spent mana to cast it"
@@ -1393,7 +1397,7 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     | .any =>
       if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}{tgtS}"
       else s!"{w} {v} an ability{xS} of {srcOfS}{tgtS}"
-  | .becomesTarget subj byCtrl srcKind firstTime =>
+  | .becomesTarget subj byCtrl srcKind firstTime onlyTarget =>
     let what :=
       match srcKind with
       | .spellOrAbility => "a spell or ability"
@@ -1405,14 +1409,15 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       if byCtrl == .you then " you control"
       else if byCtrl == .opponent then " an opponent controls"
       else ""
+    let onlyS := if onlyTarget then " that targets only it" else ""
     let firstS := if firstTime then " for the first time each turn" else ""
     match subj with
-    | .playerOrPermanent => s!"a player or permanent becomes the target of {what}{ctrlS}{firstS}"
+    | .playerOrPermanent => s!"a player or permanent becomes the target of {what}{ctrlS}{onlyS}{firstS}"
     | .object p =>
       if grouping == .oncePerBatch then
-        s!"one or more {subjPhrase ctx p (plural := true)} become the target of {what}{ctrlS}{firstS}"
+        s!"one or more {subjPhrase ctx p (plural := true)} become the target of {what}{ctrlS}{onlyS}{firstS}"
       else
-        s!"{subjPhrase ctx p} becomes the target of {what}{ctrlS}{firstS}"
+        s!"{subjPhrase ctx p} becomes the target of {what}{ctrlS}{onlyS}{firstS}"
   | .spellCountered sp none =>
     if sp == .anyObject then "a spell is countered"
     else if sp == .sameAs .this then "this spell is countered"
@@ -1699,10 +1704,10 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
       .playLandOrCastSpell who pred =>
       s!"{ctx.selfRef} enters and whenever {(TriggerPattern.playLandOrCastSpell who pred).renderClause ctx grouping limit}"
     | .attacks (.sameAs .this) .any false 1 none false none false none,
-      .becomesTarget (.object (.sameAs .this)) .opponent .spell false =>
+      .becomesTarget (.object (.sameAs .this)) .opponent .spell false false =>
       s!"{ctx.selfRef} attacks or becomes the target of a spell an opponent controls"
     | .or (.attacks (.sameAs .this) .any false 1 none false none false none) (.blocks (.sameAs .this)),
-      .becomesTarget (.object (.sameAs .this)) .any .spell false =>
+      .becomesTarget (.object (.sameAs .this)) .any .spell false false =>
       s!"{ctx.selfRef} attacks, blocks, or becomes the target of a spell"
     | .attacks (.sameAs .attachedHost) .any false 1 none false none false none,
       .blocks (.sameAs .attachedHost) =>

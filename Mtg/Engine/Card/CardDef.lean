@@ -1096,6 +1096,7 @@ observes (CR 106.6). Precompiled in `Mtg.Engine.CardModel` so runtime auto-pay
 uniqueness checks do not walk the Card AST in `Demo.lean`. -/
 structure StaticManaSpentInterest where
   fromTreasure : Bool := false
+  fromSnow : Bool := false
   fromArtifact : Bool := false
   fromCreature : Bool := false
   fromSource : Bool := false
@@ -1111,7 +1112,7 @@ private def pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α 
   if xs.contains x then xs else xs.push x
 
 def isEmpty (i : StaticManaSpentInterest) : Bool :=
-  !i.fromTreasure && !i.fromArtifact && !i.fromCreature && !i.fromSource && i.colors.isEmpty &&
+  !i.fromTreasure && !i.fromSnow && !i.fromArtifact && !i.fromCreature && !i.fromSource && i.colors.isEmpty &&
     !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
 
 def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
@@ -1119,6 +1120,7 @@ def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
   else if b.isEmpty then a
   else
     { fromTreasure := a.fromTreasure || b.fromTreasure
+      fromSnow := a.fromSnow || b.fromSnow
       fromArtifact := a.fromArtifact || b.fromArtifact
       fromCreature := a.fromCreature || b.fromCreature
       fromSource := a.fromSource || b.fromSource
@@ -1153,6 +1155,7 @@ deriving BEq, Inhabited
 
 private def manaSpentPredStaticInterest : ManaSpentPred → StaticManaSpentInterest
   | .fromTreasure => { fromTreasure := true }
+  | .fromSnow => { fromSnow := true }
   | .fromSource => { fromSource := true }
   | .ofColor c => { colors := #[c] }
   | .amount _ _ => { anyAmount := true }

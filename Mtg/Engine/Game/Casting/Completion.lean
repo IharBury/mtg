@@ -318,6 +318,14 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
         | some cur => some (cur.filter (tys.contains ·))) none
       if commonTys?.all Array.isEmpty then
         throw s!"Choose {pick.count} objects that share a card type to {pick.phrase}"
+    if pick.requiresSharedCreatureType && ids.size ≥ 2 then
+      let commonSubs? : Option (Array CardSubtype) := ids.foldl (fun acc id =>
+        let subs := ((g.findObject? id).map g.subtypes |>.getD #[]).filter CardSubtype.isCreatureType
+        match acc with
+        | none => some subs
+        | some cur => some (cur.filter (subs.contains ·))) none
+      if commonSubs?.all Array.isEmpty then
+        throw s!"Choose {pick.count} creatures that share a creature type to {pick.phrase}"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then
@@ -1241,8 +1249,8 @@ def becomeCastWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (spell : 
     -- the number of times it's been cast from the command zone this game" (CR 603.7 / 903.8).
     let g :=
       if spell.isCommander && spell.owner == p then
-        let studyUnits := GameEvent.riderManaUnitCountSpentOn g.events spell.id .onCommanderCastScryCount
-        let cmdCasts := GameEvent.commanderCastCountFromCommand g.events p
+        let studyUnits := GameEvent.riderManaUnitCountSpentOn g.currentGameEvents spell.id .onCommanderCastScryCount
+        let cmdCasts := GameEvent.commanderCastCountFromCommand g.currentGameEvents p
         if studyUnits > 0 && cmdCasts > 0 then
           let scryAb : TriggeredAbility :=
             { word := .when

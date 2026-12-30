@@ -155,6 +155,26 @@ def parseStandaloneIdiom? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   if let some (instr, bindable) := standaloneIdiomMap.get? sl.low then
     return some (instr, bindable, ctx)
+  if sl.low == "restart the game" then
+    return some (.turn (.restartGame none none), false, ctx)
+  if let some rstRest := sl.dropPrefixLow? "restart the game, leaving in exile all " then
+    if let some (keepStr, putTail) := splitFirstUnquotedCI? rstRest ", then put them onto the battlefield under " then
+      if let some whoRaw := dropSuffixCI? putTail " control" then
+        let keepObj? : Option ObjectExpr :=
+          let kLow := lower (cleanClause keepStr)
+          if kLow.startsWith "non-aura permanent cards exiled with " ||
+              kLow.startsWith "cards exiled with this permanent matching non-aura permanent" ||
+              (kLow.contains "exiled with" && kLow.contains "non-aura" && kLow.contains "permanent") then
+            some (.filter (.linkedExile .this) (.all #[.not (.hasSubtype (.literal .aura)), .isKind .permanentCard]))
+          else (parseObjWithCtx ctx keepStr).map Prod.fst
+        let who? : Option PlayerExpr :=
+          if lower (cleanClause whoRaw) == "your" then some .you
+          else (parsePossessivePlayerWithCtx ctx whoRaw).map Prod.fst
+        if let (some keepObj, some who) := (keepObj?, who?) then
+          return some (.turn (.restartGame (some keepObj) (some who)), false, ctx)
+    else
+      if let some (keepObj, ctx1) := parseObjWithCtx ctx rstRest then
+        return some (.turn (.restartGame (some keepObj) none), false, ctx1)
   -- `Summary Dismissal`: `"Exile all other spells and counter all abilities"` / `"Exile all other spells"` / `"Counter all abilities"`
   if sl.low == "exile all other spells and counter all abilities" then
     return some (.seq #[

@@ -58,6 +58,28 @@ def parseOneShotReplacementClause? (ctx : DiscourseCtx) (sl0 : LowerSlice) :
     let cantRegen := Instruction.installEffect (.applyRule .untilEndOfTurn (.game (.cantBeRegenerated (.matching subjFilter))))
     let exileDie := Instruction.installEffect (.applyReplacement .untilEndOfTurn (.exileInsteadOfDying subjFilter none))
     return some (.ifCond (.exists (.filter (.target slotIdx) (.hasType .creature))) (.seq #[cantRegen, exileDie]) .noop, false, ctx)
+  -- `Goblin Psychopath`: `"[Until end of turn, ]the next time <src> would deal [combat ]damage[ this turn], it deals that damage to <who> instead"`
+  let redirSrcCore := (sl0.dropPrefixLow? "until end of turn, ").getD sl0.orig
+  let rscSl := LowerSlice.of redirSrcCore
+  if let some (nextRest, nextOnly) :=
+      ((rscSl.dropPrefixLow? "the next time ").map (·, true)).orElse
+        (fun _ => (rscSl.dropPrefixLow? "if ").map (·, false)) then
+    if let some (srcStr, dmgTail, combatOnly) :=
+        ((splitFirstUnquotedCI? nextRest " would deal combat damage").map fun (a, b) => (a, b, true)).orElse
+          (fun _ => (splitFirstUnquotedCI? nextRest " would deal damage").map fun (a, b) => (a, b, false)) then
+      let tailClean := (dropPrefixCI? dmgTail "this turn").getD dmgTail
+      if let some toPart := (dropPrefixCI? tailClean ", it deals that damage to ").orElse
+          (fun _ => dropPrefixCI? tailClean ", that source deals that damage to ") then
+        if let some whoStr := dropSuffixCI? toPart " instead" then
+          let src? : Option ObjectExpr :=
+            if DiscourseCtx.isSelfPhrase srcStr || lower (cleanClause srcStr) == "it" then some .this
+            else ctx.resolveObjectAnaphor? srcStr
+          let who? : Option PlayerExpr :=
+            if lower (cleanClause whoStr) == "you" then some .you
+            else parsePlayerExpr? whoStr
+          if let (some src, some who) := (src?, who?) then
+            return some (.installEffect (.applyReplacement .untilEndOfTurn
+              (.redirectDamageFromSource src who combatOnly nextOnly)), false, ctx)
   if let some restNextRedir := (sl0.dropPrefixLow? "until end of turn, the next ").orElse
       (fun _ => sl0.dropPrefixLow? "the next ") then
     if let some (amtStr, dmgTail) := splitFirstUnquotedCI? restNextRedir " damage that would be dealt to " then

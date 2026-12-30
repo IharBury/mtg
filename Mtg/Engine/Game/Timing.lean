@@ -2371,7 +2371,8 @@ Excludes cast-only creature permissions such as Elven Chorus. -/
 def mayPlayLandFromLibraryTop (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   o.zone == .library p &&
     (g.findPlayer? p).bind (·.library.back?) == some o.id &&
-    g.isLand o && g.controlsPlayLandsFromTop p
+    g.isLand o &&
+    (g.controlsPlayLandsFromTop p || g.controlsStaticPlayFromZone p o .library)
 
 /-- Whether `p` may play or cast `o` from another player's hand (e.g. Sen Triplets, CR 601.3 / 305.1). -/
 def mayPlayFromOtherHand (g : Game) (p : PlayerId) (o : GameObject) : Bool :=

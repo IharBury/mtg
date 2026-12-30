@@ -41,8 +41,8 @@ private def putChoiceDestSeps : Array String := #[
 private def putZoneDestSeps : Array String := #[
   " onto the battlefield", " into your hand", " into its owner's hand", " to its owner's hand",
   " into their owners' hands", " to their owners' hands", " into their owner's hand",
-  " into your graveyard", " into its owner's graveyard", " into exile",
-  " on top of ", " on the bottom of ", " on the bottom", " on their choice of ", " on its owner's choice of ",
+  " into your graveyard", " into its owner's graveyard", " into their graveyard", " into exile",
+  " on top of ", " on the bottom of ", " on the bottom", " on your choice of ", " on their choice of ", " on its owner's choice of ",
   " into its owner's library", " into their library", " into your library"
 ]
 
@@ -68,6 +68,12 @@ def parsePutZoneMove? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
     Option (Instruction × Bool × DiscourseCtx) := Id.run do
   let some rest := sl.dropPrefixLow? "put " | return none
   let rSl := LowerSlice.of rest
+  -- `Yidaro, Wandering Monster`: `"put it / this permanent onto the battlefield from your graveyard"` (and rendered `"put this permanent matching in a graveyard onto the battlefield"`)
+  if rSl.low == "it onto the battlefield from your graveyard" ||
+      rSl.low == "this card onto the battlefield from your graveyard" ||
+      rSl.low == "this permanent onto the battlefield from your graveyard" ||
+      rSl.low == "this creature onto the battlefield from your graveyard" then
+    return some (.moveZone (.filter .this (.inZone .graveyard)) (.battlefield .controller) .put {}, true, ctx)
   -- Leading destination (`"put onto the battlefield under your control <objs>"`, `Supper for Spiders`)
   if let some objsRest := rSl.dropPrefixLow? "onto the battlefield under your control " then
     if let some (obj, ctx1) := parseObjWithCtx ctx objsRest then

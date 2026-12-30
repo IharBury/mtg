@@ -533,9 +533,136 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
     applyPfeChange g c
   | _ => applyQueueLogChange g c
 
+@[noinline] def applyRestartGame (g : Game) (startingPlayer : PlayerId)
+    (keepExiled : Array (ObjectId × PlayerId)) (evIdx? : Option Nat := none) : Game := Id.run do
+  let keepIds := keepExiled.map Prod.fst
+  let mut libIdsPerPlayer : Array (Array ObjectId) := Array.replicate g.players.size #[]
+  let mut newObjs : Array GameObject := #[]
+  for o in g.objects do
+    let ownerLiving := g.stillInGame o.owner
+    let isRealCard :=
+      !o.printed.isToken && !o.isCopy && o.abilityEffect.isNone && o.triggeredAbility.isNone &&
+        (o.zone != .command || !o.printed.types.isEmpty)
+    if ownerLiving && isRealCard then
+      let origPrinted := o.unprototypedCard.getD o.printed
+      let baseObj : GameObject := {
+        id := o.id
+        printed := origPrinted
+        owner := o.owner
+        controller := none
+        zone := .library o.owner
+        status := {}
+        timestamp := o.timestamp
+        isCommander := o.isCommander
+        adventurerCard := o.adventurerCard
+      }
+      if keepIds.contains o.id then
+        newObjs := newObjs.push { baseObj with zone := .exile }
+      else if o.isCommander then
+        newObjs := newObjs.push { baseObj with zone := .command }
+      else if o.zone == .outside o.owner then
+        newObjs := newObjs.push { baseObj with zone := .outside o.owner }
+      else
+        newObjs := newObjs.push baseObj
+        if h : o.owner.idx < libIdsPerPlayer.size then
+          libIdsPerPlayer := libIdsPerPlayer.set o.owner.idx (libIdsPerPlayer[o.owner.idx].push o.id) h
+  let newPlayers : Array Player :=
+    g.players.map fun pl =>
+      if pl.lost then
+        { pl with library := #[], hand := #[], graveyard := #[], manaPool := {}, counters := #[] }
+      else
+        let lib := libIdsPerPlayer[pl.id.idx]?.getD #[]
+        { pl with
+          life := pl.startingLife
+          maxHandSize := some 7
+          manaPool := {}
+          counters := #[]
+          mulligansTaken := 0
+          keptOpeningHand := false
+          library := lib
+          hand := #[]
+          graveyard := #[]
+          enduringStory := false
+          theRingAbilities := 0
+          ringBearerId := none
+          citysBlessing := false
+          hasInitiative := false
+          buddyList := #[]
+          hasTheBall := false
+          isMonarch := false
+          speed := none
+          skippedTurns := 0
+          paradigmResolvedNames := #[]
+          companionUsed := false
+          skipAllCombatNextTurn := false
+          skipAllCombatThisTurn := false
+          lastChosenAnchor := none }
+  let sp :=
+    if g.stillInGame startingPlayer then startingPlayer
+    else ((g.players.find? (!·.lost)).map (·.id)).getD startingPlayer
+  let gReset : Game := {
+    g with
+    players := newPlayers
+    stack := #[]
+    activePlayer := sp
+    priority := sp
+    step := .untap
+    turnNumber := 1
+    startingPlayer := sp
+    isFirstTurn := true
+    pending := .none
+    currentBatch := none
+    openBatch := {}
+    activeEffects := #[]
+    pregameRandom := .none
+    result := none
+    consecutivePasses := 0
+    cleanupGivesPriority := false
+    proposedSpell := none
+    awaitingOpeningBegin := false
+    mulliganToDeclare := #[]
+    willMulligan := #[]
+    mulliganToBottom := #[]
+    assignedCombatDamage := #[]
+    pendingBlockerAssignments := #[]
+    blockersQueue := #[]
+    waitingTriggers := #[]
+    queuedLinkedExile := #[]
+    pendingPfeCheck := #[]
+    isNight := false
+    continuations := #[]
+    tasks := #[]
+    replacementOrder := #[]
+    castingFromTop := false
+    delayedTriggers := #[]
+    extraTurns := #[]
+    additionalCombatPhases := 0
+    additionalCombatAttackerPreds := #[]
+    activeCombatAttackerPred? := none
+    scheduledPostMainCombats := #[]
+    pendingExtraBeginningPhases := 0
+    inExtraBeginningPhase := false
+    pendingAfterCurrentMainCombats := #[]
+    pendingExtraMainAfterCombat := 0
+    firstPostcombatMainEnded := false
+    regularCombatPending := true
+    extraCombatUntapAttacked := false
+    extraCombatUntapAllControlled := false
+    pendingExtraSteps := #[]
+    pendingAfterPhaseStack := #[]
+    inUpkeepOnlyBeginningPhase := false
+    turnOrderReversed := false
+    restartEventIdx := evIdx?.getD g.events.size
+    postRestartEnter := keepExiled
+    proposalCheckpoints := #[]
+  }
+  return gReset.withObjects newObjs
+
 /-- Process one `EngineChange` in isolation. -/
 def applyEngineChange (g : Game) (c : EngineChange) (evIdx? : Option Nat := none) : Game :=
   match c with
+  | .restartGame sp keepExiled => applyRestartGame g sp keepExiled evIdx?
+  | .clearPostRestartEnter => { g with postRestartEnter := #[] }
   | .player .. | .addPlayer .. | .materializeObject .. | .object ..
   | .removeStackEntry .. | .pushStack .. | .popStack | .stackEntry .. =>
     applyObjectOrStackChange g c evIdx?

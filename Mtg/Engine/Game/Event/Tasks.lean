@@ -648,6 +648,13 @@ inductive WorkStep where
   /-- CR 702.65a: Complete logging and interpreter `StepOutcome` delivery after a paused
   outgoing Aura swap leave-battlefield replacement finishes. -/
   | finishAuraSwapOutgoing (ctrl : PlayerId) (srcName handName : String)
+  /-- CR 727.1 (`Karn Liberated`): Begin opening shuffles, opening hands, and mulligans for a restarted game. -/
+  | beginRestartedGame
+  /-- CR 727.1 (`Karn Liberated`): Finish putting remaining cards kept in exile onto the battlefield
+  simultaneously after the restarted game's pregame procedure and before Turn 1 begins. -/
+  | continuePostRestartEnter (entries : Array (ObjectId × PlayerId))
+      (entered : Array (ObjectId × PlayerId) := #[])
+      (preBattlefield : Option (Array GameObject) := none)
 deriving Inhabited, BEq
 
 /-- Replace the saved `etbResume?` state on a paused entering `WorkStep`. -/
@@ -855,6 +862,11 @@ inductive EngineChange where
   | proposalReversed (caster : PlayerId) (key : ReversedProposalKey)
   /-- Retarget an active continuous effect in place (preserving its `EffectId` and CR 613.7b creation timestamp, e.g. CR 400.7a stack-to-battlefield transfer). -/
   | retargetEffect (id : EffectId) (spec : ContinuousEffectSpec)
+  /-- CR 727.1 (`Karn Liberated`): Restart the game with `startingPlayer`, leaving `keepExiled`
+  in exile to enter the battlefield after the pregame procedure under their paired controllers. -/
+  | restartGame (startingPlayer : PlayerId) (keepExiled : Array (ObjectId × PlayerId))
+  /-- Clear `CoreGameState.postRestartEnter` once post-restart battlefield entry begins. -/
+  | clearPostRestartEnter
 deriving Inhabited, BEq
 
 /-- One change to the game, without the turn number. -/
@@ -914,7 +926,7 @@ def EngineChange.toReplayable? : EngineChange → Option ReplayableEngineChange
   | .pushContinuationFrame _ | .popContinuationFrame
   | .pending _ | .waitingTriggers _ | .enqueueWaitingTriggers _
   | .queueLinkedExile _ | .clearQueuedLinkedExile | .replacementOrder _
-  | .proposalReversed .. => none
+  | .proposalReversed .. | .restartGame .. | .clearPostRestartEnter => none
 
 def ReplayableEngineChange.toEngineChange : ReplayableEngineChange → EngineChange
   | .player p c => .player p c

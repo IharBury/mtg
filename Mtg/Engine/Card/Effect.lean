@@ -250,7 +250,7 @@ private def inspectMovesLibrary (spec : InspectLibrarySpec) : Bool :=
   let restMoves :=
     match spec.rest with
     | .hand | .graveyard | .optionalGraveyard | .exile => !fromOutside
-    | .leaveInPlace | .topAnyOrder | .bottomRandom | .bottomAnyOrder | .shuffleIntoLibrary => false
+    | .leaveInPlace | .topAnyOrder | .bottomRandom | .bottomAnyOrder | .optionalBottom | .shuffleIntoLibrary => false
   match spec.source with
   | .millCards _ _ => true
   | .revealUntil _ _ _ true => true

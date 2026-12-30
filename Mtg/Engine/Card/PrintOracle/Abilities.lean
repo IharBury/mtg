@@ -800,6 +800,8 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         clauses := clauses ++ ["For each mana in this ability's activation cost, you may tap an untapped creature you control rather than pay that mana."]
       if ab.spendOnlyChosenColor then
         clauses := clauses ++ ["Spend only mana of the chosen color to activate this ability."]
+      if let some c := ab.spendOnlyColorOnX? then
+        clauses := clauses ++ [s!"Spend only {c.englishName} mana on X."]
       if ab.cantBeCopied && ab.xCantBeZero then
         clauses := clauses ++ ["This ability can't be copied and X can't be 0."]
       else if ab.cantBeCopied then
@@ -919,6 +921,10 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
   match r with
   | .all #[.combat (.cantAttack .self), .combat (.cantBlock .self none)] =>
     (["can't attack or block"], [])
+  | .all #[.combat (.cantAttack .self), .combat (.cantBlock .self none), .game (.cantActivateAbilitiesOf .self false .any)] =>
+    (["can't attack or block and its activated abilities can't be activated"], [])
+  | .game (.cantActivateAbilitiesOf .self false .any) =>
+    (["its activated abilities can't be activated"], [])
   | .combat (.cantAttack .self) => (["can't attack"], [])
   | .combat (.cantAttackAlone .self) => (["can't attack alone"], [])
   | .combat (.canOnlyAttackAlone .self) => (["can only attack alone"], [])

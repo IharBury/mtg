@@ -386,7 +386,7 @@ def playerAttackedTargetDuringLastTurn (g : Game) (attacker victim : PlayerId) :
       (attacker == g.startingPlayer || g.areTeammates attacker g.startingPlayer) &&
         !(g.turnNumber == 1 && skipCurTurn)
     let mut attacked := false
-    for e in g.events do
+    for e in g.currentGameEvents do
       if skipCurTurn && e.turn == g.turnNumber then
         break
       match e.change with
@@ -423,7 +423,7 @@ def playerCastOrPutNontokenDuringLastTurn (g : Game) (target : PlayerId) : Bool 
     (target == g.startingPlayer || g.areTeammates target g.startingPlayer) &&
       !(g.turnNumber == 1 && skipCurTurn)
   let mut didAction := false
-  for e in g.events do
+  for e in g.currentGameEvents do
     if skipCurTurn && e.turn == g.turnNumber then
       break
     match e.change with
@@ -923,15 +923,32 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
         toughness := none
         staticAbilities := c.staticAbilities.filter (!StaticAbility.isPTDefiningCDA ·) }
   | .addSubtypes subtypes =>
+    -- CR 205.3d: An object can't gain a subtype that doesn't correspond to one of its card types
+    -- (e.g. Pirated Copy copying an animated land/artifact doesn't become a Pirate).
+    let subtypeAllowed (s : CardSubtype) : Bool :=
+      match s.kind with
+      | .artifact => c.types.contains .artifact
+      | .enchantment => c.types.contains .enchantment
+      | .land | .basicLand => c.types.contains .land
+      | .planeswalker => c.types.contains .planeswalker
+      | .spell => c.types.contains .instant || c.types.contains .sorcery
+      | .creature => c.types.contains .creature || c.types.contains .kindred
+      | .planar => c.types.contains .plane
+      | .dungeon => c.types.contains .dungeon
+      | .battle => c.types.contains .battle
+      | .conspiracy => c.types.contains .conspiracy
+      | .any => true
     let merged := subtypes.foldl (fun acc s =>
-      if acc.contains s then acc else acc.push s) c.subtypes
+      if !subtypeAllowed s || acc.contains s then acc else acc.push s) c.subtypes
     { c with subtypes := merged }
   | .setSubtypes subtypes =>
     { c with subtypes }
   | .replaceCreatureSubtypes subtypes =>
     let kept := c.subtypes.filter (!·.isCreatureType)
-    let merged := subtypes.foldl (fun acc s =>
-      if acc.contains s then acc else acc.push s) kept
+    let allowCreature := c.types.contains .creature || c.types.contains .kindred
+    let merged :=
+      if !allowCreature then kept
+      else subtypes.foldl (fun acc s => if acc.contains s then acc else acc.push s) kept
     { c with subtypes := merged }
   | .addColors colors =>
     if colors.isColorless then c

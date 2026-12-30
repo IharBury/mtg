@@ -3438,7 +3438,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
 @[noinline] private def computeResolutionCastPermAndWay (g : Game) (p : PlayerId)
     (o : GameObject) (rawFace : CardDef) (rawPerm : Option PlayPermission)
     (ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana : Bool)
-    (extraGenericCost : Nat) (altCostSpec? : Option CostSpec)
+    (extraGenericCost : Nat) (extraCostSpec? : Option CostSpec) (altCostSpec? : Option CostSpec)
     (madnessCast : Bool := false) :
     Option PlayPermission × CastWay × Bool :=
   let freePerm? : Option PlayPermission :=
@@ -3456,13 +3456,15 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
           { player := p, withoutManaCost := true, ignoreTiming := ignoreTiming }
       some { basePm with
         anyMana := basePm.anyMana || anyMana
-        extraGenericCost := basePm.extraGenericCost + extraGenericCost }
+        extraGenericCost := basePm.extraGenericCost + extraGenericCost
+        extraCost? := extraCostSpec?.orElse (fun _ => basePm.extraCost?) }
     else
       let basePm := rawPerm.getD { player := p, ignoreTiming := ignoreTiming }
       some { basePm with
         payLifeEqualManaValue := basePm.payLifeEqualManaValue || payLifeInsteadOfMana
         anyMana := basePm.anyMana || anyMana
-        extraGenericCost := basePm.extraGenericCost + extraGenericCost }
+        extraGenericCost := basePm.extraGenericCost + extraGenericCost
+        extraCost? := extraCostSpec?.orElse (fun _ => basePm.extraCost?) }
   let altCostUsed :=
     withoutManaCost || altCostSpec?.isSome ||
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue)
@@ -3484,7 +3486,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
     (grantHasteWhileControlled : Bool := false)
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
-    (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
+    (extraGenericCost : Nat := 0) (extraCostSpec? : Option CostSpec := none) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
     (asBackFace : Bool := false) (asAdventure : Bool := false) (asOmen : Bool := false)
     (castTransformed : Bool := false)
@@ -3507,7 +3509,7 @@ def castAsPartOfResolutionWith (g : Game) (drain : TrampolineDrain) (p : PlayerI
     let name := if effBackFace || asAdventure || asOmen || asPrototyped || isSplitCast || isFaceDownExiled o then rawFace.name else g.name o
     let (origPerm, way, altCostUsed) :=
       computeResolutionCastPermAndWay g p o rawFace rawPerm
-        ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost altCostSpec? madnessCast
+        ignoreTiming withoutManaCost payLifeInsteadOfMana anyMana extraGenericCost extraCostSpec? altCostSpec? madnessCast
     let origPerm :=
       if bottomOfLibraryOnGraveyard then
         some { origPerm.getD { player := p, ignoreTiming } with bottomOfLibraryOnGraveyard := true }

@@ -446,6 +446,19 @@ def exactValueMap : Std.HashMap String ValueExpr :=
         return some (.playerMetric .lifeLostThisTurn who)
   if let some rest := (sl.dropPrefixLow? "the number of times ").orElse
       (fun _ => sl.dropPrefixLow? "for each time ") then
+    if let some cycRest := rest.dropPrefix? "you've cycled a card named " |>.map (·.copy) then
+      if let some nmStr := dropSuffixCI? cycRest " this game" then
+        let nm := cleanClause nmStr
+        if !nm.isEmpty then
+          return some (.cycledNamedCountThisGame .you (.literal nm))
+    if let some (whoPre, nmTail) := (splitFirstCI? rest "'ve cycled a card named ").orElse
+        (fun _ => (splitFirstCI? rest " cycled a card named ").orElse
+          (fun _ => splitFirstCI? rest " has cycled a card named ")) then
+      if let some nmStr := dropSuffixCI? nmTail " this game" then
+        let nm := cleanClause nmStr
+        if !nm.isEmpty then
+          if let some who := parsePlayerExpr? whoPre then
+            return some (.cycledNamedCountThisGame who (.literal nm))
     if let some whoPre := (dropSuffixCI? rest " descended this turn").orElse
         (fun _ => (dropSuffixCI? rest " have descended this turn").orElse
           (fun _ => (dropSuffixCI? rest " has descended this turn").orElse
@@ -651,6 +664,28 @@ def exactValueMap : Std.HashMap String ValueExpr :=
       (fun _ => sl.dropPrefixLow? "the number of counter on ") then
     return (parseObj rest).map (.counterCount none)
   if let some rest := (sl.dropPrefixLow? "the number of ").orElse (fun _ => sl.dropPrefixLow? "for each ") then
+    if let some (kindStr, putRest) := (splitFirstCI? rest " counters you've put on ").orElse
+        (fun _ => (splitFirstCI? rest " counter you've put on ").orElse
+          (fun _ => (splitFirstCI? rest " counters you put on ").orElse
+            (fun _ => splitFirstCI? rest " counter you put on "))) then
+      if let some predRaw0 := dropSuffixCI? putRest " this turn" then
+        let predRaw :=
+          match (dropSuffixCI? predRaw0 " under your control").orElse
+              (fun _ => dropSuffixCI? predRaw0 " you control") with
+          | some p => p
+          | none => predRaw0
+        let kWords := (splitWords kindStr).toList.map lower
+        let pred? : Option ObjectPred :=
+          let pLow := lower (cleanClause predRaw)
+          if pLow == "creatures" || pLow == "a creature" then some (.hasType .creature)
+          else if pLow == "permanents" || pLow == "a permanent" then some .anyObject
+          else match parseObj predRaw with
+            | some (.inZones _ pr) => some pr
+            | _ => none
+        match CounterKind.ofPrefix kWords, pred? with
+        | some (k, n), some pr =>
+          if n == kWords.length then return some (.countersPutThisTurn .you (some k) pr)
+        | _, _ => pure ()
     if let some (kindStr, objStr) := (splitFirstCI? rest " counters on ").orElse
         (fun _ => splitFirstCI? rest " counter on ") then
       let ws := (splitWords kindStr).toList.map lower

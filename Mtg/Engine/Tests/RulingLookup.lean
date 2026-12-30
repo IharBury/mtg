@@ -768,6 +768,16 @@ def dmrRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.DmrRulingTests
 
+namespace Mtg.Engine.J22RulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def j22Ruling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.J22RulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

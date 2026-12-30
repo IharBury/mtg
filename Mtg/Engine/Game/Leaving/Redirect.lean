@@ -272,7 +272,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           (.maySearch { searchSpec with candidates := liveSearch } declineSpec' sKind sZones)
           sourceId guard))
       else (g, pending)
-  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ =>
+  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ | .optionalBottom cardId _ =>
     if q == p then
       declineAndClearLocal g p q clearProp (some p)
     else if !(g.findObject? cardId).any (·.zone == .library q) then
@@ -1498,6 +1498,14 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveCands != cands then
         (g, .resolutionChoice q (.chooseOption (.distributeCounters kind rem liveCands assigned cause)))
       else (g, pending)
+  | .divideDamageAtResolution srcId srcSnap? rem cands assigned cause =>
+    if q == p then declineAndClearLocal g p q clearProp (some p)
+    else
+      let liveCands := cands.filter fun oid => (g.findObject? oid).any (·.isOnBattlefield)
+      if liveCands.isEmpty then declineAndClearLocal g p q #[] none
+      else if liveCands != cands then
+        (g, .resolutionChoice q (.chooseOption (.divideDamageAtResolution srcId srcSnap? rem liveCands assigned cause)))
+      else (g, pending)
   | .damageRecipient cands srcId? srcSnap? amt cause prompt =>
     if q == p then declineAndClearLocal g p q clearProp (some p)
     else
@@ -1851,7 +1859,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind preLeave?
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .staticAltCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight .. | .optionalCollectEvidence ..
-  | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
+  | .optionalWaterbend .. | .distributeCounters .. | .divideDamageAtResolution .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .offspring .. | .buyback .. | .miracleReveal ..
   | .payLifeAmount .. | .payPlayerCounters .. | .payManaX .. | .collectEvidenceX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..
@@ -2036,25 +2044,38 @@ the game (CR 800.4f–h). -/
     redirectChooseBoolAfterLeave g p q choice pending abortedProp clearProp prompt cost? maxTimes defaultAns kind sourceId guard
   | .chooseObjects spec =>
     redirectChooseObjectsAfterLeave g p q choice pending abortedProp clearProp spec
-  | .orderObjects ids dest prompt onTop =>
+  | .orderObjects ids dest prompt onTop copyOrder? =>
     if q == p then
       declineAndClearLocal g p q (#[.stashedCause none] ++ clearProp) (some p)
     else
       let liveIds := ids.filter fun id =>
-        if onTop then (g.findObject? id).any (·.zone == dest)
+        if copyOrder?.isSome then (g.findObject? id).any (·.isOnBattlefield)
+        else if onTop then (g.findObject? id).any (·.zone == dest)
         else (g.findObject? id).isSome
       if liveIds.size ≤ 1 then
         let g := g.withFreshScope fun g =>
           let cause := g.stashedCause.orElse (fun _ => liveIds[0]?.bind g.lastMoveCauseOf?)
           let g := g.changes #[.stashedCause none]
           let g := (clearPendingLocal g).deliverInterpDecline none
-          if !onTop && !liveIds.isEmpty then
-            g.moveIdsInOrder liveIds dest (cause := cause)
-              (log := s!"{g.playerName q} puts the rest on the bottom of their library")
-          else g
+          match copyOrder? with
+          | some cspec =>
+            if liveIds.isEmpty then g
+            else
+              let spell? :=
+                (g.findObject? cspec.spellId).orElse fun _ =>
+                  (g.lastKnownBefore? cspec.spellId).map Game.damageSourceObjectFromLki
+              match spell? with
+              | some spell =>
+                g.pushOrderedCopyTargets spell cspec.copier liveIds cspec.nonlegendary cspec.enterMods? cspec.cause
+              | none => g
+          | none =>
+            if !onTop && !liveIds.isEmpty then
+              g.moveIdsInOrder liveIds dest (cause := cause)
+                (log := s!"{g.playerName q} puts the rest on the bottom of their library")
+            else g
         (g, g.pending)
       else if liveIds != ids then
-        (g, .resolutionChoice q (.orderObjects liveIds dest prompt onTop))
+        (g, .resolutionChoice q (.orderObjects liveIds dest prompt onTop copyOrder?))
       else (g, pending)
   | .chooseOption kind =>
     redirectChooseOptionAfterLeave g p q pending abortedProp clearProp kind preLeave?

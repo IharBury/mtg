@@ -214,6 +214,29 @@ def searchSharedCardTypeSubsetsGo {α : Type} (cands : Array (ObjectId × Array 
     else searchSharedCardTypeSubsetsGo cands isDone onPicked (start + 1) left commonTys? picked acc1
 termination_by cands.size - start
 
+/-- Structural helper for shared-creature-type cost picks (`CostCountSpec.countSharingCreatureType`):
+enumerate `left`-element subsets of `cands` all sharing at least one common creature subtype. -/
+def searchSharedCreatureTypeSubsetsGo {α : Type} (cands : Array (ObjectId × Array CardSubtype))
+    (isDone : α → Bool) (onPicked : Array ObjectId → α → α)
+    (start left : Nat) (commonSubs? : Option (Array CardSubtype)) (picked : Array ObjectId) (acc : α) : α :=
+  if isDone acc then acc
+  else if hleft : left = 0 then onPicked picked acc
+  else if h : start + left > cands.size then acc
+  else
+    have hstart : start < cands.size := by omega
+    let (cid, subs) := cands[start]'hstart
+    let nextCommon :=
+      match commonSubs? with
+      | none => subs
+      | some cur => cur.filter (subs.contains ·)
+    let acc1 :=
+      if nextCommon.isEmpty then acc
+      else searchSharedCreatureTypeSubsetsGo cands isDone onPicked (start + 1) (left - 1)
+        (some nextCommon) (picked.push cid) acc
+    if isDone acc1 then acc1
+    else searchSharedCreatureTypeSubsetsGo cands isDone onPicked (start + 1) left commonSubs? picked acc1
+termination_by cands.size - start
+
 /-- Configuration for unified disjoint `CostPick` backtracking (`Game.searchDisjointPicks`). -/
 structure CostPickSearchCfg where
   sourceId : Option ObjectId := none
@@ -365,6 +388,18 @@ def searchDisjointPicksNoStop {α : Type} (g : Game) (p : PlayerId)
             searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
               (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
             0 pick.count none #[] acc
+      else if pick.requiresSharedCreatureType then
+        let typed := cands.map fun cid =>
+          (cid, ((g.findObject? cid).map g.subtypes |>.getD #[]).filter CardSubtype.isCreatureType)
+        if typed.size < pick.count then acc
+        else
+          searchSharedCreatureTypeSubsetsGo typed isDone (fun picked curAcc =>
+            let nextFirst := if idx == 0 then picked else firstSlice
+            let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+            let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+            searchDisjointPicksNoStop g p picks cfg isDone onComplete canContinue
+              (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+            0 pick.count none #[] acc
       else if cands.size < pick.count then acc
       else
         searchCombinations cands pick.count acc isDone fun picked curAcc =>
@@ -487,6 +522,18 @@ def searchDisjointPicksGo {α : Type} (g : Game) (p : PlayerId)
           if typed.size < pick.count then acc
           else
             searchSharedCardTypeSubsetsGo typed isDone (fun picked curAcc =>
+              let nextFirst := if idx == 0 then picked else firstSlice
+              let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
+              let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
+              searchDisjointPicksGo g p picks cfg isDone onComplete canContinue
+                (idx + 1) (used ++ picked) nextTap nextRem nextFirst curAcc)
+              0 pick.count none #[] acc
+        else if pick.requiresSharedCreatureType then
+          let typed := cands.map fun cid =>
+            (cid, ((g.findObject? cid).map g.subtypes |>.getD #[]).filter CardSubtype.isCreatureType)
+          if typed.size < pick.count then acc
+          else
+            searchSharedCreatureTypeSubsetsGo typed isDone (fun picked curAcc =>
               let nextFirst := if idx == 0 then picked else firstSlice
               let nextTap := if isTapPick then tappedIds ++ picked else tappedIds
               let nextRem := if isBfSacPick || isNonBfPick then removedIds ++ picked else removedIds
@@ -725,6 +772,21 @@ def splitResolutionNonManaCost (cost : CostSpec) :
       | none => return none
   return some (direct, picks)
 
+/-- Build an `EvalEnv` for evaluating dynamic resolution-cost quantities (e.g.
+"remove that many reprieve counters" referencing a trigger subject's mana value),
+preserving the active interpreter's trigger subject, LKI snapshot, targets, and
+bindings when resolving an ability or spell. -/
+def resolutionCostEvalEnv (g : Game) (p : PlayerId) (sourceId : Option ObjectId) : EvalEnv :=
+  match g.topInterp? with
+  | some st =>
+    let base := EvalEnv.ofInterpCtx g st.ctx
+    { base with
+      controller := p
+      sourceId := sourceId <|> base.sourceId
+      triggerSubjectSnapshot :=
+        base.triggerSubjectSnapshot.orElse fun _ => base.triggerSubjectId.bind g.lastKnownBefore? }
+  | none => { controller := p, sourceId }
+
 /-- Whether `p` can currently pay all non-mana items of `cost` `times` times
 during resolution (including synchronous direct items and interactive
 `CostPick`s; CR 118.3). -/
@@ -773,11 +835,11 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             let ok := (sourceId.bind g.findObject?).any g.canUntapSelfForCost
             if !ok then return false
           | .payLife amtExpr =>
-            let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
+            let v := EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr
             if v < 0 then return false
             lifeNeed := lifeNeed + v.toNat * times
           | .payPlayerCounters (.count amtExpr) ck =>
-            let v := EvalExpr.evalValue g { controller := p, sourceId } amtExpr
+            let v := EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr
             if v < 0 then return false
             let n := v.toNat * times
             playerCtrNeeds := match playerCtrNeeds.findIdx? (fun (k, _) => k == ck) with
@@ -786,13 +848,13 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
           | .removeCounters cnt (some ck) .self _ _ =>
             let n : Nat :=
               (match cnt with
-               | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
+               | .count v => max 1 (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) v).toNat
                | _ => 1) * times
             remNeeds := match remNeeds.findIdx? (fun (k, _) => k == ck) with
               | some i => remNeeds.modify i (fun (k, cur) => (k, cur + n))
               | none => remNeeds.push (ck, n)
           | .putCounters amtExpr ck .self =>
-            let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+            let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
             let ok := (sourceId.bind g.findObject?).any fun o =>
               o.isOnBattlefield && (n == 0 || !g.cantPutCountersOn o ck n)
             if !ok then return false
@@ -813,7 +875,7 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             pure ()
           | .mill amtExpr =>
             -- CR 118.12 / 701.13b: milling N cards as an optional resolution cost requires ≥ N cards in library.
-            millNeed := millNeed + (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+            millNeed := millNeed + (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
           | .exile (.count (.const 1)) zones .self _ =>
             if !zones.zones.contains .graveyard then return false
             exileGySelfCount := exileGySelfCount + times

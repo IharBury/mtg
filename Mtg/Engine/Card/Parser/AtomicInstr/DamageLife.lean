@@ -716,6 +716,47 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
 
 @[noinline] private def parseSubjectDealsDirect? (ctx : DiscourseCtx)
     (srcStr : String) (tSl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- `Cone of Flame`: `"<a1> damage to any target, <a2> damage to another target, and <a3> damage to a third target"`
+  -- (and canonical `"<a1> damage to any target and <a2> damage to another target and <a3> damage to a third target"`)
+  let coneParts? : Option (String × String × String) :=
+    match tSl.splitFirstLow? " damage to any target, " with
+    | some (a1, rest1) =>
+      match splitFirstUnquotedCI? rest1 " damage to another target, and " with
+      | some (a2, rest2) =>
+        (dropSuffixCI? rest2 " damage to a third target").map fun a3 => (a1, a2, a3)
+      | none => none
+    | none =>
+      match tSl.splitFirstLow? " damage to any target and " with
+      | some (a1, rest1) =>
+        match splitFirstUnquotedCI? rest1 " damage to another target and " with
+        | some (a2, rest2) =>
+          (dropSuffixCI? rest2 " damage to a third target").map fun a3 => (a1, a2, a3)
+        | none => none
+      | none => none
+  if let some (a1Str, a2Str, a3Str) := coneParts? then
+    let srcRes? :=
+      if lower (cleanClause srcStr) == "it" then some (.this, ctx)
+      else parseObjWithCtx ctx srcStr
+    if let some (src, ctx1) := srcRes? then
+      match parseValueWithCtx ctx1 a1Str, parseValueWithCtx ctx1 a2Str, parseValueWithCtx ctx1 a3Str with
+      | some v1, some v2, some v3 =>
+        let (s0, ctx2) := ctx1.pushTargetSlot { domain := .anyTarget .any }
+        let (s1, ctx3) := ctx2.pushTargetSlot { domain := .anyTarget .any }
+        let (s2, ctx4) := ctx3.pushTargetSlot { domain := .anyTarget .any }
+        let ctx5 := {
+          ctx4 with
+          crossConstraints := ctx4.crossConstraints ++ #[
+            { slots := #[s0, s1], relation := .distinct },
+            { slots := #[s0, s2], relation := .distinct },
+            { slots := #[s1, s2], relation := .distinct }
+          ]
+        }
+        return some (.damage (.dealConditional src #[
+          (.all #[], .targetSlot s0, v1),
+          (.all #[], .targetSlot s1, v2),
+          (.all #[], .targetSlot s2, v3)
+        ]), true, ctx5)
+      | _, _, _ => pure ()
   -- `Ravager of the Fells`: `"<amt1> damage to target opponent or planeswalker and <amt2> damage to up to one target creature that player or that planeswalker's controller controls"`
   if let some (part1, part2) := tSl.splitFirstLow? " and " then
     if let some (amt1Str, rec1Str) := splitFirstCI? part1 " damage to " then
@@ -840,6 +881,30 @@ def predHasPlaneswalker (p : ObjectPred) : Bool :=
 /-- Subject-verb damage, fight, and connive clauses (Sections 15a0, 15a, 15b). -/
 def parseSubjectDamageFight? (hooks : AtomicInstrHooks) (ctx : DiscourseCtx)
     (norm : String) (sl : LowerSlice) : Option (Instruction × Bool × DiscourseCtx) := Id.run do
+  -- `Master of the Wild Hunt` canonical forms:
+  -- `"each of <srcs> deals damage equal to its power to <to>"`
+  if let some eachRest := sl.dropPrefixLow? "each of " then
+    if let some (srcsStr, toStr) := splitFirstUnquotedCI? eachRest " deals damage equal to its power to " then
+      if let some (srcs, ctx1) := parseObjWithCtx ctx srcsStr then
+        if let some (to, ctx2) := parseRecipientWithCtx ctx1 toStr then
+          return some (.damage (.eachDealsPowerTo srcs to), true, ctx2)
+  -- `"<src> deals [damage equal to its power | <amt> damage] divided as <chooser> chooses among any number of <cands>"`
+  if let some (srcStr, tail) := sl.splitFirstLow? " deals " then
+    if let some (amtPart, divRest) := splitFirstUnquotedCI? tail " divided as " then
+      if let some (chStr, candsStr) := splitFirstUnquotedCI? divRest " chooses among any number of " then
+        if let some (src, ctx1) := parseObjWithCtx ctx srcStr then
+          let amt? : Option ValueExpr :=
+            if lower (cleanClause amtPart) == "damage equal to its power" then
+              some (.objectStat .power src)
+            else if let some aStr := dropSuffixCI? amtPart " damage" then
+              parseValueWithCtx ctx1 aStr
+            else none
+          let chCtx := { ctx1 with lastSubject? := some src }
+          match amt?, parsePlayerWithCtx chCtx chStr, parseObjWithCtx ctx1 candsStr with
+          | some amt, some (ch, ctx2), some (cands, ctx3) =>
+            let _ := ctx2
+            return some (.damage (.dealDividedAtResolution src ch cands amt), true, ctx3)
+          | _, _, _ => pure ()
   -- 15a0. `"<slot0 / obj> each deal damage equal to their power to <rec>"`
   if let some (srcStr, tail) := sl.splitFirstLow? " each deal " then
     if let some afterEq := dropPrefixCI? tail "damage equal to their power to " then

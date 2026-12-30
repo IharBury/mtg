@@ -506,7 +506,7 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
       pSplitFirstCI? rAllRev " from among them "
     if let some (predPart, destPart) := allSplit? then
       let pLow := pLower predPart
-      if pLow != "cards" && pLow != "card" && !pLow.contains "creature" then
+      if pLow != "cards" && pLow != "card" && pLow != "creature cards" && pLow != "creature card" then
         if let some np := parseNounPhrase predPart then
           if let some (d, m, c2) := parseDestZoneWithMods? c destPart then
             return some (.moveAll (adjustInspectDest byRevealer destPart d) m (stripCardKindPred np.filter.pred), c2)
@@ -567,7 +567,9 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
           | _, _ => pure ()
     if let some (whatPart, putPart) :=
         (pSplitFirstCI? r " from among them and put ").orElse
-          (fun _ => pSplitFirstCI? r " from among those cards and put ") then
+          (fun _ => (pSplitFirstCI? r " from among them, then put ").orElse
+            (fun _ => (pSplitFirstCI? r " from among those cards and put ").orElse
+              (fun _ => pSplitFirstCI? r " from among those cards, then put "))) then
       revTaken := true
       let destPart :=
         (pDropPrefixCI? putPart "the revealed cards ").orElse

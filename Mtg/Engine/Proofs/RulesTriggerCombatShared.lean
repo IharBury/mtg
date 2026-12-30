@@ -762,8 +762,9 @@ def extraTriggerEvOk (g : Game) (o : GameObject) (controller : PlayerId)
         | _ => false
       patOk && toZ != .battlefield && !before.phasedOut &&
         g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
-    | .permanentReturnedToHand pred, .rules (.zone (.moved before _ .battlefield (.hand _) ..)) =>
+    | .permanentReturnedToHand pred intoMatchingHand, .rules (.zone (.moved before _ .battlefield (.hand handOwner) ..)) =>
       !before.phasedOut &&
+        (!intoMatchingHand || handOwner == controller) &&
         g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
     | .castSpell pred, .rules (.cast (.spellCast eo _ _)) =>
       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred

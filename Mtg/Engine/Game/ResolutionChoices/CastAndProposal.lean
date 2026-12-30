@@ -406,6 +406,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
     (anyMana := spec.anyMana)
     (extraGenericCost := spec.extraGenericCost)
+    (extraCostSpec? := spec.extraCostSpec?)
     (altCostSpec? := spec.altCostSpec?)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
     (asBackFace := effBackFace)
@@ -448,6 +449,7 @@ def validateResolutionCast (g : Game) (p : PlayerId)
     (payLifeInsteadOfMana := spec.payLifeInsteadOfMana)
     (anyMana := spec.anyMana)
     (extraGenericCost := spec.extraGenericCost)
+    (extraCostSpec? := spec.extraCostSpec?)
     (altCostSpec? := spec.altCostSpec?)
     (grantCreatureHasteAndEndStepSacrifice := spec.grantCreatureHasteAndEndStepSacrifice)
     (asBackFace := effBackFace)
@@ -743,13 +745,15 @@ def executeResolutionCast (gPre g : Game) (p : PlayerId)
         | none => { player := p, withoutManaCost := true, ignoreTiming := true }
       some { basePm with
         anyMana := basePm.anyMana || spec.anyMana
-        extraGenericCost := basePm.extraGenericCost + spec.extraGenericCost }
+        extraGenericCost := basePm.extraGenericCost + spec.extraGenericCost
+        extraCost? := spec.extraCostSpec?.orElse (fun _ => basePm.extraCost?) }
     else
       let basePm := rawPerm.getD { player := p, ignoreTiming := true }
       some { basePm with
         payLifeEqualManaValue := basePm.payLifeEqualManaValue || spec.payLifeInsteadOfMana
         anyMana := basePm.anyMana || spec.anyMana
-        extraGenericCost := basePm.extraGenericCost + spec.extraGenericCost }
+        extraGenericCost := basePm.extraGenericCost + spec.extraGenericCost
+        extraCost? := spec.extraCostSpec?.orElse (fun _ => basePm.extraCost?) }
   let forcedPerm :=
     isFree || spec.payLifeInsteadOfMana ||
       ((o.isCopy || spec.onlyExplicitPerm) && hasPayLifePerm && !hasNonPayLifePerm) ||

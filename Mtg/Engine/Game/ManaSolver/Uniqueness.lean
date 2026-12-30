@@ -21,6 +21,7 @@ structure SpellManaOutcome where
   gainsHaste : Bool := false
   extraPlusOneCounters : Nat := 0
   fromTreasure : Bool := false
+  fromSnow : Bool := false
   artifactManaCount : Nat := 0
   creatureManaCount : Nat := 0
   ancestryScry : Bool := false
@@ -39,6 +40,7 @@ referenced by the proposed spell, live objects in active zones, or delayed
 triggers (CR 106.6 / 400.7d). -/
 structure ManaSpentInterest where
   fromTreasure : Bool := false
+  fromSnow : Bool := false
   fromArtifact : Bool := false
   fromCreature : Bool := false
   fromSourceIds : Array ObjectId := #[]
@@ -49,7 +51,7 @@ structure ManaSpentInterest where
 deriving BEq, Inhabited
 
 def ManaSpentInterest.isEmpty (i : ManaSpentInterest) : Bool :=
-  !i.fromTreasure && !i.fromArtifact && !i.fromCreature && i.fromSourceIds.isEmpty && i.colors.isEmpty &&
+  !i.fromTreasure && !i.fromSnow && !i.fromArtifact && !i.fromCreature && i.fromSourceIds.isEmpty && i.colors.isEmpty &&
     !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
 
 def ManaSpentInterest.pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
@@ -57,6 +59,7 @@ def ManaSpentInterest.pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) :
 
 def ManaSpentInterest.merge (a b : ManaSpentInterest) : ManaSpentInterest :=
   { fromTreasure := a.fromTreasure || b.fromTreasure
+    fromSnow := a.fromSnow || b.fromSnow
     fromArtifact := a.fromArtifact || b.fromArtifact
     fromCreature := a.fromCreature || b.fromCreature
     fromSourceIds := b.fromSourceIds.foldl ManaSpentInterest.pushUnique a.fromSourceIds
@@ -72,6 +75,7 @@ def ManaSpentInterest.mergeStatic (acc : ManaSpentInterest) (owner? : Option Obj
   if s.isEmpty then acc
   else
     { fromTreasure := acc.fromTreasure || s.fromTreasure
+      fromSnow := acc.fromSnow || s.fromSnow
       fromArtifact := acc.fromArtifact || s.fromArtifact
       fromCreature := acc.fromCreature || s.fromCreature
       fromSourceIds :=
@@ -311,6 +315,7 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
   let cbcMatters := cantBeCounteredRiderMatters g spend prop?
   let crMatters := creatureSpellRiderMatters g spend prop?
   let trMatters := interest.fromTreasure
+  let snowMatters := interest.fromSnow
   let artMatters := interest.fromArtifact
   let creMatters := interest.fromCreature
   let ancMatters := ancestryManaMatters g spend prop?
@@ -355,6 +360,7 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
             acc + (u.allRiders.filter (fun | .commanderCastCountPlusOneCounters => true | _ => false)).size) 0
       base + cmdBonus
     fromTreasure := trMatters && spentUnits.any (·.fromTreasure)
+    fromSnow := snowMatters && spentUnits.any (·.fromSnow)
     artifactManaCount := if artMatters then (spentUnits.filter (·.fromArtifact)).size else 0
     creatureManaCount := if creMatters then (spentUnits.filter (·.fromCreature)).size else 0
     ancestryScry :=
@@ -409,7 +415,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
     true
   else
   let checkVariant (prodTypes : Array ManaType) (restr : Option ManaSpendRestriction)
-      (riders : Array SpellRiderSpec) (srcId? : Option ObjectId) (isTr : Bool) (isArt : Bool) (isCre : Bool) : Bool :=
+      (riders : Array SpellRiderSpec) (srcId? : Option ObjectId) (isTr : Bool) (isArt : Bool) (isCre : Bool) (isSnow : Bool) : Bool :=
     !prodTypes.isEmpty && g.restrictionAllowsProposed restr prop &&
       let allRiders : Array SpellRiderSpec :=
         let fromRestr := match restr with | some r => r.riders | none => #[]
@@ -456,6 +462,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
         (hasExileRider && exileMatters) ||
         (isDesertSrc && desertMatters) ||
         (isTr && !outcome0.fromTreasure && interest.fromTreasure) ||
+        (isSnow && !outcome0.fromSnow && interest.fromSnow) ||
         (isArt && interest.fromArtifact) ||
         (isCre && interest.fromCreature) ||
         (isAnc && !outcome0.ancestryScry && ancMatters) ||
@@ -477,6 +484,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
            (outcome0.onCastMayExileCount > 0 && !hasExileRider && canDisplaceRiderTier) ||
            (outcome0.desertManaCount > 0 && !isDesertSrc) ||
            (outcome0.fromTreasure && !isTr && canDisplaceRiderTier) ||
+           (outcome0.fromSnow && !isSnow) ||
            (outcome0.artifactManaCount > 0 && !isArt) ||
            (outcome0.creatureManaCount > 0 && !isCre) ||
            (outcome0.ancestryScry && !isAnc) ||
@@ -490,6 +498,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
   let isTr := g.hasSubtype o .treasure
   let isArt := g.hasType o .artifact
   let isCre := g.isCreature o
+  let isSnow := g.hasSupertype o .snow
   let variants : Array (Array ManaType × Option ManaSpendRestriction × Array SpellRiderSpec) :=
     if d.modeChoices.isEmpty then
       #[(d.output.producibleTypes, d.restriction, d.riders)]
@@ -498,13 +507,13 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
         m.output?.map fun out => (out.producibleTypes, m.restriction, m.riders)
   let mainFlips :=
     variants.any fun (pts, restr, riders) =>
-      checkVariant pts restr riders (some o.id) isTr isArt isCre
+      checkVariant pts restr riders (some o.id) isTr isArt isCre isSnow
   if mainFlips then true
   else
     let producesAny := variants.any (fun (pts, _, _) => !pts.isEmpty)
     if o.isOnBattlefield && g.hasSubtype o .mountain && d.tap && producesAny then
       (g.mountainExtraRedEntriesThisTurn p).any fun (n, src?) =>
-        n > 0 && checkVariant #[.colored .red] none #[] src? false false false
+        n > 0 && checkVariant #[.colored .red] none #[] src? false false false false
     else false
 
 private def maskBit (mask i : Nat) : Bool :=
@@ -573,6 +582,7 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
   let cbcMatters := cantBeCounteredRiderMatters g spend activeProp?
   let crMatters := creatureSpellRiderMatters g spend activeProp?
   let trMatters := interest.fromTreasure
+  let snowMatters := interest.fromSnow
   let artMatters := interest.fromArtifact
   let creMatters := interest.fromCreature
   let ancMatters := ancestryManaMatters g spend activeProp?
@@ -718,6 +728,7 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
         (outcome0.extraPlusOneCounters > 0 && greedyPass (fun ch => !choiceHasCounters ch)) ||
         (outcome0.copySpellOrAbilityCount > 0 && greedyPass (fun ch => !choiceHasCopyRider ch)) ||
         (outcome0.fromTreasure && greedyPass (fun ch => !ch.fromTreasure)) ||
+        (outcome0.fromSnow && greedyPass (fun ch => !ch.fromSnow)) ||
         (outcome0.artifactManaCount > 0 && greedyPass (fun ch => !ch.fromArtifact)) ||
         (outcome0.creatureManaCount > 0 && greedyPass (fun ch => !ch.fromCreature)) ||
         (outcome0.ancestryScry && greedyPass (fun ch => !choiceIsAnc ch)) ||
@@ -726,6 +737,7 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
         (crMatters && greedyPass choiceHasCounters) ||
         (copyMatters && greedyPass choiceHasCopyRider) ||
         (trMatters && !outcome0.fromTreasure && greedyPass (fun ch => ch.fromTreasure)) ||
+        (interest.fromSnow && !outcome0.fromSnow && greedyPass (fun ch => ch.fromSnow)) ||
         (artMatters && greedyPass (fun ch => ch.fromArtifact)) ||
         (creMatters && greedyPass (fun ch => ch.fromCreature)) ||
         (ancMatters && !outcome0.ancestryScry && greedyPass choiceIsAnc) ||

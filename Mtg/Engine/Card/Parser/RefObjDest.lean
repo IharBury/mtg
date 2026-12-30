@@ -215,7 +215,9 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
     let cl := lower ctrlCore
     if cl == "your" then
       return some (.battlefield .controller, mods, ctx')
-    else if cl == "its owner's" || cl == "their owners'" || cl == "their owner's" then
+    else if cl == "its owner's" || cl == "their owners'" || cl == "their owner's" ||
+        cl == "the control of that card's owner" || cl == "the control of its owner" ||
+        cl == "the control of their owners" then
       return some (.battlefield .owner, mods, ctx')
     else if cl == "its controller's" || cl == "their controllers'" || cl == "their controller's" then
       let obj := ctx'.lastSubject?.getD (if ctx'.isTrigger then .triggerSubject else .this)
@@ -268,7 +270,8 @@ def parseDestZoneWithMods? (ctx : DiscourseCtx) (raw : String) :
     if low.contains "fifth from the top" then
       return some (.library whose (.fromTop (.const 4)) orBot, mods, ctx')
     if low.contains "top or bottom" || (low.contains "on top" && orBot) then
-      return some (.library whose .top true, mods, ctx')
+      let isYourChoice := low.contains "your choice of"
+      return some (.library whose .top (!isYourChoice) isYourChoice, mods, ctx')
     if sl.startsWithLow "on top of " || sl.startsWithLow "to the top of " then
       return some (.library whose .top false, mods, ctx')
     if sl.startsWithLow "on the bottom of " || sl.startsWithLow "to the bottom of " then
@@ -338,7 +341,9 @@ private structure GrantPlayPeelState where
 
   -- Peel leading duration (`"Until the end of your next turn, you may play ..."`, `"For as long as they remain exiled, ..."`)
   let slLead := LowerSlice.of s
-  if let some r := slLead.dropPrefixLow? "until the end of your next turn, " then
+  if let some r := slLead.dropPrefixLow? "until end of combat on your next turn, " then
+    st := { spec := { st.spec with duration := .untilEndOfStepOnNextTurnOf .you .endOfCombat }, hasDur := true }; s := r
+  else if let some r := slLead.dropPrefixLow? "until the end of your next turn, " then
     st := { spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := r
   else if let some r := slLead.dropPrefixLow? "until your next end step, " then
     st := { spec := { st.spec with duration := .untilYourNextStep .end }, hasDur := true }; s := r
@@ -391,9 +396,15 @@ private structure GrantPlayPeelState where
       (fun _ => splitFirstUnquotedCI? s " paying life equal to ") then
     st := { st with spec := { st.spec with payLifeInsteadOfMana := true } }; s := b
 
-  -- Peel `"by paying <cost> rather than paying its/their mana cost(s)"`
+  -- Peel `"by paying <cost> rather than paying its/their mana cost(s)"` and `"by paying <cost> in addition to its/their other costs"`
   if let some (b, payTail) := splitFirstUnquotedCI? s " by paying " then
-    if let some costStr := (dropSuffixCI? payTail " rather than paying their mana costs").orElse
+    if let some costStr := (dropSuffixCI? payTail " in addition to its other costs").orElse
+        (fun _ => (dropSuffixCI? payTail " in addition to their other costs").orElse
+          (fun _ => (dropSuffixCI? payTail " in addition to paying its other costs").orElse
+            (fun _ => dropSuffixCI? payTail " in addition to paying their other costs"))) then
+      if let some ec := parseCostSpec costStr then
+        st := { st with spec := { st.spec with extraCost? := some ec } }; s := b
+    else if let some costStr := (dropSuffixCI? payTail " rather than paying their mana costs").orElse
         (fun _ => (dropSuffixCI? payTail " rather than paying its mana cost").orElse
           (fun _ => dropSuffixCI? payTail " rather than paying their mana cost")) then
       if let some ac := parseCostSpec costStr then
@@ -445,7 +456,9 @@ private structure GrantPlayPeelState where
 
   -- Peel trailing duration clauses
   let slTrail := LowerSlice.of s
-  if let some b := slTrail.dropSuffixLow? " until the end of your next turn" then
+  if let some b := slTrail.dropSuffixLow? " until end of combat on your next turn" then
+    st := { st with spec := { st.spec with duration := .untilEndOfStepOnNextTurnOf .you .endOfCombat }, hasDur := true }; s := b
+  else if let some b := slTrail.dropSuffixLow? " until the end of your next turn" then
     st := { st with spec := { st.spec with duration := .untilEndOfNextTurnOf .you }, hasDur := true }; s := b
   else if let some (b, afterEndOf) := slTrail.splitLastLow? " until the end of " then
     if let some whoRaw := dropSuffixCI? afterEndOf " next turn" then

@@ -486,6 +486,13 @@ private def parseTapCostItem? (rest : String) : Option CostItem := Id.run do
     return some (.tapObjects (.exact 1) (.all #[.hasType .creature, .tapped false, .controlledBy .you]))
   if rSl.low == "two untapped artifacts you control" then
     return some (.tapObjects (.exact 2) (.all #[.hasType .artifact, .tapped false, .controlledBy .you]))
+  if let some preShare := rSl.dropSuffixLow? " that share a creature type" then
+    if let some np := parseNounPhrase preShare then
+      if !np.isTarget then
+        match nounQuantToCostCount np.quantifier with
+        | some (.count (.const n)) =>
+          return some (.tapObjects (.countSharingCreatureType n.toNat) np.filter.pred)
+        | _ => pure ()
   if let some xRest := rSl.dropPrefixLow? "x " then
     if let some np := parseNounPhrase ("two " ++ xRest) then
       if !np.isTarget then

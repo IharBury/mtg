@@ -780,6 +780,15 @@ def finishInspectLibraryRest (g : Game) (p : PlayerId) (restSpec : RestPlacement
         (.chooseBool s!"may put {cname} into your graveyard, or decline"
           (defaultAns := .decline) (kind := .optionalGraveyard cid (some cause)))
         s!"{g.playerName p} may put {cname} into their graveyard"
+  | .optionalBottom =>
+    match rest[0]? with
+    | none => g
+    | some cid =>
+      let cname := ((g.findObject? cid).map g.name).getD "the card"
+      g.beginResolutionChoice p
+        (.chooseBool s!"may put {cname} on the bottom of your library, or decline"
+          (defaultAns := .decline) (kind := .optionalBottom cid (some cause)))
+        s!"{g.playerName p} may put the top card of their library on the bottom of their library"
   | .exile =>
     g.withBatch (some cause) fun g =>
       g.exileCardsLoop rest (cause := some cause)
@@ -835,7 +844,7 @@ def stepExileOnePerControlledColor (g : Game) (p : PlayerId)
   for eid in movedExiled do
     let turnEnds :=
       match dur0 with
-      | .untilEndOfNextTurnOf _ => 2
+      | .untilEndOfNextTurnOf _ | .untilEndOfStepOnNextTurnOf _ _ => 2
       | .whileInZone _ .exile | .indefinite => 0
       | _ => 1
     g := g.createEffect (.playPermission eid perm0 (turnEnds := turnEnds) (d := dur0)) (cause := some cause)
@@ -892,7 +901,7 @@ def stepTakeOnePerCardType (g : Game) (p : PlayerId)
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library _ _ _ => .library o.owner
+            | .library _ _ _ _ => .library o.owner
           let (g', _) := g.move cid dstZone none (actor := some p) (cause := some cause)
           let destText :=
             match dstZone with
@@ -964,7 +973,7 @@ def stepTakeOnePerExactColorPair (g : Game) (p : PlayerId)
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library _ _ _ => .library o.owner
+            | .library _ _ _ _ => .library o.owner
           let (g', _) := g.move cid dstZone none (actor := some p) (cause := some cause)
           let destText :=
             match dstZone with
@@ -2241,9 +2250,9 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             match dest with
             | .hand _ => "put into hand"
             | .exile => "exile"
-            | .library _ .bottom _ => "put on the bottom of library"
-            | .library _ .top _ => "put on top of library"
-            | .library _ _ _ => "put into library"
+            | .library _ .bottom _ _ => "put on the bottom of library"
+            | .library _ .top _ _ => "put on top of library"
+            | .library _ _ _ _ => "put into library"
             | .graveyard => "put into graveyard"
             | .command => "put into the command zone"
             | .battlefield _ => "put onto the battlefield"
@@ -2286,9 +2295,9 @@ def stepSequentialPick (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             match dest with
             | .hand _ => "put into hand"
             | .exile => "exile"
-            | .library _ .bottom _ => "put on the bottom of library"
-            | .library _ .top _ => "put on top of library"
-            | .library _ _ _ => "put into library"
+            | .library _ .bottom _ _ => "put on the bottom of library"
+            | .library _ .top _ _ => "put on top of library"
+            | .library _ _ _ _ => "put into library"
             | .graveyard => "put into graveyard"
             | .command => "put into the command zone"
             | .battlefield _ => "put onto the battlefield"
@@ -3541,7 +3550,7 @@ def execSearchLibrary (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           | .graveyard, _, _ => .graveyard
           | .exile, _, _ => .exileLinked (if spec.mods.linkToSource then ctx.sourceId else none)
           | .command, _, _ => .hand
-          | .library _ _ _, _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
+          | .library _ _ _ _, _, _ => if spec.shuffle then .topAfterShuffle else .topNoShuffle
       match spec.secondFilter? with
       | some pred2 =>
         -- Dual-predicate library search (e.g. Aang's Journey kicked: basic land + Shrine):

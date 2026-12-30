@@ -114,6 +114,9 @@ private def renderCountedNoun (cnt : CostCountSpec) (pred : ObjectPred) (isCard 
     s!"{englishNumber n} or more {noun}"
   | .countSharingCardType n =>
     s!"{englishNumber n} that share a card type"
+  | .countSharingCreatureType n =>
+    let noun := renderCostPredNoun pred true isCard ctx
+    s!"{englishNumber n} {noun} that share a creature type"
   | .oneOfEach preds =>
     let parts := preds.toList.map fun p =>
       let n := renderCostPredNoun p false false ctx

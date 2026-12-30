@@ -251,7 +251,7 @@ def playerCantWinByRule (g : Game) (p : PlayerId) : Bool :=
       (q == p || g.areTeammates q p) && g.durationActive d
     | _ => false
 
-def damageReducesLifeToAtLeastOne (g : Game) (p : PlayerId) : Bool :=
+def damageReducesLifeToAtLeastOneByRule (g : Game) (p : PlayerId) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with
     | .playerRule q .damageReducesLifeToAtLeastOne d =>

@@ -423,6 +423,12 @@ theorem absorbPreventionItems_ids_nodup (g : Game) (o : GameObject) (curAffected
 
 /-! ### 7. CR 702.64a–c / CR 615.6 / CR 615.7 / CR 615.10 — Static Prevention Step Arithmetic -/
 
+private theorem applyStaticDamagePreventionStep_redirectedToPlayer (st : DamageReplacementResult)
+    (amt : Nat) (curCause : Option EventCause) :
+    (applyStaticDamagePreventionStep st amt curCause).redirectedToPlayer? = st.redirectedToPlayer? := by
+  unfold applyStaticDamagePreventionStep
+  split <;> rfl
+
 /-- CR 702.64a / CR 615.6 / CR 615.10: Partial static prevention (`0 < st.amount` and
 `amt < st.amount`) reduces `amount` by exact `amt`, adds `amt` to `preventedAmount`, preserves
 `prevented` and `preventedByPermanentAll`, and consumes zero CR 615.7 finite prevention shields. -/
@@ -1596,13 +1602,13 @@ theorem replaceDamage_absorb_single (g : Game) (n a : Nat) (hn : 0 < n) (ha : 0 
   }
   let cand : ReplacementCandidate := item.toCandidate
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
-      0 < st.amount → st.redirectedTo? = none →
+      0 < st.amount → st.redirectedTo? = none → st.redirectedToPlayer? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
           g.battlefieldAndEmblems st curApp = (st, #[(cand, item)]) := by
-    intro st curApp hstPos hredir
+    intro st curApp hstPos hredir hredirP
     unfold collectDamageReplacements
     have hnotLe : ¬(st.amount ≤ 0) := by omega
-    simp only [hnotLe, ↓reduceIte, hredir, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
+    simp only [hnotLe, ↓reduceIte, hredir, hredirP, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
       Option.orElse_none]
     rw [collectDirectDamagePreventions_absorb_only g effSrc? srcView? o curAffected combat st curApp
           hnoProt' hnoStatO hnoShield,
@@ -1612,7 +1618,7 @@ theorem replaceDamage_absorb_single (g : Game) (n a : Nat) (hn : 0 < n) (ha : 0 
     simp [cand, item]
   unfold runReplacementLoop runReplacementLoopGo
   dsimp only
-  rw [hcolPos _ #[] (ofNat_pos hn) rfl]
+  rw [hcolPos _ #[] (ofNat_pos hn) rfl rfl]
   have hmap1 : (#[(cand, item)]).map Prod.fst = #[cand] := by simp
   rw [hmap1]
   rcases selectNextReplacementStep_singleton g cand #[] g.replacementOrder (by simp) rfl with ⟨rem1, hsel1⟩
@@ -1659,7 +1665,7 @@ theorem replaceDamage_absorb_single (g : Game) (n a : Nat) (hn : 0 < n) (ha : 0 
       hst1_fields.2.2.2.2.1, rfl, rfl⟩
   · have hpos1 : 0 < st1.amount := by
       rw [hst1_fields.1]; exact ofNat_pos (by omega)
-    rw [hcolPos st1 #[cand.id] hpos1 hst1_fields.2.2.2.2.2, hmap1]
+    rw [hcolPos st1 #[cand.id] hpos1 hst1_fields.2.2.2.2.2 (applyStaticDamagePreventionStep_redirectedToPlayer _ _ _), hmap1]
     have hsel2 : g.selectNextReplacementStep #[cand] #[cand.id] rem1 = .none :=
       selectNextReplacementStep_all_applied g #[cand] #[cand.id] rem1 (by simp)
     rw [hsel2]
@@ -1726,13 +1732,13 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
     }
     let cand : ReplacementCandidate := item.toCandidate
     have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
-        0 < st.amount → st.redirectedTo? = none →
+        0 < st.amount → st.redirectedTo? = none → st.redirectedToPlayer? = none →
         g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
             g.battlefieldAndEmblems st curApp = (st, #[(cand, item)]) := by
-      intro st curApp hstPos hredir
+      intro st curApp hstPos hredir hredirP
       unfold collectDamageReplacements
       have hnl : ¬(st.amount ≤ 0) := by omega
-      simp only [hnl, ↓reduceIte, hredir, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
+      simp only [hnl, ↓reduceIte, hredir, hredirP, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
       Option.orElse_none]
       rw [collectDirectDamagePreventions_explicit_static_only g effSrc? srcView? o curAffected
             combat st curApp a hnoProt' hstat hnoAbsorb hnoShield]
@@ -1740,7 +1746,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
       rw [collectBattlefieldDamageReplacements_empty_of_no_statics_or_absorb g _ _ _ _ _ _ _ _ _ hbfStat,
         collectActiveEffectDamageReplacements_empty g _ _ _ _ _ _ _ _ _ _ _ hnoAct]
       simp [cand, item]
-    rw [hcolPos _ #[] (ofNat_pos hn) rfl]
+    rw [hcolPos _ #[] (ofNat_pos hn) rfl rfl]
     have hmap1 : (#[(cand, item)]).map Prod.fst = #[cand] := by simp
     rw [hmap1]
     rcases selectNextReplacementStep_singleton g cand #[] g.replacementOrder (by simp) rfl with ⟨rem1, hsel1⟩
@@ -1787,7 +1793,7 @@ theorem replaceDamage_explicit_absorb_static_eq (g : Game) (n a : Nat) (hn : 0 <
         hst1_fields.2.2.2.2.1, rfl⟩
     · have hpos1 : 0 < st1.amount := by
         rw [hst1_fields.1]; exact ofNat_pos (by omega)
-      rw [hcolPos st1 #[cand.id] hpos1 hst1_fields.2.2.2.2.2, hmap1]
+      rw [hcolPos st1 #[cand.id] hpos1 hst1_fields.2.2.2.2.2 (applyStaticDamagePreventionStep_redirectedToPlayer _ _ _), hmap1]
       have hsel2 : g.selectNextReplacementStep #[cand] #[cand.id] rem1 = .none :=
         selectNextReplacementStep_all_applied g #[cand] #[cand.id] rem1 (by simp)
       rw [hsel2]
@@ -1876,13 +1882,13 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
   let c0 := item0.toCandidate
   let c1 := item1.toCandidate
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
-      0 < st.amount → st.redirectedTo? = none →
+      0 < st.amount → st.redirectedTo? = none → st.redirectedToPlayer? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
           g.battlefieldAndEmblems st curApp = (st, #[(c0, item0), (c1, item1)]) := by
-    intro st curApp hstPos hredir
+    intro st curApp hstPos hredir hredirP
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
-    simp only [hnl, ↓reduceIte, hredir, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
+    simp only [hnl, ↓reduceIte, hredir, hredirP, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
       Option.orElse_none]
     rw [collectDirectDamagePreventions_absorb_only g effSrc? srcView? o curAffected combat st curApp
           hnoProt' hnoStatO hnoShield,
@@ -1894,7 +1900,7 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
   rw [hord]
   unfold runReplacementLoopGo
   dsimp only
-  rw [hcolPos _ #[] (ofNat_pos hn) rfl]
+  rw [hcolPos _ #[] (ofNat_pos hn) rfl rfl]
   have hmap : (#[(c0, item0), (c1, item1)]).map Prod.fst = #[c0, c1] := by simp
   rw [hmap]
   have hcomm : replacementPairCommutes c0.spec c1.spec = true :=
@@ -1927,7 +1933,7 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
       { amount := Int.ofNat n, cause := cause } a cause1 (ofNat_pos hn) (ofNat_lt_ofNat (by omega))
     unfold runReplacementLoopGo
     dsimp only
-    rw [hcolPos st1 #[c0.id] hpart.2.1 hpart.2.2.2.2.2.2.2.1, hmap]
+    rw [hcolPos st1 #[c0.id] hpart.2.1 hpart.2.2.2.2.2.2.2.1 (applyStaticDamagePreventionStep_redirectedToPlayer _ _ _), hmap]
     have hne10 : (c1.id == c0.id) = false := absorbReplId_ne_of_idx_ne (by decide)
     have hne01 : (c0.id == c1.id) = false := absorbReplId_ne_of_idx_ne (by decide)
     have hcont1 : (#[c0.id] : Array ReplacementId).contains c1.id = false := by simp [hne10]
@@ -1990,7 +1996,7 @@ theorem replaceDamage_absorb_two (g : Game) (n a b : Nat) (hn : 0 < n) (ha : 0 <
         hst2_fields.2.2.2.2.1, rfl, trivial⟩
     · have hpos2 : 0 < st2.amount := by
         rw [hst2_fields.1]; exact ofNat_pos (by omega)
-      rw [hcolPos st2 #[c0.id, c1.id] hpos2 hst2_fields.2.2.2.2.2, hmap]
+      rw [hcolPos st2 #[c0.id, c1.id] hpos2 hst2_fields.2.2.2.2.2 (by simp [st2, st1, applyStaticDamagePreventionStep_redirectedToPlayer]), hmap]
       have hsel3 : g.selectNextReplacementStep #[c0, c1] #[c0.id, c1.id] #[] = .none :=
         selectNextReplacementStep_all_applied g #[c0, c1] #[c0.id, c1.id] #[] (by simp)
       rw [hsel3]
@@ -2232,13 +2238,13 @@ theorem replaceDamage_absorb_zero_with_multiplier_no_prompt (g : Game) (n factor
     { spec with kind := .multiplyDamage none factor, affectedPlayer := curAffected }
   let cMult := itemMult.toCandidate
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
-      0 < st.amount → st.redirectedTo? = none →
+      0 < st.amount → st.redirectedTo? = none → st.redirectedToPlayer? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
           g.battlefieldAndEmblems st curApp = (st, #[(cMult, itemMult)]) := by
-    intro st curApp hstPos hredir
+    intro st curApp hstPos hredir hredirP
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
-    simp only [hnl, ↓reduceIte, hredir, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
+    simp only [hnl, ↓reduceIte, hredir, hredirP, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
       Option.orElse_none]
     rw [collectDirectDamagePreventions_absorb_only g effSrc? srcView? o curAffected combat st curApp
           hnoProt' hnoStatO hnoShield,
@@ -2248,7 +2254,7 @@ theorem replaceDamage_absorb_zero_with_multiplier_no_prompt (g : Game) (n factor
     simp [cMult, itemMult, curAffected]
   unfold runReplacementLoop runReplacementLoopGo
   dsimp only
-  rw [hcolPos _ #[] (ofNat_pos hn) rfl]
+  rw [hcolPos _ #[] (ofNat_pos hn) rfl rfl]
   have hmap1 : (#[(cMult, itemMult)]).map Prod.fst = #[cMult] := by simp
   rw [hmap1]
   have hnotOpenMult : (cMult.id.kind == .asEntersChooseCreatureTypePrompt ||
@@ -2273,7 +2279,7 @@ theorem replaceDamage_absorb_zero_with_multiplier_no_prompt (g : Game) (n factor
   have hmulEq : Int.ofNat n * Int.ofNat factor = Int.ofNat (n * factor) := ofNat_mul_ofNat n factor
   have hposMul : (0 : Int) < Int.ofNat n * Int.ofNat factor := by
     rw [hmulEq]; exact ofNat_pos (Nat.mul_pos hn hf)
-  rw [hcolPos _ #[cMult.id] hposMul rfl, hmap1]
+  rw [hcolPos _ #[cMult.id] hposMul rfl rfl, hmap1]
   have hsel2 : g.selectNextReplacementStep #[cMult] #[cMult.id] rem1 = .none :=
     selectNextReplacementStep_all_applied g #[cMult] #[cMult.id] rem1 (by simp)
   rw [hsel2]
@@ -2337,13 +2343,13 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
   let cAbs := itemAbs.toCandidate
   let cMult := itemMult.toCandidate
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
-      0 < st.amount → st.redirectedTo? = none →
+      0 < st.amount → st.redirectedTo? = none → st.redirectedToPlayer? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
           g.battlefieldAndEmblems st curApp = (st, #[(cAbs, itemAbs), (cMult, itemMult)]) := by
-    intro st curApp hstPos hredir
+    intro st curApp hstPos hredir hredirP
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
-    simp only [hnl, ↓reduceIte, hredir, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
+    simp only [hnl, ↓reduceIte, hredir, hredirP, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
       Option.orElse_none]
     rw [collectDirectDamagePreventions_absorb_only g effSrc? srcView? o curAffected combat st curApp
           hnoProt' hnoStatO hnoShield,
@@ -2367,7 +2373,7 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
   rw [hord]
   unfold runReplacementLoopGo
   dsimp only
-  rw [hcolPos _ #[] (ofNat_pos hn) rfl]
+  rw [hcolPos _ #[] (ofNat_pos hn) rfl rfl]
   have hmap : (#[(cAbs, itemAbs), (cMult, itemMult)]).map Prod.fst = #[cAbs, cMult] := by simp
   rw [hmap]
   have hsel1 : g.selectNextReplacementStep #[cAbs, cMult] #[]
@@ -2406,7 +2412,7 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
       { amount := Int.ofNat n, cause := cause } a cause1 (ofNat_pos hn) (ofNat_lt_ofNat (by omega))
     unfold runReplacementLoopGo
     dsimp only
-    rw [hcolPos st1 #[cAbs.id] hpart.2.1 hpart.2.2.2.2.2.2.2.1, hmap]
+    rw [hcolPos st1 #[cAbs.id] hpart.2.1 hpart.2.2.2.2.2.2.2.1 (applyStaticDamagePreventionStep_redirectedToPlayer _ _ _), hmap]
     have hcontM : (#[cAbs.id] : Array ReplacementId).contains cMult.id = false := by simp [hneqMA]
     have hsel2 : g.selectNextReplacementStep #[cAbs, cMult] #[cAbs.id] #[] = .chosen cMult #[] := by
       rw [selectNextReplacementStep_eq_of_filter_eq g #[cAbs, cMult] #[cMult] #[cAbs.id] #[] (by simp [hneqMA])]
@@ -2427,7 +2433,7 @@ theorem replaceDamage_absorb_with_multiplier_absorb_first (g : Game) (n a factor
       rw [hmulEq]; exact ofNat_pos (Nat.mul_pos (by omega) hf)
     let st2 : DamageReplacementResult :=
       { st1 with amount := st1.amount * Int.ofNat factor, cause := g.wrapReplacedCause cMult.id st1.cause (some affected) }
-    rw [hcolPos st2 #[cAbs.id, cMult.id] hposMul hpart.2.2.2.2.2.2.2.1, hmap]
+    rw [hcolPos st2 #[cAbs.id, cMult.id] hposMul hpart.2.2.2.2.2.2.2.1 (by simp [st2, st1, applyStaticDamagePreventionStep_redirectedToPlayer]), hmap]
     have hsel3 : g.selectNextReplacementStep #[cAbs, cMult] #[cAbs.id, cMult.id] #[] = .none :=
       selectNextReplacementStep_all_applied g #[cAbs, cMult] #[cAbs.id, cMult.id] #[] (by simp)
     rw [hsel3]
@@ -2492,13 +2498,13 @@ theorem replaceDamage_absorb_with_multiplier_mult_first (g : Game) (n a factor :
   let cAbs := itemAbs.toCandidate
   let cMult := itemMult.toCandidate
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
-      0 < st.amount → st.redirectedTo? = none →
+      0 < st.amount → st.redirectedTo? = none → st.redirectedToPlayer? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
           g.battlefieldAndEmblems st curApp = (st, #[(cAbs, itemAbs), (cMult, itemMult)]) := by
-    intro st curApp hstPos hredir
+    intro st curApp hstPos hredir hredirP
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
-    simp only [hnl, ↓reduceIte, hredir, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
+    simp only [hnl, ↓reduceIte, hredir, hredirP, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
       Option.orElse_none]
     rw [collectDirectDamagePreventions_absorb_only g effSrc? srcView? o curAffected combat st curApp
           hnoProt' hnoStatO hnoShield,
@@ -2512,7 +2518,7 @@ theorem replaceDamage_absorb_with_multiplier_mult_first (g : Game) (n a factor :
   rw [hord]
   unfold runReplacementLoopGo
   dsimp only
-  rw [hcolPos _ #[] (ofNat_pos hn) rfl]
+  rw [hcolPos _ #[] (ofNat_pos hn) rfl rfl]
   have hmap : (#[(cAbs, itemAbs), (cMult, itemMult)]).map Prod.fst = #[cAbs, cMult] := by simp
   rw [hmap]
   have hsel1 : g.selectNextReplacementStep #[cAbs, cMult] #[] #[spec.id] = .chosen cMult #[] := by
@@ -2535,7 +2541,7 @@ theorem replaceDamage_absorb_with_multiplier_mult_first (g : Game) (n a factor :
     rw [hmulEq]; exact ofNat_pos (Nat.mul_pos hn hf)
   unfold runReplacementLoopGo
   dsimp only
-  rw [hcolPos _ #[cMult.id] hposMul rfl, hmap]
+  rw [hcolPos _ #[cMult.id] hposMul rfl rfl, hmap]
   have hcontA : (#[cMult.id] : Array ReplacementId).contains cAbs.id = false := by simp [hneqAM]
   have hsel2 : g.selectNextReplacementStep #[cAbs, cMult] #[cMult.id] #[] = .chosen cAbs #[] := by
     rw [selectNextReplacementStep_eq_of_filter_eq g #[cAbs, cMult] #[cAbs] #[cMult.id] #[] (by simp [hneqAM])]
@@ -2585,7 +2591,7 @@ theorem replaceDamage_absorb_with_multiplier_mult_first (g : Game) (n a factor :
     exact ⟨hst2_fields.1, hst2_fields.2.1, hst2_fields.2.2.1, rfl⟩
   · have hpos2 : 0 < st2.amount := by
       rw [hst2_fields.1]; exact ofNat_pos (by omega)
-    rw [hcolPos st2 #[cMult.id, cAbs.id] hpos2 hst2_fields.2.2.2, hmap]
+    rw [hcolPos st2 #[cMult.id, cAbs.id] hpos2 hst2_fields.2.2.2 (applyStaticDamagePreventionStep_redirectedToPlayer _ _ _), hmap]
     have hsel3 : g.selectNextReplacementStep #[cAbs, cMult] #[cMult.id, cAbs.id] #[] = .none :=
       selectNextReplacementStep_all_applied g #[cAbs, cMult] #[cMult.id, cAbs.id] #[] (by simp)
     rw [hsel3]
@@ -2663,13 +2669,13 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
   let c1 := item1.toCandidate
   let cM := itemM.toCandidate
   have hcolPos : ∀ (st : DamageReplacementResult) (curApp : Array ReplacementId),
-      0 < st.amount → st.redirectedTo? = none →
+      0 < st.amount → st.redirectedTo? = none → st.redirectedToPlayer? = none →
       g.collectDamageReplacements effSrc? srcView? (some o) none affected combat false false
           g.battlefieldAndEmblems st curApp = (st, #[(c0, item0), (c1, item1), (cM, itemM)]) := by
-    intro st curApp hstPos hredir
+    intro st curApp hstPos hredir hredirP
     unfold collectDamageReplacements
     have hnl : ¬(st.amount ≤ 0) := by omega
-    simp only [hnl, ↓reduceIte, hredir, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
+    simp only [hnl, ↓reduceIte, hredir, hredirP, Bool.not_false, Option.isSome_none, Bool.false_eq_true,
       Option.orElse_none]
     rw [collectDirectDamagePreventions_absorb_only g effSrc? srcView? o curAffected combat st curApp
           hnoProt' hnoStatO hnoShield,
@@ -2688,7 +2694,7 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
   rw [hord]
   unfold runReplacementLoopGo
   dsimp only
-  rw [hcolPos _ #[] (ofNat_pos hn) rfl]
+  rw [hcolPos _ #[] (ofNat_pos hn) rfl rfl]
   have hmap : (#[(c0, item0), (c1, item1), (cM, itemM)]).map Prod.fst = #[c0, c1, cM] := by simp
   rw [hmap]
   -- Step 1: choose c0 (Absorb a)
@@ -2715,7 +2721,7 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
   -- Step 2: choose cM (multiply by factor)
   unfold runReplacementLoopGo
   dsimp only
-  rw [hcolPos st1 #[c0.id] hpart1.2.1 hpart1.2.2.2.2.2.2.2.1, hmap]
+  rw [hcolPos st1 #[c0.id] hpart1.2.1 hpart1.2.2.2.2.2.2.2.1 (applyStaticDamagePreventionStep_redirectedToPlayer _ _ _), hmap]
   have hc1_in0 : (#[c0.id] : Array ReplacementId).contains c1.id = false := by simp [hne10]
   have hcM_in0 : (#[c0.id] : Array ReplacementId).contains cM.id = false := by simp [hneM0']
   have hsel2 : g.selectNextReplacementStep #[c0, c1, cM] #[c0.id] #[cM.id] = .chosen cM #[] := by
@@ -2746,7 +2752,7 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
   -- Step 3: choose c1 (Absorb b) as sole remaining candidate
   unfold runReplacementLoopGo
   dsimp only
-  rw [hcolPos st2 #[c0.id, cM.id] hpos2 hpart1.2.2.2.2.2.2.2.1, hmap]
+  rw [hcolPos st2 #[c0.id, cM.id] hpos2 hpart1.2.2.2.2.2.2.2.1 (by simp [st2, st1, applyStaticDamagePreventionStep_redirectedToPlayer]), hmap]
   have hc1_in0M : (#[c0.id, cM.id] : Array ReplacementId).contains c1.id = false := by
     simp [hne10, hne1M']
   have hsel3 : g.selectNextReplacementStep #[c0, c1, cM] #[c0.id, cM.id] #[] = .chosen c1 #[] := by
@@ -2801,7 +2807,7 @@ theorem replaceDamage_absorb_two_with_multiplier_interleaved (g : Game) (n a b f
     exact ⟨hst3_fields.1, hst3_fields.2.1, hst3_fields.2.2.1, rfl, rfl⟩
   · have hpos3 : 0 < st3.amount := by
       rw [hst3_fields.1]; exact ofNat_pos (by omega)
-    rw [hcolPos st3 #[c0.id, cM.id, c1.id] hpos3 hst3_fields.2.2.2, hmap]
+    rw [hcolPos st3 #[c0.id, cM.id, c1.id] hpos3 hst3_fields.2.2.2 (by simp [st3, st2, st1, applyStaticDamagePreventionStep_redirectedToPlayer]), hmap]
     have hsel4 : g.selectNextReplacementStep #[c0, c1, cM] #[c0.id, cM.id, c1.id] #[] = .none :=
       selectNextReplacementStep_all_applied g #[c0, c1, cM] #[c0.id, cM.id, c1.id] #[] (by simp)
     rw [hsel4]
@@ -2856,6 +2862,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
         |>.orElse (fun _ => g.resolvingDamageSourceEvent?)) = false)
     (hchoice : rep.choice? = none)
     (hredir : rep.redirectedTo? = none)
+    (hredirP : rep.redirectedToPlayer? = none := by rfl)
     (hprevented : rep.prevented = true)
     (hnoShield : rep.shieldRemoved = false)
     (hnoPut : rep.putCounters = #[])
@@ -2885,7 +2892,7 @@ theorem markDamageOn_full_absorb_prevented (g : Game) (o : GameObject) (n : Int)
   unfold markDamageOn
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
-    hredir, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons, hnoConsRedir,
+    hredir, hredirP, redirectedPlayerInfectChoice?, Option.bind_none, Option.filter_none, hn, hprevented, hnoShield, hnoCons, hnoConsRedir,
     hnoSplitRedir, hnoShuf, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnoBack, hnoGain,
     hnoReflPrev, queuePreventedDamageReflexive, Bool.and_true, decide_true]
 
@@ -2910,6 +2917,7 @@ theorem markDamageOn_partial_absorb_prevented (g : Game) (o : GameObject) (n : I
         |>.orElse (fun _ => g.resolvingDamageSourceEvent?)) = false)
     (hchoice : rep.choice? = none)
     (hredir : rep.redirectedTo? = none)
+    (hredirP : rep.redirectedToPlayer? = none := by rfl)
     (hnotPrev : rep.prevented = false)
     (hremAmt : rep.amount = Int.ofNat rem) (hremPos : 0 < rem)
     (hprevAmt : rep.preventedAmount = prevAmt) (hprevPos : 0 < prevAmt)
@@ -2948,7 +2956,7 @@ theorem markDamageOn_partial_absorb_prevented (g : Game) (o : GameObject) (n : I
   have htoNat : (Int.ofNat rem).toNat = rem := rfl
   simp only [Bool.false_or, hprevOk, Bool.not_false, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
-    hredir, Option.bind_none, Option.filter_none, hn, hnotPrev, hnoShield, hnoCons, hnoConsRedir,
+    hredir, hredirP, redirectedPlayerInfectChoice?, Option.bind_none, Option.filter_none, hn, hnotPrev, hnoShield, hnoCons, hnoConsRedir,
     hnoSplitRedir, consumeFinitePreventions, consumeFiniteRedirects, Array.isEmpty_empty, Array.foldl_empty, hnoPut, hnoRem, hnoRemCnt, hnoSrcPut, hnotLeN,
     hremAmt, hremPosI, hprevAmt, hprevPos, Bool.and_true, decide_true, htoNat]
 
@@ -2965,13 +2973,15 @@ theorem dealDamageToPermanentCore_lifelink_post_absorb (g : Game) (o : GameObjec
     (hrep : g.replaceDamage n (src? := srcObj?) (srcEvent? := srcEvent?) (recipientPerm? := some o)
       (combat := false) (cause := cause) = rep)
     (hchoice : rep.choice? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hfull : rep.prevented = true ∧ rep.preventedByPermanentAll = true)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[]) :
     g.dealDamageToPermanentCore o n (some sourceName) deathtouch srcObj? srcEvent? cause false mkWorkStep =
       g.dealDamageToPermanentCore o n (some sourceName) deathtouch srcObj? srcEvent? cause true mkWorkStep := by
   unfold dealDamageToPermanentCore
-  simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, hrep, hchoice, hfull.1, hfull.2,
-    hnoSplitRedir, Array.isEmpty_empty, Bool.and_false, Bool.false_and, Bool.or_true, BEq.rfl]
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.not_true, hrep, hchoice, hnoRedirP,
+    redirectedPlayerInfectChoice?, Option.isNone_none, Option.isSome_none, hfull.1, hfull.2,
+    hnoSplitRedir, Array.isEmpty_empty, Bool.and_false, Bool.false_and, Bool.or_true, Bool.or_false, BEq.rfl]
 
 /-- CR 702.64a–b / CR 510.2: Combat damage from a battlefield attacker/blocker `src` to a
 battlefield creature `t` (`dealCombatStepToCreature`) routes directly through `Game.replaceDamage`

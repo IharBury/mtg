@@ -1763,6 +1763,23 @@ def playerCantLoseLife (g : Game) (p : PlayerId) : Bool :=
                 team.any (fun m => g.matchStaticPlayerFilterFull o srcCtrl who m)
             | _ => false
 
+/-- True when damage that would reduce `p`'s (or a teammate's) life total to less than 1
+reduces it to 1 instead (Angel's Grace / Worship, CR 120.4c / 614.1a). Checks both active
+continuous player rules and static `.ruleModifying` abilities on battlefield permanents/emblems. -/
+def damageReducesLifeToAtLeastOne (g : Game) (p : PlayerId) : Bool :=
+  g.damageReducesLifeToAtLeastOneByRule p ||
+    let team := g.teamMembers p
+    g.battlefieldAndEmblems.any fun o =>
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      g.stillInGame srcCtrl &&
+        (g.staticAbilities o).any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .player (.damageReducesLifeToAtLeastOne who) =>
+              cond?.all (fun c => g.evalStaticCondFull o srcCtrl c) &&
+                team.any (fun m => g.matchStaticPlayerFilterFull o srcCtrl who m)
+            | _ => false
+
 /-- True when `p` currently gains life rather than loses life from radiation
 (CR 729.1 / Strong, the Brutish Thespian). -/
 def playerGainsLifeFromRadiation (g : Game) (p : PlayerId) : Bool :=

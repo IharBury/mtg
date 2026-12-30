@@ -272,6 +272,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       .turnHistory (.eventOccurredThisTurn .any (.permanentDied (.any #[.hasType .artifact, .hasType .creature])))),
     ("a permanent was put into a graveyard from the battlefield this turn",
       .turnHistory (.eventOccurredThisTurn .any (.permanentDied .anyObject))),
+    ("a permanent was put into your hand from the battlefield this turn",
+      .turnHistory (.eventOccurredThisTurn .you (.permanentReturnedToHand .anyObject true))),
     ("a permanent died this turn",
       .turnHistory (.eventOccurredThisTurn .any (.permanentDied .anyObject))),
     ("it's attacking or blocking", .exists (.filter .this (.any #[.combatRole .attacking, .combatRole .blocking]))),
@@ -663,6 +665,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("it was cast using beam me up", .castPred (.beamMeUpPaid .this)),
     ("mana from a treasure was spent to cast this spell", .castPred (.manaSpentMatches .fromTreasure .this)),
     ("mana from a treasure was spent to cast it", .castPred (.manaSpentMatches .fromTreasure .this)),
+    ("{s} was spent to cast this spell", .castPred (.manaSpentMatches .fromSnow .this)),
+    ("{s} was spent to cast it", .castPred (.manaSpentMatches .fromSnow .this)),
     ("mana produced by this permanent was spent to cast this spell", .castPred (.manaSpentMatches .fromSource .this)),
     ("mana produced by this permanent was spent to cast it", .castPred (.manaSpentMatches .fromSource .this)),
     ("uncounterable mana was spent to cast this spell", .castPred (.manaSpentMatches (.withRider .cantBeCountered) .this)),
@@ -856,6 +860,16 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     if let some boundStr := dropSuffixCI? rest " life" then
       if let some (op, v) := parseCmpBound? boundStr then
         return some (.playerPred .eachPlayer (.metric .life op v))
+  if let some rest := sl.dropPrefixLow? "you've cycled a card named " then
+    if let some (nmStr, timesPart) := splitFirstCI? rest " " then
+      -- Match `"<name> <N> or more times this game"` (scanning from the right for `" or more times this game"`)
+      if let some preTimes := dropSuffixCI? rest " or more times this game" then
+        let tws := splitWords preTimes
+        if htws : tws.size >= 2 then
+          if let some n := parseNatWord? tws[tws.size - 1] then
+            let cardNm := String.intercalate " " (tws.extract 0 (tws.size - 1)).toList
+            return some (.cmp .ge (.cycledNamedCountThisGame .you (.literal (cleanClause cardNm))) (.const (Int.ofNat n)))
+      let _ := (nmStr, timesPart)
   if let some rest := sl.dropPrefixLow? "you have fewer than " then
     if let some nStr := (dropSuffixCI? rest " cards in hand").orElse (fun _ => dropSuffixCI? rest " cards in your hand") then
       if let some n := parseNatWord? nStr then
@@ -1184,10 +1198,17 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       let aws := splitWords atLeastRest
       if haws : aws.size >= 2 then
         if let some v := parseValueExpr aws[0] then
-          let npStr := String.intercalate " " (aws.extract 1 aws.size).toList
-          if let some np := parseNounPhrase s!"{npStr} you control" then
+          let npStr0 := String.intercalate " " (aws.extract 1 aws.size).toList
+          if let some npCore := dropSuffixCI? npStr0 " that share a creature type" then
+            if let some np := parseNounPhrase s!"{npCore} you control" then
+              return some (.cmp .ge (.maxSharingCreatureType np.filter.toExpr) v)
+          if let some np := parseNounPhrase s!"{npStr0} you control" then
             return some (.cmp .ge (.aggregate .count .one np.filter.toExpr) v)
     if let some (cntStr, tailPow) := splitFirstCI? rest " or more " then
+      if let some npStr := dropSuffixCI? tailPow " that share a creature type" then
+        match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
+        | some v, some np => return some (.cmp .ge (.maxSharingCreatureType np.filter.toExpr) v)
+        | _, _ => pure ()
       if let some npStr := dropSuffixCI? tailPow " with different powers" then
         match parseValueExpr cntStr, parseNounPhrase s!"{npStr} you control" with
         | some v, some np => return some (.cmp .ge (.aggregate .countDistinct (.stat .power) np.filter.toExpr) v)
@@ -1268,6 +1289,12 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       if let some nStr := dropSuffixCI? fewerRest " cards in your graveyard" then
         if let some n := parseNatWord? nStr then
           return some (.cmp .lt (.playerMetric .graveyardSize .you) (.const (Int.ofNat n)))
+      let fws := splitWords fewerRest
+      if hfws : fws.size >= 2 then
+        if let some v := parseValueExpr fws[0] then
+          let npStr := String.intercalate " " (fws.extract 1 fws.size).toList
+          if let some np := parseNounPhrase npStr then
+            return some (.cmp .lt (.aggregate .count .one np.filter.toExpr) v)
     if let some (cntStr, objsStr) := splitFirstCI? rest " colors among " then
       let (cntCore, isOrMore) :=
         match dropSuffixCI? cntStr " or more" with
@@ -1542,6 +1569,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     let subStr := (dropSuffixCI? subStr " creature").getD subStr
     if let some sub := CardSubtype.ofOracle? subStr then
       return some (.castPred (.beheld sub .this))
+  if let some rest := (sl.dropPrefixLow? "its controller has ").orElse
+      (fun _ => (sl.dropPrefixLow? "enchanted creature's controller has ").orElse
+        (fun _ => sl.dropPrefixLow? "enchanted permanent's controller has ")) then
+    if let some boundStr := (dropSuffixCI? rest " cards in their graveyard").orElse
+        (fun _ => dropSuffixCI? rest " card in their graveyard") then
+      if let some (op, v) := parseCmpBound? boundStr then
+        return some (.cmp op (.playerMetric .graveyardSize (.controllerOf .attachedHost)) v)
   if let some rest := sl.dropPrefixLow? "an opponent has " then
     let rSl := LowerSlice.of rest
     if let some boundStr := rSl.dropSuffixLow? " life" then

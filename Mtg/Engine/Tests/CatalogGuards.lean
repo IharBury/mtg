@@ -77,6 +77,7 @@ import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Catalog.DominariaRemastered
+import Mtg.Engine.Catalog.Jumpstart2022
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2600,5 +2601,49 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := stormEntity; c.hasSimpleKeyword .haste && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := sulfuricVortex; c.hasType .enchantment && c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := wildDogs; c.keywords.any (fun | .cycling none _ => true | _ => false) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+
+/-! ### Jumpstart 2022 (J22) spot checks -/
+
+#guard #[
+  (agrusKosEternalSoldier, "Agrus Kos, Eternal Soldier"),
+  (barrinTolarianArchmage, "Barrin, Tolarian Archmage"),
+  (bergStrider, "Berg Strider"),
+  (brazenCannonade, "Brazen Cannonade"),
+  (cellarDoor, "Cellar Door"),
+  (coneOfFlame, "Cone of Flame"),
+  (cryptRats, "Crypt Rats"),
+  (emielTheBlessed, "Emiel the Blessed"),
+  (giantOx, "Giant Ox"),
+  (gideonChampionOfJustice, "Gideon, Champion of Justice"),
+  (goblinPsychopath, "Goblin Psychopath"),
+  (holdForQuestioning, "Hold for Questioning"),
+  (iridescentHornbeetle, "Iridescent Hornbeetle"),
+  (isuTheAbominable, "Isu the Abominable"),
+  (karnLiberated, "Karn Liberated"),
+  (kenessosPriestOfThassa, "Kenessos, Priest of Thassa"),
+  (magnanimousMagistrate, "Magnanimous Magistrate"),
+  (masterOfTheWildHunt, "Master of the Wild Hunt"),
+  (mizzixReplicaRider, "Mizzix, Replica Rider"),
+  (multipleChoice, "Multiple Choice"),
+  (muxusGoblinGrandee, "Muxus, Goblin Grandee"),
+  (notForgotten, "Not Forgotten"),
+  (ogreBattlecaster, "Ogre Battlecaster"),
+  (piratedCopy, "Pirated Copy"),
+  (soTiny, "So Tiny"),
+  (troveOfTemptation, "Trove of Temptation"),
+  (vendilionClique, "Vendilion Clique"),
+  (weightOfConscience, "Weight of Conscience"),
+  (yidaroWanderingMonster, "Yidaro, Wandering Monster"),
+  (zaskSkitteringSwarmlord, "Zask, Skittering Swarmlord")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := agrusKosEternalSoldier; c.hasSimpleKeyword .vigilance && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := cryptRats; c.activatedAbilities.size == 1 && c.activatedAbilities[0]?.any (·.spendOnlyColorOnX? == some .black) && c.modellingError?.isNone) &&
+  (let c := karnLiberated; c.isPlaneswalker && c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := kenessosPriestOfThassa; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := masterOfTheWildHunt; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := troveOfTemptation; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := yidaroWanderingMonster; c.hasSimpleKeyword .trample && c.hasSimpleKeyword .haste && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

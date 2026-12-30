@@ -3102,6 +3102,56 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
             (.chooseOption (.distributeCounters kind (remaining - 1) candidates assigned' cause)))))
         else
           .ok ((commitDist g assigned').finishResolutionChoice)
+  | .divideDamageAtResolution sourceId srcSnap? remaining candidates assigned cause =>
+    let addAssigned (arr : Array (ObjectId × Nat)) (oid : ObjectId) : Array (ObjectId × Nat) :=
+      match arr.findIdx? (·.1 == oid) with
+      | some i => arr.modify i fun (x, c) => (x, c + 1)
+      | none => arr.push (oid, 1)
+    let commitDmg (g0 : Game) (picks : Array (ObjectId × Nat)) : Game :=
+      if picks.isEmpty then g0
+      else
+        let srcObj? := (g0.findObject? sourceId).orElse (fun _ => g0.damageSourceById? sourceId)
+        let effSnap? := srcSnap?.orElse (fun _ => srcObj?.map g0.snapshotDamageSource)
+        let srcName := (srcObj?.map g0.name).orElse (fun _ => effSnap?.map (·.name)) |>.getD "The source"
+        let hasDt := srcObj?.any g0.hasDeathtouch || effSnap?.any (·.hasDeathtouch)
+        let hasLl := srcObj?.any g0.hasLifelink || effSnap?.any (·.hasLifelink)
+        let llCtrl? := if hasLl then g0.lifelinkControllerOf (some sourceId) effSnap? else none
+        g0.withBatch (some cause) fun g1 =>
+          let startIdx := g1.events.size
+          let g2 := picks.foldl (fun acc (oid, amt) =>
+            if amt == 0 then acc
+            else match acc.findObject? oid with
+            | some o =>
+              if o.isOnBattlefield then
+                acc.markDamageOn o (Int.ofNat amt) s!"{srcName} deals {amt} damage to {acc.name o}"
+                  (deathtouch := hasDt) (source := effSnap?) (sourceObj := srcObj?) (cause := some cause)
+              else acc
+            | none => acc) g1
+          match llCtrl? with
+          | some c =>
+            let dealt := g2.dealtDamageAmountSince startIdx (combat := false) (srcId? := some sourceId)
+            if dealt > 0 then g2.gainLife c dealt (cause := some cause) else g2
+          | none => g2
+    let pickedId? : Option ObjectId :=
+      match answer with
+      | .mode idx => candidates[idx]?
+      | .objects #[oid] => if candidates.contains oid then some oid else none
+      | _ => none
+    match answer with
+    | .decline =>
+      if candidates.isEmpty || remaining == 0 then
+        .ok ((commitDmg g assigned).finishResolutionChoice)
+      else .error "Choose a creature to receive 1 damage"
+    | _ =>
+      match pickedId? with
+      | none => .error "Choose a creature to receive 1 damage (mode <n> or choose <id>)"
+      | some oid =>
+        let assigned' := addAssigned assigned oid
+        if remaining > 1 then
+          .ok (g.change (.pending (.resolutionChoice p
+            (.chooseOption (.divideDamageAtResolution sourceId srcSnap? (remaining - 1) candidates assigned' cause)))))
+        else
+          .ok ((commitDmg g assigned').finishResolutionChoice)
   | .damageRecipient candidates srcId? srcSnap? amount cause _ =>
     let picked? : Option Target :=
       match answer with
@@ -3379,6 +3429,11 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
                   | some .sacrificeAtEndStep =>
                     let trig : TriggeredAbility :=
                       { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+                    g.createEffect (.layered (.objects #[targetId]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
+                      (cause := some (.gameRule .mutate))
+                  | some .sacrificeAtYourEndStep =>
+                    let trig : TriggeredAbility :=
+                      { pattern := .stepYourEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
                     g.createEffect (.layered (.objects #[targetId]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
                       (cause := some (.gameRule .mutate))
                   | _ => g

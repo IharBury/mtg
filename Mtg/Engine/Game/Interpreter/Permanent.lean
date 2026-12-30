@@ -214,7 +214,7 @@ def execConjureLoopStep (g : Game) (env : EvalEnv) (remainingPids : Array Player
           match dest with
           | .battlefield dOwner => (.battlefield, some (resolveDestOwner dOwner p))
           | .hand dOwner => (.hand (resolveDestOwner dOwner p), none)
-          | .library dOwner _ _ => (.library (resolveDestOwner dOwner p), none)
+          | .library dOwner _ _ _ => (.library (resolveDestOwner dOwner p), none)
           | .graveyard => (.graveyard p, none)
           | .exile => (.exile, none)
           | .command => (.command, none)
@@ -454,6 +454,7 @@ private def scaleCountByNat (c : CostCountSpec) (n : Nat) : CostCountSpec :=
   | .distinctCardTypesAtLeast k => .distinctCardTypesAtLeast k
   | .atLeast k => .atLeast (k * n)
   | .countSharingCardType k => .countSharingCardType (k * n)
+  | .countSharingCreatureType k => .countSharingCreatureType (k * n)
   | .oneOfEach preds => .oneOfEach preds
   | .anyNumber => .anyNumber
   | .oneOrMore => .oneOrMore

@@ -71,6 +71,7 @@ private structure ActRestrictions where
   cantBeCopied : Bool := false
   convokeCreatures : Bool := false
   spendOnlyChosenColor : Bool := false
+  spendOnlyColorOnX? : Option Color := none
 
 private def conjoinCond? (prev? : Option Condition) (next : Condition) : Option Condition :=
   match prev? with
@@ -183,6 +184,12 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
         r := { r with condition? := conjoinCond? r.condition? c }
       else
         kept := kept.push s0
+    else if let some colRest := sl.dropPrefixLow? "spend only " then
+      if let some colStr := dropSuffixCI? colRest " mana on x" then
+        if let some col := parseColorWord? (cleanClause colStr) then
+          r := { r with spendOnlyColorOnX? := some col }
+        else kept := kept.push s0
+      else kept := kept.push s0
     else if let some redRest := sl.dropPrefixLow? "this ability costs " then
       let rSl := LowerSlice.of redRest
       if let some valStr := rSl.dropPrefixLow? "{x} less to activate, where x is " then
@@ -603,6 +610,7 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
     cantBeCopied := restr.cantBeCopied
     convokeCreatures := restr.convokeCreatures
     spendOnlyChosenColor := restr.spendOnlyChosenColor
+    spendOnlyColorOnX? := restr.spendOnlyColorOnX?
   }
 
 /-- Stage-4c compositional parser for `TriggeredAbility` lines (CR 113.3c / 603 / 715.2b),

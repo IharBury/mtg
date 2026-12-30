@@ -436,10 +436,13 @@ inductive TriggerPattern where
       (onlySingleTarget : Bool := false)
   /-- A permanent or player becomes the target of a spell or ability (CR 603.2).
   When `firstTimeEachTurn := true` (Valiant, BLB), matches only the first time that
-  permanent became the target of a spell or ability controlled by `byController` this turn. -/
+  permanent became the target of a spell or ability controlled by `byController` this turn.
+  When `onlyTarget := true` (Agrus Kos, Eternal Soldier), matches only when the targeting
+  spell or ability targets this subject and no other object or player. -/
   | becomesTarget (subject : TargetSubjectFilter) (byController : PlayerFilter)
       (sourceKind : TargetingSourceKind := .spellOrAbility)
       (firstTimeEachTurn : Bool := false)
+      (onlyTarget : Bool := false)
   /-- A spell is countered (CR 603.10e). When `bySpellOrAbilityOf?` is `some pf` (e.g. Baral,
   Chief of Compliance), triggers only when a spell or ability controlled by a player matching `pf`
   countered the spell. -/
@@ -729,8 +732,8 @@ def label : TriggerPattern → String
   | .playLand _ _ _ _ => "play-land trigger"
   | .activateAbility _ _ (.loyalty _) _ _ _ _ _ => "loyalty trigger"
   | .activateAbility _ _ _ _ _ _ _ _ => "activate-ability trigger"
-  | .becomesTarget .playerOrPermanent _ _ _ => "you-target trigger"
-  | .becomesTarget _ _ _ _ => "becomes-target trigger"
+  | .becomesTarget .playerOrPermanent _ _ _ _ => "you-target trigger"
+  | .becomesTarget _ _ _ _ _ => "becomes-target trigger"
   | .spellCountered _ _ => "countered-spell trigger"
   | .playerAction _ .scry _ _ => "scry trigger"
   | .playerAction _ .surveil _ _ => "surveil trigger"

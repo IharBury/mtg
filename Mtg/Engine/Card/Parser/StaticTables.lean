@@ -480,6 +480,8 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
       fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library .anyObject true))]),
     ("you may play historic lands and cast historic spells from the top of your library",
       fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library ObjectPred.historic true))]),
+    ("you may play snow lands and cast snow spells from the top of your library",
+      fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library (.hasSupertype .snow) true))]),
     ("you may play historic cards from the top of your library",
       fun c => #[.ruleModifying c (.play (.mayPlayFrom .you .library ObjectPred.historic true))]),
     ("you may play cards from the top of your library",

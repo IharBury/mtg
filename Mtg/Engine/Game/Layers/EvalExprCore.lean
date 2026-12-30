@@ -758,7 +758,7 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
         let mut inCtrlCombat : Bool := false
         let mut curCombatAttacked : Array PlayerId := #[]
         let mut lastFinishedAttacked : Array PlayerId := #[]
-        for e in st.events do
+        for e in st.currentGameEvents do
           match e.change with
           | .rules (.turn (.turnBegan q _)) =>
             if inCtrlCombat then
@@ -1589,7 +1589,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
   | .playedFromHand =>
     match v.id? with
     | some oid =>
-      st.events.any fun e =>
+      st.currentGameEvents.any fun e =>
         match e.change with
         | .rules (.zone (.moved before after (.hand _) .battlefield _)) =>
           after.id == some oid && before.types.contains .land
@@ -1701,7 +1701,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
     | none => false
     | some oid =>
       let owner? := if yourZone then some env.controller else none
-      st.events.any fun e =>
+      st.currentGameEvents.any fun e =>
         match e.change with
         | .rules (.zone (.moved _ after fromZ .battlefield _ _ _ _)) =>
           after.id == some oid && zoneMatchesKindAndOwner fromZ zk owner?
@@ -1776,7 +1776,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .oneShotEffect _ (some s) => s == srcId
         | .replaced _ orig => causeFromSource orig
         | _ => false
-      st.events.any fun e =>
+      st.currentGameEvents.any fun e =>
         match e.change, e.cause? with
         | .rules (.zone (.moved _ after fromZ .battlefield ..)), some c =>
           fromZ != .battlefield && after.id == some oid && causeFromSource c
@@ -1801,7 +1801,7 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
               (!combatOnly || pkt.combat) && recMatches pkt.recipient
         | _ => false) lo hi
     else
-      st.events.foldl (fun dealt e =>
+      st.currentGameEvents.foldl (fun dealt e =>
         match e.change with
         | .rules (.zone (.moved _ after _ .battlefield ..)) =>
           if after.id == some oid then false else dealt
@@ -2701,6 +2701,10 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         let sid := GameEvent.stackSpellIdOf st.events oid
         !GameEvent.isUncastStackCopy st.events sid && GameEvent.wasCast st.events oid &&
           GameEvent.treasureManaSpentOn st.events sid
+      | .fromSnow =>
+        let sid := GameEvent.stackSpellIdOf st.events oid
+        !GameEvent.isUncastStackCopy st.events sid && GameEvent.wasCast st.events oid &&
+          units.any (·.fromSnow)
       | .fromSource =>
         let sid? := (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId)
         match sid? with
@@ -2849,7 +2853,7 @@ def evalPlayerPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             return seen
           distinctSrcs.size ≥ minDistinct
       | .wasDealtCombatDamageThisGameBy sourcePred =>
-        st.events.any fun e =>
+        st.currentGameEvents.any fun e =>
           match e.change with
           | .rules (.damage (.dealt pkts)) =>
             pkts.any fun pkt =>
@@ -3715,6 +3719,48 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                   total := total + before.power.getD 0
               | _ => pure ()
           return total
+      | .countersPutThisTurn who kind? pred =>
+        let pids := evalPlayerFilterFuel ops g env who fuel
+        if pids.isEmpty then 0
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let hi' := min hi st.events.size
+          let total : Nat := Id.run do
+            let mut sum : Nat := 0
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                for (eo, k, n, actor?) in e.countersPutInEvent do
+                  if n > 0 && kind?.all (· == k) then
+                    let effActor? :=
+                      actor?.orElse (fun _ => e.cause?.bind EventCause.actor?)
+                        |>.orElse (fun _ => eo.controller)
+                    if effActor?.any pids.contains &&
+                        evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki eo) pred {} fuel then
+                      sum := sum + n
+            return sum
+          Int.ofNat total
+      | .cycledNamedCountThisGame who nameRef =>
+        let pids := evalPlayerFuel ops g env who fuel
+        let targetNames : Array String :=
+          match nameRef with
+          | .literal nm => if nm.isEmpty then #[] else #[nm]
+          | .chosenOnSource =>
+            match (resolveRefViewsWith ops g env .this)[0]?.bind viewChosenName? with
+            | some nm => if nm.isEmpty then #[] else #[nm]
+            | none => #[]
+          | .anyChosenOnSource =>
+            match ((resolveRefViewsWith ops g env .this)[0]? : Option ObjectView) with
+            | some (.live o) => o.status.chosenNames.filter (!·.isEmpty)
+            | some (.lki eo) =>
+              match eo.chosenName with
+              | some nm => if nm.isEmpty then #[] else #[nm]
+              | none => #[]
+            | none => #[]
+        if pids.isEmpty || targetNames.isEmpty then 0
+        else
+          Int.ofNat (targetNames.foldl (fun acc nm =>
+            acc + GameEvent.cycledNamedCountThisGame st.currentGameEvents pids nm) 0)
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other
 

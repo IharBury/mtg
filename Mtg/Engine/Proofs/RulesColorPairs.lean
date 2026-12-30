@@ -1422,7 +1422,7 @@ theorem stepTakeOnePerExactColorPair_single_one_takes (g : Game) (p : PlayerId)
             | .graveyard => .graveyard o.owner
             | .command => .command
             | .battlefield _ => .battlefield
-            | .library _ _ _ => .library o.owner
+            | .library _ _ _ _ => .library o.owner
           let (g', _) := g0.move cid dstZone none (actor := some p) (cause := some cause)
           let destText :=
             match dstZone with

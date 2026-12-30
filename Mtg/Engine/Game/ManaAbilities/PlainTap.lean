@@ -135,7 +135,15 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (useFirstEquipFree : Bool := true) : ManaCost :=
   let withX (cost : ManaCost) : ManaCost :=
     match chosenX with
-    | some x => cost.substituteX x
+    | some x =>
+      match ab.spendOnlyColorOnX? with
+      | some col =>
+        let syms := cost.symbols.foldl (fun acc sym =>
+          match sym with
+          | .x => acc ++ Array.replicate x (.colored col)
+          | other => acc.push other) #[]
+        { symbols := syms }
+      | none => cost.substituteX x
     | none => cost
   let firstEquipFree := useFirstEquipFree && g.hasFirstEquipFree p ab source
   let firstPowerUpFree :=

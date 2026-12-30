@@ -675,6 +675,68 @@ def execDamage (g : Game) (ctx : InterpCtx) (op : DamageOp) : Game × Option Ste
     execDamageFight g env aExpr bExpr oneWay useToughness cause
   | .pairFights aExpr bExpr =>
     execDamagePairFights g env aExpr bExpr cause
+  | .eachDealsPowerTo sourcesExpr recExpr =>
+    let srcs := (resolveLiveObjects g env sourcesExpr).filter (·.isOnBattlefield)
+    let recs : Array Target :=
+      match recExpr with
+      | .objects oe => (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
+      | .players pe | .playerOrControlledPlaneswalker pe => (EvalExpr.evalPlayer g env pe).map Target.player
+      | .targetSlot slot => env.targetSlots[slot]?.getD #[]
+      | .allTargets => env.targetSlots.foldl (· ++ ·) #[]
+      | .both oe pe =>
+        let objs := (resolveLiveObjects g env oe).filter (·.isOnBattlefield) |>.map (fun o => .permanent o.id)
+        objs ++ ((EvalExpr.evalPlayer g env pe).map Target.player)
+      | .defendingTargetOf _ | .chosenCreatureOrPlayer => #[]
+    if srcs.isEmpty || recs.isEmpty then (g, none)
+    else
+      let (g, batchCause) :=
+        if ctx.oneShotEffectId.raw != 0 then (g, cause)
+        else g.allocDelayedCause (some ctx.controller) ctx.sourceId
+      let startIdx := g.events.size
+      let srcData := srcs.map fun s => (s, g.snapshotDamageSource s, (g.power s).toNat)
+      let g := g.withBatch (some batchCause) fun g =>
+        srcData.foldl (fun acc (s, sSnap, amt) =>
+          if amt == 0 then acc
+          else
+            let hasDt := acc.hasDeathtouch s
+            let hasLl := acc.hasLifelink s
+            let llCtrl? := if hasLl then acc.lifelinkControllerOf (some s.id) (some sSnap) else none
+            let evStart := acc.events.size
+            let acc := recs.foldl (fun g0 tgt =>
+              match tgt with
+              | .permanent tid =>
+                match g0.findObject? tid with
+                | some tObj =>
+                  if tObj.isOnBattlefield then
+                    g0.markDamageOn tObj (Int.ofNat amt) s!"{g0.name s} deals {amt} damage to {g0.name tObj}"
+                      (deathtouch := hasDt) (source := some sSnap) (sourceObj := some s) (cause := some batchCause)
+                  else g0
+                | none => g0
+              | .player pid =>
+                g0.dealDamageToPlayer pid (Int.ofNat amt) (source := some s) (sourceSnap := some sSnap)
+                  (cause := some batchCause) (suppressLifelink := true)
+              | .card _ => g0) acc
+            match llCtrl? with
+            | some c =>
+              let dealt := acc.dealtDamageAmountSince evStart (combat := false) (srcId? := some s.id)
+              if dealt > 0 then acc.gainLife c dealt (cause := some batchCause) else acc
+            | none => acc) g
+      (g, damagedPermOutcome g startIdx)
+  | .dealDividedAtResolution srcExpr chooserExpr recipientsExpr amountExpr =>
+    let srcObj? := (resolveLiveObjects g env srcExpr).find? (·.isOnBattlefield)
+    let chooser? := (EvalExpr.evalPlayer g env chooserExpr).find? g.stillInGame
+    let cands := (resolveLiveObjects g env recipientsExpr).filter (·.isOnBattlefield)
+    let amt := (EvalExpr.evalValue g env amountExpr).toNat
+    match srcObj?, chooser? with
+    | some srcObj, some chooser =>
+      if amt == 0 || cands.isEmpty then (g, none)
+      else
+        let srcSnap := g.snapshotDamageSource srcObj
+        let g := g.beginResolutionChoice chooser
+          (.chooseOption (.divideDamageAtResolution srcObj.id (some srcSnap) amt (cands.map (·.id)) #[] cause))
+          s!"{g.playerName chooser} divides {amt} damage from {g.name srcObj} among the chosen creatures"
+        (g, none)
+    | _, _ => (g, none)
 
 /-! ### Action Family 5: `life` -/
 
@@ -1155,6 +1217,20 @@ def execTurn (g : Game) (ctx : InterpCtx) (op : TurnOp) : Game :=
     let cause := interpCause g ctx
     let g := g.record (GameEvent.turnOrderReversed g.turnNumber (cause := cause))
     g.logMsg "The game's turn order is reversed"
+  | .restartGame keepExiled? putCtrl? =>
+    let putCtrl :=
+      (putCtrl?.bind fun pe => (EvalExpr.evalPlayer g env pe).find? g.stillInGame).getD ctx.controller
+    let keepIds : Array ObjectId :=
+      match keepExiled? with
+      | some oe =>
+        (resolveLiveObjects g env oe).filterMap fun o =>
+          if o.zone == .exile && !o.printed.isToken && !o.isCopy && g.stillInGame o.owner then some o.id
+          else none
+      | none => #[]
+    let keepPairs := keepIds.map (·, putCtrl)
+    let g := g.change (.restartGame ctx.controller keepPairs)
+    let g := g.logMsg s!"{g.playerName ctx.controller} restarts the game (CR 727.1)"
+    g.change (.pushTask (.work .beginRestartedGame))
   | .extraPhase .. => g
 
 end Game

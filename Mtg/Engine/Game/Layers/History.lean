@@ -1332,7 +1332,7 @@ def loggedTriggeredCountThisTurn (g : Game) (sourceId : ObjectId) (ab : Triggere
 /-- `ab` on `sourceId` has triggered at any time during this game (CR 603.2h / 400.7). -/
 def loggedTriggeredEver (g : Game) (sourceId : ObjectId) (ab : TriggeredAbility)
     (grantorId? : Option ObjectId := none) : Bool :=
-  GameEvent.abilityTriggeredEver g.events sourceId ab grantorId?
+  GameEvent.abilityTriggeredEver g.currentGameEvents sourceId ab grantorId?
 
 /-- An ability on `sourceId` has triggered this turn (CR 603.2h). -/
 def loggedSourceTriggeredThisTurn (g : Game) (sourceId : ObjectId) : Bool :=
@@ -1346,15 +1346,15 @@ def loggedLandsPlayed (g : Game) (p : PlayerId) : Nat :=
 
 /-- Graveyard id of the most recent attacking creature that died. -/
 def loggedLastDiedAttacker (g : Game) : Option ObjectId :=
-  GameEvent.lastDiedAttacker g.events
+  GameEvent.lastDiedAttacker g.currentGameEvents
 
 /-- Permanent that most recently became tapped. -/
 def loggedLastBecameTapped (g : Game) : Option ObjectId :=
-  GameEvent.lastBecameTapped g.events
+  GameEvent.lastBecameTapped g.currentGameEvents
 
 /-- Player most recently dealt combat damage. -/
 def loggedLastCombatDamagePlayer (g : Game) : Option PlayerId :=
-  GameEvent.lastCombatDamagePlayer g.events
+  GameEvent.lastCombatDamagePlayer g.currentGameEvents
 
 /-- The Sensational She-Hulk has dealt damage this turn. -/
 def loggedSheHulkDealtDamage (g : Game) : Bool :=
@@ -1481,7 +1481,7 @@ the battlefield (CR 702.177a Exhaust / CR 702.193a Power-up).
 When `isPowerUp` / `isExhaust` is true, also counts legacy events without `abilityIdx`. -/
 def abilityActivationsSinceEntered (g : Game) (id : ObjectId) (idx : Nat)
     (isPowerUp : Bool := false) (isExhaust : Bool := false) : Nat :=
-  g.events.foldl (fun n e =>
+  g.currentGameEvents.foldl (fun n e =>
     match e.change with
     | .rules (.zone (.moved _ after _ .battlefield ..)) =>
       if after.id == some id then 0 else n
@@ -1536,7 +1536,7 @@ def boastUsedThisTurn (g : Game) (id : ObjectId) : Bool :=
 
 /-- How many times a power-up ability of `id` has been activated since `id` entered (CR 702.193). -/
 def powerUpActivations (g : Game) (id : ObjectId) : Nat :=
-  g.events.foldl (fun n e =>
+  g.currentGameEvents.foldl (fun n e =>
     match e.change with
     | .rules (.zone (.moved _ after _ .battlefield ..)) =>
       if after.id == some id then 0 else n
@@ -1553,7 +1553,7 @@ def powerUpUsed (g : Game) (id : ObjectId) : Bool :=
 
 /-- True when an exhaust ability of `id` has been activated since `id` entered (CR 702.177). -/
 def exhaustUsed (g : Game) (id : ObjectId) : Bool :=
-  g.events.foldl (fun used e =>
+  g.currentGameEvents.foldl (fun used e =>
     match e.change with
     | .rules (.zone (.moved _ after _ .battlefield ..)) =>
       if after.id == some id then false else used
@@ -1659,7 +1659,7 @@ def modesChosenThisTurn (g : Game) (sourceId : ObjectId) : Array Nat :=
 
 /-- Modes chosen for `sourceId`'s lifetime modal triggered ability since it entered (CR 700.2). -/
 def modesChosenEver (g : Game) (sourceId : ObjectId) : Array Nat :=
-  g.events.foldl (fun acc e =>
+  g.currentGameEvents.foldl (fun acc e =>
     match e.change with
     | .rules (.zone (.moved _ after _ .battlefield ..)) =>
       if after.id == some sourceId then #[] else acc
@@ -1671,18 +1671,19 @@ def modesChosenEver (g : Game) (sourceId : ObjectId) : Array Nat :=
 
 /-- Qualities `p` has beheld this game (CR 701.4). -/
 def beheldQualities (g : Game) (p : PlayerId) : Array CardSubtype :=
-  g.events.foldl (fun acc e =>
+  g.currentGameEvents.foldl (fun acc e =>
     match e.change with
     | .rules (.player (.beheld q qual)) =>
       if q == p then acc.push qual else acc
     | _ => acc) #[]
 
-/-- True when `p` has attempted to draw a card from an empty library (CR 121.4 / 704.5b). -/
+/-- True when `p` has attempted to draw a card from an empty library during the current game
+(CR 121.4 / 704.5b / 727). -/
 def drewFromEmpty (g : Game) (p : PlayerId) : Bool :=
   let ix := g.stateIndex
   if ix.indexedEventsSize == g.events.size && !ix.hasDrawFromEmpty then false
   else
-    g.events.any fun e =>
+    g.currentGameEvents.any fun e =>
       match e.change with
       | .rules (.player (.drawFromEmptyAttempted q)) => q == p
       | _ => false
