@@ -1487,6 +1487,11 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       | .permanent oid => ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
       | .card oid => ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
     s!"choose recipient for {amount} damage: {String.intercalate ", " names}"
+  | .divideDamageAtResolution srcId _ remaining candidates _ _ =>
+    let srcName := ((g.findObject? srcId).map g.name).getD s!"#{srcId.raw}"
+    let names := renderIndexed candidates fun oid =>
+      ((g.findObject? oid).map g.name).getD s!"#{oid.raw}"
+    s!"divide {remaining} damage from {srcName}: {String.intercalate ", " names}"
   | .optionalChooseTypeBehold count =>
     s!"may choose a creature type and behold {count} creatures of that type (name <type>, or decline)"
   | .miracleReveal cardId cost =>

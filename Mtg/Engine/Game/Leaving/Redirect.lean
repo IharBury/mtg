@@ -272,7 +272,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           (.maySearch { searchSpec with candidates := liveSearch } declineSpec' sKind sZones)
           sourceId guard))
       else (g, pending)
-  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ =>
+  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ | .optionalBottom cardId _ =>
     if q == p then
       declineAndClearLocal g p q clearProp (some p)
     else if !(g.findObject? cardId).any (·.zone == .library q) then
@@ -1498,6 +1498,14 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else if liveCands != cands then
         (g, .resolutionChoice q (.chooseOption (.distributeCounters kind rem liveCands assigned cause)))
       else (g, pending)
+  | .divideDamageAtResolution srcId srcSnap? rem cands assigned cause =>
+    if q == p then declineAndClearLocal g p q clearProp (some p)
+    else
+      let liveCands := cands.filter fun oid => (g.findObject? oid).any (·.isOnBattlefield)
+      if liveCands.isEmpty then declineAndClearLocal g p q #[] none
+      else if liveCands != cands then
+        (g, .resolutionChoice q (.chooseOption (.divideDamageAtResolution srcId srcSnap? rem liveCands assigned cause)))
+      else (g, pending)
   | .damageRecipient cands srcId? srcSnap? amt cause prompt =>
     if q == p then declineAndClearLocal g p q clearProp (some p)
     else
@@ -1851,7 +1859,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind preLeave?
   | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .staticAltCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight .. | .optionalCollectEvidence ..
-  | .optionalWaterbend .. | .distributeCounters .. | .damageRecipient ..
+  | .optionalWaterbend .. | .distributeCounters .. | .divideDamageAtResolution .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .offspring .. | .buyback .. | .miracleReveal ..
   | .payLifeAmount .. | .payPlayerCounters .. | .payManaX .. | .collectEvidenceX .. | .numberRange .. | .chooseNamedCopyCard .. | .cardName .. | .drawUpTo ..
   | .tapOrUntap .. | .searchHandOrGraveyard .. | .searchHandOrBattlefield ..

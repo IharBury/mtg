@@ -358,8 +358,14 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" other than the chosen creature", .otherThan (.target 0)),
   (" other than this permanent", .otherThan .this),
   (" other than this creature", .otherThan .this),
+  (" other than this artifact", .otherThan .this),
+  (" other than this enchantment", .otherThan .this),
+  (" other than this land", .otherThan .this),
+  (" other than this planeswalker", .otherThan .this),
   (" other than this vehicle", .otherThan .this),
   (" other than this", .otherThan .this),
+  (" owned by another player", .ownedBy .opponent),
+  (" with the same name", .shares .name .this),
   (" with the chosen name", .named .chosenOnSource),
   (" with that name", .named .chosenOnSource),
   (" with a name chosen for this permanent", .named .anyChosenOnSource),
@@ -697,6 +703,10 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
   let low := sl.low
   if let some kw := KeywordTag.ofOracle? s then
     some (.hasKeyword kw)
+  else if let some kw := (((sl.dropPrefixLow? "a ").orElse (fun _ => sl.dropPrefixLow? "an ")).bind (dropSuffixCI? · " ability")).bind KeywordTag.ofOracle? then
+    some (.hasKeyword kw)
+  else if low == "the same name" then
+    some (.shares .name .this)
   else if let some rest := (sl.dropPrefixLow? "an odd ").orElse (fun _ => sl.dropPrefixLow? "odd ") then
     (parseStatKind? rest).map (.statParity · .odd)
   else if let some rest := (sl.dropPrefixLow? "an even ").orElse (fun _ => sl.dropPrefixLow? "even ") then

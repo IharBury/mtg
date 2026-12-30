@@ -619,6 +619,7 @@ this game (CR 903.8; e.g. Opal Palace, Study Hall). -/
 def commanderCastCountFromCommand (events : Array GameEvent) (p : PlayerId) : Nat :=
   events.foldl (fun n e =>
     match e.change with
+    | .engine (.restartGame ..) => 0
     | .rules (.cast (.spellCast spellSnap q .command)) =>
       if q == p && spellSnap.isCommander then n + 1 else n
     | _ => n) 0
@@ -631,9 +632,21 @@ def commanderCastCountFromCommandFor (events : Array GameEvent) (p : PlayerId)
   let names := cmd.choosableNames
   events.foldl (fun n e =>
     match e.change with
+    | .engine (.restartGame ..) => 0
     | .rules (.cast (.spellCast spellSnap q .command)) =>
       if q == p && spellSnap.isCommander && names.contains spellSnap.name then n + 1 else n
     | _ => n) 0
+
+/-- Number of times any player in `pids` has cycled a card named `targetName` this game
+(CR 702.29a, e.g. Yidaro, Wandering Monster; resets on CR 727.1 game restart). -/
+def cycledNamedCountThisGame (events : Array GameEvent) (pids : Array PlayerId)
+    (targetName : String) : Nat :=
+  events.foldl (fun n e =>
+    match e.change, e.cause? with
+    | .engine (.restartGame ..), _ => 0
+    | .rules (.zone (.moved before _ _ _ .discard (some p) ..)), some (.costPayment .cycle p2 _) =>
+      if p == p2 && pids.contains p && before.name == targetName then n + 1 else n
+    | _, _ => n) 0
 
 /-- Total number of additional +1/+1 counters granted by Opal Palace
 (`.commanderCastCountPlusOneCounters`) mana spent to cast commander `spell` owned by `owner`. -/

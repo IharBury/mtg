@@ -191,6 +191,9 @@ private def parseBasePlayerExpr? (s : String) : Option PlayerExpr :=
         some (.controllerOf .this)
       else if pre == "that object" || pre == "that creature" || pre == "that permanent" then
         some (.controllerOf .triggerSubject)
+      else if pre == "enchanted or equipped permanent" || pre == "enchanted permanent" ||
+          pre == "enchanted creature" || pre == "equipped creature" then
+        some (.controllerOf .attachedHost)
       else none
     else if let some pre := dropSuffixCI? s "'s owner" then
       if pre == "target" || pre == "target creature" || pre == "target permanent" then

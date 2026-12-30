@@ -80,6 +80,8 @@ inductive CostCountSpec where
   | atLeast (n : Nat)
   /-- Exactly `n` matching objects that share a card type among them (e.g. Eye of Ojer Taq, CR 702.167). -/
   | countSharingCardType (n : Nat)
+  /-- Exactly `n` matching objects that share a creature type among them (e.g. Weight of Conscience). -/
+  | countSharingCreatureType (n : Nat)
   /-- One or more (when `nonEmpty := true`) matching objects whose total mana value equals `n`
   (Fabrication Foundry). -/
   | totalManaValueExact (n : ValueExpr) (nonEmpty : Bool := true)
@@ -99,7 +101,7 @@ def containsX : CostCountSpec → Bool
   | .totalManaValueExact v _ | .totalManaSymbolsAtLeast _ v =>
     v.usesChosenX
   | .anyNumber | .oneOrMore | .distinctCardTypesAtLeast _ | .atLeast _
-  | .countSharingCardType _ | .oneOfEach _ => false
+  | .countSharingCardType _ | .countSharingCreatureType _ | .oneOfEach _ => false
 
 end CostCountSpec
 

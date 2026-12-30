@@ -260,7 +260,13 @@ def count : CostPick → Nat
     | .putIntoGraveyard (.countSharingCardType n) _ _
     | .removeCounters (.countSharingCardType n) _ _ _ _ | .tapObjects (.countSharingCardType n) _
     | .untapObjects (.countSharingCardType n) _ | .returnToHand (.countSharingCardType n) _
-    | .unattach (.countSharingCardType n) _ _ => max 1 n
+    | .unattach (.countSharingCardType n) _ _
+    | .sacrifice (.countSharingCreatureType n) _ | .discard (.countSharingCreatureType n) _
+    | .exile (.countSharingCreatureType n) _ _ _ | .putOnLibrary (.countSharingCreatureType n) _ _ _
+    | .putIntoGraveyard (.countSharingCreatureType n) _ _
+    | .removeCounters (.countSharingCreatureType n) _ _ _ _ | .tapObjects (.countSharingCreatureType n) _
+    | .untapObjects (.countSharingCreatureType n) _ | .returnToHand (.countSharingCreatureType n) _
+    | .unattach (.countSharingCreatureType n) _ _ => max 1 n
     | .sacrifice (.oneOfEach preds) _ | .discard (.oneOfEach preds) _
     | .exile (.oneOfEach preds) _ _ _ | .putOnLibrary (.oneOfEach preds) _ _ _
     | .putIntoGraveyard (.oneOfEach preds) _ _
@@ -341,6 +347,18 @@ def requiresSharedCardType : CostPick → Bool
     | .removeCounters (.countSharingCardType _) _ _ _ _ | .tapObjects (.countSharingCardType _) _
     | .untapObjects (.countSharingCardType _) _ | .returnToHand (.countSharingCardType _) _
     | .unattach (.countSharingCardType _) _ _ => true
+    | _ => false
+
+/-- Whether `pick` requires all chosen objects to share at least one creature type (e.g. Weight of Conscience). -/
+def requiresSharedCreatureType : CostPick → Bool
+  | .custom item =>
+    match item with
+    | .sacrifice (.countSharingCreatureType _) _ | .discard (.countSharingCreatureType _) _
+    | .exile (.countSharingCreatureType _) _ _ _ | .putOnLibrary (.countSharingCreatureType _) _ _ _
+    | .putIntoGraveyard (.countSharingCreatureType _) _ _
+    | .removeCounters (.countSharingCreatureType _) _ _ _ _ | .tapObjects (.countSharingCreatureType _) _
+    | .untapObjects (.countSharingCreatureType _) _ | .returnToHand (.countSharingCreatureType _) _
+    | .unattach (.countSharingCreatureType _) _ _ => true
     | _ => false
 
 /-- Whether `pick` accepts a variable-sized subset of candidates (`.oneOrMore`, `.atLeast`, Collect Evidence,
@@ -467,8 +485,13 @@ def costPickOfItem? : CostItem → Option CostPick
   | item@(.removeCounters (.count _) none .self _ _)
   | item@(.tapObjects (.count _) _)
   | item@(.tapObjects (.countDistinctNames _) _)
+  | item@(.tapObjects (.countSharingCardType _) _)
+  | item@(.tapObjects (.countSharingCreatureType _) _)
+  | item@(.tapObjects (.oneOfEach _) _)
   | item@(.untapObjects (.count _) _)
   | item@(.untapObjects (.countDistinctNames _) _)
+  | item@(.untapObjects (.countSharingCardType _) _)
+  | item@(.untapObjects (.countSharingCreatureType _) _)
   | item@(.returnToHand _ (.filter _))
   | item@(.unattach (.count _) _ _)
   | item@(.unattach (.countDistinctNames _) _ _)
@@ -587,6 +610,7 @@ inductive ObjectChoiceDefault where
   | minCardTypes (minTypes : Nat)
   | shareLandType (count : Nat := 2)
   | shareCardType (count : Nat := 2)
+  | shareCreatureType (count : Nat := 2)
   | canAttachTo (hostId : ObjectId)
   | agentFirst (count : Nat := 1)
   | agentLast (count : Nat := 1)
@@ -902,6 +926,9 @@ inductive BoolChoiceKind where
   | exploreGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
   /-- Gathering Stone: if you didn't put the looked-at card into hand, you may put it into graveyard. -/
   | optionalGraveyard (cardId : ObjectId) (cause? : Option EventCause := none)
+  /-- Kenessos, Priest of Thassa: if you didn't put the looked-at card onto the battlefield,
+  you may put it on the bottom of your library. -/
+  | optionalBottom (cardId : ObjectId) (cause? : Option EventCause := none)
   /-- Opponent pile choice for Riddles in the Dark (CR 800.4h redirects if opponent leaves). -/
   | riddlesChoosePile (controller : PlayerId) (faceUp faceDown : Array ObjectId)
   /-- CR 107.4f Phyrexian mana payment choice during proposal (`accept` = pay 2 life, `decline` = pay `{color}` / `{a/b}` / `{C}`). -/
@@ -1176,6 +1203,12 @@ inductive OptionChoiceKind where
   counters among `candidates`, accumulating per-object counts in `assigned`). -/
   | distributeCounters (kind : CounterKind) (remaining : Nat)
       (candidates : Array ObjectId) (assigned : Array (ObjectId × Nat)) (cause : EventCause)
+  /-- Non-targeted damage division at resolution (Master of the Wild Hunt: `sourceId` deals
+  `remaining` damage divided as chooser chooses among `candidates`, accumulating per-object
+  amounts in `assigned`). -/
+  | divideDamageAtResolution (sourceId : ObjectId) (srcSnap? : Option EventObject)
+      (remaining : Nat) (candidates : Array ObjectId)
+      (assigned : Array (ObjectId × Nat)) (cause : EventCause)
   /-- Non-targeted damage recipient choice during resolution (e.g. Vial Smasher the Fierce:
   choose between a chosen player or a planeswalker that player controls without a priority window). -/
   | damageRecipient (candidates : Array Target) (srcId? : Option ObjectId)
@@ -1330,6 +1363,7 @@ structure ResolutionCastSpec where
   payLifeInsteadOfMana : Bool := false
   anyMana : Bool := false
   extraGenericCost : Nat := 0
+  extraCostSpec? : Option CostSpec := none
   altCostSpec? : Option CostSpec := none
   ceaseCopiesOnFinish : Bool := false
   filter : ResolutionCastFilter := .any

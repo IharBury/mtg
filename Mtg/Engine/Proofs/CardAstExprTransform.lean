@@ -297,6 +297,8 @@ theorem id_mapValueExpr (ve : ValueExpr) :
     · rename_i recObj byP _ _; rw [id_mapObjectExpr recObj, id_mapPlayerExpr byP]
     · rename_i pf sp _ _ _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred sp]
     · rename_i pred _ _; rw [id_mapObjectPred pred]
+    · rename_i pf _ pred _ _; rw [id_mapPlayerFilter pf, id_mapObjectPred pred]
+    · rename_i who _ _ _; rw [id_mapPlayerExpr who]
     · rename_i _ a b _ _; rw [id_mapValueExpr a, id_mapValueExpr b]
     · exact id_mapValueExprLeaf _
 termination_by sizeOf ve

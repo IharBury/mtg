@@ -501,7 +501,7 @@ private def condUsesParty (cond : Condition) : Bool :=
     playerFilterUsesParty pf ||
       match pat with
       | .permanentEntered pred _ | .permanentDied pred _
-      | .permanentLeftBattlefield pred | .permanentReturnedToHand pred
+      | .permanentLeftBattlefield pred | .permanentReturnedToHand pred _
       | .sacrificedPermanent pred | .turnedFaceUp pred
       | .castSpell pred _ _ _ => objPredUsesParty pred
       | _ => false
@@ -873,14 +873,16 @@ def evalCondL4AtomWith (g : Game) (partyOf : PartySizeOracle) (src : GameObject)
                     return true
                 | _ => pure ()
             return false
-        | .permanentReturnedToHand pred =>
+        | .permanentReturnedToHand pred intoMatchingHand =>
           Id.run do
             for h : i in [lo:hi'] do
               let e := g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi g.events.size))
               if e.turn == targetTurn then
                 match e.change with
-                | .rules (.zone (.moved before _ .battlefield (.hand _) _ _ _ _ false)) =>
-                  if !before.phasedOut && matchesCtrl before.controller && evalEventObjPred before pred then
+                | .rules (.zone (.moved before _ .battlefield (.hand handOwner) _ _ _ _ false)) =>
+                  if !before.phasedOut &&
+                      (if intoMatchingHand then pids.contains handOwner else matchesCtrl before.controller) &&
+                      evalEventObjPred before pred then
                     return true
                 | _ => pure ()
             return false

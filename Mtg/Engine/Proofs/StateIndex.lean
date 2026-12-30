@@ -478,7 +478,7 @@ theorem turnEventRange_covers {g : Game}
     (hev : g.stateIndex.EventsValid g.events) (targetTurn : Nat) :
     let (lo, hi) := g.turnEventRange targetTurn
     lo ≤ hi ∧ hi ≤ g.events.size ∧
-    ∀ (i : Nat) (h : i < g.events.size), g.events[i].turn = targetTurn → lo ≤ i ∧ i < hi := by
+    ∀ (i : Nat) (h : i < g.events.size), g.restartEventIdx ≤ i → g.events[i].turn = targetTurn → lo ≤ i ∧ i < hi := by
   obtain ⟨hsz, _, hmono, _⟩ := hev
   unfold turnEventRange
   dsimp only
@@ -487,13 +487,15 @@ theorem turnEventRange_covers {g : Game}
   cases htm : g.stateIndex.turnsMonotonic with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
-    exact ⟨Nat.zero_le _, Nat.le_refl _, fun i hi _ => ⟨Nat.zero_le _, hi⟩⟩
+    exact ⟨Nat.min_le_right _ _, Nat.le_refl _, fun i hi hge _ => ⟨by omega, hi⟩⟩
   | true =>
     simp only [↓reduceIte]
     have htr := (hmono htm).2.2.2 targetTurn
     rcases hpair : g.stateIndex.turnRangeFor targetTurn with ⟨lo, hi⟩
     rw [hpair] at htr
-    exact ⟨htr.1, htr.2.1, fun i hiLt hturn => (htr.2.2.2 i).mpr ⟨hiLt, hturn⟩⟩
+    exact ⟨Nat.min_le_right _ _, htr.2.1, fun i hiLt hge hturn =>
+      let ⟨hlo, hhi⟩ := (htr.2.2.2 i).mpr ⟨hiLt, hturn⟩
+      ⟨by omega, hhi⟩⟩
 
 theorem empty_coreInv : ({} : Game).CoreInv :=
   { seatsAligned := fun _ h => by cases h

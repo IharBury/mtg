@@ -1079,6 +1079,8 @@ def activationTagWord : ActivationMechanicTag → String
     fin "you may play lands from the top of your library"
   else if plainFlags && z == .library && p == ObjectPred.historic && lands then
     fin "you may play historic lands and cast historic spells from the top of your library"
+  else if plainFlags && z == .library && p == .hasSupertype .snow && lands then
+    fin "you may play snow lands and cast snow spells from the top of your library"
   else if plainFlags && z == .library && p == .anyObject && lands then
     fin "you may play lands and cast spells from the top of your library"
   else if z == .exile && lands && linked && p == .anyObject && !anyC && !free && !once && z2?.isNone && enterCtr?.isNone && !asBeam && zo?.isNone && extraCost?.isNone && !duringYourTurnOnly && !payLifeInsteadOfMana && !asFlash && !castAnyTypeMana && !asWarp && !asBlitz && !entersTapped && !grantHaste && !onlyLifeLossMana && !exiledThisTurnOnly && !perPermanentTypeEachTurn && !thisCardOnly && altCost?.isNone && grantDieExileGainLife?.isNone then
@@ -1180,7 +1182,7 @@ def activationTagWord : ActivationMechanicTag → String
       else if once && lands && z == .graveyard && grantDieExileGainLife?.isSome &&
           p == .any #[.hasType .land, .all #[.isKind .permanentCard, .stat .manaValue .le (.const 3) false]] then
         s!"Once during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard.{dieGainS}"
-      else if !once && lands && z == .library &&
+      else if !once && lands && (z == .library || z == .graveyard) &&
           (match p with | .any ps => ps.size >= 2 && ps[0]? == some (.hasType .land) | _ => false) then
         let rest := match p with | .any ps => ps.extract 1 ps.size | _ => #[]
         let restNames := rest.toList.map fun rp =>
@@ -1203,12 +1205,13 @@ def activationTagWord : ActivationMechanicTag → String
             else
               s!" If you cast a spell this way, it enters with {k.countersPhrase 1} on it."
           | none => ""
+        let fromZ := zonePhrase z
         match rest.toList with
         | [.stat .manaValue op v false] =>
           let pS := (toOracleStr (ObjectPred.stat .manaValue op v false) { ctx with plural := false, capitalize := false }).replace "permanent " ""
-          s!"You may play lands and cast spells {pS} from the top of your library.{ctrS}"
+          s!"You may play lands and cast spells {pS} from {fromZ}.{ctrS}"
         | _ =>
-          s!"You may play lands and cast {restStr} spells from the top of your library.{ctrS}"
+          s!"You may play lands and cast {restStr} spells from {fromZ}.{ctrS}"
       else
         let (p, fromS) : ObjectPred × String :=
           if z == .graveyard then
@@ -1497,6 +1500,7 @@ def activationTagWord : ActivationMechanicTag → String
       let mspS :=
         match manaSpentPred? with
         | some .fromTreasure => " that mana from a Treasure was spent to cast"
+        | some .fromSnow => " that {S} was spent to cast"
         | some .fromSource => " that mana produced by this permanent was spent to cast"
         | some (.ofColor c) => s!" that {c.englishName} mana was spent to cast"
         | some (.amount _ n) => s!" that {n} or more mana was spent to cast"
@@ -1948,6 +1952,15 @@ def activationTagWord : ActivationMechanicTag → String
     fin "you choose which creatures block this combat and how those creatures block"
   | .attackNearestOpponent _ =>
     fin "each player may attack only the nearest opponent in the last chosen direction and planeswalkers controlled by that opponent"
+  | .mustAttackWithAtLeastOne who tgt includePw =>
+    let whoS := if who == .opponent then "each opponent"
+      else if who == .any then "each player"
+      else toOracleStr who { ctx with capitalize := false }
+    let tgtS := if tgt == .you then "you" else toOracleStr tgt { ctx with capitalize := false }
+    let pwS := if includePw then
+      if tgt == .you then " or a planeswalker you control" else s!" or a planeswalker {tgtS} controls"
+      else ""
+    fin s!"{whoS} must attack {tgtS}{pwS} with at least one creature each combat if able"
 
 @[noinline] private def printTriggerRuleMod (ctx : PrintCtx) (targets : TargetSpec)
     (anaphor0 : Array Nat) (isStatic : Bool) (tr : StaticTriggerRule) : String :=
@@ -2218,10 +2231,12 @@ def activationTagWord : ActivationMechanicTag → String
   | .firstCoinFlipsComeUpHeads who =>
     let whoS := if who == .you then "you" else toOracleStr who { ctx with capitalize := false }
     fin s!"the first time {whoS} flip one or more coins each turn, those coins come up heads and you win those flips"
-  | .saddleCrewPowerBonus s bonus =>
-    fin s!"{(subjPhrase s).1} saddles Mounts and crews Vehicles as though its power were {bonus} greater"
-  | .saddleCrewByToughness s =>
-    fin s!"{(subjPhrase s).1} saddles Mounts and crews Vehicles using its toughness rather than its power"
+  | .saddleCrewPowerBonus s bonus crewOnly =>
+    let act := if crewOnly then "crews Vehicles" else "saddles Mounts and crews Vehicles"
+    fin s!"{(subjPhrase s).1} {act} as though its power were {bonus} greater"
+  | .saddleCrewByToughness s crewOnly =>
+    let act := if crewOnly then "crews Vehicles" else "saddles Mounts and crews Vehicles"
+    fin s!"{(subjPhrase s).1} {act} using its toughness rather than its power"
   | .cantTransform s =>
     fin s!"{(subjPhrase s).1} can't transform"
   | .cantEnterFromZones pred zs =>

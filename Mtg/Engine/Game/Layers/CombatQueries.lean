@@ -802,11 +802,11 @@ def effectiveCrewPowerInt (g : Game) (c : GameObject) (vehicleId : ObjectId) : I
             if cond?.all (fun cd => g.evalStaticCondFull src srcCtrl cd) then
               for r in rule.flatten do
                 match r with
-                | .game (.saddleCrewByToughness rs) =>
-                  if g.ruleScopeMatches src srcCtrl c none rs then
+                | .game (.saddleCrewByToughness rs crewOnly) =>
+                  if (!crewOnly || isVeh) && g.ruleScopeMatches src srcCtrl c none rs then
                     byTough := true
-                | .game (.saddleCrewPowerBonus rs n) =>
-                  if g.ruleScopeMatches src srcCtrl c none rs then
+                | .game (.saddleCrewPowerBonus rs n crewOnly) =>
+                  if (!crewOnly || isVeh) && g.ruleScopeMatches src srcCtrl c none rs then
                     add := add + Int.ofNat n
                 | _ => pure ()
           | .continuous cond? outerSc mod =>
@@ -816,11 +816,11 @@ def effectiveCrewPowerInt (g : Game) (c : GameObject) (vehicleId : ObjectId) : I
                 | .applyRule rule =>
                   for r in rule.flatten do
                     match r with
-                    | .game (.saddleCrewByToughness rs) =>
-                      if g.ruleScopeMatches src srcCtrl c (some outerSc) rs then
+                    | .game (.saddleCrewByToughness rs crewOnly) =>
+                      if (!crewOnly || isVeh) && g.ruleScopeMatches src srcCtrl c (some outerSc) rs then
                         byTough := true
-                    | .game (.saddleCrewPowerBonus rs n) =>
-                      if g.ruleScopeMatches src srcCtrl c (some outerSc) rs then
+                    | .game (.saddleCrewPowerBonus rs n crewOnly) =>
+                      if (!crewOnly || isVeh) && g.ruleScopeMatches src srcCtrl c (some outerSc) rs then
                         add := add + Int.ofNat n
                     | _ => pure ()
                 | _ => pure ()

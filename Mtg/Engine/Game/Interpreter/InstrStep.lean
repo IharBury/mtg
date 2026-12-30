@@ -725,7 +725,7 @@ private inductive ForEachPlayerBatchKind where
       m.counters.isEmpty && !m.chooseOneCopySource && !m.isEmbalmed &&
       m.blocking?.isNone && !m.chooseName && !m.isInvestigate &&
       (match m.delayedAction? with
-       | none | some .sacrificeAtEndStep | some .sacrificeAtNextUpkeep
+       | none | some .sacrificeAtEndStep | some .sacrificeAtYourEndStep | some .sacrificeAtNextUpkeep
        | some .destroyAtEndStep | some .exileAtEndStep
        | some .exileAtEndOfCombat | some .sacrificeAtEndOfCombat
        | some .exileWhenSourceLeaves => true
@@ -1193,7 +1193,11 @@ private inductive ForEachPlayerBatchKind where
           (g2, { ctx, queue := #[], pc := 0, stack }, false)
       else (g2, { ctx, queue, pc, stack }, false)
   | .turn op =>
-    (execTurn g ctx op, { ctx, queue, pc, stack }, false)
+    match op with
+    | .restartGame .. =>
+      (execTurn g ctx op, { ctx, queue := #[], pc := 0, stack := #[] }, true)
+    | _ =>
+      (execTurn g ctx op, { ctx, queue, pc, stack }, false)
   | .stack op =>
     let (g1, ov?, conts) := execStackWithConts g ctx op
     let (g2, stack) :=

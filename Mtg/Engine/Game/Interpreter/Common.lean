@@ -643,7 +643,7 @@ def grantPlayPermToMoved (g : Game) (env : EvalEnv) (fromId : ObjectId)
         | _ => (perm0, dur0)
       let turnEnds :=
         match dur with
-        | .untilEndOfNextTurnOf _ => 2
+        | .untilEndOfNextTurnOf _ | .untilEndOfStepOnNextTurnOf _ _ => 2
         | .whileInZone _ .exile | .indefinite | .untilAnotherExiledWith _ => 0
         | _ => 1
       g.createEffect (.playPermission moved.id perm (turnEnds := turnEnds) (d := dur))
@@ -787,6 +787,15 @@ def applyAfterTokensEnter (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           match mods.delayedAction? with
           | some .sacrificeAtEndStep =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepSacrifice tid, cause }
+          | some .sacrificeAtYourEndStep =>
+            let sacEff : Effect := { body := .moveZone (.stepObjects ⟨0⟩) .graveyard .sacrifice {} }
+            g.registerDelayedTrigger {
+              controller := p
+              source := some tok
+              kind := .generic .stepYourEndStep .perOccurrence none sacEff true .indefinite
+              stepEnv := #[(⟨0⟩, { objects := #[tid] })]
+              cause
+            }
           | some (.sacrificeAtEndStepUnless cond) =>
             g.registerDelayedTrigger { controller := p, source := some tok, kind := .endStepSacrificeUnless tid cond, cause }
           | some (.exileAtEndStepUnless cond) =>

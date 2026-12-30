@@ -82,7 +82,7 @@ namespace Game
       | none => g
     let g := g.continueOpeningBegin (ids.extract 1 ids.size)
     return if wasAwaiting then g else g.finishResolutionChoice
-  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ =>
+  | .exploreGraveyard cardId _ | .optionalGraveyard cardId _ | .optionalBottom cardId _ =>
     let cName := (g.findObject? cardId).map g.name |>.getD "the revealed card"
     return (g.logMsg s!"{g.playerName p} leaves {cName} on top of their library").finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>
@@ -142,7 +142,7 @@ namespace Game
     | [.removeCounters cnt (some ck) .self _ _] =>
       let n : Nat :=
         (match cnt with
-         | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
+         | .count v => max 1 (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) v).toNat
          | _ => 1) * times
       match ((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject? with
       | some o =>
@@ -156,14 +156,14 @@ namespace Game
         else pure (g, false, #[])
       | none => pure (g, false, #[])
     | [.payLife amtExpr] =>
-      let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+      let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
       let forObj :=
         if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
         else g.resolvingAbility <|> g.resolvingSpell
       let g ← g.payLifeCost p n (forObject := forObj)
       pure (g, true, #[])
     | [.payPlayerCounters (.count amtExpr) ck] =>
-      let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+      let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
       let forObj :=
         if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
         else g.resolvingAbility <|> g.resolvingSpell
@@ -220,13 +220,13 @@ namespace Game
             else throw s!"{g.name o} can't be untapped"
           | none => throw "The source is gone"
         | .payLife amtExpr =>
-          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
           let forObj :=
             if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
             else g.resolvingAbility <|> g.resolvingSpell
           g ← g.payLifeCost p n (forObject := forObj)
         | .payPlayerCounters (.count amtExpr) ck =>
-          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
           let forObj :=
             if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
             else g.resolvingAbility <|> g.resolvingSpell
@@ -234,7 +234,7 @@ namespace Game
         | .removeCounters cnt (some ck) .self _ _ =>
           let n : Nat :=
             (match cnt with
-             | .count v => max 1 (EvalExpr.evalValue g { controller := p, sourceId } v).toNat
+             | .count v => max 1 (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) v).toNat
              | _ => 1) * times
           match ((guard.counterOnSource?.map Prod.fst) <|> sourceId).bind g.findObject? with
           | some o =>
@@ -245,7 +245,7 @@ namespace Game
             else throw s!"{g.name o} doesn't have enough {ck.oracleName} counters"
           | none => throw "The source is gone"
         | .putCounters amtExpr ck .self =>
-          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
           match sourceId.bind g.findObject? with
           | some o =>
             if o.isOnBattlefield && (n == 0 || !g.cantPutCountersOn o ck n) then
@@ -258,7 +258,7 @@ namespace Game
             else throw s!"Can't put {ck.countersPhrase n} on {g.name o}"
           | none => throw "The source is gone"
         | .putCounters amtExpr ck .payer =>
-          let n := (EvalExpr.evalValue g { controller := p, sourceId } amtExpr).toNat * times
+          let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times
           if n > 0 then
             let forObj :=
               if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
@@ -465,6 +465,15 @@ namespace Game
           if (g.followMovedToZone? cardId (· == .graveyard destOwner)).isSome then g.logMsg msg
           else g
         return g.finishResolutionChoice
+    else
+      return g.finishResolutionChoice
+  | .optionalBottom cardId cause? =>
+    if let some pl := (g.findPlayer? p).filter (·.library.back? == some cardId) then
+      let card? := g.findObject? cardId
+      let cName := card?.map g.name |>.getD "the card"
+      let destOwner := card?.map (·.owner) |>.getD p
+      let (g, _) := g.move cardId (.library destOwner) none (libraryPosition := some .bottom) (cause := cause?)
+      return (g.logMsg s!"{pl.name} puts {cName} on the bottom of their library").finishResolutionChoice
     else
       return g.finishResolutionChoice
   | .riddlesChoosePile controller faceUp faceDown =>
@@ -2165,7 +2174,7 @@ theorem answerChooseBool_interp_putCountersSelf_accept_zero (g : Game) (p : Play
     unfold CostSpec.mana CostSpec.manaCost CostSpec.ofItem
     rw [← Array.foldl_toList]
     rfl
-  have heval0 : EvalExpr.evalValue g { controller := p, sourceId } (.const (Int.ofNat 0)) = 0 := by
+  have heval0 : EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) (.const (Int.ofNat 0)) = 0 := by
     unfold EvalExpr.evalValue EvalExpr.evalValueWith EvalExpr.defaultEvalFuel
     rw [EvalExpr.evalValueFuel.eq_def]
     rfl
@@ -2216,7 +2225,7 @@ theorem answerChooseBool_interp_putCountersSelf_accept_pos (g : Game) (p : Playe
     unfold CostSpec.mana CostSpec.manaCost CostSpec.ofItem
     rw [← Array.foldl_toList]
     rfl
-  have hevalN : EvalExpr.evalValue g { controller := p, sourceId } (.const (Int.ofNat n)) = Int.ofNat n := by
+  have hevalN : EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) (.const (Int.ofNat n)) = Int.ofNat n := by
     unfold EvalExpr.evalValue EvalExpr.evalValueWith EvalExpr.defaultEvalFuel
     rw [EvalExpr.evalValueFuel.eq_def]
     rfl

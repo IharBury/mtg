@@ -1615,7 +1615,7 @@ namespace Game
     g := offerResolutionCastOrPlay g env ctx exiledCards gp cause
   | .afterLibraryTopBottom oid whose topPos verb mods cause chosenIdx? =>
     if let some o := g.findObject? oid then
-      if o.isOnBattlefield then
+      if !o.status.phasedOut then
         let env := interpEnv g ctx
         let pos := if chosenIdx?.getD 0 == 0 then topPos else .bottom
         g := g.withBatch (some cause) fun g =>

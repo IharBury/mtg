@@ -139,6 +139,11 @@ def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
             { pattern := .stepEachEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
           g.createEffect (.layered (.objects #[copyId]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
             (cause := some resolvedCause)
+        | some .sacrificeAtYourEndStep =>
+          let trig : TriggeredAbility :=
+            { pattern := .stepYourEndStep, effect := { body := .moveZone .this .graveyard .sacrifice {} } }
+          g.createEffect (.layered (.objects #[copyId]) (.abilities { triggeredAbilities := #[trig] } .none) .indefinite)
+            (cause := some resolvedCause)
         | _ => g
       | none => g
     (g.logMsg s!"A copy of {dispName} is created", some copyId)

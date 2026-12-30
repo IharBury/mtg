@@ -1426,6 +1426,8 @@ inductive ManaSpentPred where
   | byAnotherPlayer
   /-- Total mana spent to cast this spell includes at least the multiset `types` (e.g. `{W}{W}` = `#[.colored .white, .colored .white]`). -/
   | manaTypes (types : Array ManaType)
+  /-- At least one mana from a snow source (`{S}`) was spent to cast this spell (CR 107.4h / Berg Strider). -/
+  | fromSnow
 deriving DecidableEq, Inhabited, BEq, HasTextChange
 
 /-- Predicate over a spell's CR 400.7d cast history (`Condition.castPred`). -/

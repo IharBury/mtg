@@ -77,7 +77,7 @@ Live `Game` checks in `Part2` exercise official SIR rulings across:
 namespace Mtg.Engine.SirRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15643
+#guard uniqueOracleRulingCount == 16108
 #guard uniqueSirOracleRulingCount == 444
 #guard uniqueSirOracleRulings.all (fun r => (sirRuling r.id).id == r.id)
 #guard uniqueSirOracleRulings.all (fun r => r.sets.any (· == "sir"))

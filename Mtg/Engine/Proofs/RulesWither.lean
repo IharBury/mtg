@@ -784,6 +784,7 @@ theorem markDamageOn_wither_calls_applyMarkedDamage (g : Game) (o : GameObject) 
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hnoShield : rep.shieldRemoved = false)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
@@ -822,7 +823,7 @@ theorem markDamageOn_wither_calls_applyMarkedDamage (g : Game) (o : GameObject) 
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
-    hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPrev, hnoShield, hnoPut, hnoPutSrc, hnoRem,
+    hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hnoPrev, hnoShield, hnoPut, hnoPutSrc, hnoRem,
     hnoRemCnt, hnoPrevAmt, Array.isEmpty_empty, Array.foldl_empty, Nat.lt_irrefl, decide_false]
   dsimp only at hwither ⊢
   rw [hwither, Bool.or_true]
@@ -849,6 +850,7 @@ theorem markDamageOn_prevented_no_wither_counters (g : Game) (o : GameObject) (n
     (hprev : rep.prevented = true)
     (hnoShield : rep.shieldRemoved = false)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoRem : rep.removeCounters = #[])
@@ -875,7 +877,7 @@ theorem markDamageOn_prevented_no_wither_counters (g : Game) (o : GameObject) (n
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
-    Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
+    Option.getD_some, hchoice, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
     hnoGain, hnoReflPrev, queuePreventedDamageReflexive, hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
 
@@ -897,6 +899,7 @@ theorem markDamageOn_shieldCounter_prevents_wither (g : Game) (o : GameObject) (
     (hchoice : rep.choice? = none)
     (hshield : rep.shieldRemoved = true)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
@@ -927,7 +930,7 @@ theorem markDamageOn_shieldCounter_prevents_wither (g : Game) (o : GameObject) (
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
-    Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
+    Option.getD_some, hchoice, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hshield, Bool.and_self, hnoPut, hnoPutSrc, hnoRem, hnoRemCnt, Array.isEmpty_empty, Array.foldl_empty]
   congr 1
   funext g1
@@ -1164,6 +1167,7 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -1231,7 +1235,7 @@ theorem dealDamageToPlayer_wither_without_infect_life_loss (g : Game) (pid : Pla
     hnoInfPre.1, hnoInfPre.2, Option.getD_some, Bool.false_or, ite_self,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
     consumeFiniteRedirects, Array.isEmpty_empty,
-    Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
+    Bool.or_true, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
     applyDrawHalfSpecs_empty, Array.foldl_empty, hnoPrev, hne0, Option.isSome_some,
     Bool.and_false, Bool.false_and, Bool.and_true, decide_eq_true_eq]
   apply withBatch_congr_wi

@@ -747,6 +747,7 @@ def parseRestPlacement? (raw : String) : Option RestPlacement :=
   else if l.contains "back in any order" || (l.contains "top" && l.contains "any order") then some .topAnyOrder
   else if l.contains "bottom" && l.contains "random order" then some .bottomRandom
   else if l.contains "bottom" && l.contains "any order" then some .bottomAnyOrder
+  else if l.contains "you may put it on the bottom" || l.contains "you may put the rest on the bottom" then some .optionalBottom
   else if l.contains "bottom" then some .bottomRandom
   else if l.contains "you may put it into your graveyard" || l.contains "you may put the rest into your graveyard" then some .optionalGraveyard
   else if l.contains "into your hand" || l.contains "to your hand" then some .hand

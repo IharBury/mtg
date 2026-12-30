@@ -781,24 +781,44 @@ def putTriggerBatch (g : Game) (wts : Array WaitingTrigger) : Game :=
       return g.promptTriggerTargetsIfNeeded
 
 /-- Start scrying `n` as a keyword action (CR 701.22).
-Scry 0 is skipped and does not trigger “whenever you scry” (CR 701.22b). -/
+Scry 0 is skipped and does not trigger “whenever you scry” (CR 701.22b).
+Active `StaticReplacementSpec.modifyScry` replacements (e.g. Kenessos, Priest of Thassa)
+increase positive scry counts before looking at cards (CR 614.1a / 701.22b). -/
 def beginScry (g : Game) (p : PlayerId) (n : Nat) : Game :=
   g.withContinuationFrame fun g =>
     if !g.stillInGame p then g
     else
+      let scryBonus : Nat :=
+        if n == 0 then 0
+        else
+          g.battlefieldAndEmblems.foldl (fun acc src =>
+            let srcCtrl := (g.controllerOf src).getD src.owner
+            let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+            (g.staticAbilities src).foldl (fun acc ab =>
+              match ab with
+              | .replacement cond? sp =>
+                if cond?.all (EvalExpr.evalCondition g env) then
+                  sp.flatten.foldl (fun a s =>
+                    match s with
+                    | .modifyScry who add =>
+                      if EvalExpr.matchesPlayerFilter g env who p then a + add else a
+                    | _ => a) acc
+                else acc
+              | _ => acc) acc) 0
+      let effN := n + scryBonus
       match g.findPlayer? p with
       | none => g
       | some pl =>
-        let count := min n pl.library.size
-        if n == 0 then
-          g.logMsg s!"{pl.name} scries {n} (no cards to look at)"
+        let count := min effN pl.library.size
+        if effN == 0 then
+          g.logMsg s!"{pl.name} scries {effN} (no cards to look at)"
         else if count == 0 then
           let happened :=
-            GameEvent.looked g.turnNumber p 0 false n (cause := some (g.resolvingOrRuleCause p))
+            GameEvent.looked g.turnNumber p 0 false effN (cause := some (g.resolvingOrRuleCause p))
           let g := g.record happened
-          g.logMsg s!"{pl.name} scries {n} (no cards to look at)"
+          g.logMsg s!"{pl.name} scries {effN} (no cards to look at)"
         else
-          (g.changes #[.pending (.scry p count n), .surveilReturnMvAtMost none]).logMsg s!"{pl.name} scries {n}"
+          (g.changes #[.pending (.scry p count effN), .surveilReturnMvAtMost none]).logMsg s!"{pl.name} scries {effN}"
 
 /-- Scry `scryN`, then draw `drawN`. An empty library draws immediately.
 The draw waits on `pendingDrawAfterScry` while the scry choice is open. -/

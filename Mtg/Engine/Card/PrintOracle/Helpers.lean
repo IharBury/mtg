@@ -122,7 +122,9 @@ def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :
         !(s0.map Char.toLower).startsWith "a second " &&
         !(s0.map Char.toLower).startsWith "any other " &&
         !(s0.map Char.toLower).startsWith "another " then
-      if (s0.map Char.toLower).startsWith "up to one " then
+      if s0.map Char.toLower == "any target" then
+        "another target"
+      else if (s0.map Char.toLower).startsWith "up to one " then
         s!"up to one other {(s0.drop 10).copy}"
       else if (s0.map Char.toLower).startsWith "up to " && (s0.map Char.toLower).endsWith " targets" then
         s!"{(s0.dropEnd 8).copy} other targets"
@@ -133,7 +135,10 @@ def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :
         targets.crossSlotConstraints.any (fun c => c.relation == .distinct && c.slots == #[1, 2]) &&
         !(s0.map Char.toLower).startsWith "a third " &&
         !(s0.map Char.toLower).startsWith "third " then
-      s!"a third {s0}"
+      if s0.map Char.toLower == "any target" then
+        "a third target"
+      else
+        s!"a third {s0}"
     else s0
   if !s.isEmpty then s else fallback
 
@@ -385,9 +390,11 @@ def printDestZone (ctx : PrintCtx) (targets : TargetSpec) (dest : DestZoneSpec)
   | .hand (.player w) => s!"into {printPossessivePlayer ctx targets w anaphor0} hand"
   | .exile => "into exile"
   | .command => "to the command zone"
-  | .library whose pos opt =>
+  | .library whose pos opt copt =>
     let ownerP := printDestOwner ctx targets whose
-    if opt then
+    if copt then
+      s!"on your choice of the top or bottom of {ownerP} library"
+    else if opt then
       match pos with
       | .fromTop (.const 1) => s!"second from the top or on the bottom of {ownerP} library"
       | .fromTop (.const 2) => s!"third from the top or on the bottom of {ownerP} library"
@@ -416,6 +423,12 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     | .untilNextTurnOf who => s!"until {printPossessivePlayer ctx targets who anaphor0} next turn"
     | .untilEndOfNextTurnOf .you => "until the end of your next turn"
     | .untilEndOfNextTurnOf who => s!"until the end of {printPossessivePlayer ctx targets who anaphor0} next turn"
+    | .untilEndOfStepOnNextTurnOf .you .endOfCombat => "until end of combat on your next turn"
+    | .untilEndOfStepOnNextTurnOf who .endOfCombat =>
+      s!"until end of combat on {printPossessivePlayer ctx targets who anaphor0} next turn"
+    | .untilEndOfStepOnNextTurnOf .you st => s!"until the end of {st.englishName} on your next turn"
+    | .untilEndOfStepOnNextTurnOf who st =>
+      s!"until the end of {st.englishName} on {printPossessivePlayer ctx targets who anaphor0} next turn"
     | other => toOracleStr other { ctx with capitalize := false }
   let verb := if perm.landsAllowed then "play" else "cast"
   let (noun, parityS) : String × String :=
@@ -437,6 +450,7 @@ def printGrantPlayPerm (ctx : PrintCtx) (targets : TargetSpec) (objStr : String)
     else if perm.payLifeInsteadOfMana then " by paying life equal to their mana value rather than paying their mana cost"
     else if perm.waterbendManaValue then " by waterbending {X} rather than paying its mana cost, where X is its mana value"
     else if let some ac := perm.altCost? then s!" by paying {ac.toNotation} rather than paying their mana costs"
+    else if let some ec := perm.extraCost? then s!" by paying {ec.toNotation} in addition to its other costs"
     else if perm.anyManaType then ", and you may spend mana as though it were mana of any type to cast them"
     else if perm.anyManaColor then ", and mana of any type can be spent to cast them"
     else ""
@@ -1169,20 +1183,25 @@ def printPutChoicePhrase (ctx : PrintCtx) (targets : TargetSpec) (objs : ObjectE
           else
             s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
         | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
+        | none, .filter .this (.inZone .graveyard) =>
+          if under == .controller then
+            s!"put {ctx.selfRef} onto the battlefield from your graveyard{sfx}"
+          else s!"return {subj} {destS}{sfx}"
         | none, _ =>
           if mods.onlyEnchantCreatures && under == .controller then
             s!"return each Aura card from your graveyard to the battlefield{sfx}"
           else s!"return {subj} {destS}{sfx}"
-  | .library whose pos opt =>
-    let destS := printDestZone ctx targets (.library whose pos opt)
+  | .library whose pos opt copt =>
+    let destS := printDestZone ctx targets (.library whose pos opt copt)
     match mods.choice?, objs with
     | some ch, _ => s!"put {printPutChoicePhrase ctx targets objs ch subj anaphor0} {destS}{sfx}"
     | none, .linkedExile src =>
-      if whose == .owner && pos == .bottom && !opt then
+      if whose == .owner && pos == .bottom && !opt && !copt then
         s!"the owner of each card exiled with {printObjRef ctx targets src anaphor0} puts that card on the bottom of their library{sfx}"
       else s!"put the cards exiled with {printObjRef ctx targets src anaphor0} {destS}{sfx}"
     | none, _ =>
-      if opt && pos == .top then s!"{subj}'s owner puts it on their choice of the top or bottom of their library{sfx}"
+      if copt then s!"put {subj} {destS}{sfx}"
+      else if opt && pos == .top then s!"{subj}'s owner puts it on their choice of the top or bottom of their library{sfx}"
       else if opt then s!"{subj}'s owner puts it {destS}{sfx}"
       else s!"put {subj} {destS}{sfx}"
   | .hand _ | .graveyard =>
@@ -1352,6 +1371,7 @@ def printEnterMods (ctx : PrintCtx) (targets : TargetSpec) (mods : EnterMods)
   if let some da := mods.delayedAction? then
     let daS := match da with
       | .sacrificeAtEndStep => ". Sacrifice them at the beginning of the next end step"
+      | .sacrificeAtYourEndStep => ". Sacrifice them at the beginning of your end step"
       | .sacrificeAtNextUpkeep => ". Sacrifice them at the beginning of the next upkeep"
       | .destroyAtEndStep => ". Destroy them at the beginning of the next end step"
       | .exileAtEndStep => ". Exile them at the beginning of the next end step"
@@ -1705,7 +1725,13 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           s!"put all of them {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
         else
           let rawP := toOracleStr filter { ctx with capitalize := false }
-          let pS := if rawP.endsWith " card" then s!"{rawP}s" else s!"{rawP} cards"
+          let pS :=
+            if rawP.endsWith " card" then s!"{rawP}s"
+            else match rawP.splitOn " with " with
+              | [lhs, rhs] =>
+                let lhsS := if lhs.endsWith " card" then s!"{lhs}s" else s!"{lhs} cards"
+                s!"{lhsS} with {rhs}"
+              | _ => s!"{rawP} cards"
           s!"put all {pS} revealed this way {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
       | _, _ =>
         if filter == .anyObject then
@@ -1714,7 +1740,13 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
           s!"put that card {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
         else
           let rawP := toOracleStr filter { ctx with capitalize := false }
-          let pS := if rawP.endsWith " card" then s!"{rawP}s" else s!"{rawP} cards"
+          let pS :=
+            if rawP.endsWith " card" then s!"{rawP}s"
+            else match rawP.splitOn " with " with
+              | [lhs, rhs] =>
+                let lhsS := if lhs.endsWith " card" then s!"{lhs}s" else s!"{lhs} cards"
+                s!"{lhsS} with {rhs}"
+              | _ => s!"{rawP} cards"
           s!"put all {pS} revealed this way {printDestZone ctx targets dest}{printMoveSuffix ctx targets mods}"
     | .none => ""
   let restS :=
@@ -1726,6 +1758,7 @@ def printInspectLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : InspectL
     | .hand => "put the rest into your hand"
     | .graveyard => "put the rest into your graveyard"
     | .optionalGraveyard => "if you don't put the card into your hand, you may put it into your graveyard"
+    | .optionalBottom => "if you don't put the card onto the battlefield, you may put it on the bottom of your library"
     | .exile => "exile the rest"
     | .shuffleIntoLibrary => "shuffle the rest into your library"
   let combined :=
@@ -1931,11 +1964,11 @@ def printSearchLibrary (ctx : PrintCtx) (targets : TargetSpec) (spec : SearchLib
       applyCap ctx s!"{whoPfx} {zonesS} for {exactPfx}{cntS} {filterAndCard}{secondFilterS}{gcS}, then reveal those cards. {oppS} chooses {englishNumber pickN} of them. Put the chosen cards into your hand and shuffle the rest into your library"
   else if spec.exileRest then
     let topS :=
-      if spec.dest == .library .owner .top false then
+      if spec.dest == .library .owner .top false false then
         s!"on top of {printPossessivePlayer ctx targets libOwner seenSearcher} library in any order"
       else destS
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS} and exile the rest. Put the chosen cards {topS}{sfx}{shufS}{untapS}"
-  else if spec.dest == .library .owner .top false && spec.shuffle && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
+  else if spec.dest == .library .owner .top false false && spec.shuffle && secondS.isEmpty && altS.isEmpty && sfx.isEmpty then
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}{revS} then shuffle and put that card on top{untapS}{condDestS}"
   else if spec.alsoPutToDest?.isSome then
     applyCap ctx s!"{whoPfx} {zonesS} for {cntS} {filterAndCard}{secondFilterS}{gcS}. Put both cards {destS}{sfx}{shufS}{untapS}"

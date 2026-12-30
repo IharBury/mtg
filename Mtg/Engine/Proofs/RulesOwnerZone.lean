@@ -1210,7 +1210,7 @@ theorem moveOneObject_library_nonBottomChoice_independent_of_whose (g : Game) (e
     moveOneObject g env ctx o (.library whose1 pos false) verb mods cause discardChooser? coEnteringIds =
       moveOneObject g env ctx o (.library whose2 pos false) verb mods cause discardChooser? coEnteringIds := by
   unfold moveOneObject
-  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+  simp only [Bool.false_or, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   rw [finishLibraryPlacement_independent_of_whose g env o whose1 whose2 pos verb mods cause]
 
 /-- CR 400.3: In its final move phase (`remainingTypes = #[]`), `stepTakeOnePerCardType`

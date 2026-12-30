@@ -627,11 +627,13 @@ open Mtg.Engine.OracleNorm
       return some { st with steps := steps.set (steps.size - 1) (v?, .turn (.extraTurn who (some (.player (.forbidAbilityActivation .any .powerUp))) lae cnt)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
-  -- `"It's still a land."` / `"They're still lands."` / `"It's still an enchantment."`
+  -- `"It's still a land."` / `"They're still lands."` / `"It's still an enchantment."` / `"He's still a planeswalker."`
   if sLow == "it's still a land" || sLow == "they're still lands" || sLow == "they are still lands" ||
       sLow == "it's still a cave land" || sLow == "it's still an enchantment" ||
       sLow == "they're still enchantments" || sLow == "it's still an artifact" ||
-      sLow == "they're still artifacts" then
+      sLow == "they're still artifacts" || sLow == "it's still a planeswalker" ||
+      sLow == "he's still a planeswalker" || sLow == "she's still a planeswalker" ||
+      sLow == "they're still planeswalkers" then
     let steps' := match prev with
       | .installEffect (.applyContinuous dur o mod) =>
         steps.set (steps.size - 1) (v?, .installEffect (.applyContinuous dur o (keepTypesOnAnim mod))) (by omega)
@@ -1269,7 +1271,9 @@ open Mtg.Engine.OracleNorm
       for it in items do
         let itT := it.trimAscii.copy
         let itLow := lower (itT.replace "\"" "")
-        if itLow.startsWith "at the beginning of the end step, sacrifice " then
+        if itLow.startsWith "at the beginning of your end step, sacrifice " then
+          delAct? := some .sacrificeAtYourEndStep
+        else if itLow.startsWith "at the beginning of the end step, sacrifice " then
           delAct? := some .sacrificeAtEndStep
         else if itLow.startsWith "at the beginning of the end step, exile " then
           delAct? := some .exileAtEndStep

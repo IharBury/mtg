@@ -398,6 +398,13 @@ inductive StaticReplacementSpec where
   result in all loyalty counters on it being removed, instead all but one of those counters are
   removed (the full damage is still dealt). -/
   | keepOneLoyaltyOnFatalDamage (scope : ObjectFilter)
+  /-- CR 701.22 / 614.1a (Kenessos, Priest of Thassa): If `who` would scry a number of cards
+  (greater than 0), they scry that many cards plus `addCount` instead. -/
+  | modifyScry (who : PlayerFilter := .you) (addCount : Nat := 1)
+  /-- CR 614.9 (Goblin Psychopath): Redirect damage (or combat damage when `combatOnly`, and only
+  the next time when `nextTimeOnly`) that `source` would deal to `toPlayer` instead. -/
+  | redirectDamageFromSource (source : ObjectExpr) (toPlayer : PlayerExpr)
+      (combatOnly : Bool := true) (nextTimeOnly : Bool := true)
   | all (specs : Array StaticReplacementSpec)
 
 /-- Emblem specification (CR 114; functions in the command zone). -/
@@ -571,6 +578,9 @@ structure ActivatedAbility where
   /-- True when mana may be spent as though it were mana of any color to activate this specific
   ability (e.g. abilities copied by Drana and Linvala via `copyActivatedFrom (spendAnyColor := true)`). -/
   spendManaAsAnyColor : Bool := false
+  /-- When set (`some c`), only mana of color `c` may be spent on `{X}` in this ability's
+  activation cost (CR 106.6, e.g. Crypt Rats: `"Spend only black mana on X."`). -/
+  spendOnlyColorOnX? : Option Color := none
 
 /-- Unified triggered ability (CR 113.3c / 603 / 605.1b / 700.1 / 715.2b,d).
 Multiple modes (`Instruction.chooseModes`) live directly in `effect.body`. -/

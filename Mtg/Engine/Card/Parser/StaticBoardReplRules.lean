@@ -163,6 +163,25 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
             | _ => parsePlayerFilter? whoStr
           if let some who := who? then
             return some #[.ruleModifying none (.player (.maxDrawsPerTurn who n))]
+  if let some (whoStr, atkMustRest) := sl.splitFirstLow? " must attack " false then
+    if let some tgtPart := dropSuffixCI? atkMustRest " with at least one creature each combat if able" then
+      let who? : Option PlayerFilter :=
+        match lower whoStr with
+        | "each opponent" | "your opponents" => some .opponent
+        | "each player" | "players" => some .any
+        | "you" => some .you
+        | _ => parsePlayerFilter? whoStr
+      let (tgtStr, incPw) : String × Bool :=
+        match (dropSuffixCI? tgtPart " or a planeswalker you control").orElse
+            (fun _ => (dropSuffixCI? tgtPart " or a planeswalker they control").orElse
+              (fun _ => dropSuffixCI? tgtPart " or planeswalkers you control")) with
+        | some pre => (pre, true)
+        | none => (tgtPart, false)
+      let tgt? : Option PlayerFilter :=
+        if lower (cleanClause tgtStr) == "you" then some .you
+        else parsePlayerFilter? tgtStr
+      if let (some who, some tgt) := (who?, tgt?) then
+        return some #[.ruleModifying none (.combat (.mustAttackWithAtLeastOne who tgt incPw))]
   if let some (whoStr, parRest) := sl.splitFirstLow? " can't attack with " false then
     if let some parCore := dropSuffixCI? parRest " number of creatures" then
       let who? : Option PlayerFilter :=
@@ -262,14 +281,26 @@ private def parseFlexCounterCount? (rawC : String) : Option (ValueExpr × Option
     if let some nStr := dropSuffixCI? bonusRest " greater" then
       if let some n := parseNatWord? nStr then
         if isSelfObjectPhrase subjStr then
-          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus .self n))]
+          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus .self n false))]
         else if let some np := parseNounPhrase subjStr then
-          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus (.matching np.filter) n))]
+          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus (.matching np.filter) n false))]
+  if let some (subjStr, bonusRest) := sl.splitFirstLow? " crews vehicles as though its power were " false then
+    if let some nStr := dropSuffixCI? bonusRest " greater" then
+      if let some n := parseNatWord? nStr then
+        if isSelfObjectPhrase subjStr then
+          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus .self n true))]
+        else if let some np := parseNounPhrase subjStr then
+          return some #[.ruleModifying none (.game (.saddleCrewPowerBonus (.matching np.filter) n true))]
   if let some subjStr := sl.dropSuffixLow? " saddles mounts and crews vehicles using its toughness rather than its power" then
     if isSelfObjectPhrase subjStr then
-      return some #[.ruleModifying none (.game (.saddleCrewByToughness .self))]
+      return some #[.ruleModifying none (.game (.saddleCrewByToughness .self false))]
     else if let some np := parseNounPhrase subjStr then
-      return some #[.ruleModifying none (.game (.saddleCrewByToughness (.matching np.filter)))]
+      return some #[.ruleModifying none (.game (.saddleCrewByToughness (.matching np.filter) false))]
+  if let some subjStr := sl.dropSuffixLow? " crews vehicles using its toughness rather than its power" then
+    if isSelfObjectPhrase subjStr then
+      return some #[.ruleModifying none (.game (.saddleCrewByToughness .self true))]
+    else if let some np := parseNounPhrase subjStr then
+      return some #[.ruleModifying none (.game (.saddleCrewByToughness (.matching np.filter) true))]
   if let some (subjStr, multRest) := sl.splitFirstLow? " stations spacecraft and crews vehicles as though its power were " false then
     let factor? : Option Nat :=
       match lower multRest with
@@ -1014,6 +1045,20 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
     Option (Array StaticAbility) := Id.run do
   let selfLow := sl.low
   if let some rest := sl.dropPrefixLow? "if " then
+    if let some (whoStr, scryTail) := splitFirstCI? rest " would scry a number of cards, " then
+      let who? : Option PlayerFilter :=
+        match lower (cleanClause whoStr) with
+        | "you" => some .you
+        | "a player" | "each player" => some .any
+        | "an opponent" | "each opponent" => some .opponent
+        | _ => parsePlayerFilter? whoStr
+      if let some who := who? then
+        let plusPart? : Option String :=
+          (splitFirstCI? scryTail "that many cards plus ").map Prod.snd
+        if let some plusPart := plusPart? then
+          if let some nStr := dropSuffixCI? plusPart " instead" then
+            if let some n := parseNatWord? (cleanClause nStr) then
+              return some #[.replacement none (.modifyScry who n)]
     if let some (whoStr, drawTail) := splitFirstCI? rest " would draw " then
       if let some (nStr, afterOrMore) := splitFirstCI? drawTail " or more cards, instead you and that player each draw a card" then
         if afterOrMore.trimAscii.isEmpty then

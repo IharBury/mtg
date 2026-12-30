@@ -910,12 +910,19 @@ private theorem applyQueueLogPfeChange_players_size (g : Game) (c : EngineChange
     | exact applyPfeChange_players_size g _
     | exact applyQueueLogChange_players_size g _
 
+private theorem applyRestartGame_players_size (g : Game) (sp : PlayerId)
+    (ke : Array (ObjectId × PlayerId)) (evIdx? : Option Nat := none) :
+    (applyRestartGame g sp ke evIdx?).players.size = g.players.size := by
+  unfold applyRestartGame
+  simp [Game.withObjects, Array.size_map]
+
 /-- CR 100.1a–b: Every `EngineChange` other than `.addPlayer` preserves `g.players.size`. -/
 theorem applyEngineChange_players_size_of_ne_addPlayer (g : Game) (c : EngineChange)
     (hne : ∀ pl, c ≠ .addPlayer pl) (evIdx? : Option Nat := none) :
     (g.applyEngineChange c evIdx?).players.size = g.players.size := by
   cases c <;> simp only [applyEngineChange] <;> first
     | exact absurd rfl (hne _)
+    | exact applyRestartGame_players_size g _ _ evIdx?
     | exact applyObjectOrStackChange_players_size_of_ne_addPlayer g _ hne evIdx?
     | exact applyProposalOrScopeChange_players_size g _
     | rfl

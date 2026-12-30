@@ -48,6 +48,7 @@ def trampolineShouldStop (g : Game) (stop : Nat) : Bool :=
 /-- Execute one popped `TaskFrame` using an explicit `drain` callback. -/
 def stepTaskFrameWith (g : Game) (drain : TrampolineDrain) (frame : TaskFrame) : Game :=
   match frame with
+  | .work .beginRestartedGame => g.continueOpeningShufflesWith drain 0
   | .work step => g.stepWorkStepWith drain step
   | .interp st => g.stepInterpreter st
   | .proposalScope .. => g
@@ -522,7 +523,7 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (maxManaValue? : Option Nat := none) (onlyExplicitPerm : Bool := false)
     (grantHasteWhileControlled : Bool := false)
     (payLifeInsteadOfMana : Bool := false) (anyMana : Bool := false)
-    (extraGenericCost : Nat := 0) (altCostSpec? : Option CostSpec := none)
+    (extraGenericCost : Nat := 0) (extraCostSpec? : Option CostSpec := none) (altCostSpec? : Option CostSpec := none)
     (grantCreatureHasteAndEndStepSacrifice : Bool := false)
     (asBackFace : Bool := false) (asAdventure : Bool := false) (asOmen : Bool := false) (castTransformed : Bool := false)
     (allowFaceDown : Bool := true) (asPrototyped : Bool := false)
@@ -531,7 +532,7 @@ def castAsPartOfResolution (g : Game) (p : PlayerId) (id : ObjectId)
     (asSplitRight : Bool := false) : Game :=
   g.castAsPartOfResolutionWith trampolineDrain p id ignoreTiming withoutManaCost
     exileInstantSorceryInstead callerCheckpoint maxManaValue? onlyExplicitPerm
-    grantHasteWhileControlled payLifeInsteadOfMana anyMana extraGenericCost altCostSpec?
+    grantHasteWhileControlled payLifeInsteadOfMana anyMana extraGenericCost extraCostSpec? altCostSpec?
     grantCreatureHasteAndEndStepSacrifice (asBackFace := asBackFace) (asAdventure := asAdventure) (asOmen := asOmen)
     (castTransformed := castTransformed) (allowFaceDown := allowFaceDown) (asPrototyped := asPrototyped)
     (bottomOfLibraryOnGraveyard := bottomOfLibraryOnGraveyard) (madnessCast := madnessCast)

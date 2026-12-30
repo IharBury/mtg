@@ -449,6 +449,11 @@ inductive ValueExpr where
       (combatOnly : Bool := false) (noncombatOnly : Bool := false)
   /-- Sum of LKI powers of all creatures matching `pred` that died this turn (CR 700.4 / Genesis of the Daleks). -/
   | sumPowerDiedThisTurn (pred : ObjectPred)
+  /-- Total number of counters of `kind?` (any kind when `none`) put on permanents matching `pred`
+  controlled by a player matching `who` this turn (CR 122.6 / Iridescent Hornbeetle). -/
+  | countersPutThisTurn (who : PlayerFilter) (kind? : Option CounterKind) (pred : ObjectPred)
+  /-- Number of times `who` has cycled a card named `name` this game (CR 702.29 / Yidaro, Wandering Monster). -/
+  | cycledNamedCountThisGame (who : PlayerExpr) (name : NameRef)
   | binary (op : ArithOp) (lhs rhs : ValueExpr)
 
 end
@@ -503,7 +508,7 @@ inductive EventPattern where
   | permanentDied (pred : ObjectPred) (minCount : Nat := 1)
   | permanentLeftBattlefield (pred : ObjectPred)
   | sacrificedPermanent (pred : ObjectPred := .all #[])
-  | permanentReturnedToHand (pred : ObjectPred)
+  | permanentReturnedToHand (pred : ObjectPred) (intoMatchingHand : Bool := false)
   | attackedWith (pred : ObjectPred) (minCount : Nat := 1) (thisCombatOnly : Bool := false)
   | castSpell (pred : ObjectPred) (notFromZone? : Option ZoneKind := none) (warpedOnly : Bool := false)
       (fromZone? : Option ZoneKind := none)
@@ -625,6 +630,8 @@ inductive DurationExpr where
   /-- Active only during `who`'s next turn and expires when that turn ends (Gideon Jura `+2`). -/
   | duringNextTurnOf (who : PlayerExpr)
   | untilEndOfNextTurnOf (who : PlayerExpr)
+  /-- Lasts until the end of `step` on `who`'s next turn (CR 611.2a, e.g. Brazen Cannonade: "until end of combat on your next turn"). -/
+  | untilEndOfStepOnNextTurnOf (who : PlayerExpr) (step : Step)
   | untilNextStepOf (who : PlayerExpr) (step : Step)
   | whileControlledBy (obj : ObjectExpr) (who : PlayerExpr)
   | untilLeavesBattlefield (obj : ObjectExpr)

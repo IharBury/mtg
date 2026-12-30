@@ -189,7 +189,7 @@ theorem remapProposalResolutionCastSpec_id (spec : ResolutionCastSpec) :
     remapProposalResolutionCastSpec id spec = spec := by
   cases spec with
   | mk eligible allowedFaces withoutPaying exileInst bottomLib maxMv grantHaste grantCrHaste
-      onlyExp acceptS defTry agTry isLooked lands payLife anyM extraG altCost cease filter cleanup
+      onlyExp acceptS defTry agTry isLooked lands payLife anyM extraG extraCostSpec altCost cease filter cleanup
       castXform madOwner castSpells prompt =>
     unfold remapProposalResolutionCastSpec
     dsimp only

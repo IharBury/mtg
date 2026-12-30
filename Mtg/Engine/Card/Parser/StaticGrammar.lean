@@ -1949,17 +1949,27 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
   if let some (subjStr, tail) := (b1Sl.splitFirstLow? " doesn't untap during ").orElse
       (fun _ => b1Sl.splitFirstLow? " don't untap during ") then
     if let some subj := parseStaticRuleSubject? subjStr cardName then
-      let hasNoBeam := (lower tail).contains " and can't be beamed up"
+      let tailLow := lower tail
+      let hasNoBeam := tailLow.contains " and can't be beamed up"
+      let hasNoAct := tailLow.contains " and its activated abilities can't be activated" ||
+        tailLow.contains " and their activated abilities can't be activated"
       let tailClean := (splitFirstUnquotedCI? tail " and can't be beamed up").map Prod.fst |>.getD tail
+      let tailClean := (splitFirstUnquotedCI? tailClean " and its activated abilities can't be activated").map Prod.fst |>.getD tailClean
+      let tailClean := (splitFirstUnquotedCI? tailClean " and their activated abilities can't be activated").map Prod.fst |>.getD tailClean
       let uCond? : Option Condition :=
         match splitFirstUnquotedCI? tailClean " unless " with
         | some (_, cStr) => parseStaticOrInstrCond? cStr cardName
         | none => none
       let untapRule : RuleModification := .game (.doesntUntapDuringUntapStep subj uCond?)
-      if hasNoBeam then
-        return some #[.ruleModifying cond? (.all #[untapRule, .game (.cantBeBeamedUp subj)])]
-      else
+      let mut rules : Array RuleModification := #[untapRule]
+      if hasNoBeam then rules := rules.push (.game (.cantBeBeamedUp subj))
+      if hasNoAct then rules := rules.push (.game (.cantActivateAbilitiesOf subj))
+      if hasNoAct && !hasNoBeam then
+        return some #[.ruleModifying cond? untapRule, .ruleModifying cond? (.game (.cantActivateAbilitiesOf subj))]
+      if h1 : rules.size == 1 then
         return some #[.ruleModifying cond? untapRule]
+      else
+        return some #[.ruleModifying cond? (.all rules)]
 
   -- 3e. Ability cost modifiers (`Equip abilities ...`, `Power-up abilities ...`)
   if let some restEq := (b1Sl.dropPrefixLow? "this equipment's equip abilities cost ").orElse
@@ -2710,6 +2720,23 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
                 .ruleModifying (some (.not cond)) (.combat (.cantBlockMatching (.sameAs .attachedHost) blkNp.filter.pred))
               ]
             | _, _ => pure ()
+        | _, _, _ => pure ()
+  -- So Tiny: `"Enchanted creature gets -2/-0. It gets -6/-0 instead as long as its controller has seven or more cards in their graveyard."`
+  if let some (s1, s2) := normSl.splitFirstLow? ". it " then
+    if let some (mod2Str, condStr) := splitFirstUnquotedCI? s2 " instead as long as " then
+      let s1Low := lower s1
+      if s1Low.startsWith "enchanted creature " || s1Low.startsWith "equipped creature " || s1Low.startsWith "enchanted permanent " then
+        let scope :=
+          if s1Low.startsWith "equipped creature " then StaticAbility.scopeEquippedCreature
+          else if s1Low.startsWith "enchanted permanent " then StaticAbility.scopeEnchantedPermanent
+          else StaticAbility.scopeEnchantedCreature
+        let mod1Str := (s1.drop (if s1Low.startsWith "enchanted permanent " then 20 else if s1Low.startsWith "equipped creature " then 18 else 19)).copy
+        match parseStaticOrInstrCond? condStr cardName, parseContinuousMod? qp { cardName } mod1Str, parseContinuousMod? qp { cardName } mod2Str with
+        | some cond, some (cm1, _), some (cm2, _) =>
+          return some #[
+            .continuous (some (.not cond)) scope (normStaticCm cm1),
+            .continuous (some cond) scope (normStaticCm cm2)
+          ]
         | _, _, _ => pure ()
   if let some (s1, s2) := normSl.splitFirstLow? ". if it's " then
     if let some (predStr, mod2Tail) := splitFirstUnquotedCI? s2 ", it " then

@@ -560,7 +560,7 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
               | _ => (perm1, dur0)
             let turnEnds :=
               match dur with
-              | .untilEndOfNextTurnOf _ => 2
+              | .untilEndOfNextTurnOf _ | .untilEndOfStepOnNextTurnOf _ _ => 2
               | .whileInZone _ .exile | .indefinite => 0
               | _ => 1
             g.createEffect (.playPermission id perm (turnEnds := turnEnds) (d := dur)) (cause := some cause)) g

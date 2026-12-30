@@ -191,6 +191,22 @@ namespace Game
         return best
       if bestGroup.size < count then .decline
       else .choosePermanents bestGroup
+  | .shareCreatureType count =>
+    if count == 0 || live.isEmpty then .decline
+    else
+      let subsOf (id : ObjectId) : Array CardSubtype :=
+        match g.findObject? id with
+        | some o => (g.subtypes o).filter CardSubtype.isCreatureType
+        | none => #[]
+      let bestGroup : Array ObjectId := Id.run do
+        let mut best : Array ObjectId := #[]
+        for id0 in live do
+          for sub in subsOf id0 do
+            let grp := (live.filter fun id => (subsOf id).contains sub).extract 0 count
+            if grp.size > best.size then best := grp
+        return best
+      if bestGroup.size < count then .decline
+      else .choosePermanents bestGroup
   | .canAttachTo hostId =>
     let maxC := match spec.policy with | .range _ hi _ _ _ => hi | _ => live.size
     let ok := (live.filter fun id =>
@@ -536,6 +552,7 @@ namespace Game
     if avail == 0 then .decline else .chooseMode avail
   | .optionalBehold _ | .optionalBlight _ | .optionalCollectEvidence _ | .optionalWaterbend _ | .optionalChooseTypeBehold _ | .entwine _ | .offspring _ _ _ | .buyback _ | .miracleReveal _ _ => .decline
   | .distributeCounters _ _ cands _ _ => if cands.isEmpty then .decline else .chooseMode 0
+  | .divideDamageAtResolution _ _ _ cands _ _ => if cands.isEmpty then .decline else .chooseMode 0
   | .damageRecipient cands .. => if cands.isEmpty then .decline else .chooseMode 0
   | .removeCountersAmong opts _ _ _ exactCount =>
     if exactCount && !opts.isEmpty then .chooseMode 0 else .decline

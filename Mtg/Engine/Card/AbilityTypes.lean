@@ -556,6 +556,11 @@ inductive StaticCombatRule where
   /-- Each player may attack only the nearest opponent in the chosen direction (`left`/`right` from `directionFromStep`)
   and planeswalkers controlled by that opponent (CR 508.1c, Teyo, Geometric Tactician). -/
   | attackNearestOpponent (directionFromStep : VarId)
+  /-- Each player matching `who` must attack `targetPlayer` (or a planeswalker controlled by
+  `targetPlayer` when `includePlaneswalkers := true`) with at least one creature each combat
+  if able (CR 508.1d, e.g. Trove of Temptation). -/
+  | mustAttackWithAtLeastOne (who : PlayerFilter := .opponent)
+      (targetPlayer : PlayerFilter := .you) (includePlaneswalkers : Bool := true)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Rule-modifying static abilities affecting triggered abilities (CR 603.2 / 603.2d;
@@ -594,12 +599,13 @@ inductive StaticGameRule where
   /-- Matching creatures station Spacecraft and crew Vehicles as though their power
   were multiplied by `factor` (CR 702.122 / 702.184). -/
   | crewStationPowerMultiplier (subject : StaticSubject := .self) (factor : Nat := 3)
-  /-- Matching creatures saddle Mounts and crew Vehicles as though their power were `bonus` greater
-  (CR 702.122 / 702.171, e.g. DFT Pilot tokens and Pilot creatures). -/
+  /-- Matching creatures saddle Mounts and crew Vehicles (or only crew Vehicles when `crewOnly := true`,
+  e.g. Hotshot Mechanic) as though their power were `bonus` greater (CR 702.122 / 702.171). -/
   | saddleCrewPowerBonus (subject : StaticSubject := .self) (bonus : Nat := 2)
-  /-- Matching creatures saddle Mounts and crew Vehicles using their toughness rather than their power
-  (CR 702.122 / 702.171, e.g. Interface Ace). -/
-  | saddleCrewByToughness (subject : StaticSubject := .self)
+      (crewOnly : Bool := false)
+  /-- Matching creatures saddle Mounts and crew Vehicles (or only crew Vehicles when `crewOnly := true`,
+  e.g. Giant Ox) using their toughness rather than their power (CR 702.122 / 702.171). -/
+  | saddleCrewByToughness (subject : StaticSubject := .self) (crewOnly : Bool := false)
   /-- Matching permanents can't be beamed up (CR 702.196b). -/
   | cantBeBeamedUp (subject : StaticSubject := .self)
   /-- Matching permanents can't phase in (CR 702.26). -/
@@ -983,6 +989,7 @@ inductive DestZoneSpec where
   | command
   | library (whose : DestOwnerSpec := .owner) (pos : LibraryPosSpec := .bottom)
       (ownerChoosesTopOrBottom : Bool := false)
+      (controllerChoosesTopOrBottom : Bool := false)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Play / cast permission granted to moved or referenced cards (CR 601.2 / 611.2b). -/
@@ -1012,6 +1019,9 @@ structure GrantPlayPermSpec where
   filter? : Option ObjectPred := none
   /-- Extra generic mana cost added to spells cast via this permission (e.g. Zero, Incorporeal Sensate). -/
   extraGenericCost : Nat := 0
+  /-- Optional additional cost required in addition to other costs when casting spells via this
+  permission (e.g. Ogre Battlecaster paying `{R}{R}` in addition to its other costs). -/
+  extraCost? : Option CostSpec := none
   /-- Player granted the permission (`none` = controller of the resolving effect). -/
   beneficiary? : Option PlayerExpr := none
   /-- Cast from exile by waterbending `{X}`, where `X` is the spell's mana value (Hama, the Bloodbender). -/
@@ -1210,6 +1220,8 @@ deriving Inhabited, BEq, HasTextChange
 /-- Delayed cleanup scheduled on tokens created by `CreateOp.tokens` (4 constructors). -/
 inductive DelayedTokenAction where
   | sacrificeAtEndStep
+  /-- Sacrifice at the beginning of the token/copy's controller's end step (e.g. Mizzix, Replica Rider). -/
+  | sacrificeAtYourEndStep
   | sacrificeAtNextUpkeep
   | destroyAtEndStep
   | exileAtEndStep
@@ -1303,6 +1315,13 @@ inductive DamageOp where
   /-- Simultaneous 1-to-1 paired fights between objects in `sideA` and distinct objects in `sideB`
   (CR 701.14, e.g. Ezuri's Predation). Extra objects on either side do not fight. -/
   | pairFights (sideA sideB : ObjectExpr)
+  /-- Each creature in `sources` simultaneously deals damage equal to its power to `to`
+  (CR 120.4, e.g. Master of the Wild Hunt). -/
+  | eachDealsPowerTo (sources : ObjectExpr) (to : RecipientExpr)
+  /-- `source` deals `amount` damage divided as `chooser` chooses among any number of objects in
+  `candidates` at resolution time (CR 120 / 608.2d, e.g. Master of the Wild Hunt). -/
+  | dealDividedAtResolution (source : ObjectExpr) (chooser : PlayerExpr)
+      (candidates : ObjectExpr) (amount : ValueExpr)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Life actions aligned with `RulesEvent.life` (CR 119; 3 constructors). -/
@@ -1513,6 +1532,7 @@ inductive RestPlacement where
   | hand
   | graveyard
   | optionalGraveyard
+  | optionalBottom
   | exile
   | shuffleIntoLibrary
 deriving DecidableEq, Inhabited, BEq
@@ -2062,6 +2082,11 @@ inductive TurnOp where
   | skipPhaseNextTurn (who : PlayerExpr) (phase : Phase)
   /-- CR 901 / Temple of Atropos: reverse the game's turn order. -/
   | reverseTurnOrder
+  /-- CR 725: Restart the game, optionally leaving `keepExiled?` cards in exile and putting them
+  onto the battlefield under `enterAfterStartUnder?`'s control after pregame procedures complete
+  and before the first turn begins (Karn Liberated `-14`). -/
+  | restartGame (keepExiled? : Option ObjectExpr := none)
+      (enterAfterStartUnder? : Option PlayerExpr := none)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Stack & mid-resolution cast actions aligned with `RulesEvent.stackObject` /

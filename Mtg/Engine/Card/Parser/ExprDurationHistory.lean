@@ -372,6 +372,16 @@ def parseDuration (raw : String) : Option DurationExpr := Id.run do
   if low == "until your next turn" then return some (.untilNextTurnOf .you)
   if low == "until the end of your next turn" || low == "until end of your next turn" then
     return some (.untilEndOfNextTurnOf .you)
+  if low == "until end of combat on your next turn" || low == "until the end of combat on your next turn" then
+    return some (.untilEndOfStepOnNextTurnOf .you .endOfCombat)
+  if let some rest := (sl.dropPrefixLow? "until end of ").orElse (fun _ => sl.dropPrefixLow? "until the end of ") then
+    if let some (stepStr, turnStr) := splitFirstCI? rest " on " then
+      if let some st := (if lower stepStr == "combat" then some Step.endOfCombat else parseStep? stepStr) then
+        if lower turnStr == "your next turn" then
+          return some (.untilEndOfStepOnNextTurnOf .you st)
+        if let some whoStr := dropSuffixCI? turnStr "'s next turn" then
+          if let some who := parsePlayerExpr? whoStr then
+            return some (.untilEndOfStepOnNextTurnOf who st)
   if let some stepStr := sl.dropPrefixLow? "until your next " then
     if let some st := parseStep? stepStr then
       return some (.untilYourNextStep st)

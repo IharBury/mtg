@@ -1863,12 +1863,37 @@ theorem finalizePredefinedTokenPrinted_addSubtypes :
   have hnot : cardFaceIsInstantOrSorcery c = false := by
     unfold cardFaceIsInstantOrSorcery CardDef.isInstantOrSorcery CardDef.splitFaces
     simp [c, treasureToken, CardType.isInstantOrSorcery]
+  have hvehKind : CardSubtype.vehicle.kind = .artifact := by
+    have hname : CardSubtype.vehicle.englishName = "Vehicle" := by
+      unfold CardSubtype.vehicle; exact CardSubtype.ofName_englishName "Vehicle" _
+    have hval : CardSubtype.vehicle.Valid := by
+      unfold CardSubtype.englishName at hname
+      split at hname
+      · assumption
+      · exact absurd hname (by decide)
+    have hmem : CardSubtype.vehicle.entry hval ∈ subtypeEntries := Array.getElem_mem hval
+    have hen : (CardSubtype.vehicle.entry hval).name = "Vehicle" := by
+      unfold CardSubtype.englishName at hname
+      simp only [hval, ↓reduceDIte] at hname
+      exact hname
+    rcases mem_subtypeEntries_kind hmem with ⟨names, hgrp, hin⟩
+    rw [hen] at hin
+    unfold CardSubtype.kind
+    simp only [hval, ↓reduceDIte]
+    simp only [subtypeGroups, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hgrp
+    rcases hgrp with ⟨hk, rfl⟩ | ⟨hk, rfl⟩ | ⟨hk, rfl⟩ | ⟨hk, rfl⟩ | ⟨hk, rfl⟩ |
+      ⟨hk, rfl⟩ | ⟨hk, rfl⟩ | ⟨hk, rfl⟩ | ⟨hk, rfl⟩ | ⟨hk, rfl⟩
+    · exact hk
+    all_goals exact absurd hin (by decide)
+  have hHasArt : (#[CardType.artifact]).contains CardType.artifact = true := by
+    simp [Array.contains]; rfl
   have hc : finalizePredefinedTokenPrinted .treasure #[.addSubtypes #[.vehicle]] = some c := by
     unfold finalizePredefinedTokenPrinted
     have hne : (#[CopyModification.addSubtypes #[.vehicle]]).isEmpty = false := rfl
     simp only [hne, Bool.false_eq_true, ↓reduceIte, ← Array.foldl_toList,
       List.foldl_cons, List.foldl_nil, predefinedTokenPrinted, treasureToken,
-      CardDef.powerValue, CardDef.toughnessValue, applyCopyModification, hneSub]
+      CardDef.powerValue, CardDef.toughnessValue, applyCopyModification, hneSub, hvehKind,
+      hHasArt, Bool.not_true, Bool.false_or]
     change (if cardFaceIsInstantOrSorcery c = true then none else some c) = some c
     simp [hnot]
   exact ⟨c, hc, rfl, rfl, rfl⟩

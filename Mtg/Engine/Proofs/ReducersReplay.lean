@@ -1065,10 +1065,95 @@ private theorem applyQueueLogPfeChange_preserves (g : Game) (c : EngineChange) :
     | exact applyPfeChange_preserves g _
     | exact applyQueueLogChange_preserves g _
 
+private theorem distinctObjectIds_toList_map_nodup {objs : Array GameObject}
+    (hdist : DistinctObjectIds objs) : (objs.toList.map (·.id)).Nodup := by
+  rw [List.Nodup, List.pairwise_iff_getElem]
+  intro i j hi hj hlt hEq
+  simp only [List.length_map, Array.length_toList] at hi hj
+  simp only [List.getElem_map, Array.getElem_toList] at hEq
+  have := hdist i j hi hj hEq
+  omega
+
+private theorem distinctObjectIds_of_toList_map_nodup {objs : Array GameObject}
+    (hnd : (objs.toList.map (·.id)).Nodup) : DistinctObjectIds objs := by
+  intro i j hi hj hEq
+  have hpw := List.pairwise_iff_getElem.mp hnd
+  by_cases hlt : i < j
+  · have h1 := hpw i j (by simpa using hi) (by simpa using hj) hlt
+    simp only [List.getElem_map, Array.getElem_toList] at h1
+    exact absurd hEq h1
+  · by_cases hgt : j < i
+    · have h1 := hpw j i (by simpa using hj) (by simpa using hi) hgt
+      simp only [List.getElem_map, Array.getElem_toList] at h1
+      exact absurd hEq.symm h1
+    · omega
+
+private theorem list_forIn_id_yield_distinct {α : Type}
+    (xs : List GameObject) (init : α × Array GameObject)
+    (step : GameObject → α × Array GameObject → Id (ForInStep (α × Array GameObject)))
+    (hstep : ∀ o acc, ∃ acc', step o acc = pure (.yield acc') ∧
+      (acc'.2 = acc.2 ∨ ∃ o', acc'.2 = acc.2.push o' ∧ o'.id = o.id))
+    (hxs : (xs.map (·.id)).Nodup)
+    (hinit : (init.2.toList.map (·.id)).Nodup)
+    (hdisj : ∀ id ∈ init.2.toList.map (·.id), id ∉ xs.map (·.id)) :
+    ((Id.run (ForIn.forIn xs init step)).2.toList.map (·.id)).Nodup := by
+  induction xs generalizing init with
+  | nil => exact hinit
+  | cons o os ih =>
+    rcases List.nodup_cons.mp hxs with ⟨hnotMem, hnodupOs⟩
+    rcases hstep o init with ⟨acc', hEq, hcase⟩
+    have hrun : Id.run (ForIn.forIn (o :: os) init step) = Id.run (ForIn.forIn os acc' step) := by
+      rw [List.forIn_cons, hEq]
+      rfl
+    rw [hrun]
+    rcases hcase with heq2 | ⟨o', hpush, hid⟩
+    · exact ih acc' hnodupOs (heq2 ▸ hinit)
+        (fun id hidM hmemOs => hdisj id (heq2 ▸ hidM) (List.mem_cons_of_mem _ hmemOs))
+    · have hoNotIn : o.id ∉ init.2.toList.map (·.id) := fun hin => hdisj o.id hin List.mem_cons_self
+      have hnd' : (acc'.2.toList.map (·.id)).Nodup := by
+        rw [hpush, Array.toList_push, List.map_append, List.map_singleton, hid]
+        exact List.nodup_append.mpr ⟨hinit, List.pairwise_singleton _ _, fun x hx y hy => by
+          simp only [List.mem_singleton] at hy; subst hy; intro hxy; subst hxy; exact hoNotIn hx⟩
+      have hdisj' : ∀ id ∈ acc'.2.toList.map (·.id), id ∉ os.map (·.id) := by
+        intro id hidM hmemOs
+        rw [hpush, Array.toList_push, List.map_append, List.map_singleton, hid, List.mem_append, List.mem_singleton] at hidM
+        rcases hidM with hin | rfl
+        · exact hdisj id hin (List.mem_cons_of_mem _ hmemOs)
+        · exact hnotMem hmemOs
+      exact ih acc' hnodupOs hnd' hdisj'
+
+private theorem applyRestartGame_preserves (g : Game) (startingPlayer : PlayerId)
+    (keepExiled : Array (ObjectId × PlayerId)) (evIdx? : Option Nat := none) :
+    PreservesStateInv g (applyRestartGame g startingPlayer keepExiled evIdx?) := by
+  unfold applyRestartGame
+  dsimp only [Id.run, pure, bind, Game.withObjects]
+  refine ⟨rfl, fun hval hdist => ?_⟩
+  suffices hdistNew : DistinctObjectIds _ by
+    exact ⟨⟨StateIndex.rebuildObjects_valid g.stateIndex _ hdistNew,
+      (StateIndex.rebuildObjects_preserves_eventsValid g.stateIndex _ g.events).mpr hval.2⟩,
+      hdistNew⟩
+  rw [← Array.forIn_toList]
+  apply distinctObjectIds_of_toList_map_nodup
+  refine list_forIn_id_yield_distinct g.objects.toList _ _ ?_
+    (distinctObjectIds_toList_map_nodup hdist) List.nodup_nil (fun _ h => by cases h)
+  intro o acc
+  split
+  · split
+    · exact ⟨_, rfl, Or.inr ⟨_, rfl, rfl⟩⟩
+    · split
+      · exact ⟨_, rfl, Or.inr ⟨_, rfl, rfl⟩⟩
+      · split
+        · exact ⟨_, rfl, Or.inr ⟨_, rfl, rfl⟩⟩
+        · split
+          · exact ⟨_, rfl, Or.inr ⟨_, rfl, rfl⟩⟩
+          · exact ⟨_, rfl, Or.inr ⟨_, rfl, rfl⟩⟩
+  · exact ⟨_, rfl, Or.inl rfl⟩
+
 private theorem applyEngineChange_preserves (g : Game) (c : EngineChange)
     (evIdx? : Option Nat := none) :
     PreservesStateInv g (g.applyEngineChange c evIdx?) := by
   cases c <;> simp only [applyEngineChange] <;> first
+    | exact applyRestartGame_preserves g _ _ evIdx?
     | exact applyObjectOrStackChange_preserves g _ evIdx?
     | exact applyProposalOrScopeChange_preserves g _
     | exact PreservesStateInv.refl g

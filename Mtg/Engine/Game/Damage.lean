@@ -126,6 +126,8 @@ structure DamageReplacementResult where
   shuffleCreatureTargets : Array (ObjectId × Option ObjectId) := #[]
   /-- Redirected permanent recipient when a damage redirection replacement applies (Heroic Sacrifice). -/
   redirectedTo? : Option ObjectId := none
+  /-- Redirected player recipient when a damage redirection replacement applies (Goblin Psychopath). -/
+  redirectedToPlayer? : Option PlayerId := none
   /-- Split redirected damage batches `(toId, amount)` when a finite-shield redirect (Carom)
   redirects only part of a larger damage event. -/
   splitRedirectSpecs : Array (ObjectId × Nat) := #[]
@@ -851,6 +853,11 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
                 if matchesFrom then
                   let specId := { spec.id with effectId := some eid }
                   items := items.push (.replacement { spec with id := specId, affectedPlayer := curAffected })
+        | .redirectDamageFromSource srcId toPlayer combatOnly _ =>
+          if (!combatOnly || combat) && effSrc?.any (·.id == srcId) &&
+              g.stillInGame toPlayer && curPlayer? != some toPlayer then
+            let specId := { spec.id with effectId := some eid }
+            items := items.push (.replacement { spec with id := specId, affectedPlayer := curAffected })
         | _ => pure ()
     | _ => pure ()
   return items
@@ -865,11 +872,15 @@ def collectDamageReplacements (g : Game) (effSrc? : Option GameObject)
   if st.amount <= 0 then (st, #[])
   else
     let curPerm? : Option GameObject :=
-      match st.redirectedTo? with
-      | some tid => (g.findObject? tid).filter (·.isOnBattlefield)
-      | none => recipientPerm?
+      if st.redirectedToPlayer?.isSome then none
+      else
+        match st.redirectedTo? with
+        | some tid => (g.findObject? tid).filter (·.isOnBattlefield)
+        | none => recipientPerm?
     let curPlayer? : Option PlayerId :=
-      if st.redirectedTo?.isSome then none else recipientPlayer?
+      match st.redirectedToPlayer? with
+      | some pid => some pid
+      | none => if st.redirectedTo?.isSome then none else recipientPlayer?
     let curAffected : PlayerId :=
       curPlayer?.orElse (fun _ => curPerm?.bind g.controllerOf)
         |>.orElse (fun _ => curPerm?.map (·.owner))
@@ -1175,6 +1186,18 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
               splitRedirectSpecs := st.splitRedirectSpecs.push (toId, redirAmt)
               consumedRedirects := consumed'
               cause := curCause }
+    | .redirectDamageFromSource _ toPlayer _ nextTimeOnly =>
+      let consumed' :=
+        if nextTimeOnly then
+          match rspec.id.effectId with
+          | some eid => st.consumedRedirects.push (eid, 1)
+          | none => st.consumedRedirects
+        else st.consumedRedirects
+      { st with
+        redirectedTo? := none
+        redirectedToPlayer? := some toPlayer
+        consumedRedirects := consumed'
+        cause := curCause }
     | .replaceDamageWithCounters _ k =>
       if st.amount > 0 then
         { st with amount := 0, putCounters := st.putCounters.push (k, st.amount.toNat), cause := curCause }
@@ -1397,6 +1420,7 @@ def consumeFiniteRedirects (g : Game) (consumed : Array (EffectId × Nat))
           | .redirectDamageToPermanent fromRec toId ctrl fromId? (some rem) =>
             if rem > used then some (.redirectDamageToPermanent fromRec toId ctrl fromId? (some (rem - used)))
             else none
+          | .redirectDamageFromSource _ _ _ _ => none
           | _ => none
         let expCause := cause.getD (.gameRule .continuousEffect)
         let g := g.record (GameEvent.effectExpired g.turnNumber eid (some eff) (cause := expCause))
@@ -2026,6 +2050,26 @@ def markDamageOn (g : Game) (o : GameObject) (n : Int) (msg : String)
   let g := if consumeOrder then g.consumeReplacementOrder rep.applied else g
   let g := if consumeOrder then g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause) else g
   let g := if consumeOrder then g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause) else g
+  if let some redirP := rep.redirectedToPlayer? then
+    let srcEvent : EventObject :=
+      let base := srcSnap.getD default
+      { base with keywords := if deathtouch then KeywordAbility.add base.keywords Keyword.deathtouch else base.keywords }
+    if !g.stillInGame redirP || rep.prevented || rep.amount <= 0 then g
+    else
+      let amt := rep.amount.toNat
+      let dmgCause :=
+        g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+          (fallbackCtrl := (src?.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
+      let g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent redirP amt combat (cause := dmgCause))
+      let g :=
+        if g.damageSourceHasInfect src? srcEvent || g.damageToPlayerAsInfect redirP then
+          let counterPutter? := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+          g.record (GameEvent.poisoned g.turnNumber redirP amt (byPlayer := counterPutter?) (cause := dmgCause))
+        else if g.playerLifeTotalCantChange redirP || g.playerCantLoseLife redirP then g
+        else
+          g.record (GameEvent.life g.turnNumber redirP amt false (cause := dmgCause))
+      g.logMsg s!"{srcEvent.name} deals {amt} {if combat then "combat " else ""}damage to {g.playerName redirP} (redirected)"
+  else
   let (o, msg) :=
     match rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) with
     | some redirObj =>
@@ -2546,7 +2590,29 @@ def dealDamageToPlayer (g : Game) (pid : PlayerId) (n : Int)
   let g := g.consumeReplacementOrder rep.applied
   let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
   let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)
-  if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
+  if let some redirP := rep.redirectedToPlayer? then
+    if redirP != pid && g.stillInGame redirP then
+      let srcEvent :=
+        ((srcSnap.map g.refreshOrKeepDamageSnapshot)
+          |>.orElse (fun _ => source.map g.snapshotDamageSource)
+          |>.orElse (fun _ => g.resolvingDamageSourceEvent?)).getD default
+      if rep.prevented || rep.amount <= 0 then g
+      else
+        let amt := rep.amount.toNat
+        let dmgCause :=
+          g.resolveOptionalCause rep.cause (fallbackSrc := srcEvent.id)
+            (fallbackCtrl := (source.bind g.controllerOf).orElse (fun _ => srcEvent.controller))
+        let g := g.record (GameEvent.damagedPlayer g.turnNumber srcEvent redirP amt false (cause := dmgCause))
+        let g :=
+          if g.damageSourceHasInfect source srcEvent || g.damageToPlayerAsInfect redirP then
+            let counterPutter? := srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
+            g.record (GameEvent.poisoned g.turnNumber redirP amt (byPlayer := counterPutter?) (cause := dmgCause))
+          else if g.playerLifeTotalCantChange redirP || g.playerCantLoseLife redirP then g
+          else
+            g.record (GameEvent.life g.turnNumber redirP amt false (cause := dmgCause))
+        g.logMsg s!"{srcEvent.name} deals {amt} damage to {g.playerName redirP} (redirected)"
+    else g
+  else if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
     let srcEvent :=
       ((srcSnap.map g.refreshOrKeepDamageSnapshot)
         |>.orElse (fun _ => source.map g.snapshotDamageSource)

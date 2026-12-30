@@ -318,6 +318,14 @@ def payCostPickWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) (ability
         | some cur => some (cur.filter (tys.contains ·))) none
       if commonTys?.all Array.isEmpty then
         throw s!"Choose {pick.count} objects that share a card type to {pick.phrase}"
+    if pick.requiresSharedCreatureType && ids.size ≥ 2 then
+      let commonSubs? : Option (Array CardSubtype) := ids.foldl (fun acc id =>
+        let subs := ((g.findObject? id).map g.subtypes |>.getD #[]).filter CardSubtype.isCreatureType
+        match acc with
+        | none => some subs
+        | some cur => some (cur.filter (subs.contains ·))) none
+      if commonSubs?.all Array.isEmpty then
+        throw s!"Choose {pick.count} creatures that share a creature type to {pick.phrase}"
   let sinceIdx := (g.targetProposalCheckpoint?.map (·.eventsSize)).getD g.events.size
   let abortMissingSource (g0 : Game) : Game :=
     if !g0.hasActiveManaProposalScope && g0.proposedSpell.isSome then

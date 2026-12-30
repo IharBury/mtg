@@ -424,6 +424,8 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.discard who (.sameAs .this), .perOccurrence, .unlimited, #[.hand])
   | "cycle this card" | "cycle this permanent" =>
     some (.discard who (.sameAs .this) (mustBeCycle := true), .perOccurrence, .unlimited, #[.hand])
+  | "cycle another card" | "cycles another card" =>
+    some (.discard who (.otherThan .this) (mustBeCycle := true), .perOccurrence, .unlimited, #[.battlefield])
   | "cycle a card" | "cycles a card" =>
     some (.discard who .anyObject (mustBeCycle := true), .perOccurrence, .unlimited, #[.battlefield])
   | "cast or cycle this card" | "cast or cycle this permanent" | "cast or cycle this creature"

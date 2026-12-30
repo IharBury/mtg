@@ -746,6 +746,7 @@ theorem markDamageOn_infect_calls_applyMarkedDamage (g : Game) (o : GameObject) 
     (hnoPrevAmt : rep.preventedAmount = 0)
     (hnoShield : rep.shieldRemoved = false)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
@@ -784,7 +785,7 @@ theorem markDamageOn_infect_calls_applyMarkedDamage (g : Game) (o : GameObject) 
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Option.isNone_some, Bool.and_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true, Option.getD_some, hchoice,
-    hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hnoPrev, hnoShield, hnoPut, hnoPutSrc, hnoRem,
+    hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hnoPrev, hnoShield, hnoPut, hnoPutSrc, hnoRem,
     hnoRemCnt, hnoPrevAmt, Array.isEmpty_empty, Array.foldl_empty, Nat.lt_irrefl, decide_false]
   dsimp only at hinfect ⊢
   rw [hinfect, Bool.true_or]
@@ -811,6 +812,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
     (hprev : rep.prevented = true)
     (hnoShield : rep.shieldRemoved = false)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoRem : rep.removeCounters = #[])
@@ -837,7 +839,7 @@ theorem markDamageOn_prevented_no_infect_counters (g : Game) (o : GameObject) (n
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
-    Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
+    Option.getD_some, hchoice, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hprev, hnoShield, Bool.and_self, hnoPut, hnoRem, hnoRemCnt, hnoPutSrc, hnoBack,
     hnoGain, hnoReflPrev, queuePreventedDamageReflexive, hnoShuffle, Array.isEmpty_empty, Array.foldl_empty]
 
@@ -859,6 +861,7 @@ theorem markDamageOn_shieldCounter_prevents_infect (g : Game) (o : GameObject) (
     (hchoice : rep.choice? = none)
     (hshield : rep.shieldRemoved = true)
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPut : rep.putCounters = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
@@ -889,7 +892,7 @@ theorem markDamageOn_shieldCounter_prevents_infect (g : Game) (o : GameObject) (
   unfold markDamageOn
   simp only [Option.map_some, Option.orElse_some, Bool.false_or, hnotUnprev, Option.isNone_some,
     Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true,
-    Option.getD_some, hchoice, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
+    Option.getD_some, hchoice, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter, hn, decide_true,
     Bool.not_false, hshield, Bool.and_self, hnoPut, hnoPutSrc, hnoRem, hnoRemCnt, Array.isEmpty_empty, Array.foldl_empty]
   congr 1
   funext g1
@@ -1236,6 +1239,7 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -1304,7 +1308,7 @@ theorem dealDamageToPlayer_infect_gives_poison_no_life_loss (g : Game) (pid : Pl
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Option.getD_some, Option.bind_some,
     Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
-    hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false, hnoInfChoice,
+    hnoPrev, hnoRedir, hnoRedirP, Option.isSome_none, Bool.false_or, Bool.or_false, hnoInfChoice,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
     consumeFiniteRedirects, Array.isEmpty_empty,
     Bool.or_true, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
@@ -1338,6 +1342,7 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -1395,7 +1400,7 @@ theorem dealDamageToPlayer_infect_otherZone_owner_eq (g : Game) (pid : PlayerId)
           else g
         g.logMsg s!"{pl.name} gets {poisonAmt} poison counter(s) (infect)" := by
   have hmain := dealDamageToPlayer_infect_gives_poison_no_life_loss g pid n src srcSnap cause pl rep
-    hnotPaused hstill hpl hsnapIdem hrep hchoice hnoApp hnoCons hnoConsRedir hnoRedir hnoSplitRedir hnoPutSrc hnoMill hnoDrawHalf hnoPrev hpos
+    hnotPaused hstill hpl hsnapIdem hrep hchoice hnoApp hnoCons hnoConsRedir hnoRedir hnoRedirP hnoSplitRedir hnoPutSrc hnoMill hnoDrawHalf hnoPrev hpos
     (fun cb ob q => by
       have hs := hsnapBatch cb ob q
       dsimp only
@@ -1428,6 +1433,7 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -1502,7 +1508,7 @@ theorem dealDamageToPlayer_infect_with_lifelink (g : Game) (pid llCtrl : PlayerI
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, Option.getD_some, Option.bind_some,
     Bool.false_and, Bool.not_false,
     hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, Bool.not_true, hpl, hrep, hchoice,
-    hnoPrev, hnoRedir, Option.isSome_none, Bool.false_or, Bool.or_false, hnoInfChoice,
+    hnoPrev, hnoRedir, hnoRedirP, Option.isSome_none, Bool.false_or, Bool.or_false, hnoInfChoice,
     hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
     consumeFiniteRedirects, Array.isEmpty_empty,
     Bool.or_true, hnoSplitRedir, Option.bind_none, Option.filter, hnoPutSrc, hnoMill, hnoDrawHalf,
@@ -1535,6 +1541,7 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
     (hnoCons : rep.consumedPreventions = #[])
     (hnoConsRedir : rep.consumedRedirects = #[])
     (hnoRedir : rep.redirectedTo? = none)
+    (hnoRedirP : rep.redirectedToPlayer? = none := by rfl)
     (hnoSplitRedir : rep.splitRedirectSpecs = #[])
     (hnoPutSrc : rep.putCountersOnSource = #[])
     (hnoMill : rep.millEachOpponentSpecs = #[])
@@ -1558,7 +1565,7 @@ theorem dealDamageToPlayer_infect_prevented_no_poison (g : Game) (pid : PlayerId
   simp only [Option.orElse_some, Option.map_some, hsnapIdem, hnotUnprev, Bool.not_false,
     Bool.true_and, Bool.not_true, hnotPaused, Bool.false_eq_true, ↓reduceIte, hstill, hpl, hrep,
     hchoice, hnoApp, hnoCons, hnoConsRedir, consumeReplacementOrder, consumeFinitePreventions,
-    consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoSplitRedir, Option.bind_none, Option.filter,
+    consumeFiniteRedirects, Array.isEmpty_empty, Bool.or_true, hnoRedir, hnoRedirP, hnoSplitRedir, Option.bind_none, Option.filter,
     hnoPutSrc, hnoMill, hnoDrawHalf, applyDrawHalfSpecs_empty, Array.foldl_empty, hnoProtAll, hnoProtSt,
     hnoProtRule, hprev, Bool.true_or, Option.isSome_some, Bool.and_false, Bool.false_and,
     Bool.false_or, hnoBack, hnoGain, hnoTok, hnoRefl, queuePreventedDamageReflexive, Option.getD_some,

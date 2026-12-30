@@ -85,8 +85,9 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                       | _ => false
                     patOk && toZ != .battlefield && !before.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
-                  | .permanentReturnedToHand pred, .rules (.zone (.moved before _ .battlefield (.hand _) ..)) =>
+                  | .permanentReturnedToHand pred intoMatchingHand, .rules (.zone (.moved before _ .battlefield (.hand handOwner) ..)) =>
                     !before.phasedOut &&
+                      (!intoMatchingHand || handOwner == controller) &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject before) pred
                   | .castSpell pred, .rules (.cast (.spellCast eo _ _)) =>
                     g.evalStaticPredFull o controller (lkiEventObjectAsGameObject eo) pred
@@ -2291,7 +2292,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               lastKnownPower := lkp, groupPlayer? := some ctrl,
               groupSourceId? := some causeObj.id }
       | _ => pure ()
-    | .becomesTarget subjFilter byCtrl srcKind firstTimeEachTurn =>
+    | .becomesTarget subjFilter byCtrl srcKind firstTimeEachTurn onlyTarget =>
       let alreadyTargeted (targetId : ObjectId) (beforeIdx : Nat) : Bool := Id.run do
         let (lo, _) := post.turnEventRange post.turnNumber
         let hi := min beforeIdx post.events.size
@@ -2374,7 +2375,8 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
           | .object pred =>
             let batchStart := post.events.size - batch.size
             for o in permTgts do
-              if post.evalTriggerPred src srcCtrl o pred (matchCtx? := matchCtx?) then
+              let onlyOk := !onlyTarget || (!activeTgts.isEmpty && activeTgts.all (· == .permanent o.id))
+              if onlyOk && post.evalTriggerPred src srcCtrl o pred (matchCtx? := matchCtx?) then
                 let firstOk :=
                   !firstTimeEachTurn ||
                     (!hits.any (fun h => h.groupSourceId? == some o.id) &&

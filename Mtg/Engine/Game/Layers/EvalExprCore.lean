@@ -2701,6 +2701,10 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
         let sid := GameEvent.stackSpellIdOf st.events oid
         !GameEvent.isUncastStackCopy st.events sid && GameEvent.wasCast st.events oid &&
           GameEvent.treasureManaSpentOn st.events sid
+      | .fromSnow =>
+        let sid := GameEvent.stackSpellIdOf st.events oid
+        !GameEvent.isUncastStackCopy st.events sid && GameEvent.wasCast st.events oid &&
+          units.any (·.fromSnow)
       | .fromSource =>
         let sid? := (ops.sourceObj?.map (·.id)).orElse (fun _ => env.sourceId)
         match sid? with
@@ -3715,6 +3719,48 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                   total := total + before.power.getD 0
               | _ => pure ()
           return total
+      | .countersPutThisTurn who kind? pred =>
+        let pids := evalPlayerFilterFuel ops g env who fuel
+        if pids.isEmpty then 0
+        else
+          let (lo, hi) := st.turnEventRange st.turnNumber
+          let hi' := min hi st.events.size
+          let total : Nat := Id.run do
+            let mut sum : Nat := 0
+            for h : i in [lo:hi'] do
+              let e := st.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right hi st.events.size))
+              if e.turn == st.turnNumber then
+                for (eo, k, n, actor?) in e.countersPutInEvent do
+                  if n > 0 && kind?.all (· == k) then
+                    let effActor? :=
+                      actor?.orElse (fun _ => e.cause?.bind EventCause.actor?)
+                        |>.orElse (fun _ => eo.controller)
+                    if effActor?.any pids.contains &&
+                        evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki eo) pred {} fuel then
+                      sum := sum + n
+            return sum
+          Int.ofNat total
+      | .cycledNamedCountThisGame who nameRef =>
+        let pids := evalPlayerFuel ops g env who fuel
+        let targetNames : Array String :=
+          match nameRef with
+          | .literal nm => if nm.isEmpty then #[] else #[nm]
+          | .chosenOnSource =>
+            match (resolveRefViewsWith ops g env .this)[0]?.bind viewChosenName? with
+            | some nm => if nm.isEmpty then #[] else #[nm]
+            | none => #[]
+          | .anyChosenOnSource =>
+            match ((resolveRefViewsWith ops g env .this)[0]? : Option ObjectView) with
+            | some (.live o) => o.status.chosenNames.filter (!·.isEmpty)
+            | some (.lki eo) =>
+              match eo.chosenName with
+              | some nm => if nm.isEmpty then #[] else #[nm]
+              | none => #[]
+            | none => #[]
+        if pids.isEmpty || targetNames.isEmpty then 0
+        else
+          Int.ofNat (targetNames.foldl (fun acc nm =>
+            acc + GameEvent.cycledNamedCountThisGame st.events pids nm) 0)
       | .binary op a b => op.eval (evalValueFuel ops g env a fuel) (evalValueFuel ops g env b fuel)
       | other => evalValueLeaf ops g env st other
 

@@ -358,6 +358,10 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
         let acc := foldPlayerFilter f acc pf
         if f.shortCircuit acc then acc else foldObjectPred f acc sp
       | .sumPowerDiedThisTurn pred => foldObjectPred f acc pred
+      | .countersPutThisTurn pf _ pred =>
+        let acc := foldPlayerFilter f acc pf
+        if f.shortCircuit acc then acc else foldObjectPred f acc pred
+      | .cycledNamedCountThisGame who _ => foldPlayerExpr f acc who
       | .binary _ a b =>
         let acc := foldValueExpr f acc a
         if f.shortCircuit acc then acc else foldValueExpr f acc b
@@ -373,7 +377,7 @@ def foldLibraryPosSpec {α : Type} (f : ExprFold α) (acc : α) : LibraryPosSpec
 def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern → α
   | .permanentEntered p _ | .permanentDied p _ | .permanentLeftBattlefield p
   | .sacrificedPermanent p
-  | .permanentReturnedToHand p | .attackedWith p _ _ | .castSpell p _ _ _ | .castOrCopySpell p
+  | .permanentReturnedToHand p _ | .attackedWith p _ _ | .castSpell p _ _ _ | .castOrCopySpell p
   | .playedLand p _
   | .discardedCard p | .exerted p | .cardExiled p | .cardLeftGraveyard p _ | .putCounter p _
   | .turnedFaceUp p | .permanentDealtDamage p | .permanentEnteredOrLeft p => f.foldObjectPred acc p
@@ -431,7 +435,7 @@ def foldDurationExpr {α : Type} (f : ExprFold α) (acc : α) : DurationExpr →
   | .untilStepOrPhase _ | .untilYourNextStep _ | .untilControllersNextUntap
   | .untilControllerPaysToEnd _ | .duringNextCombat | .untilPlaneswalkAwayFromPlane
   | .indefinite | .perpetual => acc
-  | .untilNextTurnOf w | .duringNextTurnOf w | .untilEndOfNextTurnOf w | .untilNextStepOf w _
+  | .untilNextTurnOf w | .duringNextTurnOf w | .untilEndOfNextTurnOf w | .untilEndOfStepOnNextTurnOf w _ | .untilNextStepOf w _
   | .whilePlayerHasCounter w _ | .whilePlayerIsMonarch w =>
     f.foldPlayerExpr acc w
   | .whileControlledBy o w =>
@@ -736,6 +740,9 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
       | .damageDealtBySourcesThisTurn pf sp co nco =>
         .damageDealtBySourcesThisTurn (mapPlayerFilter tr pf) (mapObjectPred tr sp) co nco
       | .sumPowerDiedThisTurn pred => .sumPowerDiedThisTurn (mapObjectPred tr pred)
+      | .countersPutThisTurn pf k? pred =>
+        .countersPutThisTurn (mapPlayerFilter tr pf) k? (mapObjectPred tr pred)
+      | .cycledNamedCountThisGame who nm => .cycledNamedCountThisGame (mapPlayerExpr tr who) nm
       | .binary op a b => .binary op (mapValueExpr tr a) (mapValueExpr tr b)
       | other => tr.mapValueExprLeaf other
   tr.onValueExpr ve'
@@ -755,7 +762,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .permanentDied p n => .permanentDied (tr.mapObjectPred p) n
   | .permanentLeftBattlefield p => .permanentLeftBattlefield (tr.mapObjectPred p)
   | .sacrificedPermanent p => .sacrificedPermanent (tr.mapObjectPred p)
-  | .permanentReturnedToHand p => .permanentReturnedToHand (tr.mapObjectPred p)
+  | .permanentReturnedToHand p imh => .permanentReturnedToHand (tr.mapObjectPred p) imh
   | .attackedWith p n tco => .attackedWith (tr.mapObjectPred p) n tco
   | .castSpell p nfz wo fz => .castSpell (tr.mapObjectPred p) nfz wo fz
   | .castOrCopySpell p => .castOrCopySpell (tr.mapObjectPred p)
@@ -838,6 +845,7 @@ def mapDurationExpr (tr : ExprTransform) : DurationExpr → DurationExpr
   | .untilNextTurnOf w => .untilNextTurnOf (tr.mapPlayerExpr w)
   | .duringNextTurnOf w => .duringNextTurnOf (tr.mapPlayerExpr w)
   | .untilEndOfNextTurnOf w => .untilEndOfNextTurnOf (tr.mapPlayerExpr w)
+  | .untilEndOfStepOnNextTurnOf w s => .untilEndOfStepOnNextTurnOf (tr.mapPlayerExpr w) s
   | .untilNextStepOf w s => .untilNextStepOf (tr.mapPlayerExpr w) s
   | .whileControlledBy o w => .whileControlledBy (tr.mapObjectExpr o) (tr.mapPlayerExpr w)
   | .untilLeavesBattlefield o => .untilLeavesBattlefield (tr.mapObjectExpr o)

@@ -415,6 +415,9 @@ inductive ReplacementKind where
   optionally bounded by `remaining?` damage shield (Heroic Sacrifice, Carom). -/
   | redirectDamageToPermanent (fromRec : RecipientFilter) (toObject : ObjectId) (controller : PlayerId)
       (fromObject? : Option ObjectId := none) (remaining? : Option Nat := none)
+  /-- CR 614.9 (`Goblin Psychopath`): Redirects combat (or any) damage dealt by `srcId` to `toPlayer` instead. -/
+  | redirectDamageFromSource (srcId : ObjectId) (toPlayer : PlayerId)
+      (combatOnly : Bool := true) (nextTimeOnly : Bool := true)
   /-- CR 614.1a: Replaces damage that would be dealt to `object` with putting that many `kind` counters on it (Phytohydra). -/
   | replaceDamageWithCounters (object : ObjectId) (kind : CounterKind)
   /-- CR 702.84a: If `object` would leave the battlefield to a zone other than exile, exile it instead (Unearth). -/
@@ -649,6 +652,9 @@ inductive EffectDuration where
   | untilControllersNextUntap (obj : ObjectId)
   /-- Ends in cleanup of `p`'s first turn that began after creation (CR 611.2a). -/
   | untilEndOfNextTurnOf (p : PlayerId)
+  /-- Ends at the end of step or phase `s` on `p`'s next turn (CR 611.2a, e.g. Brazen Cannonade:
+  "Until end of combat on your next turn"). -/
+  | untilEndOfStepOnNextTurnOf (p : PlayerId) (s : StepOrPhase)
   /-- Active only during `p`'s next turn strictly after `createdTurn` (Gideon Jura +2, CR 611.2a);
   expires in cleanup of that turn (or if `p` leaves the game). -/
   | duringNextTurnOf (p : PlayerId) (createdTurn : Nat)
@@ -690,7 +696,7 @@ duration whose affected set is locked in when created (CR 611.2b–c / 702.26b,d
 def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilEndOfTurn | .untilEndOfCombat | .duringNextCombat _ _ | .untilEndOfStepOrPhase _ | .untilStepOrPhase _
   | .untilNextTurnOf _ | .untilNextStepOf _ _ | .untilControllersNextUntap _ | .untilEndOfNextTurnOf _
-  | .duringNextTurnOf _ _
+  | .untilEndOfStepOnNextTurnOf _ _ | .duringNextTurnOf _ _
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ | .untilPlaneswalkAwayFromPlane _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _

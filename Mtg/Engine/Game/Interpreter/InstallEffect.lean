@@ -1690,6 +1690,18 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
             kind := .redirectDamageToPermanent fromRec tgt.id ctx.controller fromId?.1 rem?
           }
           g.createEffect (.replacement rspec dur) (cause := some cause)
+  | .redirectDamageFromSource srcExpr toPlayerExpr combatOnly nextTimeOnly =>
+    match (resolveLiveObjects g env srcExpr)[0]?, (EvalExpr.evalPlayer g env toPlayerExpr).find? g.stillInGame with
+    | some srcObj, some toP =>
+      let rspec : ReplacementSpec := {
+        id := { kind := .redirectDamage, object := some srcObj.id, player := some toP, grantor := ctx.sourceId }
+        source := ctx.sourceId
+        controller := some ctx.controller
+        affectedPlayer := toP
+        kind := .redirectDamageFromSource srcObj.id toP combatOnly nextTimeOnly
+      }
+      g.createEffect (.replacement rspec dur) (cause := some cause)
+    | _, _ => g
   | .modifyCountersPut scope kind? byPl? addCnt multFactor effOnly _divFactor incPlayers =>
     if addCnt == 0 && multFactor <= 1 then g
     else

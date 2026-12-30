@@ -545,6 +545,64 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
               let curObj := (g.findObject? o.id).getD o
               if curObj.status.attackingPlaneswalker? != some tgtObjId then
                 throw s!"{g.name o} must attack {g.name pw} if able"
+  -- CR 508.1d (`Trove of Temptation`): Each matching player must attack a required player
+  -- (or a planeswalker they control) with at least one creature if able cost-free.
+  if !globalCapReached then
+    for src in g.battlefieldAndEmblems do
+      let srcCtrl := (g.controllerOf src).getD src.owner
+      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+      for ab in g.staticAbilities src do
+        let rules : Array (Option Condition × RuleModification) :=
+          match ab with
+          | .ruleModifying cond? rule => rule.flatten.map (cond?, ·)
+          | .continuous cond? _ mod =>
+            mod.flatten.foldl (fun acc m =>
+              match m with
+              | .applyRule rule => acc ++ rule.flatten.map (cond?, ·)
+              | _ => acc) #[]
+          | _ => #[]
+        for (cond?, r) in rules do
+          if cond?.all (EvalExpr.evalCondition g env) then
+            match r with
+            | .combat (.mustAttackWithAtLeastOne who target includePws) =>
+              if EvalExpr.matchesPlayerFilter g env who p then
+                for reqP in EvalExpr.evalPlayerFilter g env target do
+                  if g.isLivingOpponentOf p reqP then
+                    let reqPws :=
+                      if includePws then (g.permanentsOf reqP).filter g.isPlaneswalker else #[]
+                    let alreadySatisfied :=
+                      ids.any fun aid =>
+                        match g.findObject? aid with
+                        | some a =>
+                          a.status.attackingTarget == some (.player reqP) ||
+                            (includePws &&
+                              a.status.attackingPlaneswalker?.any fun pwid =>
+                                reqPws.any (·.id == pwid))
+                        | none => false
+                    if !alreadySatisfied then
+                      let playerCapOk :=
+                        match g.maxAttackersAtPlayer reqP with
+                        | some cap =>
+                          (g.battlefield.filter (fun a =>
+                            a.status.attacking && a.status.attackingTarget == some (.player reqP))).size < cap
+                        | none => true
+                      let canCreatureAttackReqCostFree (c : GameObject) : Bool :=
+                        (ids.contains c.id || g.canAttack c) &&
+                          ((playerCapOk && g.canAttackPlayerCostFree c p reqP) ||
+                           reqPws.any fun pw =>
+                             g.attackTaxForCreature c reqP true (some pw) == 0 &&
+                               !g.cantAttackJace p pw &&
+                               !g.playerCantAttackTarget p reqP true &&
+                               !g.creatureCantAttackDest c reqP true (some pw) &&
+                               !(g.planeswalkerAttackedByOneAtMost pw &&
+                                 g.battlefield.any (fun a =>
+                                   a.status.attacking && a.status.attackingPlaneswalker? == some pw.id)))
+                      let eligible := (g.permanentsOf p).filter canCreatureAttackReqCostFree
+                      if !eligible.isEmpty then
+                        let (_, _, _, declaredSoloMeetsMax) := computeSoloVsGroup ()
+                        if !declaredSoloMeetsMax then
+                          throw s!"You must attack {g.playerName reqP} (or a planeswalker they control) with at least one creature if able"
+            | _ => pure ()
 
 /-- CR 508.2 (Noctis, Heir Apparent): fire "at the beginning of that player's next
 declare attackers step" delayed triggers right after attackers are declared (even if none). -/
@@ -1377,19 +1435,23 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         -- CR 616.1 (Melira + Vorinclex, ruling 15379): check player-counter replacement ordering
         -- for combat infect and/or toxic BEFORE consuming `rep.applied` or recording combat damage,
         -- so resuming `.dealAssignedCombatDamage k` cleanly re-runs step `k` with no duplicates.
+        let effDefn :=
+          match rep.redirectedToPlayer? with
+          | some rp => if g.stillInGame rp then rp else defn
+          | none => defn
         let counterChoice? : Option (PlayerId × Array ReplacementId) :=
           if rep.prevented || rep.amount <= 0 || rep.redirectedTo?.isSome ||
               g.openBatchSuppressInteractive || g.over || g.suppressInteractiveReplay then
             none
           else
             let dealtCause := rep.cause.getD (.turnBased (.dealCombatDamage fs))
-            let hasInf := g.damageSourceHasInfect (some src) srcEvent || g.damageToPlayerAsInfectPreBatch defn
+            let hasInf := g.damageSourceHasInfect (some src) srcEvent || g.damageToPlayerAsInfectPreBatch effDefn
             let counterPutter? :=
               srcEvent.controller.orElse (fun _ => srcEvent.id.map fun _ => srcEvent.owner)
             if hasInf then
-              (g.resolvePlayerCounterReplacements defn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+              (g.resolvePlayerCounterReplacements effDefn .poison rep.amount.toNat counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
             else if srcEvent.toxic > 0 then
-              (g.resolvePlayerCounterReplacements defn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
+              (g.resolvePlayerCounterReplacements effDefn .poison srcEvent.toxic counterPutter? dealtCause (order := g.replacementOrder)).2.2.1
             else none
         if let some (chooser, choices) := counterChoice? then
           (g.promptChooseReplacement chooser choices (.dealAssignedCombatDamage k), dealtBySrc, true)
@@ -1397,6 +1459,7 @@ private def recordBatchCombatDamageSlice (evs : Array GameEvent) (bid : BatchId)
         let g := g.consumeReplacementOrder rep.applied
         let g := g.consumeFinitePreventions rep.consumedPreventions (cause := rep.cause)
         let g := g.consumeFiniteRedirects rep.consumedRedirects (cause := rep.cause)
+        let defn := effDefn
         if let some redirObj := rep.redirectedTo?.bind g.findObject? |>.filter (·.isOnBattlefield) then
           let g := g.markDamageOn redirObj amt
             s!"{g.name src} deals {rep.amount} combat damage to {g.name redirObj} (redirected)"

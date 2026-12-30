@@ -399,6 +399,8 @@ theorem foldValueExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Prop}
     · rename_i recObj byP _ _; exact step_if h.trans (foldObjectExpr_rel h _ recObj) (foldPlayerExpr_rel h _ byP)
     · rename_i pf sp _ _ _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ sp)
     · rename_i pred _ _; exact foldObjectPred_rel h _ pred
+    · rename_i pf _ pred _ _; exact step_if h.trans (foldPlayerFilter_rel h _ pf) (foldObjectPred_rel h _ pred)
+    · rename_i who _ _ _; exact foldPlayerExpr_rel h _ who
     · rename_i _ a b _ _; exact step_if h.trans (foldValueExpr_rel h _ a) (foldValueExpr_rel h _ b)
     · exact foldValueExprLeaf_rel h _ _
 termination_by sizeOf ve
@@ -417,7 +419,7 @@ theorem foldEventPattern_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
     R acc (f.foldEventPattern acc pat) := by
   cases pat with
   | permanentEntered p _ | permanentDied p _ | permanentLeftBattlefield p
-  | permanentReturnedToHand p | attackedWith p _ _ | castSpell p _ | castOrCopySpell p
+  | permanentReturnedToHand p _ | attackedWith p _ _ | castSpell p _ | castOrCopySpell p
   | playedLand p _ | permanentDealtDamage p | permanentEnteredOrLeft p
   | discardedCard p | exerted p | sacrificedPermanent p | cardExiled p | cardLeftGraveyard p
   | putCounter p _ | turnedFaceUp p =>
@@ -487,7 +489,8 @@ theorem foldDurationExpr_rel {α : Type} {f : ExprFold α} {R : α → α → Pr
   | untilStepOrPhase _ | untilYourNextStep _ | untilControllersNextUntap
   | indefinite | perpetual | untilControllerPaysToEnd _
   | untilPlaneswalkAwayFromPlane => exact h.refl acc
-  | untilNextTurnOf w | untilEndOfNextTurnOf w | duringNextTurnOf w | untilNextStepOf w _ | whilePlayerHasCounter w _ | whilePlayerIsMonarch w =>
+  | untilNextTurnOf w | untilEndOfNextTurnOf w | duringNextTurnOf w | untilNextStepOf w _
+  | untilEndOfStepOnNextTurnOf w _ | whilePlayerHasCounter w _ | whilePlayerIsMonarch w =>
     exact foldPlayerExpr_rel h acc w
   | whileControlledBy o w =>
     exact step_if h.trans (foldObjectExpr_rel h acc o) (foldPlayerExpr_rel h _ w)

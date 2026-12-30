@@ -236,6 +236,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .untapStepRemoveCounterInstead oid srcTs occ k => .untapStepRemoveCounterInstead (ro oid) srcTs occ k
   | .dredgeDraw p cid n => .dredgeDraw p (ro cid) n
   | .redirectDamageToPermanent fr oid p fo? rem? => .redirectDamageToPermanent fr (ro oid) p (fo?.map ro) rem?
+  | .redirectDamageFromSource sid toP cb nt => .redirectDamageFromSource (ro sid) toP cb nt
   | .replaceDamageWithCounters oid k => .replaceDamageWithCounters (ro oid) k
   | .exileIfLeavesBattlefield oid => .exileIfLeavesBattlefield (ro oid)
   | .regenerateDestroy oid => .regenerateDestroy (ro oid)

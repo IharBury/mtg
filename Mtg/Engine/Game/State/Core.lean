@@ -151,6 +151,12 @@ structure CoreGameState where
   inUpkeepOnlyBeginningPhase : Bool := false
   /-- True when turn order has been reversed (CR 901 / Temple of Atropos). -/
   turnOrderReversed : Bool := false
+  /-- Event-log index where the current restarted game began (CR 727.1, Karn Liberated);
+  `0` in an unrestarted game. -/
+  restartEventIdx : Nat := 0
+  /-- Cards left in exile by a game-restarting effect (`Karn Liberated`), paired with the
+  controller under whom they enter the battlefield after pregame and before Turn 1. -/
+  postRestartEnter : Array (ObjectId × PlayerId) := #[]
 deriving Inhabited, BEq
 
 /-- Pre-proposal game checkpoint for CR 734.1 reversal, paired with the length
@@ -976,10 +982,12 @@ theorem putObject_hasObject_of_hasObject (g : Game) (o : GameObject) (id : Objec
 when turns are monotonic, falling back to `(0, g.events.size)` otherwise. -/
 @[inline] def turnEventRange (g : Game) (targetTurn : Nat) : Nat × Nat :=
   let ix := g.stateIndex
-  if ix.indexedEventsSize == g.events.size && ix.turnsMonotonic then
-    ix.turnRangeFor targetTurn
-  else
-    (0, g.events.size)
+  let (lo, hi) :=
+    if ix.indexedEventsSize == g.events.size && ix.turnsMonotonic then
+      ix.turnRangeFor targetTurn
+    else
+      (0, g.events.size)
+  (min (max lo g.restartEventIdx) hi, hi)
 
 /-- Objects currently in a non-player-owned zone (`battlefield`, `stack`, `exile`,
 `command`, `ante`, `outside`), iterated via `g.stateIndex` instead of scanning all

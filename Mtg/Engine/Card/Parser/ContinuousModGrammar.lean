@@ -348,9 +348,11 @@ private def rebindSharedTriggerTr : ExprTransform := {
     | some c => (true, c)
     | none => (false, core1)
   let (core2, ptPair?, ptExtraMods) : String × Option (ValueExpr × ValueExpr) × Array ContinuousModification :=
-    match splitFirstUnquotedCI? core1a " with base power and toughness " with
+    match (splitFirstUnquotedCI? core1a " with base power and toughness ").orElse
+        (fun _ => splitFirstUnquotedCI? core1a " with power and toughness ") with
     | some (a, b) =>
-      if let some eqStr := dropPrefixCI? b "each equal to " then
+      if let some eqStr0 := dropPrefixCI? b "each equal to " then
+        let eqStr := eqStr0.replace " on him" " on this permanent" |>.replace " on her" " on this permanent"
         match parseValueExpr eqStr with
         | some v => (a, some (v, v), #[])
         | none => (core1a, none, #[])

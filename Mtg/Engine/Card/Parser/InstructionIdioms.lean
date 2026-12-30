@@ -2062,6 +2062,24 @@ Salt Vampire, Vulcan Mind-Meld, and Pavel Chekov. -/
               idx := idx + 3
             }
         if let some chooseRest := dropPrefixCI? s1 "you may choose " then
+          if s2Low == "if you do, that player reveals the chosen card, puts it on the bottom of their library, then draws a card" ||
+              s2Low == "if you do, that player puts it on the bottom of their library, then draws a card" then
+            if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+              let whatRaw := (dropSuffixCI? chooseRest " from it").getD chooseRest
+              let whatClean := ((dropPrefixCI? whatRaw "a ").orElse fun _ => dropPrefixCI? whatRaw "an ") |>.getD whatRaw
+              let whatCore := (dropSuffixCI? whatClean " card").getD whatClean
+              let pred : ObjectPred :=
+                if whatCore.isEmpty || lower whatCore == "card" then .anyObject
+                else (parseNounPhrase (whatCore ++ " card")).map (·.filter.pred) |>.getD .anyObject
+              let (vBot, ctx2) := ctx1.allocVar
+              let ch : MoveChoiceSpec := { chooser := .player .you, count := .upTo (.const 1), revealFirst := true }
+              let putI := Instruction.moveZone (.inZones (.handOf who) pred) (.library .owner .bottom false) .put { choice? := some ch }
+              let drawI := Instruction.ifCond (.stepSucceeded vBot) (.player (.drawCards who (.const 1))) .noop
+              return some {
+                ctx := { ctx2 with lastPlayer? := some who }
+                steps := steps.push (some vBot, putI) |>.push (none, drawI)
+                idx := idx + 3
+              }
           if s2Low == "that player discards that card" || s2Low == "that player discards it" ||
               s2Low == "if you do, that player discards that card" || s2Low == "if you do, that player discards it" then
             if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
@@ -3075,16 +3093,24 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
           idx := idx + 2
         }
 
-  -- 3. `Mirrorwing Dragon` / `Zada, Hedron Grinder`: [that player copies / copy] that spell for each <filter> that the spell could target. Each copy targets a different one of those creatures/permanents.
-  if let some tail := sl.dropPrefixLow? "copy that spell for each " then
-    if let some filterStr := dropSuffixCI? tail " that the spell could target" then
+  -- 3. `Mirrorwing Dragon` / `Zada, Hedron Grinder` / `Agrus Kos, Eternal Soldier`:
+  -- `[that player copies / copy] that spell/ability for each <filter> that [the] spell/ability could target. Each copy targets a different one of those creatures/permanents.`
+  if let some (tail, isAb) :=
+      ((sl.dropPrefixLow? "copy that ability for each ").map (·, true)).orElse
+        (fun _ => (sl.dropPrefixLow? "copy that spell for each ").map (·, false)) then
+    let filterStr? :=
+      if isAb then
+        (dropSuffixCI? tail " that ability could target").orElse fun _ => dropSuffixCI? tail " that the ability could target"
+      else
+        (dropSuffixCI? tail " that the spell could target").orElse fun _ => dropSuffixCI? tail " that spell could target"
+    if let some filterStr := filterStr? then
       if h1 : idx + 1 < sents.size then
         let s1 := lower (cleanClause sents[idx + 1])
         if s1.startsWith "each copy targets a different one of those " then
           if let some np := parseNounPhrase filterStr then
             return some {
               ctx
-              steps := steps.push (none, .stack (.copyStackObject .triggerSubject (.const 1) false none false false none (some np.filter) false))
+              steps := steps.push (none, .stack (.copyStackObject .triggerSubject (.const 1) false none false false none (some np.filter) isAb))
               idx := idx + 2
             }
   if let some (whoStr, tail) := sl.splitFirstLow? " copies that spell for each " then
@@ -11193,12 +11219,156 @@ cards and their canonical `PrintOracle` round-trip forms. -/
 
   return none
 
+@[noinline] private def tryParseJ22MultiSentenceIdiom? (_qp : QuotedAbilityParsers)
+    (cardName : String) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
+  -- 1. `Karn Liberated`: `"Restart the game, leaving in exile all non-Aura permanent cards exiled with <self>. Then put those cards onto the battlefield under your control."`
+  if let some keepRest := sl.dropPrefixLow? "restart the game, leaving in exile all " then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "then put those cards onto the battlefield under your control" ||
+          s1 == "put those cards onto the battlefield under your control" then
+        let kNorm := lower (cleanClause (replaceCardNameOutsideQuotes keepRest cardName "this permanent"))
+        if kNorm.startsWith "non-aura permanent cards exiled with " then
+          let keepExpr : ObjectExpr :=
+            .filter (.linkedExile .this) (.all #[.not (.hasSubtype (.literal .aura)), .isKind .permanentCard])
+          return some {
+            ctx
+            steps := steps.push (none, .turn (.restartGame (some keepExpr) (some .you)))
+            idx := idx + 2
+          }
+
+  -- 2. `Master of the Wild Hunt`: `"Tap all untapped Wolf creatures you control. Each Wolf tapped this way deals damage equal to its power to target creature. That creature deals damage equal to its power divided as its controller chooses among any number of those Wolves."`
+  if sLow == "tap all untapped wolf creatures you control" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause sents[idx + 2])
+      if s1 == "each wolf tapped this way deals damage equal to its power to target creature" &&
+          s2 == "that creature deals damage equal to its power divided as its controller chooses among any number of those wolves" then
+        let wolfPool : ObjectExpr :=
+          .inZones .battlefield (.all #[.hasType .creature, .hasSubtype (.literal .wolf), .tapped false, .controlledBy .you])
+        let (slotIdx, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.hasType .creature) }
+        let (vTap, ctx2) := ctx1.allocVar
+        let tapI : Instruction := .permanent (.setTapped wolfPool true none)
+        let dmg1 : Instruction := .damage (.eachDealsPowerTo (.stepObjects vTap) (.targetSlot slotIdx))
+        let dmg2 : Instruction := .damage (.dealDividedAtResolution (.target slotIdx) (.controllerOf (.target slotIdx)) (.stepObjects vTap) (.objectStat .power (.target slotIdx)))
+        return some {
+          ctx := ctx2
+          steps := steps.push (some vTap, tapI) |>.push (none, dmg1) |>.push (none, dmg2)
+          idx := idx + 3
+        }
+
+  -- 3. `Multiple Choice`: `"If X is 1, scry 1, then draw a card. If X is 2, you may choose a player. They return a creature they control to its owner's hand. If X is 3, create a 4/4 blue and red Elemental creature token. If X is 4 or more, do all of the above."`
+  if sLow == "if x is 1, scry 1, then draw a card" then
+    if h4 : idx + 4 < sents.size then
+      let s1 := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2 := lower (cleanClause (sents[idx + 2]'(by omega)))
+      let s3 := lower (cleanClause (sents[idx + 3]'(by omega)))
+      let s4 := lower (cleanClause sents[idx + 4])
+      if s1 == "if x is 2, you may choose a player" &&
+          s2 == "they return a creature they control to its owner's hand" &&
+          s3 == "if x is 3, create a 4/4 blue and red elemental creature token" &&
+          s4 == "if x is 4 or more, do all of the above" then
+        let (vCh, ctx1) := ctx.allocVar
+        let c1 : Condition := .any #[.cmp .eq .chosenX (.const 1), .cmp .ge .chosenX (.const 4)]
+        let c2 : Condition := .any #[.cmp .eq .chosenX (.const 2), .cmp .ge .chosenX (.const 4)]
+        let c3 : Condition := .any #[.cmp .eq .chosenX (.const 3), .cmp .ge .chosenX (.const 4)]
+        let b1 : Instruction := .seq #[.player (.scry .you (.const 1)), .player (.drawCards .you (.const 1))]
+        let retI : Instruction := .moveZone (.inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.stepPlayers vCh))])) (.hand .owner) .returnToHand {
+          choice? := some { chooser := .player (.stepPlayers vCh), count := .exact (.const 1) }
+        }
+        let b2 : Instruction := .optional .you none (.bind vCh (.player (.choose .you .player)) retI) .noop
+        let elemTok : TokenSpec := .custom {
+          types := #[.creature], subtypes := #[.elemental],
+          colors := ColorSet.ofList [.blue, .red],
+          power? := some (.const 4), toughness? := some (.const 4)
+        }
+        let b3 : Instruction := .create (.tokens .you (.const 1) elemTok {})
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .ifCond c1 b1 .noop) |>.push (none, .ifCond c2 b2 .noop) |>.push (none, .ifCond c3 b3 .noop)
+          idx := idx + 5
+        }
+
+  -- 4. `Ogre Battlecaster`: `"you may cast target instant or sorcery card from/in your graveyard by paying {R}{R} in addition to its other costs. If that spell would be put into a graveyard, exile it instead. When you cast that spell, this creature gets +X/+0 until end of turn, where X is that spell's mana value."`
+  if sLow.startsWith "you may cast target " && sLow.contains " by paying " && sLow.contains " in addition to " then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Clean := cleanClause sents[idx + 2]
+      if (s1Low == "if that spell would be put into a graveyard, exile it instead" ||
+          s1Low == "if a spell cast this way would be put into a graveyard, exile it instead") then
+        if let some reflBodyStr := (dropPrefixCI? s2Clean "when you cast that spell, ").orElse
+            (fun _ => dropPrefixCI? s2Clean "when you do, ") then
+          if let some (castObj, gpp, ctx1) := parseGrantPlayPermClause? ctx sl.orig then
+            let (vCast, ctx2) := ctx1.allocVar
+            let rLow := lower (cleanClause (replaceCardNameOutsideQuotes reflBodyStr cardName "this permanent"))
+            if (rLow.startsWith "this creature gets +x/+0 until end of turn, where x is that spell's mana value" ||
+                rLow.startsWith "this permanent gets +x/+0 until end of turn, where x is that spell's mana value") then
+              let reflBody : Instruction :=
+                .installEffect (.applyContinuous .untilEndOfTurn .this
+                  (.modifyPT (.objectStat .manaValue (.stepObjects vCast)) (.const 0)))
+              let reflInstr : Instruction := mkReflexiveWhenYouDo { targets := .none, body := reflBody }
+              let castI : Instruction := .stack (.mayCastOrPlay castObj { gpp with exileOnResolveInstead := true })
+              return some {
+                ctx := ctx2
+                steps := steps.push (some vCast, castI) |>.push (none, .ifCond (.stepSucceeded vCast) reflInstr .noop)
+                idx := idx + 3
+              }
+
+  -- 4b. `Magnanimous Magistrate`: `"you may remove that many <k> counters from this creature/permanent. If you do, return that card to the battlefield under its owner's control."`
+  -- (and canonical `"you may remove X <k> counters from this permanent, where X is that object's mana value. If you do, return that card to the battlefield under its owner's control."`)
+  if let some remTail0 := (sl.dropPrefixLow? "you may remove that many ").orElse
+      (fun _ => sl.dropPrefixLow? "you may remove x ") then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "if you do, return that card to the battlefield under its owner's control" ||
+          s1Low == "if you do, return that card onto the battlefield under its owner's control" then
+        let remTail := (splitFirstUnquotedCI? remTail0 ", where x is ").map Prod.fst |>.getD remTail0
+        if let some (kPart, onPart) := splitFirstUnquotedCI? remTail " counters from " then
+          if DiscourseCtx.isSelfPhrase onPart then
+            let kWords := (splitWordsRaw kPart).toList.map lower
+            if let some (k, consumed) := CounterKind.ofPrefix kWords then
+              if consumed == kWords.length then
+                let cost := CostSpec.ofItem (.removeCounters (.count (.objectStat .manaValue .triggerSubject)) (some k) .self)
+                let retI := Instruction.moveZone .triggerSubject (.battlefield .owner) .returnToHand {}
+                return some {
+                  ctx
+                  steps := steps.push (none, .optional .you (some cost) retI .noop)
+                  idx := idx + 2
+                }
+
+  -- 5. `Savage Punch`: `"Target creature you control fights target creature you don't control. [Ferocious — ]The creature you control gets +2/+2 until end of turn before it fights if you control a creature with power 4 or greater."`
+  if sLow == "target creature you control fights target creature you don't control" then
+    if h1 : idx + 1 < sents.size then
+      let s1Raw := cleanClause sents[idx + 1]
+      let (_, s1NoLbl) := extractLeadingLabel s1Raw
+      let s1Low := lower s1NoLbl
+      if s1Low == "the creature you control gets +2/+2 until end of turn before it fights if you control a creature with power 4 or greater" then
+        let (s0, ctx1) := ctx.pushTargetSlot { domain := .object .battlefield (.all #[.hasType .creature, .controlledBy .you]) }
+        let (s1, ctx2) := ctx1.pushTargetSlot { domain := .object .battlefield (.all #[.hasType .creature, .not (.controlledBy .you)]) }
+        let ferocCond : Condition := .exists (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .stat .power .ge (.const 4) false]))
+        let buffI : Instruction := .ifCond ferocCond (.installEffect (.applyContinuous .untilEndOfTurn (.target s0) (.modifyPT (.const 2) (.const 2)))) .noop
+        let fightI : Instruction := .damage (.fight (.target s0) (.target s1) false)
+        return some {
+          ctx := ctx2
+          steps := steps.push (none, buffI) |>.push (none, fightI)
+          idx := idx + 2
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseJ22MultiSentenceIdiom? qp opts.cardName sents sl st then return some r
   if let some r := tryParseOncMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseOneMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseSirMultiSentenceIdiom? opts.cardName sents sl st then return some r
