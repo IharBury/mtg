@@ -13777,6 +13777,18 @@ theorem stepTrampolineOnceWith_postDeclDrain_step {bound : Nat}
       hsd hbase htasks (hnoSba (by rw [htasks]; rfl))
     exact ⟨h.2.1, h.2.2.2.2.2⟩
 
+private def postDeclLoopStep (drain : TrampolineDrain) (fuel : Nat) : Game × Bool → Game × Bool
+  | (g', true) => (g', true)
+  | (g', false) => g'.runTrampolineLoopFuelWith drain fuel
+
+private theorem runTrampolineLoopFuelWith_succ_eq (g : Game) (drain : TrampolineDrain) (fuel : Nat) :
+    g.runTrampolineLoopFuelWith drain (fuel + 1) =
+      postDeclLoopStep drain fuel (g.stepTrampolineOnceWith drain) := by
+  unfold runTrampolineLoopFuelWith postDeclLoopStep
+  generalize g.stepTrampolineOnceWith drain = st
+  rcases st with ⟨g', b⟩
+  cases b <;> rfl
+
 /-- **Fuel-Independent Arbitrary-Step Trampoline Invariant (`∀ fuel : Nat`)**:
 Running `runTrampolineLoopFuelWith drain fuel` for **any** finite number of steps `fuel`
 preserves `PostDeclDrainStepInv` (hence `PostDeclDrainInv`, `CombatSliceEventPreserved`,
@@ -13805,20 +13817,21 @@ theorem runTrampolineLoopFuelWith_postDeclDrain {bound : Nat}
       hnoWhile0 heff0
       (hnoSba 0 g (Nat.zero_lt_succ fuel) rfl)
       (hnoStateTrig 0 g (Nat.zero_lt_succ fuel) rfl) h
-    simp only [runTrampolineLoopFuelWith]
-    cases hst : g.stepTrampolineOnceWith drain with
-    | mk g1 stopped =>
-      rw [hst] at h1
-      dsimp only at h1 ⊢
-      have hstId : g.stepTrampolineOnceWith idDrain = (g1, stopped) := h1.2.symm
-      rw [hstId]
-      dsimp only
+    rw [runTrampolineLoopFuelWith_succ_eq g drain fuel, runTrampolineLoopFuelWith_succ_eq g idDrain fuel]
+    have haux : ∀ (p1 p2 : Game × Bool),
+        p2 = g.stepTrampolineOnceWith idDrain →
+        PostDeclDrainStepInv bound g0 p1.1 →
+        p1 = p2 →
+        PostDeclDrainStepInv bound g0 (postDeclLoopStep drain fuel p1).1 ∧
+        postDeclLoopStep drain fuel p1 = postDeclLoopStep idDrain fuel p2 := by
+      rintro ⟨g1, stopped⟩ p2 hp2 hInv rfl
       cases stopped with
-      | true => exact ⟨h1.1, rfl⟩
+      | true => exact ⟨hInv, rfl⟩
       | false =>
-        exact ih g1 h1.1
-          (drainHasNoSba_shift hstId hnoSba)
-          (drainHasNoStateTriggers_shift hstId hnoStateTrig)
+        exact ih g1 hInv
+          (drainHasNoSba_shift hp2.symm hnoSba)
+          (drainHasNoStateTriggers_shift hp2.symm hnoStateTrig)
+    exact haux _ _ rfl h1.1 h1.2
 
 /-- **Fuel-Independent Arbitrary-Step CR 603.3b–d Trigger-Drain Preservation**:
 For **any** finite step bound `fuel : Nat` (completely independent of the 24-step

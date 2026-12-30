@@ -45,11 +45,19 @@ def trampolineShouldStop (g : Game) (stop : Nat) : Bool :=
     (g.afterRandom != .none && !isRestoreResolveRandom g.tasks.back?) ||
     g.tasks.back?.any TaskFrame.isProposalScope
 
+/-- Dispatch a popped `WorkStep`, routing `.beginRestartedGame` to opening shuffles
+without expanding all `WorkStep` constructors inside `stepTaskFrameWith`'s top-level
+`TaskFrame` match. -/
+@[noinline] private def stepWorkOrRestartWith (g : Game) (drain : TrampolineDrain)
+    (step : WorkStep) : Game :=
+  match step with
+  | .beginRestartedGame => g.continueOpeningShufflesWith drain 0
+  | _ => g.stepWorkStepWith drain step
+
 /-- Execute one popped `TaskFrame` using an explicit `drain` callback. -/
 def stepTaskFrameWith (g : Game) (drain : TrampolineDrain) (frame : TaskFrame) : Game :=
   match frame with
-  | .work .beginRestartedGame => g.continueOpeningShufflesWith drain 0
-  | .work step => g.stepWorkStepWith drain step
+  | .work step => stepWorkOrRestartWith g drain step
   | .interp st => g.stepInterpreter st
   | .proposalScope .. => g
   | .sbaFixpoint st => g.stepSbaFixpointWith drain st
