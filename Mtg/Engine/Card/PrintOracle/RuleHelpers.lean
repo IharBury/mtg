@@ -1731,6 +1731,8 @@ def activationTagWord : ActivationMechanicTag → String
       fin s!"{bpS} can't block unless their controller pays {cs.toNotation} for each of those creatures"
   | .cantAttackPlayer (.hasType .creature) _ (some (.sameAs .this)) false =>
     fin s!"{ctx.selfRef} can't be attacked"
+  | .cantAttackPlayer (.hasType .creature) { relation := .anyPlayer, pred := .not .castOrPutNontokenDuringLastTurn } none true =>
+    fin "creatures can't attack a player unless that player cast a spell or put a nontoken permanent onto the battlefield during their last turn"
   | .cantAttackPlayer ap df pp? incl =>
     let apS := if ap == .sameAs .this then ctx.selfRef else toOracleStr ap { ctx with plural := isStatic, capitalize := false }
     let dfS := pRef df
@@ -1892,7 +1894,9 @@ def activationTagWord : ActivationMechanicTag → String
       | .matching { pred := .sameAs (.target i), .. } =>
         if anaphor0.contains i then "it" else printSlotRef targets i "target creature"
       | .matching sc =>
-        toOracleStr sc { ctx with plural := false, capitalize := false }
+        if sc == StaticAbility.scopeEnchantedCreature then "enchanted creature"
+        else if sc == StaticAbility.scopeEquippedCreature then "equipped creature"
+        else toOracleStr sc { ctx with plural := false, capitalize := false }
     fin s!"all creatures able to block {subj}{turnS} do so"
   | .assignCombatDamageByToughness sc onlyGt =>
     if isStatic then
@@ -2718,6 +2722,11 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
           else s!"{toOracleStr pred { ctx with plural := false, capitalize := false }} spells you cast"
         wrapCostModCond ctx cond? s!"You may {lowerFirstAscii cs.toNotation} rather than pay the mana cost for {spS}."
     | _ => ""
+  else if !once && !yourTurn && fromZ?.isNone && secondFromZ?.isNone && notFrom?.isNone &&
+      nth?.isNone && caster == .any && (pred == .all #[] || pred == .anyObject) &&
+      az == #[.battlefield] &&
+      mod == .increaseGeneric (.playerMetric .spellsCastThisTurn (.controllerOf .candidate)) then
+    wrapCostModCond ctx cond? "Each spell a player casts costs {1} more to cast for each other spell that player has cast this turn."
   else
   let dir := match mod with
     | .reduceGeneric _ | .reduceGenericMin _ _ | .reduceMana _ _ | .reduceColorOrGeneric _ _ => "less"
@@ -2773,7 +2782,9 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | some 1, none, .isKind .hasXInManaCost =>
       (s!"The first spell {whoS}{fromZS} with \{X} in its mana cost {turnS}", true)
     | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
-    | none, none, .all #[] => (s!"Spells {whoS}{fromZS}", false)
+    | none, none, .all #[] =>
+      if caster == PlayerFilter.any && fromZ?.isNone && secondFromZ?.isNone then ("Spells", false)
+      else (s!"Spells {whoS}{fromZS}", false)
     | none, none, .not (.ownedBy .you) => (s!"Spells {whoS} but don't own{fromZS}", false)
     | none, none, .targets (.object obj) =>
       if obj == ObjectExpr.this then
@@ -2804,6 +2815,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       else (s!"{t} spells {whoS}{fromZS}", false)
     | none, none, .hasSupertype s => (s!"{s} spells {whoS}{fromZS}", false)
     | none, none, .hasColor (.literal c) => (s!"{c.englishName} spells {whoS}{fromZS}", false)
+    | none, none, .any #[.hasColor (.literal c1), .hasColor (.literal c2)] =>
+      (s!"{capitalizeAscii c1.englishName} spells and {c2.englishName} spells {whoS}{fromZS}", false)
     | none, none, .colorCount .eq 0 => (s!"Colorless spells {whoS}{fromZS}", false)
     | none, none, .all #[.colorCount .eq 0, .stat sk .ge (.const n) false] =>
       (s!"Colorless spells {whoS}{fromZS} with {sk.oracleWord} {n} or greater", false)

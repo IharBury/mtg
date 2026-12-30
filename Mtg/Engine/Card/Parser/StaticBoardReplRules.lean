@@ -852,6 +852,19 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           ])]
         | _, _ => pure ()
   -- Phytohydra: `"If damage would be dealt to <subj>, put that many <kind> counters on it instead."`
+  if let some (rest, combatOnly, noncombatOnly) :=
+      ((sl.dropPrefixLow? "if combat damage would be dealt to ").map (·, true, false)).orElse
+      (fun _ => ((sl.dropPrefixLow? "if noncombat damage would be dealt to ").map (·, false, true)).orElse
+        (fun _ => (sl.dropPrefixLow? "if damage would be dealt to ").map (·, false, false))) then
+    if let some (subjStr, remTail) := splitFirstCI? rest ", prevent that damage. remove " then
+      if isSelfObjectPhrase subjStr then
+        let ctrPart? :=
+          (dropSuffixCI? remTail " from this creature").orElse fun _ =>
+          (dropSuffixCI? remTail " from this permanent").orElse fun _ =>
+          dropSuffixCI? remTail " from it"
+        if let some ctrPart := ctrPart? then
+          if let some (.count (.const 1), some k) := parseCounterPhrase? ctrPart then
+            return some #[.replacement none (.preventDamage .self none none combatOnly none none false false (some k) noncombatOnly none true)]
   if let some rest := sl.dropPrefixLow? "if damage would be dealt to " then
     if let some (subjStr, tail) := splitFirstCI? rest ", put that many " then
       if let some kindStr := (dropSuffixCI? tail " counters on it instead").orElse
@@ -946,7 +959,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
           if let some nStr := dropSuffixCI? addStr " instead" then
             if let some n := parseNatWord? nStr then
               return some #[.replacement (some cond) (.modifyLifeGain .you n 1)]
+  if let some rest := sl.dropPrefixLow? "if a player would gain life, " then
+    let rLow := lower (cleanClause rest)
+    if rLow == "that player gains no life instead" || rLow == "they gain no life instead" then
+      return some #[.replacement none (.modifyLifeGain .any 0 0)]
   if let some rest := sl.dropPrefixLow? "if you would gain life, you gain " then
+    if lower (cleanClause rest) == "no life instead" then
+      return some #[.replacement none (.modifyLifeGain .you 0 0)]
     if lower rest == "twice that much life instead" then
       return some #[.replacement none (.modifyLifeGain .you 0 2)]
     if let some multStr := dropSuffixCI? rest " times that much life instead" then
@@ -1042,21 +1061,25 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
             rest := .graveyard
           })
           return some #[.replacement none (.replaceDraw .you false lichBody)]
-  if sl.startsWithLow "if a land is tapped for mana, it produces " &&
+  if sl.startsWithLow "if a land is tapped for " &&
       selfLow.endsWith " instead of any other type and amount" then
-    if let some rest := sl.dropPrefixLow? "if a land is tapped for mana, it produces " then
-      if let some symStr := dropSuffixCI? rest " instead of any other type and amount" then
-        let mt? : Option ManaType :=
-          match lower symStr.trimAscii.copy with
-          | "{w}" => some (.colored .white)
-          | "{u}" => some (.colored .blue)
-          | "{b}" => some (.colored .black)
-          | "{r}" => some (.colored .red)
-          | "{g}" => some (.colored .green)
-          | "{c}" => some .colorless
-          | _ => none
-        if let some mt := mt? then
-          return some #[.replacement none (.replaceTappedMana (.hasType .land) mt)]
+    if let some rest := sl.dropPrefixLow? "if a land is tapped for " then
+      if let some (amtPart, prodRest) := splitFirstCI? rest ", it produces " then
+        if let some symStr := dropSuffixCI? prodRest " instead of any other type and amount" then
+          let minAmt? : Option Nat :=
+            if lower (cleanClause amtPart) == "mana" then some 1
+            else (dropSuffixCI? (cleanClause amtPart) " or more mana").bind parseNatWord?
+          let mt? : Option ManaType :=
+            match lower symStr.trimAscii.copy with
+            | "{w}" => some (.colored .white)
+            | "{u}" => some (.colored .blue)
+            | "{b}" => some (.colored .black)
+            | "{r}" => some (.colored .red)
+            | "{g}" => some (.colored .green)
+            | "{c}" => some .colorless
+            | _ => none
+          if let (some minAmt, some mt) := (minAmt?, mt?) then
+            return some #[.replacement none (.replaceTappedMana (.hasType .land) mt minAmt)]
   if sl.startsWithLow "if " &&
       (selfLow.endsWith " would enter and it wasn't cast, exile it instead" ||
        selfLow.endsWith " would enter the battlefield and it wasn't cast, exile it instead") then
@@ -1184,9 +1207,13 @@ private def parseBoardRuleStatic? (cleaned : String) (sl : LowerSlice) :
   if sl.startsWithLow "if an effect causes you to discard a card" &&
       selfLow.contains "put it on top of your library instead of into your graveyard" then
     return some #[.replacement none (.discardToLibraryTop .you)]
-  if sl.startsWithLow "if a spell or ability an opponent controls causes you to discard this card" &&
-      selfLow.contains "put it onto the battlefield instead of putting it into your graveyard" then
-    return some #[.replacement none .discardSelfToBattlefieldIfOpponent]
+  if sl.startsWithLow "if a spell or ability an opponent controls causes you to discard this card" then
+    if selfLow.contains "put it onto the battlefield instead of putting it into your graveyard" then
+      return some #[.replacement none (.discardSelfToBattlefieldIfOpponent none)]
+    if let some (_, afterWith) := splitFirstCI? sl.orig "put it onto the battlefield with " then
+      if let some ctrStr := dropSuffixCI? afterWith " on it instead of putting it into your graveyard" then
+        if let some (.count (.const (.ofNat n)), some k) := parseCounterPhrase? ctrStr then
+          return some #[.replacement none (.discardSelfToBattlefieldIfOpponent (some (k, n)))]
   if sl.startsWithLow "if you would draw a card, you " &&
       selfLow.contains "choose land or nonland and reveal cards from the top of your library until you reveal a card of the chosen kind" then
     let opt := selfLow.contains "may instead"

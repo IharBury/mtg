@@ -681,6 +681,15 @@ private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
       living.any (·.id == p) &&
         living.all fun q => q.id == p || pl.speedValue > q.speedValue
     | none => false
+  | .strictlyMostLife =>
+    let living := st.livingPlayers
+    match st.findPlayer? p with
+    | some pl =>
+      living.any (·.id == p) &&
+        living.all fun q => q.id == p || pl.life > q.life
+    | none => false
+  | .castOrPutNontokenDuringLastTurn =>
+    st.playerCastOrPutNontokenDuringLastTurn p
   | .mostLife =>
     let living := st.livingPlayers
     match st.findPlayer? p with
@@ -1521,17 +1530,20 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
     | .permanent _ | .card _ => false
 
 @[noinline] private def evalSharesWith (ops : CharacteristicOps) (st : Game)
-    (v : ObjectView) (ch : SharedCharacteristic) (others : Array ObjectView) : Bool :=
+    (v : ObjectView) (ch : SharedCharacteristic) (others : Array ObjectView)
+    (withAll : Bool := false) : Bool :=
   if others.isEmpty then false
   else
+    let check (pred : ObjectView → Bool) : Bool :=
+      if withAll then others.all pred else others.any pred
     match ch with
     | .color =>
       let myCols := viewColorsWith ops st v
-      others.any fun other =>
+      check fun other =>
         myCols.sharesColor (viewColorsWith ops st other)
     | .cardType =>
       let myTypes := viewTypes st v
-      others.any fun other =>
+      check fun other =>
         let oTypes := viewTypes st other
         myTypes.any oTypes.contains
     | .permanentType =>
@@ -1539,29 +1551,29 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
         | .artifact | .battle | .creature | .enchantment | .land | .planeswalker => true
         | _ => false
       let myTypes := (viewTypes st v).filter isPermType
-      others.any fun other =>
+      check fun other =>
         let oTypes := viewTypes st other
         myTypes.any oTypes.contains
     | .creatureType =>
       let mySubs := viewSubtypes st v
-      others.any fun other =>
+      check fun other =>
         let oSubs := viewSubtypes st other
         mySubs.any fun s => s.isCreatureType && oSubs.contains s
     | .landType =>
       let mySubs := viewSubtypes st v
-      others.any fun other =>
+      check fun other =>
         let oSubs := viewSubtypes st other
         mySubs.any fun s => s.kind == .land && oSubs.contains s
     | .subtype =>
       let mySubs := viewSubtypes st v
-      others.any fun other =>
+      check fun other =>
         let oSubs := viewSubtypes st other
         mySubs.any oSubs.contains
     | .name =>
       -- CR 201.2a / 709.4a / 709.5: nameless face-down permanents and fully-locked Rooms have no name
       -- and never share a name; a Room with two unlocked doors has both half names.
       let myNames := viewNames st v
-      !myNames.isEmpty && others.any fun other =>
+      !myNames.isEmpty && check fun other =>
         let oNames := viewNames st other
         myNames.any fun nm => !nm.isEmpty && oNames.contains nm
 
@@ -3267,13 +3279,13 @@ def evalObjectPredFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
       | none => false
     | .hasAttachment f => evalHasAttachmentPredFuel ops g env st v f fuel
     | .targets tgtExpr => evalTargetsPredFuel ops g env st v tgtExpr fuel
-    | .shares ch withExpr =>
+    | .shares ch withExpr withAll =>
       let ops' := if ops.candidateView?.isNone then { ops with candidateView? := some v } else ops
       let rawOthers := evalObjectsFuel ops' g env withExpr fuel
       let others :=
         if objectExprUsesMovedLki withExpr then rawOthers.map (lkiBeforeLeavingBattlefield st)
         else rawOthers
-      evalSharesWith ops' st v ch others
+      evalSharesWith ops' st v ch others withAll
     | .history hp => evalObjectHistoryPredFuel ops g env st v hp fuel
     | .unlessBracketRemoved idx inner =>
       let removed : Bool :=

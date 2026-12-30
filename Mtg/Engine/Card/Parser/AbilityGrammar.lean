@@ -152,6 +152,11 @@ private def peelActivatedRestrictions (sents : Array String) (cardName : String)
         r := { r with condition? := conjoinCond? r.condition? (.all #[.isYourTurn, c]) }
       else
         kept := kept.push s0
+    else if let some condStr := sl.dropPrefixLow? "activate only once each turn and only if " then
+      if let some c := parseStaticOrInstrCond? condStr cardName then
+        r := { r with turnLimit? := some 1, condition? := conjoinCond? r.condition? c }
+      else
+        kept := kept.push s0
     else if let some condStr0 := sl.dropPrefixLow? "activate only if " then
       let (condStr1, asSorcery) :=
         match dropSuffixCI? condStr0 " and only as a sorcery" with

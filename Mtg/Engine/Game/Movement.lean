@@ -59,6 +59,8 @@ structure ZoneMoveReplacementResult where
   madnessDiscard : Option (PlayerId × Array CostSpec) := none
   /-- Counters to put on the card in exile when a replacement exiles it with counters (Dauthi Voidwalker). -/
   exileCounters : Array CounterKind := #[]
+  /-- Counters to put on the permanent as it enters the battlefield when a zone-move replacement puts it onto the battlefield with counters (Dodecapod). -/
+  enterCounters : CounterBag := #[]
   /-- True when an exile-spell-on-resolve replacement also plots the exiled card (Lilah, Undefeated Slickshot). -/
   exileBecomesPlotted : Bool := false
   /-- True when an exile-spell-on-resolve replacement grants suspend to the exiled card if it doesn't have suspend (Gandalf of the Secret Fire). -/
@@ -617,22 +619,23 @@ private def replaceZoneMoveCore (g : Game) (old : GameObject) (beforeSnap : Even
               | _ => false
             if isOppEffectDiscard then
               let selfEnv : EvalEnv := { controller := handOwner, sourceId := some old.id }
-              let hasSelfDiscardToBf : Bool :=
-                (board.staticAbilities boardOld).any fun ab =>
+              let selfDiscardToBf? : Option (Option (CounterKind × Nat)) :=
+                (board.staticAbilities boardOld).findSome? fun ab =>
                   match ab with
                   | .replacement cond? spec =>
-                    cond?.all (EvalExpr.evalCondition board selfEnv) &&
-                      spec.flatten.any fun
-                        | .discardSelfToBattlefieldIfOpponent => true
-                        | _ => false
-                  | _ => false
-              if hasSelfDiscardToBf then
+                    if cond?.all (EvalExpr.evalCondition board selfEnv) then
+                      spec.flatten.findSome? fun
+                        | .discardSelfToBattlefieldIfOpponent wc? => some wc?
+                        | _ => none
+                    else none
+                  | _ => none
+              if let some wc? := selfDiscardToBf? then
                 specs := specs.push (
                   { id := { kind := .discardSelfToBattlefield, object := some old.id, player := some handOwner }
                     source := some old.id
                     controller := some handOwner
                     affectedPlayer := handOwner
-                    kind := .discardSelfToBattlefield old.id }, none, false)
+                    kind := .discardSelfToBattlefield old.id wc? }, none, false)
         -- Active `ContinuousEffect.replacement` effects for zone moves.
         for (_, eff) in g.activeEffects do
           match eff with
@@ -797,9 +800,13 @@ private def replaceZoneMoveCore (g : Game) (old : GameObject) (beforeSnap : Even
             exileInstead := true
             madnessDiscard := if mCosts.isEmpty then st.madnessDiscard else some (old.owner, mCosts)
             cause := curCause }
-        | .discardSelfToBattlefield _ =>
+        | .discardSelfToBattlefield _ wc? =>
+          let ec := match wc? with
+            | some (k, n) => st.enterCounters.add k n
+            | none => st.enterCounters
           { st with
             dest := .battlefield
+            enterCounters := ec
             cause := curCause }
         | _ => { st with cause := curCause })
       (applied := applied) (maxSteps := 32)
@@ -1862,7 +1869,8 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           { rawBeforeSnap with controller := lkiController? }
         else rawBeforeSnap
       let buildArrival (g : Game) (targetZone : Zone) (asOf : Nat)
-          (applied : Array ReplacementId := #[]) (curCause : Option EventCause := cause) :
+          (applied : Array ReplacementId := #[]) (curCause : Option EventCause := cause)
+          (moveEnterCounters : CounterBag := #[]) :
           MoveArrivalResult :=
         let effOverridePrinted :=
           match overridePrinted with
@@ -1873,8 +1881,11 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
             else none
         let effCtrl :=
           if targetZone == .battlefield && controller.isNone then some old.owner else controller
+        let effExtraCounters :=
+          if moveEnterCounters.isEmpty then extraEntersWith
+          else extraEntersWith.merge moveEnterCounters
         buildMoveArrival g old targetZone asOf effCtrl tapped summoningSick attachedTo applyHope
-          resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack extraEntersWith
+          resolvedAttackTarget returnedAsArtifact onlyFoodArtifact nightBack effExtraCounters
           preBattlefield isCopy effOverridePrinted adventurerCard faceDown? fromStackTime? enterMods
           quietMove applied curCause (attachedToPlayer := attachedToPlayer) (verb := verb)
           (coEnteringIds := coEnteringIds) (etbResume? := etbResume?)
@@ -1921,7 +1932,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let cantEnterFromCurZone := dest == .battlefield && g.cantEnterBattlefieldFromZone old
       let preCheckArrival? :=
         if (quietMove || moveRep.choice?.isNone) && dest == .battlefield && !cantEnterFromCurZone then
-          some (buildArrival g dest g.timestamp moveRep.applied moveRep.cause)
+          some (buildArrival g dest g.timestamp moveRep.applied moveRep.cause moveRep.enterCounters)
         else none
       let (preCheckArrivalChoice?, preCheckStayNoAuraHost, preCheckStayInstantSorcery, preCheckStayNotDfc, preCheckAllApplied) :=
         match preCheckArrival? with
@@ -2095,7 +2106,7 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       let arr :=
         match (if old.zone != .battlefield && !finalityExile then preCheckArrival? else none) with
         | some cached => cached
-        | none => buildArrival g dest asOf moveRep.applied moveRep.cause
+        | none => buildArrival g dest asOf moveRep.applied moveRep.cause moveRep.enterCounters
       let g := g.consumeReplacementOrder (arr.allApplied ++ mergedUnderApplied)
       let newId := arr.fresh.id
       let g :=

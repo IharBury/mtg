@@ -639,6 +639,11 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
             | other => other
       } } : AstTransform).mapStaticAbility
     c := { c with staticAbilities := c.staticAbilities.map rebindChosenCardType }
+  let isPlainCycling : KeywordAbility → Bool
+    | .cycling none _ => true
+    | _ => false
+  if c.keywords.any isPlainCycling then
+    c := { c with keywords := c.keywords.filter (!isPlainCycling ·) ++ c.keywords.filter isPlainCycling }
   return .ok c
 
 /-! ### Stage 1 + Stage 3 Full Face, Sub-Face & Card Entry Points -/

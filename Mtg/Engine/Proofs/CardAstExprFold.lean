@@ -154,7 +154,7 @@ theorem foldPlayerPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn
-  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice | .lastChoseAnchor _ =>
+  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice | .strictlyMostLife | .castOrPutNontokenDuringLastTurn | .lastChoseAnchor _ =>
     unfold foldPlayerPred; exact h.refl acc
   | .isOpponentOf who =>
     unfold foldPlayerPred; exact foldPlayerExpr_rel h acc who
@@ -332,7 +332,7 @@ theorem foldObjectPred_rel {α : Type} {f : ExprFold α} {R : α → α → Prop
     | .combatRole r => exact foldCombatRolePred_rel h _ r
     | .sameAs r | .otherThan r | .pairedWith r | .adjacentTo r | .hostedAt r => exact foldObjectRef_rel h _ r
     | .controlledBy pf | .ownedBy pf | .attachedToPlayer pf | .protectedBy pf => exact foldPlayerFilter_rel h _ pf
-    | .attachedTo host _ | .shares _ host => exact foldObjectExpr_rel h _ host
+    | .attachedTo host _ | .shares _ host _ => exact foldObjectExpr_rel h _ host
     | .hasAttachment flt => exact foldObjectFilter_rel h _ flt
     | .targets tgt => exact foldObjectOrPlayerExpr_rel h _ tgt
     | .history hp => exact foldObjectHistoryPred_rel h _ hp

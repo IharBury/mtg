@@ -1319,6 +1319,10 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                 let sid := originStackId?.getD cur.id
                 let cEnv : EvalEnv := { controller := ctrl, sourceId := some sid }
                 (EvalExpr.evalValue g cEnv (.objectStat stat .costPaidObjects)).toNat
+              | .aggregate .count .one (.filter (.spellsCastThisTurn _ false) (.otherThan .this)) =>
+                let sid := originStackId?.getD cur.id
+                let cEnv : EvalEnv := { controller := ctrl, sourceId := some sid }
+                (EvalExpr.evalValue g cEnv amtExpr).toNat
               | _ => (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
             let rk :=
               match k with

@@ -411,6 +411,54 @@ def playerAttackedTargetDuringLastTurn (g : Game) (attacker victim : PlayerId) :
       | _ => pure ()
     return attacked
 
+/-- True when `target` cast a spell (even if countered) or put a nontoken permanent
+onto the battlefield (even if it left before turn end or entered under another player's
+control; determined by who actually put it onto the battlefield per Gatherer rulings
+15502–15503) during `target`'s most recent finished turn (*Arboria*). Returns `false`
+if `target` has not yet completed a turn. -/
+def playerCastOrPutNontokenDuringLastTurn (g : Game) (target : PlayerId) : Bool := Id.run do
+  let skipCurTurn := g.isOnActiveTeam target
+  let mut sawTurn1Began := false
+  let mut inP :=
+    (target == g.startingPlayer || g.areTeammates target g.startingPlayer) &&
+      !(g.turnNumber == 1 && skipCurTurn)
+  let mut didAction := false
+  for e in g.events do
+    if skipCurTurn && e.turn == g.turnNumber then
+      break
+    match e.change with
+    | .rules (.turn (.turnBegan q _)) =>
+      if e.turn == 1 then sawTurn1Began := true
+      if q == target || g.areTeammates q target then
+        inP := true
+        didAction := false
+      else
+        inP := false
+    | .rules (.turn (.departedTurnSkipped q)) =>
+      if q == target || g.areTeammates q target then
+        inP := false
+        didAction := false
+    | .rules (.cast (.spellCast _ caster _)) =>
+      let activeForP :=
+        inP || (e.turn == 1 && !sawTurn1Began &&
+          (target == g.startingPlayer || g.areTeammates target g.startingPlayer))
+      if activeForP && caster == target then
+        didAction := true
+    | .rules (.zone (.moved before after fromZ .battlefield _ actor? _ _ isTok)) =>
+      if !isTok && !before.token && !after.token && fromZ != .battlefield then
+        let activeForP :=
+          inP || (e.turn == 1 && !sawTurn1Began &&
+            (target == g.startingPlayer || g.areTeammates target g.startingPlayer))
+        if activeForP then
+          let putter? : Option PlayerId :=
+            actor?.orElse fun _ =>
+              (e.cause?.bind EventCause.actor?).orElse fun _ =>
+                after.controller.orElse fun _ => before.controller.orElse fun _ => some before.owner
+          if putter? == some target then
+            didAction := true
+    | _ => pure ()
+  return didAction
+
 /-- Living players in turn order from `start` who satisfy `eligible`
 (respecting `g.turnOrderReversed`, CR 101.4 / 800.4 / Temple of Atropos). -/
 def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool) :

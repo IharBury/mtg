@@ -3827,7 +3827,18 @@ def stepLearnCont (g : Game) (ctx : InterpCtx) (q : Array Instruction) (pc : Nat
       (g1, { ctx, queue, pc, stack := st' })
   | .afterDrawReveal pids startIdx effCause =>
     let (g1, ov) := finishDrawReveal g pids startIdx effCause
-    let (g2, st') := deliverStepOutcomeOverride g1 stack ov
+    let (g2, st') :=
+      if ov == {} then
+        Id.run do
+          let mut i := stack.size
+          while i > 0 do
+            i := i - 1
+            if h : i < stack.size then
+              if let .bindClose v sIdx eid body _ := stack[i]'h then
+                return (g1, stack.set i (.bindClose v sIdx eid body (some {})) h)
+          return deliverStepOutcomeOverride g1 stack ov
+      else
+        deliverStepOutcomeOverride g1 stack ov
     (g2, { ctx, queue, pc, stack := st' })
   | .afterMillInspect remainingPlayers count startEventIdx spec cause =>
     let env := interpEnv g ctx

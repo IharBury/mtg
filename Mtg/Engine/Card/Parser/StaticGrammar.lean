@@ -419,6 +419,8 @@ open Mtg.Engine.OracleNorm
           let val? :=
             if lower (cleanClause eachPart) == "of the chosen colors it is" then
               some (.chosenColorsMatchingCount .candidate)
+            else if lower (cleanClause eachPart) == "other spell that player has cast this turn" then
+              some (.playerMetric .spellsCastThisTurn (.controllerOf .candidate))
             else
               (parseValueExpr ("for each " ++ eachPart)).orElse
                 (fun _ => (parseValueExpr ("the number of " ++ eachPart)).orElse
@@ -441,6 +443,8 @@ open Mtg.Engine.OracleNorm
         return (firstGenericBraceNat? costPart).map fun n =>
           if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
       if let some cm := cm? then
+        if lower subjPart == "spells" || lower subjPart == "each spell a player casts" then
+          return some #[.costModifier cond? (.spells .any .anyObject) cm]
         if lower subjPart == "spells of the chosen type" then
           return some #[.costModifier cond? (.spells .any (.isKind .ofChosenCardType)) cm]
         if lower subjPart == "noncreature spells" then
@@ -2651,6 +2655,23 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
           .continuous c? { sc with pred := pred' } m
         | other => other
       return some (sas.map addNotCombat)
+  -- Arcades Sabboth: `"Each <scope> gets +P/+T as long as it's not attacking"` (per-creature predicate, not global `.this` condition)
+  if let some preNotAtk := (normSl.dropSuffixLow? " as long as it's not attacking").orElse
+      (fun _ => (normSl.dropSuffixLow? " as long as they're not attacking").orElse
+        (fun _ => (normSl.dropSuffixLow? " as long as it isn't attacking").orElse
+          (fun _ => normSl.dropSuffixLow? " as long as they aren't attacking"))) then
+    let preLow := lower preNotAtk
+    if !preLow.startsWith "this " && !preLow.startsWith "equipped " &&
+        !preLow.startsWith "enchanted " && !preLow.startsWith "fortified " then
+      if let some sas := parseStaticAbilityWith qp preNotAtk cardName then
+        let extraPred : ObjectPred := .not (.combatRole .attacking)
+        let addNotAtk : StaticAbility → StaticAbility
+          | .continuous c? sc m =>
+            let flat := match sc.pred with | .all ps => ps | p => #[p]
+            let pred' := ObjectPred.andAll (rankObjectPreds (flat.push extraPred))
+            .continuous c? { sc with pred := pred' } m
+          | other => other
+        return some (sas.map addNotAtk)
   -- Conditional Aura/Equipment alternate-buff sentences (`Gift of Fangs`, `Relic Axe`)
   if let some (s1, s2) := normSl.splitFirstLow? ". otherwise, it " then
     if let some (buff1, condStr0) := splitFirstUnquotedCI? s1 " as long as it's " then

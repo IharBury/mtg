@@ -739,6 +739,87 @@ def scaleManaTypes (mult : Nat) (ts : Array ManaType) : Array ManaType :=
   if mult <= 1 || ts.isEmpty then ts
   else ts.foldl (fun acc t => acc ++ Array.replicate mult t) #[]
 
+/-- Run the CR 616.1 / 106.12b replacement loop for tapping a permanent (`tappedSource?`)
+for `mana` across all active `.multiplyTappedMana` (Nyxbloom Ancient, Virtue of Strength)
+and `.replaceTappedMana` (Contamination, Damping Sphere) static replacement effects.
+Returns `(resultingMana, appliedIds, pendingChoice?)`. -/
+def applyTappedManaReplacements (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject) (mana : Array ManaType) :
+    Array ManaType × Array ReplacementId × Option (PlayerId × Array ReplacementId) :=
+  if mana.isEmpty then (mana, #[], none)
+  else
+    let loop :=
+      g.runReplacementLoopPure (α := Array ManaType) (β := Nat ⊕ ManaType)
+        (init := mana)
+        (maxSteps := 32)
+        (collectCandidates := fun curMana =>
+          if curMana.isEmpty then #[]
+          else Id.run do
+            let mut specs : Array (ReplacementCandidate × (Nat ⊕ ManaType)) := #[]
+            for o in g.battlefieldAndEmblems do
+              let srcCtrl := (g.controllerOf o).getD o.owner
+              if g.stillInGame srcCtrl then
+                let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+                for ab in g.staticAbilities o do
+                  match ab with
+                  | .replacement cond? rspec =>
+                    if cond?.all (EvalExpr.evalCondition g env) then
+                      for sp in rspec.flatten do
+                        match sp with
+                        | .multiplyTappedMana who factor srcPred? =>
+                          let srcOk :=
+                            srcPred?.all fun sp =>
+                              tappedSource?.any fun src => EvalExpr.evalObjectPred g env (.live src) sp
+                          if factor > 1 && EvalExpr.matchesPlayerFilter g env who p && srcOk then
+                            let spec : ReplacementSpec :=
+                              { id := { kind := .multiplyTappedMana, object := some o.id }
+                                source := some o.id
+                                controller := some srcCtrl
+                                affectedPlayer := p
+                                kind := .multiplyTappedMana factor }
+                            specs := specs.push
+                              ((ReplacementOrPrevention.replacement spec).toCandidate, Sum.inl factor)
+                        | .replaceTappedMana srcPred replMana minAmt =>
+                          let srcOk :=
+                            tappedSource?.any fun src => EvalExpr.evalObjectPred g env (.live src) srcPred
+                          if curMana.size ≥ minAmt && srcOk then
+                            let spec : ReplacementSpec :=
+                              { id := { kind := .replaceTappedMana, object := some o.id }
+                                source := some o.id
+                                controller := some srcCtrl
+                                affectedPlayer := p
+                                kind := .replaceTappedMana replMana minAmt }
+                            specs := specs.push
+                              ((ReplacementOrPrevention.replacement spec).toCandidate, Sum.inr replMana)
+                        | _ => pure ()
+                  | _ => pure ()
+            return specs)
+        (applyChosen := fun curMana _ action =>
+          match action with
+          | Sum.inl factor => scaleManaTypes factor curMana
+          | Sum.inr replMana => #[replMana])
+    (loop.state, loop.applied, loop.choice?)
+
+/-- Pure solver projection of `applyTappedManaReplacements`: evaluates deterministic
+tapped-mana replacements (including Damping Sphere / Contamination / Nyxbloom Ancient);
+if a non-commuting CR 616.1 ordering choice exists (e.g. Ancient Tomb + Nyxbloom Ancient +
+Damping Sphere), projects with `replaceTappedMana` applied before `multiplyTappedMana`
+so the solver knows the maximum achievable mana while actual activation still prompts the
+controller via `Pending.chooseReplacement`. -/
+def effectiveTappedMana (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject) (mana : Array ManaType) : Array ManaType :=
+  if mana.isEmpty then mana
+  else
+    let (res, _, ch?) := g.applyTappedManaReplacements p tappedSource? mana
+    match ch? with
+    | none => res
+    | some (_, choices) =>
+      let preferredOrder :=
+        (choices.filter (·.kind == .replaceTappedMana)) ++
+        (choices.filter (·.kind != .replaceTappedMana))
+      let gProj := { g with replacementOrder := preferredOrder ++ g.replacementOrder }
+      (gProj.applyTappedManaReplacements p tappedSource? mana).1
+
 /-- Validate that `o` is in the activation zone required by `ab` for `p`
 (CR 113.6 / 602.5 / 605.3). Shared by `validateActivationCore`,
 `activateManaAbility`, and `Activation.validateActivation`. -/

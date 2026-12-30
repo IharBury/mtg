@@ -629,6 +629,16 @@ def parseStandaloneRuleEffect? (ctx : DiscourseCtx) (_norm : String) (sl : Lower
           (.all #[.modifyColors { colors := ColorSet.empty, mode := .set, useStepColor? := some v.idx },
                   .grantKeywords #[.hexproof (some (.color (.fromStep v)))]]))), false, ctx2)
 
+  -- 15d3c. Color choice overwrite (`Illusion`, `Spiritmonger`: `"<obj> becomes the color of your choice [until end of turn]"`)
+  if let some (objStr, colTail) := (sl.splitFirstLow? " becomes the color of your choice").orElse
+      (fun _ => sl.splitFirstLow? " become the color of your choice") then
+    let (_, dur?) := peelTrailingDuration ("x" ++ colTail) (some ctx)
+    if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+      let (v, ctx2) := ctx1.allocVar
+      return some (.bind v (.player (.choose .you .color))
+        (.installEffect (.applyContinuous (dur?.getD .untilEndOfTurn) obj
+          (.modifyColors { colors := ColorSet.empty, mode := .set, useStepColor? := some v.idx }))), false, ctx2)
+
   -- 15d3. Protection from colorless or color of your choice (`Giver of Runes`)
   if let some (objStr, protTail) := (sl.splitFirstLow? " gains protection from colorless or from the color of your choice").orElse
       (fun _ => sl.splitFirstLow? " gain protection from colorless or from the color of your choice") then

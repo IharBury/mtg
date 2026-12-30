@@ -317,14 +317,14 @@ def collectDirectDamagePreventions (g : Game) (effSrc? : Option GameObject)
         if cond?.all (EvalExpr.evalCondition g oEnv) then
           for sp in spec.flatten do
             match sp with
-            | .preventDamage .self none srcPred? combatOnly none none false _ none noncombatOnly none =>
+            | .preventDamage .self none srcPred? combatOnly none none false _ none noncombatOnly none false =>
               if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                   srcPred?.all (fun pred =>
                     match srcView? with
                     | some sv => EvalExpr.evalObjectPred g oEnv sv pred
                     | none => false) then
                 oSelfPrevent := true
-            | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) noncombatOnly giveEachKind? =>
+            | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) noncombatOnly giveEachKind? uncondRem =>
               if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                   srcPred?.all (fun pred =>
                     match srcView? with
@@ -333,7 +333,7 @@ def collectDirectDamagePreventions (g : Game) (effSrc? : Option GameObject)
                 let perDmg := giveEachKind?.isSome
                 let alreadyRem := !perDmg && g.preventCounterRemovedInCurrentBatch o.id ctrKind
                 let rid : ReplacementId := { kind := .preventDamageRemoveCounter, object := some o.id, counterKind := some ctrKind }
-                if (o.status.counters.count ctrKind > 0 || alreadyRem) &&
+                if (uncondRem || o.status.counters.count ctrKind > 0 || alreadyRem) &&
                     !st.removeCounters.contains ctrKind &&
                     !st.removeCounterCounts.any (·.1 == ctrKind) &&
                     !curApplied.contains rid then
@@ -342,9 +342,9 @@ def collectDirectDamagePreventions (g : Game) (effSrc? : Option GameObject)
                     source := some o.id
                     controller := g.controllerOf o
                     affectedPlayer := curAffected
-                    kind := .preventDamageRemoveCounter o.id ctrKind perDmg giveEachKind?
+                    kind := .preventDamageRemoveCounter o.id ctrKind perDmg giveEachKind? uncondRem
                   })
-            | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ none noncombatOnly none =>
+            | .preventDamage .self (some amtExpr) srcPred? combatOnly none none false _ none noncombatOnly none false =>
               if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                   srcPred?.all (fun pred =>
                     match srcView? with
@@ -740,9 +740,9 @@ def collectActiveEffectDamageReplacements (g : Game) (effSrc? : Option GameObjec
             st.amount > Int.ofNat keep && curPlayer? == some pid
           | .preventDamagePutCounters tid _ =>
             curPerm?.any (·.id == tid)
-          | .preventDamageRemoveCounter tid ctrKind perDmg _ =>
+          | .preventDamageRemoveCounter tid ctrKind perDmg _ uncondRem =>
             curPerm?.any (fun o => o.id == tid &&
-              (o.status.counters.count ctrKind > 0 || (!perDmg && g.preventCounterRemovedInCurrentBatch o.id ctrKind))) &&
+              (uncondRem || o.status.counters.count ctrKind > 0 || (!perDmg && g.preventCounterRemovedInCurrentBatch o.id ctrKind))) &&
               !st.removeCounters.contains ctrKind &&
               !st.removeCounterCounts.any (·.1 == ctrKind) &&
               !curApplied.contains spec.id
@@ -954,7 +954,7 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
           preventedByPermanentAll := true
           putCounters := if prevAmt > 0 then st.putCounters.push (ctrKind, prevAmt) else st.putCounters
           cause := curCause }
-    | .preventDamageRemoveCounter tid ctrKind perDmg giveEachKind? =>
+    | .preventDamageRemoveCounter tid ctrKind perDmg giveEachKind? _ =>
       let prevAmt := if st.amount > 0 then st.amount.toNat else 0
       if perDmg then
         let curHave := (g.findObject? tid).map (·.status.counters.count ctrKind) |>.getD 0
@@ -972,8 +972,9 @@ def applyDamageReplacementItem (g : Game) (effSrc? : Option GameObject) (srcEven
           cause := curCause }
       else
         let alreadyRem := g.preventCounterRemovedInCurrentBatch tid ctrKind
+        let hasCtr := (g.findObject? tid).any (fun cur => cur.status.counters.count ctrKind > 0)
         let rem' :=
-          if !alreadyRem && !st.removeCounters.contains ctrKind then st.removeCounters.push ctrKind
+          if hasCtr && !alreadyRem && !st.removeCounters.contains ctrKind then st.removeCounters.push ctrKind
           else st.removeCounters
         { st with
           amount := 0
@@ -1214,7 +1215,7 @@ def initUnpreventableDamageState (g : Game) (n : Int)
         if cond?.all (EvalExpr.evalCondition g oEnv) then
           for sp in spec.flatten do
             match sp with
-            | .preventDamage .self none srcPred? combatOnly none none false false (some ctrKind) noncombatOnly none =>
+            | .preventDamage .self none srcPred? combatOnly none none false false (some ctrKind) noncombatOnly none _ =>
               if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                   srcPred?.all (fun pred =>
                     match srcView? with
@@ -1228,7 +1229,7 @@ def initUnpreventableDamageState (g : Game) (n : Int)
                   initApplied := initApplied.push rid
                   initRemoveCounters := initRemoveCounters.push ctrKind
                   initCause := g.wrapReplacedCause rid initCause (g.controllerOf o)
-            | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) noncombatOnly (some giveEachKind) =>
+            | .preventDamage .self none srcPred? combatOnly none none false _ (some ctrKind) noncombatOnly (some giveEachKind) _ =>
               if (!combatOnly || combat) && (!noncombatOnly || !combat) &&
                   srcPred?.all (fun pred =>
                     match srcView? with

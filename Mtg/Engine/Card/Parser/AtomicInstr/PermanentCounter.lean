@@ -469,6 +469,16 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if eLow.contains "of that type" then
         let v := c.lastActionVar?.getD ⟨0⟩
         ValueExpr.aggregate .count .one (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .you, .hasSubtype (.fromStep v)]))
+      else if (eLow.contains "of that color" || eLow.contains "of the chosen color") &&
+          !eLow.endsWith " this way" then
+        let v := c.lastActionVar?.getD ⟨0⟩
+        let baseP : ObjectPred :=
+          if eLow.contains "creature" then .all #[.hasType .creature, .hasColor (.fromStep v)]
+          else .hasColor (.fromStep v)
+        let fullP : ObjectPred :=
+          if eLow.contains "you control" then ObjectPred.andAll #[baseP, .controlledBy .you]
+          else baseP
+        ValueExpr.aggregate .count .one (.inZones .battlefield fullP)
       else if eLow == "dilemma you've faced this turn" || eLow == "dilemma you faced this turn" then
         ValueExpr.playerMetric .dilemmasFacedThisTurn .you
       else if eLow == "opponent you have" || eLow == "opponents you have" then
@@ -534,7 +544,7 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
           (eqValPart0.replace "target opponent" "that player", { c1 with lastPlayer? := some (.target idx) }, some idx)
         else (eqValPart0, ctx, none)
       if let some cnt0 := parseValueWithCtx ctxVal eqValPart then
-        let cnt :=
+        let cnt1 :=
           match pushedTarget? with
           | some idx =>
             ({ onObjectPred := fun
@@ -542,6 +552,16 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
                 | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr (.target idx))
                 | p => p } : ExprTransform).mapValueExpr cnt0
           | none => cnt0
+        let cnt :=
+          match ctxVal.lastActionVar? with
+          | some v =>
+            if (eqLow.contains "of the chosen color" || eqLow.contains "of that color") &&
+                !eqLow.contains "those objects" then
+              ({ onObjectPred := fun
+                  | .hasColor .chosenOnSource => .hasColor (.fromStep v)
+                  | p => p } : ExprTransform).mapValueExpr cnt1
+            else cnt1
+          | none => cnt1
         if let some (spec, mods, ctx1) := parseTokenDesc? qp ctxVal tokPart parseObjWithCtx then
           return some (.create (.tokens .you cnt spec mods), true, ctx1)
   if let some (lhsC, rhsC) := sl.splitFirstLow? " or create " then

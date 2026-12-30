@@ -160,6 +160,8 @@ private def parseBasePlayerExpr? (s : String) : Option PlayerExpr :=
   | "the player to your left" => some (.playerToLeft .you)
   | "the player to their left" => some (.playerToLeft (.triggerPlayer .actor))
   | "the chosen player" => some (.matching .anyPlayer .isChosenPlayer)
+  | "the player with the most life" | "the player with the most life or tied for most life" =>
+    some (.matching .anyPlayer .mostLife)
   | "the other chosen player" => some .otherChosenPlayer
   | "enchanted player" => some .enchantedPlayer
   | "an opponent of your choice" | "a player of your choice" =>

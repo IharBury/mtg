@@ -1067,7 +1067,10 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
           s!"{s} {v} {amtS} to {recS}{turnS}{eqToughS}{ftS}"
         | .playerOrObject pf f =>
           let objS0 := ToOracle.toOracle { ctx with capitalize := false } f
-          let objS := if objS0 == "permanent you control" then "a permanent you control" else objS0
+          let objS :=
+            if objS0 == "permanent you control" then "a permanent you control"
+            else if objS0 == "creature" then "a creature"
+            else objS0
           s!"{s} {v} {amtS} to {playerClause ctx pf} or {objS}{turnS}{eqToughS}{ftS}"
         | .ownerOfSource =>
           s!"{s} {v} {amtS} to its owner{turnS}{ftS}"
@@ -1356,11 +1359,18 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         s!"a mana ability of {ctx.selfRef} resolves"
       else if src == .anyObject && fromZone?.isNone then s!"{w} {v} a mana ability{permS}{xS}"
       else s!"{w} {v} a mana ability{xS} of {srcOfS}"
-    | .tappedForMana (some mt) =>
+    | .tappedForMana (some mt) _ =>
       let tapVerb := pluralVerb act "taps" "tap"
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
       s!"{w} {tapVerb} {subj} for \{{mt.letter}}"
-    | .tappedForMana none =>
+    | .tappedForMana none true =>
+      let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
+      if act == .any then
+        s!"{subj} is tapped for mana of the chosen color"
+      else
+        let tapVerb := pluralVerb act "taps" "tap"
+        s!"{w} {tapVerb} {subj} for mana of the chosen color"
+    | .tappedForMana none false =>
       if act == .any && src == .all #[.hasType .land, .sameAs .attachedHost] then
         "fortified land is tapped for mana"
       else

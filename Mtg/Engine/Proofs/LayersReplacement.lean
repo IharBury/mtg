@@ -83,6 +83,11 @@ private theorem nat_beq_comm (a b : Nat) : (a == b) = (b == a) := by
 private theorem bool_beq_comm (a b : Bool) : (a == b) = (b == a) := by
   cases a <;> cases b <;> rfl
 
+private theorem manaType_beq_comm (a b : ManaType) : (a == b) = (b == a) := by
+  cases a <;> cases b <;> try rfl
+  rename_i ca cb
+  cases ca <;> cases cb <;> rfl
+
 private theorem counterKind_beq_comm (a b : CounterKind) : (a == b) = (b == a) :=
   nat_beq_comm a.ctorIdx b.ctorIdx
 
@@ -121,6 +126,8 @@ private theorem replClassCommutes_symm (x y : ReplCommClass) :
   · exact Bool.and_comm _ _
   · exact Bool.and_comm _ _
   · exact counterKind_beq_comm _ _
+  · change (_ == _ && _ == _) = (_ == _ && _ == _)
+    rw [manaType_beq_comm, nat_beq_comm]
 
 theorem replacementPairCommutes_symm (a b : ReplacementOrPrevention) :
     replacementPairCommutes a b = replacementPairCommutes b a := by
@@ -207,6 +214,28 @@ theorem replacementPairCommutes_one_preventions_and_dividers
       (.replacement { rd1 with kind := .divideCountersPut (some k) 2 })
       (.replacement { rcap with kind := .capPlayerCountersOncePerTurn k 1 }) = false := by
   simp [replacementPairCommutes, classifyReplKind, replClassCommutes]
+
+/-- CR 614.1a / 616.1 (DMR ruling 15552, *Damping Sphere* + *Nyxbloom Ancient*):
+`replaceTappedMana` and `multiplyTappedMana` do NOT commute with each other (forcing an
+explicit CR 616.1 order choice when both apply to a land tapped for mana), while two
+`multiplyTappedMana` replacements commute with each other and two identical
+`replaceTappedMana` replacements commute with each other. -/
+theorem replacementPairCommutes_tappedMana
+    (rm1 rm2 rr1 rr2 : ReplacementSpec) (f1 f2 minAmt : Nat) (mt : ManaType) :
+    replacementPairCommutes
+      (.replacement { rr1 with kind := .replaceTappedMana mt minAmt })
+      (.replacement { rm1 with kind := .multiplyTappedMana f1 }) = false ∧
+    replacementPairCommutes
+      (.replacement { rm1 with kind := .multiplyTappedMana f1 })
+      (.replacement { rm2 with kind := .multiplyTappedMana f2 }) = true ∧
+    replacementPairCommutes
+      (.replacement { rr1 with kind := .replaceTappedMana mt minAmt })
+      (.replacement { rr2 with kind := .replaceTappedMana mt minAmt }) = true := by
+  refine ⟨rfl, rfl, ?_⟩
+  simp [replacementPairCommutes, classifyReplKind, replClassCommutes]
+  cases mt with
+  | colorless => rfl
+  | colored c => cases c <;> rfl
 
 /-- CR 702.98a / 616.1: The two mutually exclusive Unleash ETB choices (`unleashPlusOneCounter`
 and `unleashDecline`) do NOT commute with each other, so the entering permanent's controller

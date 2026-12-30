@@ -123,6 +123,7 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("you have the most life or are tied for most life", .playerPred .you .mostLife),
     ("you has the most life or is tied for most life", .playerPred .you .mostLife),
     ("you have the most life", .playerPred .you .mostLife),
+    ("a player has more life than each other player", .playerPred (.matching .anyPlayer .strictlyMostLife) .any),
     ("the number of energy counters you have is 1 or greater", .cmp .ge (.playerMetric (.counterCount .energy) .you) (.const 1)),
     ("you have an {e}, control a blood, a clue, a food, a map, a powerstone, and a treasure, are the monarch, and have the city's blessing and the initiative",
       .all #[
@@ -1785,6 +1786,12 @@ partial def parseGeneralCondition? (raw : String) : Option Condition := Id.run d
     if let some predStr := dropSuffixCI? oppRest " than you" then
       if let some np := parseNounPhrase predStr then
         return some (.playerPred (.matching .opponent (.controlsMoreThan .you np.filter.pred)) .any)
+  if let some kwRest := (sl.dropPrefixLow? "this creature has ").orElse
+      (fun _ => (sl.dropPrefixLow? "this permanent has ").orElse
+        (fun _ => (sl.dropPrefixLow? "this enchantment has ").orElse
+          (fun _ => sl.dropPrefixLow? "it has "))) then
+    if let some kw := KeywordTag.ofOracle? (cleanClause kwRest) then
+      return some (Condition.thisMatches (.hasKeyword kw))
 
   if let some c := parseGeneralMidCond? s sl then return some c
   if let some c := parseGeneralControlCond? sl then return some c

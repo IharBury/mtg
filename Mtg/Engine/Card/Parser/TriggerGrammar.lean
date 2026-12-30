@@ -678,7 +678,11 @@ private def parseTransformsOrEntersTrigger?
           else #[.battlefield]
         return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, zLim, zones)
 
-  -- Passive tap-for-mana trigger (`"enchanted land is tapped for mana"`, Wild Growth)
+  -- Passive tap-for-mana trigger (`"enchanted land is tapped for mana"`, Wild Growth;
+  -- `"a basic land is tapped for mana of the chosen color"`, Gauntlet of Power)
+  if let some subjStr := sl.dropSuffixLow? " is tapped for mana of the chosen color" then
+    if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
+      return some (.activateAbility .any pred (.tappedForMana none true), .perOccurrence, .unlimited, #[.battlefield])
   if let some subjStr := sl.dropSuffixLow? " is tapped for mana" then
     if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
       return some (.activateAbility .any pred (.tappedForMana none), .perOccurrence, .unlimited, #[.battlefield])

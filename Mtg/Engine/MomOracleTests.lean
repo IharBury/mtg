@@ -79,7 +79,7 @@ Live `Game` checks in `Part2` exercise official MOM rulings across:
 namespace Mtg.Engine.MomRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 15486
+#guard uniqueOracleRulingCount == 15643
 #guard uniqueMomOracleRulingCount == 363
 #guard uniqueMomOracleRulings.all (fun r => (momRuling r.id).id == r.id)
 #guard uniqueMomOracleRulings.all (fun r => r.sets.any (· == "mom"))

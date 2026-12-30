@@ -517,7 +517,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         match ctx.sourceId with
         | some id =>
           let directMoved :=
-            if (selfResolvedToGraveyard || mods.hauntTarget?.isSome) && dest == .exile && verb == .exile then
+            if (selfDied || selfResolvedToGraveyard || mods.hauntTarget?.isSome) && dest == .exile && verb == .exile then
               g.followMovedAllToZone id (fun | .graveyard _ => true | _ => false)
             else
               g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)

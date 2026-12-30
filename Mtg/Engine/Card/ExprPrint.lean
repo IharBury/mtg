@@ -473,6 +473,8 @@ private partial def printPlayerPred (ctx : PrintCtx) : PlayerPred → String
   | .isChosenPlayer => "is the chosen player"
   | .isSecretChosenPlayer => "is the chosen player"
   | .highestSpeedStrict => "has speed greater than each other player's speed"
+  | .strictlyMostLife => "has more life than each other player"
+  | .castOrPutNontokenDuringLastTurn => "cast a spell or put a nontoken permanent onto the battlefield during their last turn"
   | .hasFullParty => "has a full party"
   | .wasDealtDamageThisTurn combatOnly sourcePred? minDistinct =>
     let dmg := if combatOnly then "combat damage" else "damage"
@@ -619,6 +621,7 @@ private partial def printPlayerExpr (ctx : PrintCtx) : PlayerExpr → String
   | .matching .opponent (.not (.matchesExpr p)) =>
     s!"each opponent other than {printPlayerExpr { ctx with capitalize := false } p}"
   | .matching .anyPlayer .isChosenPlayer => "the chosen player"
+  | .matching .anyPlayer .mostLife => "the player with the most life or tied for most life"
   | .matching .anyPlayer (.metric .life .eq (.const n)) =>
     s!"each player with exactly {n} life"
   | .matching rel pred =>
@@ -931,10 +934,13 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++ ["that didn't attack this turn"] }
   | .history .enteredThisTurn =>
     { acc with thatClauses := acc.thatClauses ++ ["that didn't enter this turn"] }
+  | .combatRole .attacking =>
+    { acc with thatClauses := acc.thatClauses ++
+        [if ctx.plural then "that aren't attacking" else "that isn't attacking"] }
   | .any #[.combatRole .attacking, .combatRole .blocking] =>
     { acc with thatClauses := acc.thatClauses ++
         [if ctx.plural then "that aren't attacking or blocking" else "that isn't attacking or blocking"] }
-  | .shares .name o =>
+  | .shares .name o _ =>
     let oS := printObjectExpr { ctx with capitalize := false } o
     let oWithArt :=
       match o with
@@ -943,7 +949,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
     { acc with thatClauses := acc.thatClauses ++
         [if ctx.plural then s!"that don't have the same name as {oWithArt}"
          else s!"that doesn't have the same name as {oWithArt}"] }
-  | .shares .creatureType o =>
+  | .shares .creatureType o _ =>
     let oS := printObjectExpr { ctx with capitalize := false } o
     let oWithArt :=
       match o with
@@ -1079,7 +1085,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .either o p =>
         s!"that targets {printObjectExpr { ctx with capitalize := false } o} or {printPlayerExpr { ctx with capitalize := false } p}"
     { acc with thatClauses := acc.thatClauses ++ [s] }
-  | .shares ch o =>
+  | .shares ch o withAll =>
     match ch with
     | .name =>
       let oS := printObjectExpr { ctx with capitalize := false } o
@@ -1098,7 +1104,11 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
         | .landType => "a land type"
         | .subtype => "a subtype"
         | .name => "a name"
-      { acc with thatClauses := acc.thatClauses ++ [s!"that shares {chS} with {printObjectExpr { ctx with capitalize := false } o}"] }
+      let withS :=
+        if withAll && o == .costPaidObjects then "each creature tapped this way"
+        else if withAll then s!"each of {printObjectExpr { ctx with capitalize := false } o}"
+        else printObjectExpr { ctx with capitalize := false } o
+      { acc with thatClauses := acc.thatClauses ++ [s!"that shares {chS} with {withS}"] }
   | .wasCast =>
     { acc with thatClauses := acc.thatClauses ++ [if ctx.plural then "that were cast" else "that was cast"] }
   | .castFrom z =>
@@ -1434,6 +1444,8 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
   | .extremum dir m among =>
     let adj := match dir with | .max => "greatest" | .min => "least"
     s!"{printObjectExpr { ctx with plural := false, capitalize := false } among} with the {adj} {m.oracleWord}"
+  | .filter (.spellsCastThisTurn .any false) (.otherThan .this) =>
+    "other spells cast this turn"
   | .filter objs pred =>
     s!"{printObjectExpr { ctx with capitalize := false } objs} matching {printObjectPredParts { ctx with capitalize := false } pred .battlefield}"
   | .union es =>
@@ -2173,6 +2185,8 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
     "an opponent's life total is less than or equal to half their starting life total"
   | .playerPred (.matching .opponent (.lifeLeHalfStarting true)) .any =>
     "an opponent's life total is less than half their starting life total"
+  | .playerPred (.matching .anyPlayer .strictlyMostLife) .any =>
+    "a player has more life than each other player"
   | .playerPred who .highestSpeedStrict =>
     s!"{printPlayerExpr { ctx with capitalize := false } who}'s speed is greater than each other player's speed"
   | .playerPred who pred =>

@@ -186,6 +186,7 @@ inductive StaticReplacementSpec where
       (removeCounterKind? : Option CounterKind := none)
       (noncombatOnly : Bool := false)
       (giveEachPlayerCounterKind? : Option CounterKind := none)
+      (unconditionalRemoveCounter : Bool := false)
   | preventDamageToPlayer (who : PlayerFilter) (amount? : Option ValueExpr := none)
       (combatOnly : Bool := false) (sourcePred? : Option ObjectPred := none)
       (allBut? : Option Nat := none) (dealBackToSourceOrController : Bool := false)
@@ -244,8 +245,9 @@ inductive StaticReplacementSpec where
   it anywhere else (granted static replacement ability, e.g. Realmbreaker, the Invasion Tree). -/
   | exileSelfIfWouldLeaveBattlefield
   /-- CR 614.1a / 701.9: If a spell or ability an opponent controls causes you to discard this
-  card, put it onto the battlefield instead of putting it into your graveyard (e.g. Obstinate Baloth). -/
-  | discardSelfToBattlefieldIfOpponent
+  card, put it onto the battlefield (optionally with `withCounters?` counters on it, e.g. Dodecapod)
+  instead of putting it into your graveyard (e.g. Obstinate Baloth). -/
+  | discardSelfToBattlefieldIfOpponent (withCounters? : Option (CounterKind × Nat) := none)
   /-- CR 614.1a / 701.9: If an effect (when `effectsOnly`, not a cost) causes `who` to discard a
   card, discard it, but they may (when `optional`) put it on top of their library instead of into
   their graveyard (e.g. Library of Leng). -/
@@ -315,9 +317,10 @@ inductive StaticReplacementSpec where
   /-- CR 614.1a: If a player matching `who` would draw a card (except first draw-step draw when
   `exceptFirstDrawStep`), execute `replacement` instead (Hullbreacher, Magus of the Chains). -/
   | replaceDraw (who : PlayerFilter) (exceptFirstDrawStep : Bool := true) (replacement : Instruction)
-  /-- CR 106.12b / 614.1a: If a permanent matching `sourcePred` is tapped for mana, it produces
-  one `replacement` mana instead of any other type and amount (Contamination). -/
-  | replaceTappedMana (sourcePred : ObjectPred) (replacement : ManaType)
+  /-- CR 106.12b / 614.1a: If a permanent matching `sourcePred` is tapped for at least `minAmount`
+  mana, it produces one `replacement` mana instead of any other type and amount (Contamination:
+  `minAmount := 1`; Damping Sphere: `minAmount := 2`). -/
+  | replaceTappedMana (sourcePred : ObjectPred) (replacement : ManaType) (minAmount : Nat := 1)
   /-- CR 616.1b: This permanent enters under the control of an opponent of your choice (Xantcha). -/
   | entersUnderChosenOpponentControl
   /-- CR 615: Prevent all damage (or combat damage when `combatOnly`) that would be dealt by

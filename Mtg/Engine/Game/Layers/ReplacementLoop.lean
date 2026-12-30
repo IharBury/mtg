@@ -638,6 +638,8 @@ inductive ReplCommClass where
   | amplifyChoice
   | entersBackFaceUp
   | untapStepRemoveCounterInstead (kind : CounterKind)
+  | multiplyTappedMana
+  | replaceTappedMana (replacement : ManaType) (minAmount : Nat)
   | other
 
 def classifyReplKind : ReplacementKind → ReplCommClass
@@ -680,6 +682,8 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .amplifyReveal .. | .amplifyDone .. => .amplifyChoice
   | .entersBackFaceUp _ => .entersBackFaceUp
   | .untapStepRemoveCounterInstead _ _ _ k => .untapStepRemoveCounterInstead k
+  | .multiplyTappedMana _ => .multiplyTappedMana
+  | .replaceTappedMana mt minAmt => .replaceTappedMana mt minAmt
   | _ => .other
 
 def replClassCommutes : ReplCommClass → ReplCommClass → Bool
@@ -732,6 +736,8 @@ def replClassCommutes : ReplCommClass → ReplCommClass → Bool
   | .multiplyTokenCreation, .replaceTokensWithSet _ => true
   | .entersBackFaceUp, .entersBackFaceUp => true
   | .untapStepRemoveCounterInstead ka, .untapStepRemoveCounterInstead kb => ka == kb
+  | .multiplyTappedMana, .multiplyTappedMana => true
+  | .replaceTappedMana ma na, .replaceTappedMana mb nb => ma == mb && na == nb
   | _, _ => false
 
 /-- Whether two replacement/prevention effects in the same CR 616.1a–e tier
@@ -750,7 +756,7 @@ def replacementPairCommutes (a b : ReplacementOrPrevention) : Bool :=
     | .preventAllButDamageToPlayer _ _
     | .preventStaticDamageToPermanent _ _
     | .preventDamagePutCounters _ _
-    | .preventDamageRemoveCounter _ _ _ _
+    | .preventDamageRemoveCounter _ _ _ _ _
     | .preventDamageToPlayerCreateTokens ..
     | .preventDamageToPermanentReflexive ..
     | .preventDamageToPlayerReflexive ..

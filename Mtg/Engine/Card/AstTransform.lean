@@ -1321,9 +1321,9 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .modifyPlayerCounters (tr.expr.mapPlayerFilter w) k? add mult
   | .capPlayerCountersOncePerTurn w k cap =>
     .capPlayerCountersOncePerTurn (tr.expr.mapPlayerFilter w) k cap
-  | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? nco gepc? =>
+  | .preventDamage subj amt? srcPred? co ab? pck? db toPerm rck? nco gepc? urc =>
     .preventDamage (tr.mapStaticSubject subj) (amt?.map tr.expr.mapValueExpr)
-      (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck? nco gepc?
+      (srcPred?.map tr.expr.mapObjectPred) co ab? pck? db toPerm rck? nco gepc? urc
   | .preventCombatDamageToPlayerDrawHalf subj =>
     .preventCombatDamageToPlayerDrawHalf (tr.mapStaticSubject subj)
   | .preventHalfDamage rec ru => .preventHalfDamage (tr.expr.mapRecipientFilter rec) ru
@@ -1347,7 +1347,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
     .exileInsteadOfGraveyard (tr.expr.mapPlayerFilter owner) incTok wc? (tr.expr.mapObjectPred pred) notCtrl
   | .exileSelfInsteadOfGraveyard => .exileSelfInsteadOfGraveyard
   | .exileSelfIfWouldLeaveBattlefield => .exileSelfIfWouldLeaveBattlefield
-  | .discardSelfToBattlefieldIfOpponent => .discardSelfToBattlefieldIfOpponent
+  | .discardSelfToBattlefieldIfOpponent wc? => .discardSelfToBattlefieldIfOpponent wc?
   | .umbraArmor => .umbraArmor
   | .discardToLibraryTop w eo opt =>
     .discardToLibraryTop (tr.expr.mapPlayerFilter w) eo opt
@@ -1374,7 +1374,7 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .exileSpellOnResolve sp wc? bp cc gs lts => .exileSpellOnResolve (tr.expr.mapObjectExpr sp) wc? bp cc gs lts
   | .exileIfNotCast sc => .exileIfNotCast (tr.expr.mapObjectFilter sc)
   | .asEntersExileTwoCopyAndCounters sc => .asEntersExileTwoCopyAndCounters (tr.expr.mapObjectFilter sc)
-  | .replaceTappedMana p mt => .replaceTappedMana (tr.expr.mapObjectPred p) mt
+  | .replaceTappedMana p mt ma => .replaceTappedMana (tr.expr.mapObjectPred p) mt ma
   | .entersUnderChosenOpponentControl => .entersUnderChosenOpponentControl
   | .preventDamageFrom p co gl => .preventDamageFrom (tr.expr.mapObjectPred p) co gl
   | .preventDividedDamage slot => .preventDividedDamage slot

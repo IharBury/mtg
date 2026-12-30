@@ -76,6 +76,7 @@ import Mtg.Engine.Catalog.ShadowsOfThePast
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
+import Mtg.Engine.Catalog.DominariaRemastered
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2523,5 +2524,81 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := roarOfResistance; c.hasType .enchantment && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := skyhunterStrikeForce; c.hasSimpleKeyword .flying && c.hasSimpleKeyword (.mechanic .melee) && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := urtetRemnantOfMemnarch; c.hasType .artifact && c.hasType .creature && c.activatedAbilities.size == 1 && c.triggeredAbilities.size == 2 && c.modellingError?.isNone)
+
+/-! ### Dominaria Remastered (DMR) spot checks -/
+
+#guard #[
+  (arboria, "Arboria"),
+  (arcadesSabboth, "Arcades Sabboth"),
+  (arcanisTheOmnipotent, "Arcanis the Omnipotent"),
+  (battlefieldScrounger, "Battlefield Scrounger"),
+  (bodySnatcher, "Body Snatcher"),
+  (chainerDementiaMaster, "Chainer, Dementia Master"),
+  (circularLogic, "Circular Logic"),
+  (coalStoker, "Coal Stoker"),
+  (congregate, "Congregate"),
+  (crawlspace, "Crawlspace"),
+  (crypticGateway, "Cryptic Gateway"),
+  (dampingSphere, "Damping Sphere"),
+  (deadwoodTreefolk, "Deadwood Treefolk"),
+  (dodecapod, "Dodecapod"),
+  (dralnusCrusade, "Dralnu's Crusade"),
+  (elvishSpiritGuide, "Elvish Spirit Guide"),
+  (faadiyahSeer, "Fa'adiyah Seer"),
+  (facelessButcher, "Faceless Butcher"),
+  (fleshReaver, "Flesh Reaver"),
+  (floodgate, "Floodgate"),
+  (gamekeeper, "Gamekeeper"),
+  (gauntletOfPower, "Gauntlet of Power"),
+  (gemstoneMine, "Gemstone Mine"),
+  (helmOfAwakening, "Helm of Awakening"),
+  (icatianJavelineers, "Icatian Javelineers"),
+  (ichorSlick, "Ichor Slick"),
+  (legacyWeapon, "Legacy Weapon"),
+  (lotusBlossom, "Lotus Blossom"),
+  (mazeOfIth, "Maze of Ith"),
+  (nightscapeFamiliar, "Nightscape Familiar"),
+  (orimsThunder, "Orim's Thunder"),
+  (ovinomancer, "Ovinomancer"),
+  (phantomFlock, "Phantom Flock"),
+  (phantomNishoba, "Phantom Nishoba"),
+  (recoil, "Recoil"),
+  (remedy, "Remedy"),
+  (rithTheAwakener, "Rith, the Awakener"),
+  (setonsDesire, "Seton's Desire"),
+  (spinalEmbrace, "Spinal Embrace"),
+  (spiritmonger, "Spiritmonger"),
+  (stormEntity, "Storm Entity"),
+  (sulfuricVortex, "Sulfuric Vortex"),
+  (tianaShipsCaretaker, "Tiana, Ship's Caretaker"),
+  (timeStretch, "Time Stretch"),
+  (veiledSerpent, "Veiled Serpent"),
+  (vexingSphinx, "Vexing Sphinx"),
+  (wallOfJunk, "Wall of Junk"),
+  (wildDogs, "Wild Dogs"),
+  (worldgorgerDragon, "Worldgorger Dragon"),
+  (wormfangDrake, "Wormfang Drake")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := arboria; c.hasSupertype .world && c.hasType .enchantment && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := arcadesSabboth; c.hasSimpleKeyword .flying && c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := assaultBattery; c.name == "Assault" && c.combinedName == "Assault // Battery" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := fireIce; c.name == "Fire" && c.combinedName == "Fire // Ice" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := illusionReality; c.name == "Illusion" && c.combinedName == "Illusion // Reality" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := lifeDeath; c.name == "Life" && c.combinedName == "Life // Death" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := nightDay; c.name == "Night" && c.combinedName == "Night // Day" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := orderChaos; c.name == "Order" && c.combinedName == "Order // Chaos" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := painSuffering; c.name == "Pain" && c.combinedName == "Pain // Suffering" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := spiteMalice; c.name == "Spite" && c.combinedName == "Spite // Malice" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := standDeliver; c.name == "Stand" && c.combinedName == "Stand // Deliver" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := waxWane; c.name == "Wax" && c.combinedName == "Wax // Wane" && c.splitFace.isSome && c.modellingError?.isNone) &&
+  (let c := dampingSphere; c.hasType .artifact && c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := deadwoodTreefolk; c.keywords.any (fun | .counted .vanishing 3 => true | _ => false) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := ichorSlick; c.isSorcery && c.keywords.any (fun | .cycling none _ => true | _ => false) && c.keywords.any (fun | .madness _ => true | _ => false) && c.modellingError?.isNone) &&
+  (let c := phantomNishoba; c.hasSimpleKeyword .trample && c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := stormEntity; c.hasSimpleKeyword .haste && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := sulfuricVortex; c.hasType .enchantment && c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := wildDogs; c.keywords.any (fun | .cycling none _ => true | _ => false) && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

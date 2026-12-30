@@ -657,7 +657,13 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
     ("if you would roll a d20, you may instead flip a coin. tails is 1 and heads is 20",
       fun c => #[.replacement c (.replaceD20WithCoinFlip .you)]),
     ("if you would roll a d20, you may flip a coin instead",
-      fun c => #[.replacement c (.replaceD20WithCoinFlip .you)])
+      fun c => #[.replacement c (.replaceD20WithCoinFlip .you)]),
+    ("all creatures able to block enchanted creature do so",
+      fun c => #[.ruleModifying c (.combat (.mustBeBlockedByAll (.matching StaticAbility.scopeEnchantedCreature)))]),
+    ("all creatures able to block equipped creature do so",
+      fun c => #[.ruleModifying c (.combat (.mustBeBlockedByAll (.matching StaticAbility.scopeEquippedCreature)))]),
+    ("creatures can't attack a player unless that player cast a spell or put a nontoken permanent onto the battlefield during their last turn",
+      fun c => #[.ruleModifying c (.combat (.cantAttackPlayer (.hasType .creature) { relation := .anyPlayer, pred := .not .castOrPutNontokenDuringLastTurn } none true))])
   ]
 
 /-- Map every `PredefinedToken` (CR 111.10a–x plus `questingRole`) to the

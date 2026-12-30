@@ -101,6 +101,11 @@ inductive PlayerPred where
   /-- In the triggering vote event (`triggerVotes`), this player cast at least one vote for
   a choice that you did not vote for (CR 701.38 / Erestor of the Council ruling 13112). -/
   | votedAgainstYourChoice
+  /-- Player has strictly more life than each other living player (no ties; Wild Dogs). -/
+  | strictlyMostLife
+  /-- Player cast a spell or put a nontoken permanent onto the battlefield during their most
+  recent finished turn (Arboria; false if they haven't had a turn yet). -/
+  | castOrPutNontokenDuringLastTurn
   /-- Player's last chosen named anchor equals `anchor` (Two Streams Facility). -/
   | lastChoseAnchor (anchor : String)
 
@@ -290,7 +295,7 @@ inductive ObjectPred where
   | attachedToPlayer (who : PlayerFilter)
   | hasAttachment (filter : ObjectFilter)
   | targets (target : ObjectOrPlayerExpr)
-  | shares (char : SharedCharacteristic) (withObj : ObjectExpr)
+  | shares (char : SharedCharacteristic) (withObj : ObjectExpr) (withAll : Bool := false)
   -- Event & cast history (CR 400.7d) (4)
   | wasCast
   | castFrom (zone : ZoneKind)

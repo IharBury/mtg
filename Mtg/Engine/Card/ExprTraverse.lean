@@ -281,7 +281,7 @@ def foldObjectPred {α : Type} (f : ExprFold α) (acc : α) (op : ObjectPred) : 
       | .stat _ _ rhs _ | .counterCount _ _ rhs => foldValueExpr f acc rhs
       | .combatRole r => foldCombatRolePred f acc r
       | .controlledBy pf | .ownedBy pf | .protectedBy pf | .attachedToPlayer pf => foldPlayerFilter f acc pf
-      | .attachedTo host _ | .shares _ host => foldObjectExpr f acc host
+      | .attachedTo host _ | .shares _ host _ => foldObjectExpr f acc host
       | .hasAttachment flt => foldObjectFilter f acc flt
       | .targets tgt => foldObjectOrPlayerExpr f acc tgt
       | .history h => foldObjectHistoryPred f acc h
@@ -679,7 +679,7 @@ def mapObjectPred (tr : ExprTransform) (op : ObjectPred) : ObjectPred :=
     | .attachedToPlayer pf => .attachedToPlayer (mapPlayerFilter tr pf)
     | .hasAttachment flt => .hasAttachment (mapObjectFilter tr flt)
     | .targets tgt => .targets (mapObjectOrPlayerExpr tr tgt)
-    | .shares ch o => .shares ch (mapObjectExpr tr o)
+    | .shares ch o wa => .shares ch (mapObjectExpr tr o) wa
     | .history h => .history (mapObjectHistoryPred tr h)
     | other => tr.mapObjectPredLeaf other
   tr.onObjectPred op'
