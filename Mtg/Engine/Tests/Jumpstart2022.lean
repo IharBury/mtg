@@ -99,6 +99,44 @@ private def testOneAttackerCapJ22R : CardDef :=
     "No more than one creature can attack each combat."
   ]
 
+private def testCantAttackAloneJ22R : CardDef :=
+  fromOracle [
+    "Shy Flunky J22R",
+    "{1}{R}",
+    "Creature — Goblin",
+    "3/3",
+    "This creature can't attack alone."
+  ]
+
+private def testPropagandaJ22R : CardDef :=
+  fromOracle [
+    "Toll Wall J22R",
+    "{2}{U}",
+    "Enchantment",
+    "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+  ]
+
+private def testWalkerJ22R (n : String) : CardDef :=
+  fromOracle [
+    n,
+    "{3}",
+    "Legendary Planeswalker — Jace",
+    "Loyalty: 4",
+    "+1: You gain 1 life."
+  ]
+
+private def j22Replay4p : Game :=
+  let lib := Array.replicate 12 mountain
+  let hnd := Array.replicate 7 mountain
+  let g := (miniStart #[
+    ("Alice", none, lib, hnd),
+    ("Bob", none, lib, hnd),
+    ("Charlie", none, lib, hnd),
+    ("Dana", none, lib, hnd)
+  ]).advanceStep
+  let g := skipTo g .precombatMain 80
+  emptyHand (emptyHand (emptyHand (emptyHand g ⟨0⟩) ⟨1⟩) ⟨2⟩) ⟨3⟩
+
 /-! ### 1. 3-Player Karn Liberated Restart — eliminated player stays out, Agent safety & replay -/
 
 #guard
@@ -270,6 +308,82 @@ private def testOneAttackerCapJ22R : CardDef :=
   emptyRej && wrongDefRej && overCapRej &&
     (gDone.player ⟨0⟩).life == 18 &&
     replayMatchesJ22 gCap gDone
+
+#guard
+  -- Regression 5 (Lone `cantAttackAlone` creature + opposing Trove of Temptation, CR 508.1c–d):
+  -- With ONLY a single creature that can't attack alone, declaring `#[]` MUST succeed (no combat
+  -- lock), while declaring it alone is rejected; adding a second eligible companion makes skipping
+  -- rejected while attacking with the companion or both succeeds!
+  let gLone := addPermanent (addPermanent j22ReplayMain troveOfTemptation ⟨0⟩ ⟨0⟩) testCantAttackAloneJ22R ⟨1⟩ ⟨1⟩
+  let gLoneAtk := skipToPending (skipTo gLone .end 30) .declareAttackers 60
+  let flunky := namedPermanent gLoneAtk "Shy Flunky J22R"
+  let loneEmptyOk := (gLoneAtk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  let loneSoloRej := !(gLoneAtk.apply ⟨1⟩ (.declareAttackers #[flunky.id])).isOk
+  let gPair := addPermanent gLone grizzlyBears ⟨1⟩ ⟨1⟩
+  let gPairAtk := skipToPending (skipTo gPair .end 30) .declareAttackers 60
+  let flunky2 := namedPermanent gPairAtk "Shy Flunky J22R"
+  let bear2 := namedPermanent gPairAtk "Grizzly Bears"
+  let pairEmptyRej := !(gPairAtk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  let pairFlunkyOnlyRej := !(gPairAtk.apply ⟨1⟩ (.declareAttackers #[flunky2.id])).isOk
+  let pairBearOnlyOk := (gPairAtk.apply ⟨1⟩ (.declareAttackers #[bear2.id])).isOk
+  let pairBothOk := (gPairAtk.apply ⟨1⟩ (.declareAttackers #[flunky2.id, bear2.id])).isOk
+  loneEmptyOk && loneSoloRej && pairEmptyRej && pairFlunkyOnlyRej && pairBearOnlyOk && pairBothOk
+
+#guard
+  -- Regression 6 (Competing goad vs Trove of Temptation in 3-player game, CR 508.1d):
+  -- P0 goads P1's sole creature (Grizzly Bears).
+  -- (a) P0 controls TWO Troves: attacking P0 scores 3 (attack + 2 Troves), attacking P2 scores 2
+  --     (attack + goad other-than-P0) -> attacking P0 MUST succeed, attacking P2 and `#[]` rejected!
+  -- (b) P0 controls ONE Trove: attacking P0 scores 2 (attack + 1 Trove), attacking P2 scores 2
+  --     (attack + goad other-than-P0) -> exact tie: BOTH attacking P0 AND attacking P2 succeed,
+  --     while `#[]` is rejected!
+  let gTwo0 := addPermanent (addPermanent (addPermanent j22Replay3p
+    troveOfTemptation ⟨0⟩ ⟨0⟩) troveOfTemptation ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
+  let bearTwo0 := namedPermanent gTwo0 "Grizzly Bears"
+  let gTwo0 := gTwo0.createEffect (.gameRule (.goaded bearTwo0.id ⟨0⟩) (.untilNextTurnOf ⟨0⟩))
+  let gTwoAtk := skipToPending (skipTo gTwo0 .end 30) .declareAttackers 60
+  let bearTwo := namedPermanent gTwoAtk "Grizzly Bears"
+  let twoEmptyRej := !(gTwoAtk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  let twoAtkP2Rej := !(gTwoAtk.apply ⟨1⟩ (.declareAttackers #[bearTwo.id] (each := #[some ⟨2⟩]))).isOk
+  let twoAtkP0Ok := (gTwoAtk.apply ⟨1⟩ (.declareAttackers #[bearTwo.id] (each := #[some ⟨0⟩]))).isOk
+  -- Single Trove tie: both P0 and P2 score 2
+  let gOne0 := addPermanent (addPermanent j22Replay3p troveOfTemptation ⟨0⟩ ⟨0⟩) grizzlyBears ⟨1⟩ ⟨1⟩
+  let bearOne0 := namedPermanent gOne0 "Grizzly Bears"
+  let gOne0 := gOne0.createEffect (.gameRule (.goaded bearOne0.id ⟨0⟩) (.untilNextTurnOf ⟨0⟩))
+  let gOneAtk := skipToPending (skipTo gOne0 .end 30) .declareAttackers 60
+  let bearOne := namedPermanent gOneAtk "Grizzly Bears"
+  let oneEmptyRej := !(gOneAtk.apply ⟨1⟩ (.declareAttackers #[])).isOk
+  let oneAtkP0Ok := (gOneAtk.apply ⟨1⟩ (.declareAttackers #[bearOne.id] (each := #[some ⟨0⟩]))).isOk
+  let oneAtkP2Ok := (gOneAtk.apply ⟨1⟩ (.declareAttackers #[bearOne.id] (each := #[some ⟨2⟩]))).isOk
+  twoEmptyRej && twoAtkP2Rej && twoAtkP0Ok && oneEmptyRej && oneAtkP0Ok && oneAtkP2Ok
+
+#guard
+  -- Regression 7 (Exact Trove + Planeswalker flow >64 combinations, CR 508.1d):
+  -- 4-player game: 3 opponents (P1, P2, P3) each control 1 Trove of Temptation, 1 Toll Wall
+  -- (taxing player attacks by {2} while leaving planeswalker attacks free), and 4 planeswalkers
+  -- (5×5×5 = 125 combinations > 64). P0 controls 3 Grizzly Bears.
+  -- Attacking only 1 or 2 planeswalkers is REJECTED (score 1 or 2 < exact max 3);
+  -- attacking 1 planeswalker of each opponent SUCCEEDS (score 3)!
+  let addOppBoard (g : Game) (op : PlayerId) (pfx : String) : Game :=
+    let g := addPermanent (addPermanent g troveOfTemptation op op) testPropagandaJ22R op op
+    let g := enterPermanent g (testWalkerJ22R s!"{pfx}W1") op
+    let g := enterPermanent g (testWalkerJ22R s!"{pfx}W2") op
+    let g := enterPermanent g (testWalkerJ22R s!"{pfx}W3") op
+    enterPermanent g (testWalkerJ22R s!"{pfx}W4") op
+  let g0 := addOppBoard (addOppBoard (addOppBoard j22Replay4p ⟨1⟩ "B") ⟨2⟩ "C") ⟨3⟩ "D"
+  let g0 := addPermanent (addPermanent (addPermanent g0 grizzlyBears ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let gAtk := skipToPending g0 .declareAttackers 40
+  let bears := gAtk.battlefield.filter fun o => gAtk.controlledBy o ⟨0⟩ && o.name == "Grizzly Bears"
+  let b0 := bears[0]!.id
+  let b1 := bears[1]!.id
+  let b2 := bears[2]!.id
+  let pwB := (namedPermanent gAtk "BW1").id
+  let pwC := (namedPermanent gAtk "CW1").id
+  let pwD := (namedPermanent gAtk "DW1").id
+  let onePwRej := !(gAtk.apply ⟨0⟩ (.declareAttackers #[b0] (planeswalkers := #[some pwB]))).isOk
+  let twoPwRej := !(gAtk.apply ⟨0⟩ (.declareAttackers #[b0, b1] (planeswalkers := #[some pwB, some pwC]))).isOk
+  let threePwOk := (gAtk.apply ⟨0⟩ (.declareAttackers #[b0, b1, b2] (planeswalkers := #[some pwB, some pwC, some pwD]))).isOk
+  onePwRej && twoPwRej && threePwOk
 
 #guard
   -- Yidaro 4th cycle onto battlefield + replay determinism

@@ -900,7 +900,7 @@ def evalPlayerMetricSingleWith (ops : CharacteristicOps) (g : Game) (env : EvalE
   | .startingDeckSize => Int.ofNat ((pl?.map (·.startingDeckSize)).getD 0)
   | .startingLife => (pl?.map (·.startingLife)).getD 0
   | .commanderCastCount =>
-    Int.ofNat (st.events.foldl (fun n e =>
+    Int.ofNat (st.currentGameEvents.foldl (fun n e =>
       match e.change with
       | .rules (.cast (.spellCast spellSnap q .command)) =>
         if q == p && spellSnap.isCommander then n + 1 else n

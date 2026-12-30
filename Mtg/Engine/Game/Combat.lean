@@ -121,6 +121,34 @@ private def allMustAttackOtherThanExclusions (g : Game) (o : GameObject) : Array
     | _ => pure ()
   return excluded
 
+/-- Collect all active CR 508.1d "must attack [player] (or a planeswalker they control)
+with at least one creature if able" requirements (`Trove of Temptation`) applying to `p`. -/
+@[noinline] private def collectTroveAttackReqs (g : Game) (p : PlayerId) : Array (PlayerId × Bool) := Id.run do
+  let mut reqs : Array (PlayerId × Bool) := #[]
+  for src in g.battlefieldAndEmblems do
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    for ab in g.staticAbilities src do
+      let rules : Array (Option Condition × RuleModification) :=
+        match ab with
+        | .ruleModifying cond? rule => rule.flatten.map (cond?, ·)
+        | .continuous cond? _ mod =>
+          mod.flatten.foldl (fun acc m =>
+            match m with
+            | .applyRule rule => acc ++ rule.flatten.map (cond?, ·)
+            | _ => acc) #[]
+        | _ => #[]
+      for (cond?, r) in rules do
+        if cond?.all (EvalExpr.evalCondition g env) then
+          match r with
+          | .combat (.mustAttackWithAtLeastOne who target includePws) =>
+            if EvalExpr.matchesPlayerFilter g env who p then
+              for reqP in EvalExpr.evalPlayerFilter g env target do
+                if g.isLivingOpponentOf p reqP then
+                  reqs := reqs.push (reqP, includePws)
+          | _ => pure ()
+  return reqs
+
 /-- Validate one declared attacker at index `i < ids.size` against legality,
 targets, and restrictions (CR 508.1a–d), returning its `attackersDeclared`
 entry and per-attacker tap/exert/log step. Pure read-only check. -/
@@ -182,7 +210,7 @@ def collectDeclaredAttackerOne (g : Game) (p : PlayerId) (ids : Array ObjectId)
     throw s!"{g.name o} can't attack {g.playerName dest}"
   let goaders := g.effectiveGoadersOf o
   let avoidPlayers := goaders ++ allMustAttackOtherThanExclusions g o
-  if !avoidPlayers.isEmpty then
+  if !avoidPlayers.isEmpty && (collectTroveAttackReqs g p).isEmpty then
     let satisfied :=
       if pw?.isNone then (avoidPlayers.filter (· != dest)).size else 0
     let maxSatisfiable :=
@@ -429,59 +457,144 @@ private def computeSoloVsGroupCombat (g : Game) (p : PlayerId) (ids : Array Obje
         g.hasCanOnlyAttackAlone a && declaredReqs ≥ max bestSolo bestNonSolo && declaredReqs > 0
     (bestSolo, bestNonSolo, declaredReqs, declaredSoloMeetsMax)
 
-/-- Collect all active CR 508.1d "must attack [player] (or a planeswalker they control)
-with at least one creature if able" requirements (`Trove of Temptation`) applying to `p`. -/
-@[noinline] private def collectTroveAttackReqs (g : Game) (p : PlayerId) : Array (PlayerId × Bool) := Id.run do
-  let mut reqs : Array (PlayerId × Bool) := #[]
-  for src in g.battlefieldAndEmblems do
-    let srcCtrl := (g.controllerOf src).getD src.owner
-    let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-    for ab in g.staticAbilities src do
-      let rules : Array (Option Condition × RuleModification) :=
-        match ab with
-        | .ruleModifying cond? rule => rule.flatten.map (cond?, ·)
-        | .continuous cond? _ mod =>
-          mod.flatten.foldl (fun acc m =>
-            match m with
-            | .applyRule rule => acc ++ rule.flatten.map (cond?, ·)
-            | _ => acc) #[]
-        | _ => #[]
-      for (cond?, r) in rules do
-        if cond?.all (EvalExpr.evalCondition g env) then
-          match r with
-          | .combat (.mustAttackWithAtLeastOne who target includePws) =>
-            if EvalExpr.matchesPlayerFilter g env who p then
-              for reqP in EvalExpr.evalPlayerFilter g env target do
-                if g.isLivingOpponentOf p reqP then
-                  reqs := reqs.push (reqP, includePws)
-          | _ => pure ()
-  return reqs
+/-- Exact maximum-weight flow over a layered DAG requiring at least 2 units of flow
+(and at most `globalCap` units), using successive longest augmenting paths (Bellman-Ford).
+Because the initial graph has no positive cycles, step `f` produces the exact maximum weight
+among all feasible integral flows of size `f`; taking the maximum over `2 ≤ f ≤ globalCap`
+enforces the `cantAttackAlone` companion requirement while scoring shared capacity-1 Trove
+bonus edges across each opponent's player and planeswalker destinations with zero exponential
+enumeration. -/
+private def maxWeightFlowAtLeastTwo (nNodes sink : Nat)
+    (initEdges : Array (Nat × Nat × Nat × Int)) (globalCap : Nat) : Nat := Id.run do
+  if globalCap < 2 || nNodes ≤ 1 || initEdges.isEmpty then
+    return 0
+  let mut edges := initEdges
+  let mut curWeight : Int := 0
+  let mut bestMulti : Nat := 0
+  for step in [1 : globalCap + 1] do
+    let mut dist : Array (Option Int) :=
+      (Array.replicate nNodes none).setIfInBounds 0 (some 0)
+    let mut parentEdge : Array (Option Nat) := Array.replicate nNodes none
+    for _ in [0 : nNodes - 1] do
+      let mut changed := false
+      for hE : ei in [0 : edges.size] do
+        let (u, v, cap, w) := edges[ei]'hE.upper
+        if cap > 0 then
+          if let some du := dist.getD u none then
+            let cand := du + w
+            if (dist.getD v none).all (fun dv => cand > dv) then
+              dist := dist.setIfInBounds v (some cand)
+              parentEdge := parentEdge.setIfInBounds v (some ei)
+              changed := true
+      if !changed then break
+    match dist.getD sink none with
+    | none => break
+    | some d =>
+      if step > 2 && d ≤ 0 then break
+      curWeight := curWeight + d
+      let mut cur := sink
+      for _ in [0 : nNodes] do
+        if cur == 0 then break
+        match parentEdge.getD cur none with
+        | none => break
+        | some ei =>
+          let (u, v, cap, w) := edges.getD ei (0, 0, 0, 0)
+          edges := edges.setIfInBounds ei (u, v, cap - 1, w)
+          let rev := if ei % 2 == 0 then ei + 1 else ei - 1
+          let (ru, rv, rcap, rw) := edges.getD rev (0, 0, 0, 0)
+          edges := edges.setIfInBounds rev (ru, rv, rcap + 1, rw)
+          cur := u
+      if step ≥ 2 && curWeight > 0 then
+        bestMulti := max bestMulti curWeight.toNat
+  return bestMulti
+
+private def addFlowEdge (es : Array (Nat × Nat × Nat × Int)) (u v cap : Nat) (w : Int) :
+    Array (Nat × Nat × Nat × Int) :=
+  (es.push (u, v, cap, w)).push (v, u, 0, -w)
+
+@[noinline] private def bestMultiTroveScore (g : Game)
+    (nonSoloElig : Array GameObject) (opps : Array Player)
+    (oppBattles : Array (PlayerId × GameObject)) (globalCap : Nat)
+    (indPlayerScore : GameObject → PlayerId → Nat)
+    (indObjScore : GameObject → GameObject → Nat)
+    (canAttackPlayerCF : GameObject → PlayerId → Bool)
+    (canAttackPwCF : GameObject → PlayerId → GameObject → Bool)
+    (canAttackBattleCF : GameObject → PlayerId → GameObject → Bool)
+    (trovePlOnly troveWithPw : PlayerId → Nat) : Nat := Id.run do
+  let nC := nonSoloElig.size
+  if globalCap < 2 || nC < 2 then return 0
+  -- Node 0 = source, node 1 = sink, nodes [2 .. 2 + nC) = creatures, remaining nodes = dests/groups.
+  let sink : Nat := 1
+  let mut nextNode : Nat := 2 + nC
+  let mut edges : Array (Nat × Nat × Nat × Int) := #[]
+  for ci in [0 : nC] do
+    edges := addFlowEdge edges 0 (2 + ci) 1 0
+  for pl in opps do
+    let gNode := nextNode
+    nextNode := nextNode + 1
+    let wAny := troveWithPw pl.id
+    if wAny > 0 then
+      edges := addFlowEdge edges gNode sink 1 (Int.ofNat wAny)
+      if globalCap > 1 then
+        edges := addFlowEdge edges gNode sink (globalCap - 1) 0
+    else
+      edges := addFlowEdge edges gNode sink globalCap 0
+    let plCap := min globalCap ((g.maxAttackersAtPlayer pl.id).getD globalCap)
+    if plCap > 0 then
+      let dNode := nextNode
+      nextNode := nextNode + 1
+      let wPl := trovePlOnly pl.id
+      if wPl > 0 then
+        edges := addFlowEdge edges dNode gNode 1 (Int.ofNat wPl)
+        if plCap > 1 then
+          edges := addFlowEdge edges dNode gNode (plCap - 1) 0
+      else
+        edges := addFlowEdge edges dNode gNode plCap 0
+      for hC : ci in [0 : nC] do
+        let c := nonSoloElig[ci]'hC.upper
+        if canAttackPlayerCF c pl.id then
+          edges := addFlowEdge edges (2 + ci) dNode 1 (Int.ofNat (indPlayerScore c pl.id))
+    for pw in (g.permanentsOf pl.id).filter g.isPlaneswalker do
+      let pwCap := if g.planeswalkerAttackedByOneAtMost pw then 1 else globalCap
+      let dNode := nextNode
+      nextNode := nextNode + 1
+      edges := addFlowEdge edges dNode gNode pwCap 0
+      for hC : ci in [0 : nC] do
+        let c := nonSoloElig[ci]'hC.upper
+        if canAttackPwCF c pl.id pw then
+          edges := addFlowEdge edges (2 + ci) dNode 1 (Int.ofNat (indObjScore c pw))
+  for (protId, bat) in oppBattles do
+    let dNode := nextNode
+    nextNode := nextNode + 1
+    edges := addFlowEdge edges dNode sink globalCap 0
+    for hC : ci in [0 : nC] do
+      let c := nonSoloElig[ci]'hC.upper
+      if canAttackBattleCF c protId bat then
+        edges := addFlowEdge edges (2 + ci) dNode 1 (Int.ofNat (indObjScore c bat))
+  return maxWeightFlowAtLeastTwo nextNode sink edges globalCap
 
 /-- CR 508.1d: Validate all active `mustAttackWithAtLeastOne` (`Trove of Temptation`)
-requirements jointly with individual creature requirements, solo-only restrictions,
-per-player/per-planeswalker caps, and global attacker caps (including defender changes
-under a cap). -/
+requirements jointly with all competing individual creature requirements (`mustAttackIfAble`,
+goad, `mustAttackOtherThan`, `requiredAttackPlayers`, `requiredAttackObjects`), solo-only and
+`cantAttackAlone` restrictions, per-player/per-planeswalker caps, and global attacker caps. -/
 @[noinline] private def validateTroveAttackRequirements (g : Game) (p : PlayerId)
-    (ids : Array ObjectId) : Except String Unit := do
-  let troveReqs := collectTroveAttackReqs g p
+    (ids : Array ObjectId) (troveReqs : Array (PlayerId × Bool)) : Except String Unit := do
   if troveReqs.isEmpty then return ()
   let eligible := (g.permanentsOf p).filter fun c => ids.contains c.id || g.canAttack c
   if eligible.isEmpty || g.maxAttackersEachCombat? == some 0 then return ()
   let opps := g.livingOpponents p
   let baseMustFor (c : GameObject) : Nat :=
-    if g.hasCostFreeLegalAttackTarget c && !g.everyAttackCosts c then
-      attacksIfAbleReqCount g ids c +
-        (g.effectiveGoadersOf c).size +
-        (allMustAttackOtherThanExclusions g c).size
-    else 0
+    attacksIfAbleReqCount g ids c +
+      (g.effectiveGoadersOf c).size +
+      (allMustAttackOtherThanExclusions g c).size
   let indPlayerScore (c : GameObject) (q : PlayerId) : Nat :=
     let avoid := g.effectiveGoadersOf c ++ allMustAttackOtherThanExclusions g c
     baseMustFor c +
       (avoid.filter (· != q)).size +
       ((g.requiredAttackPlayers c).filter (·.contains q)).size
-  let indPwScore (c : GameObject) (pw : GameObject) : Nat :=
+  let indObjScore (c : GameObject) (obj : GameObject) : Nat :=
     baseMustFor c +
-      ((g.requiredAttackObjects c).filter (· == pw.id)).size
+      ((g.requiredAttackObjects c).filter (· == obj.id)).size
   let canAttackPlayerCF (c : GameObject) (q : PlayerId) : Bool :=
     g.maxAttackersAtPlayer q != some 0 && g.canAttackPlayerCostFree c p q
   let canAttackPwCF (c : GameObject) (plId : PlayerId) (pw : GameObject) : Bool :=
@@ -489,6 +602,16 @@ under a cap). -/
       !(g.cantAttackJace p pw) &&
       !g.playerCantAttackTarget p plId true &&
       !g.creatureCantAttackDest c plId true (some pw)
+  let canAttackBattleCF (c : GameObject) (protId : PlayerId) (bat : GameObject) : Bool :=
+    g.attackTaxForCreature c protId true (some bat) == 0 &&
+      !g.playerCantAttackTarget p protId true &&
+      !g.creatureCantAttackDest c protId true (some bat)
+  let oppBattles : Array (PlayerId × GameObject) :=
+    g.battlefield.filterMap fun bat =>
+      if g.isBattle bat then
+        let prot := (bat.status.protector.orElse (fun _ => g.controllerOf bat)).getD bat.owner
+        if g.isLivingOpponentOf p prot then some (prot, bat) else none
+      else none
   let trovePlOnly (q : PlayerId) : Nat :=
     (troveReqs.filter (fun (rp, incPw) => rp == q && !incPw)).size
   let troveWithPw (q : PlayerId) : Nat :=
@@ -502,9 +625,13 @@ under a cap). -/
           | some (.player q) => indPlayerScore a q
           | some (.planeswalker pwId) =>
             match g.findObject? pwId with
-            | some pw => indPwScore a pw
+            | some pw => indObjScore a pw
             | none => baseMustFor a
-          | _ => baseMustFor a
+          | some (.battle batId) =>
+            match g.findObject? batId with
+            | some bat => indObjScore a bat
+            | none => baseMustFor a
+          | none => baseMustFor a
         | none => 0) 0
   let declaredTrove : Nat :=
     (troveReqs.filter fun (reqP, incPw) =>
@@ -518,89 +645,37 @@ under a cap). -/
                 reqPws.any (·.id == pwid))
         | none => false).size
   let declaredTotal := declaredInd + declaredTrove
-  -- 1. Best legal cost-free solo (1-attacker) declaration across all eligible creatures.
+  -- 1. Best legal cost-free solo (1-attacker) declaration: excludes `hasCantAttackAlone` creatures
+  --    because a creature that can't attack alone can never form a legal 1-attacker declaration.
   let bestSolo : Nat :=
     eligible.foldl (fun best c =>
-      let bPl := opps.foldl (fun b pl =>
-        if canAttackPlayerCF c pl.id then
-          max b (indPlayerScore c pl.id + trovePlOnly pl.id + troveWithPw pl.id)
-        else b) best
-      opps.foldl (fun b pl =>
-        let tw := troveWithPw pl.id
-        ((g.permanentsOf pl.id).filter g.isPlaneswalker).foldl (fun b2 pw =>
-          if canAttackPwCF c pl.id pw then
-            max b2 (indPwScore c pw + tw)
-          else b2) b) bPl) 0
-  -- 2. Best legal cost-free non-solo declaration respecting global, per-player, and per-PW caps.
+      if g.hasCantAttackAlone c then best
+      else
+        let bPl := opps.foldl (fun b pl =>
+          if canAttackPlayerCF c pl.id then
+            max b (indPlayerScore c pl.id + trovePlOnly pl.id + troveWithPw pl.id)
+          else b) best
+        let bPw := opps.foldl (fun b pl =>
+          let tw := troveWithPw pl.id
+          ((g.permanentsOf pl.id).filter g.isPlaneswalker).foldl (fun b2 pw =>
+            if canAttackPwCF c pl.id pw then
+              max b2 (indObjScore c pw + tw)
+            else b2) b) bPl
+        oppBattles.foldl (fun b (protId, bat) =>
+          if canAttackBattleCF c protId bat then
+            max b (indObjScore c bat)
+          else b) bPw) 0
+  -- 2. Best legal cost-free multi-attacker (≥ 2 attackers) declaration via exact 4-layer DAG
+  --    flow (`S -> Creature -> Destination -> OppTroveGroup -> T`), enforcing `cantAttackAlone`
+  --    companions (`flow ≥ 2`), excluding `canOnlyAttackAlone`, respecting global/per-player/per-PW
+  --    caps, and awarding each opponent's Trove-with-PW bonus via a single shared capacity-1 edge.
   let nonSoloElig := eligible.filter (fun c => !g.hasCanOnlyAttackAlone c)
   let globalCap : Nat :=
     min nonSoloElig.size (g.maxAttackersEachCombat?.getD nonSoloElig.size)
   let bestNonSolo : Nat :=
-    if globalCap == 0 || nonSoloElig.isEmpty then 0
-    else
-      -- Per opponent `pl`, build target options: player (if cap > 0) and each planeswalker.
-      -- For an opponent with `troveWithPw pl.id > 0`, at most ONE of their targets (either
-      -- the player or one of their planeswalkers) may carry the one-time `+troveWithPw` bonus.
-      let oppPlans : Array (Array (Option ObjectId)) :=
-        opps.map fun pl =>
-          let tw := troveWithPw pl.id
-          if tw == 0 then #[none]
-          else
-            let pws := ((g.permanentsOf pl.id).filter g.isPlaneswalker).map (·.id)
-            let plAvail := g.maxAttackersAtPlayer pl.id != some 0
-            let opts := (if plAvail then #[none] else #[]) ++ pws.map some
-            if opts.isEmpty then #[none] else opts
-      let totalCombos : Nat := oppPlans.foldl (fun acc opts => acc * max 1 opts.size) 1
-      let evalWithBonusChoice (bonusPwForOpp : Array (Option ObjectId)) : Nat := Id.run do
-        -- Buckets: (plId, pwOpt, cap, bonusWeight)
-        let mut buckets : Array (PlayerId × Option GameObject × Nat × Nat) := #[]
-        for hO : oi in [0 : opps.size] do
-          let pl := opps[oi]'hO.upper
-          let wPl := trovePlOnly pl.id
-          let wAny := troveWithPw pl.id
-          let chosenPw? := bonusPwForOpp.getD oi none
-          let plCap := min nonSoloElig.size ((g.maxAttackersAtPlayer pl.id).getD nonSoloElig.size)
-          if plCap > 0 then
-            let plBonus := wPl + (if chosenPw?.isNone then wAny else 0)
-            if plBonus > 0 then
-              buckets := buckets.push (pl.id, none, 1, plBonus)
-              if plCap > 1 then
-                buckets := buckets.push (pl.id, none, plCap - 1, 0)
-            else
-              buckets := buckets.push (pl.id, none, plCap, 0)
-          for pw in (g.permanentsOf pl.id).filter g.isPlaneswalker do
-            let pwCap := if g.planeswalkerAttackedByOneAtMost pw then 1 else nonSoloElig.size
-            let pwBonus := if chosenPw? == some pw.id then wAny else 0
-            if pwBonus > 0 then
-              buckets := buckets.push (pl.id, some pw, 1, pwBonus)
-              if pwCap > 1 then
-                buckets := buckets.push (pl.id, some pw, pwCap - 1, 0)
-            else
-              buckets := buckets.push (pl.id, some pw, pwCap, 0)
-        let bucketCaps := buckets.map fun (_, _, cap, _) => cap
-        let mut weightedEdges : Array (Nat × Nat × Nat) := #[]
-        for hC : ci in [0 : nonSoloElig.size] do
-          let c := nonSoloElig[ci]'hC.upper
-          for hB : bi in [0 : buckets.size] do
-            let (plId, pwOpt, _, bonus) := buckets[bi]'hB.upper
-            let w : Nat :=
-              match pwOpt with
-              | none =>
-                if canAttackPlayerCF c plId then indPlayerScore c plId + bonus else 0
-              | some pw =>
-                if canAttackPwCF c plId pw then indPwScore c pw + bonus else 0
-            if w > 0 then
-              weightedEdges := weightedEdges.push (ci, bi, w)
-        return maxWeightAssignCap nonSoloElig.size bucketCaps weightedEdges globalCap
-      if totalCombos ≤ 64 then
-        -- Enumerate all exact choices of which target (player vs. planeswalker) satisfies each opponent's Trove.
-        let combos : Array (Array (Option ObjectId)) :=
-          oppPlans.foldl (fun acc opts =>
-            acc.foldl (fun next prefixArr =>
-              opts.foldl (fun next2 opt => next2.push (prefixArr.push opt)) next) #[]) #[#[]]
-        combos.foldl (fun best combo => max best (evalWithBonusChoice combo)) 0
-      else
-        evalWithBonusChoice (Array.replicate opps.size none)
+    bestMultiTroveScore g nonSoloElig opps oppBattles globalCap
+      indPlayerScore indObjScore canAttackPlayerCF canAttackPwCF canAttackBattleCF
+      trovePlOnly troveWithPw
   let overallMax := max bestSolo bestNonSolo
   if declaredTotal < overallMax then
     throw "Attack declaration does not satisfy the maximum number of attack requirements (CR 508.1d)"
@@ -627,6 +702,15 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
         a.status.attacking && a.status.attackingTarget == some (.player pl.id))).size
       if n > cap then
         throw s!"No more than {cap} creature(s) can attack {pl.name} each combat"
+  -- CR 508.1d (`Trove of Temptation`): when one or more `mustAttackWithAtLeastOne`
+  -- requirements apply to `p`, defer all competing CR 508.1d requirement checks (solo-only,
+  -- `mustAttackIfAble`, goad, `mustAttackOtherThan`, `requiredAttackPlayers`,
+  -- `requiredAttackObjects`, and Troves) to the unified joint maximizer so competing
+  -- individual requirements never reject a declaration that maximizes total requirements.
+  let troveReqs := collectTroveAttackReqs g p
+  if !troveReqs.isEmpty then
+    validateTroveAttackRequirements g p ids troveReqs
+    return ()
   let globalCapReached : Bool :=
     match g.maxAttackersEachCombat? with
     | some cap => (g.battlefield.filter (·.status.attacking)).size ≥ cap
@@ -721,10 +805,6 @@ def validatePostDeclarationCombatRules (g : Game) (p : PlayerId) (ids : Array Ob
               let curObj := (g.findObject? o.id).getD o
               if curObj.status.attackingPlaneswalker? != some tgtObjId then
                 throw s!"{g.name o} must attack {g.name pw} if able"
-  -- CR 508.1d (`Trove of Temptation`): Jointly score all active "must attack [player]
-  -- (or a planeswalker they control) with at least one creature" requirements alongside
-  -- individual creature requirements and all attacker caps (including defender changes under a cap).
-  validateTroveAttackRequirements g p ids
 
 /-- CR 508.2 (Noctis, Heir Apparent): fire "at the beginning of that player's next
 declare attackers step" delayed triggers right after attackers are declared (even if none). -/

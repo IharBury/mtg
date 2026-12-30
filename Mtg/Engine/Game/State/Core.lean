@@ -996,6 +996,17 @@ CR 727 game restarts (e.g. *Karn Liberated*). -/
   if g.restartEventIdx == 0 then g.events
   else g.events.extract g.restartEventIdx g.events.size
 
+theorem mem_events_of_mem_currentGameEvents {g : Game} {e : GameEvent}
+    (h : e ∈ g.currentGameEvents) : e ∈ g.events := by
+  unfold currentGameEvents at h
+  split at h
+  · exact h
+  · rw [Array.mem_iff_getElem] at h ⊢
+    rcases h with ⟨i, hi, rfl⟩
+    rw [Array.size_extract] at hi
+    refine ⟨g.restartEventIdx + i, by omega, ?_⟩
+    rw [Array.getElem_extract]
+
 /-- Objects currently in a non-player-owned zone (`battlefield`, `stack`, `exile`,
 `command`, `ante`, `outside`), iterated via `g.stateIndex` instead of scanning all
 `g.objects`. For `.battlefield`, includes phased-out permanents (callers check

@@ -747,6 +747,16 @@ private def testEtbWitnessJ22 : CardDef :=
     "Whenever another creature you control enters, you gain 2 life."
   ]
 
+private def testPlatinumAngelJ22 : CardDef :=
+  fromOracle [
+    "Platinum Guard J22",
+    "{7}",
+    "Artifact Creature — Angel",
+    "4/4",
+    "Flying",
+    "You can't lose the game and your opponents can't win the game."
+  ]
+
 /-! ### 1. Karn Liberated (Rulings 15653, 15662, 15676, 15782, 15902, 15938) -/
 
 #guard
@@ -1573,5 +1583,30 @@ private def testEtbWitnessJ22 : CardDef :=
   let g3 := Idle.settle ((g2.destroyPermanent (namedPermanent g2 "Grizzly Bears")).receivePriority p0) 30
   let oppTrig := (g3.player p0).hand.size == hand0 + 2 && (g3.player p0).life == life0 - 2
   selfNoTrig && mateTrig && oppTrig
+
+#guard
+  -- Regression 12 (Karn restart isolates `drewFromEmpty` and `beheldQualities`, CR 704.5b / 727):
+  -- Attempting to draw from an empty library while protected by Platinum Guard J22 sets
+  -- `drewFromEmpty me = true` without losing; restarting with Karn shuffles Platinum Guard away
+  -- into a full rebuilt library and MUST NOT trigger a deck-out loss in the restarted game,
+  -- and pre-restart `beheldQualities` must also reset to empty!
+  let g0 := enterPermanent (addPermanent j22Main testPlatinumAngelJ22 me me) karnLiberated me
+  let g0 := g0.addCounters (namedPermanent g0 "Karn Liberated") .loyalty 20
+  -- Empty P0's library (moving library cards to graveyard) and attempt to draw 1 card while protected
+  let libIds := (g0.player me).library
+  let gEmpty := libIds.foldl (fun g id => (g.move id (.graveyard me) none).1) g0
+  let gDrew := Idle.settle ((gEmpty.draw me 1).receivePriority me) 20
+  let gBeheld := gDrew.record (GameEvent.beheld gDrew.turnNumber me .dragon (.oneShotEffect none none (some me)))
+  let preDrewOk := !gBeheld.over && gBeheld.drewFromEmpty me && !(gBeheld.beheldQualities me).isEmpty
+  -- Restart the game with Karn -14 (Platinum Guard J22 is shuffled into P0's rebuilt library!)
+  let karn := namedPermanent gBeheld "Karn Liberated"
+  let gRestart := Idle.settle (mustApply gBeheld me (.activate karn.id 2)) 80
+  let gPost := skipTo gRestart .precombatMain 80
+  preDrewOk &&
+    !gPost.over &&
+    !(gPost.player me).lost &&
+    !(gPost.drewFromEmpty me) &&
+    (gPost.beheldQualities me).isEmpty &&
+    !(gPost.player me).library.isEmpty
 
 end Mtg.Engine.J22RulingTests.Part2

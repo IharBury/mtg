@@ -2110,7 +2110,8 @@ theorem drewFromEmpty_pushEvent_moved_exile (g : Game) (turn : Nat) (before afte
   · rw [← Array.any_toList]
     apply List.any_eq_false.mpr
     intro e he
-    have heMem : e ∈ g.events.push ev := Array.mem_toList_iff.mp he
+    have heMem : e ∈ g.events.push ev :=
+      mem_events_of_mem_currentGameEvents (g := g.pushEvent ev) (Array.mem_toList_iff.mp he)
     rcases Array.mem_push.mp heMem with hprev | rfl
     · cases hch : e.change with
       | engine _ => exact Bool.false_ne_true
