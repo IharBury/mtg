@@ -125,6 +125,31 @@ private def testWalkerJ22R (n : String) : CardDef :=
     "+1: You gain 1 life."
   ]
 
+private def testNoRepeatPlayerAtkJ22R : CardDef :=
+  fromOracle [
+    "Restless Raider J22R",
+    "{2}{R}",
+    "Creature — Human Warrior",
+    "2/2",
+    "This creature can't attack a player it has already attacked this turn."
+  ]
+
+private def testBairdJ22R : CardDef :=
+  fromOracle [
+    "Steward Guard J22R",
+    "{2}{W}{W}",
+    "Legendary Creature — Human Soldier",
+    "2/4",
+    "Vigilance",
+    "Creatures can't attack you or planeswalkers you control unless their controller pays {1} for each of those creatures."
+  ]
+
+private def testBattleJ22R : CardDef :=
+  { name := "Siege Fort J22R"
+    types := #[.battle]
+    subtypes := #[.siege]
+    defense := some 5 }
+
 private def j22Replay4p : Game :=
   let lib := Array.replicate 12 mountain
   let hnd := Array.replicate 7 mountain
@@ -384,6 +409,48 @@ private def j22Replay4p : Game :=
   let twoPwRej := !(gAtk.apply ⟨0⟩ (.declareAttackers #[b0, b1] (planeswalkers := #[some pwB, some pwC]))).isOk
   let threePwOk := (gAtk.apply ⟨0⟩ (.declareAttackers #[b0, b1, b2] (planeswalkers := #[some pwB, some pwC, some pwD]))).isOk
   onePwRej && twoPwRej && threePwOk
+
+#guard
+  -- Regression 8 (Pre-declaration feasibility with `cantAttackPlayerAlreadyAttackedThisTurn`):
+  -- B (P0) and C (P2) each control Trove of Temptation. A (P1) controls Restless Raider J22R
+  -- (can't attack a player it has already attacked this turn, not attacked yet) and Grizzly Bears
+  -- (forbidden from attacking B via cantAttackPlayer, so it can only attack C).
+  -- Declaring ONLY Restless Raider at B MUST be rejected (scores 1 < max 2, because in the
+  -- pre-declaration state Raider -> B and Bears -> C satisfies both Troves = 2)!
+  let g0 := addPermanent (addPermanent (addPermanent (addPermanent j22Replay3p
+    troveOfTemptation ⟨0⟩ ⟨0⟩) troveOfTemptation ⟨2⟩ ⟨2⟩)
+    testNoRepeatPlayerAtkJ22R ⟨1⟩ ⟨1⟩) grizzlyBears ⟨1⟩ ⟨1⟩
+  let bear0 := namedPermanent g0 "Grizzly Bears"
+  let g0 := g0.createEffect
+    (.gameRule (.cantAttackPlayer bear0.id ⟨0⟩ true true none) (.untilNextTurnOf ⟨0⟩))
+  let gAtk := skipToPending (skipTo g0 .end 30) .declareAttackers 60
+  let raider := namedPermanent gAtk "Restless Raider J22R"
+  let bear := namedPermanent gAtk "Grizzly Bears"
+  let onlyRaiderAtBRej := !(gAtk.apply ⟨1⟩ (.declareAttackers #[raider.id] (each := #[some ⟨0⟩]))).isOk
+  let bothSatisfiedOk := (gAtk.apply ⟨1⟩ (.declareAttackers #[raider.id, bear.id] (each := #[some ⟨0⟩, some ⟨2⟩]))).isOk
+  onlyRaiderAtBRej && bothSatisfiedOk
+
+#guard
+  -- Regression 9 (Battle attack-tax consistency: Baird + Trove + Goad + Battle):
+  -- B (P1) controls Trove of Temptation and Steward Guard (Baird: taxes attacking B or B's PWs
+  -- by {1}), and protects Siege Fort J22R (a Battle). A (P0) controls Grizzly Bears goaded by B
+  -- and has 0 mana. Because battles are NOT taxed by Baird, A's goaded Bear CAN attack the battle
+  -- for free: declaring `#[]` MUST be rejected, while attacking the battle SUCCEEDS with 0 mana!
+  let g0 := addPermanent (addPermanent (addPermanent j22ReplayMain
+    troveOfTemptation ⟨1⟩ ⟨1⟩) testBairdJ22R ⟨1⟩ ⟨1⟩) grizzlyBears ⟨0⟩ ⟨0⟩
+  let (g0, batObj) := g0.allocObject testBattleJ22R ⟨0⟩ .battlefield (some ⟨0⟩)
+    { protector := some ⟨1⟩ }
+  let g0 := g0.record (GameEvent.counters g0.turnNumber (some ⟨0⟩) (g0.snapshot batObj)
+    .defense 5 false (.gameRule .staticAbility))
+  let bear0 := namedPermanent g0 "Grizzly Bears"
+  let g0 := g0.createEffect (.gameRule (.goaded bear0.id ⟨1⟩) (.untilNextTurnOf ⟨1⟩))
+  let gAtk := skipToPending g0 .declareAttackers 40
+  let bear := namedPermanent gAtk "Grizzly Bears"
+  let bat := namedPermanent gAtk "Siege Fort J22R"
+  let emptyRej := !(gAtk.apply ⟨0⟩ (.declareAttackers #[])).isOk
+  let atkPlayerNoManaRej := !(gAtk.apply ⟨0⟩ (.declareAttackers #[bear.id])).isOk
+  let atkBattleFreeOk := (gAtk.apply ⟨0⟩ (.declareAttackers #[bear.id] (planeswalkers := #[some bat.id]))).isOk
+  emptyRej && atkPlayerNoManaRej && atkBattleFreeOk
 
 #guard
   -- Yidaro 4th cycle onto battlefield + replay determinism

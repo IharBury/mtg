@@ -4780,7 +4780,7 @@ theorem commitDeclaredAttackersWith_empty_ok_preserves_hadAttackersThisCombat
       have hpost := hpostFn ((congrArg Prod.fst (henlist.2.trans hopen.2)).trans hqle)
       have h1 : CombatSlicePreserved g g1 ∧ batchMeta g1 = batchMeta g :=
         ⟨(hopen.1.trans henlist.1).trans hpost.1, (hpost.2.trans henlist.2).trans hopen.2⟩
-      cases hpostVal : g1.validatePostDeclarationCombatRules p #[] with
+      cases hpostVal : g1.validatePostDeclarationCombatRules p #[] (some g) with
       | error e => rw [hpostVal, herr_bind] at hok; cases hok
       | ok _ =>
         rw [hpostVal, hok_bind] at hok
@@ -4961,7 +4961,7 @@ theorem commitDeclaredAttackersWith_nonempty_ok_makes_hadAttackersThisCombat
            (hpost.1.extraSteps_eq.trans hBp.2.1).trans hopen.1.extraSteps_eq,
            (hpost.2.trans hBp.2.2.1).trans hopen.2,
            hpost.1.toSliceTruePreserved.preserves_slice_any_true hBp.2.2.2⟩
-        cases hpostVal : g1.validatePostDeclarationCombatRules p ids with
+        cases hpostVal : g1.validatePostDeclarationCombatRules p ids (some g) with
         | error e => rw [hpostVal, herr_bind] at hok; cases hok
         | ok _ =>
           rw [hpostVal, hok_bind] at hok
@@ -15715,7 +15715,7 @@ theorem declareAttackers_empty_ok_advanceStep_skips
       · have hf := flushPendingPfeCheck_priorityCheckCore g2Raw g2Raw.hasPendingPfeWork
         exact ⟨hf.1.trans hg2RawCore, hf.2.1.trans htasks, hf.2.2.1.trans hstop, hf.2.2.2⟩
     have hg1Dt : g1.delayedTriggers = g.delayedTriggers := hg1Core.2.2.2
-    cases hpostVal : g1.validatePostDeclarationCombatRules p #[] with
+    cases hpostVal : g1.validatePostDeclarationCombatRules p #[] (some g) with
     | error e => rw [hpostVal, herr_bind] at hok; cases hok
     | ok _ =>
       rw [hpostVal, hok_bind] at hok
@@ -17302,7 +17302,7 @@ theorem commitDeclaredAttackersWith_nonempty_ok_derives_preDrain
         have hg1Extra : g1.pendingExtraSteps = g.pendingExtraSteps := by rw [hg1Eq]; exact (hFinPres.extraSteps_eq.trans hBp.2.2.1).trans hopen.1.extraSteps_eq
         have hg1Slice : g1.currentCombatEventSlice.any isAttackerEnteredCombatEvent = true := by
           rw [hg1Eq]; exact hFinPres.toSliceTruePreserved.preserves_slice_any_true hBp.2.2.2
-        cases hpostVal : g1.validatePostDeclarationCombatRules p ids with
+        cases hpostVal : g1.validatePostDeclarationCombatRules p ids (some g) with
         | error e => rw [hpostVal, herr_bind] at hok; cases hok
         | ok _ =>
           rw [hpostVal, hok_bind] at hok
