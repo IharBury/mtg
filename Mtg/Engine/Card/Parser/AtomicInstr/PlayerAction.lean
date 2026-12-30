@@ -1572,6 +1572,14 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some v := parseValueWithCtx ctx1 eqPart then
           return some (.life (.gain who v), true, ctx1)
+    if let some (amtStr, eachStr) := splitFirstUnquotedCI? tail " life for each " then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some baseV := parseValueWithCtx ctx1 amtStr then
+          if let some eachV := (parseValueWithCtx ctx1 ("for each " ++ eachStr)).orElse
+              (fun _ => (parseValueWithCtx ctx1 ("the number of " ++ eachStr)).orElse
+                (fun _ => parseValueWithCtx ctx1 eachStr)) then
+            let total := if baseV == .const 1 then eachV else .binary .mul baseV eachV
+            return some (.life (.gain who total), true, { ctx1 with lastPlayer? := some who })
     if let some nStr := dropSuffixCI? tail " life" then
       if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
         if let some v := parseValueWithCtx ctx1 nStr then
@@ -1900,6 +1908,11 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
           some (.player (.forbidAbilityActivation .any .powerUp))
         else none
       return some (.turn (.extraTurn who rule?), false, { ctx1 with lastPlayer? := some who })
+  if let some (whoStr, tail) := sl.splitFirstLow? " takes " then
+    if let some (cntStr, _) := splitFirstUnquotedCI? tail " extra turns" then
+      if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+        if let some cnt := parseValueWithCtx ctx1 cntStr then
+          return some (.turn (.extraTurn who none false cnt), false, { ctx1 with lastPlayer? := some who })
   if let some whoStr := sl.dropSuffixLow? " shuffles" then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       return some (.player (.shuffle who), false, ctx1)

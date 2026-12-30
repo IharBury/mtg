@@ -255,7 +255,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .entersDiscardingForKeywordCounters oid kws chosen =>
     .entersDiscardingForKeywordCounters (ro oid) kws (chosen.map ro)
   | .madnessDiscard oid => .madnessDiscard (ro oid)
-  | .discardSelfToBattlefield oid => .discardSelfToBattlefield (ro oid)
+  | .discardSelfToBattlefield oid wc? => .discardSelfToBattlefield (ro oid) wc?
   | .asEntersChooseProtector oid p => .asEntersChooseProtector (ro oid) p
   | .asEntersChoosePlayer oid p => .asEntersChoosePlayer (ro oid) p
   | .entersWithAddedSubtypes oid subs ctrs? addTypes basePT? =>
@@ -276,7 +276,7 @@ def remapProposalPrevKind (ro : ObjectId → ObjectId) : PreventionKind → Prev
   | .preventNextDamageToPermanent tid n => .preventNextDamageToPermanent (ro tid) n
   | .preventAllButDamageToPermanent tid k => .preventAllButDamageToPermanent (ro tid) k
   | .preventDamagePutCounters tid k => .preventDamagePutCounters (ro tid) k
-  | .preventDamageRemoveCounter tid k pd gk => .preventDamageRemoveCounter (ro tid) k pd gk
+  | .preventDamageRemoveCounter tid k pd gk uc => .preventDamageRemoveCounter (ro tid) k pd gk uc
   | .preventStaticDamageToPermanent tid n => .preventStaticDamageToPermanent (ro tid) n
   | .preventHalfDamage sid rec ru => .preventHalfDamage (ro sid) rec ru
   | .preventCombatDamageToCreatureShuffle sid tid => .preventCombatDamageToCreatureShuffle (ro sid) (ro tid)

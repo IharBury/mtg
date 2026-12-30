@@ -9525,6 +9525,18 @@ round-trip renderings (`Bringer of the Last Gift`, `The Tomb of Aclazotz`, `Tish
           steps := steps.push (some vDraw, drawI) |>.push (none, remI)
           idx := idx + 2
         }
+      -- `Fa'adiyah Seer`: draw a card and reveal it; if it isn't a land card, discard it (CR 121.6c)
+      if s1 == "if it isn't a land card, discard it" || s1 == "if it is not a land card, discard it" then
+        let (vDraw, ctx1) := ctx.allocVar
+        let drawI : Instruction := .player (.drawCards .you (.const 1) false true)
+        let discI : Instruction :=
+          .ifCond (.exists (.filter (.stepObjects vDraw) (.not (.hasType .land))))
+            (.moveZone (.filter (.stepObjects vDraw) (.inZone .hand)) .graveyard .discard {}) .noop
+        return some {
+          ctx := { ctx1 with lastSubject? := some (.stepObjects vDraw) }
+          steps := steps.push (some vDraw, drawI) |>.push (none, discI)
+          idx := idx + 2
+        }
 
   -- 7. `Yennett, Cryptic Sovereign`: reveal top card; may cast free if MV is odd; if you don't, draw a card
   if sLow == "reveal the top card of your library" then

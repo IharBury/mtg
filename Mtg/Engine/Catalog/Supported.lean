@@ -78,6 +78,7 @@ import Mtg.Engine.Catalog.ShadowsOfThePast
 import Mtg.Engine.Catalog.ShadowsOverInnistradRemastered
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
+import Mtg.Engine.Catalog.DominariaRemastered
 
 /-!
 # Supported catalog
@@ -174,5 +175,6 @@ open Catalog
     ++ Catalog.shadowsOverInnistradRemasteredCards
     ++ Catalog.phyrexiaAllWillBeOneCards
     ++ Catalog.phyrexiaAllWillBeOneCommanderCards
+    ++ Catalog.dominariaRemasteredCards
 
 end Mtg.Engine

@@ -1013,7 +1013,7 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         let rebindTr : ExprTransform := {
           onObjectPred := fun
             | .otherThan .this => .otherThan .triggerSubject
-            | .shares ch .this => .shares ch .triggerSubject
+            | .shares ch .this wa => .shares ch .triggerSubject wa
             | other => other
         }
         let obj :=
@@ -1035,6 +1035,12 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             | .hand _ => (dest0, .returnToHand)
             | _ => (dest0, .put)
           let moveI := Instruction.moveZone obj dest verb mods
+          let ctxOut :=
+            match dest with
+            | .hand .owner =>
+              if (lower destFull).contains "owner" then { ctx2 with lastPlayer? := some (.ownerOf obj) }
+              else ctx2
+            | _ => ctx2
           if delayedEndStep then
             let dt : DelayedTriggerSpec := {
               pattern := .stepEachEndStep
@@ -1042,8 +1048,8 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
               oneShot := true
               effect := { targets := .none, body := moveI }
             }
-            return some (.installEffect (.createDelayedTrigger dt), false, ctx2)
-          return some (moveI, true, ctx2)
+            return some (.installEffect (.createDelayedTrigger dt), false, ctxOut)
+          return some (moveI, true, ctxOut)
   return none
 
 @[noinline] private def parseSacrificeLead? (ctx : DiscourseCtx) (sl : LowerSlice) :

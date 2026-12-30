@@ -477,6 +477,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       | _, _ => pure ()
       let ctxMid :=
         match v1?, i1 with
+        | some v, .player (.choose _ .color)
+        | some v, .player (.choose _ .colorOrColorless) =>
+          { ctxMid0 with lastColorVar? := some v }
         | some v1, .moveZone _ (.battlefield _) _ _ =>
           if (lower rhs0).contains "to that token" && ctx.lastActionVar?.isSome then
             { ctxMid0 with lastSubject? := some (.stepObjects v1), lastActionVar? := ctx.lastActionVar? }
@@ -1031,10 +1034,12 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | _ => sb
           let (sv?, cAlloc) := if shouldBind then let (v, c) := cNext.allocVar; (some v, c) else (none, cNext)
           let cNextFlags :=
-            match si with
-            | .permanent (.modifyCounters ..) => { cAlloc with lastActionWasCounters := true }
-            | .life _ => { cAlloc with lastActionWasLife := true }
-            | _ => cAlloc
+            match sv?, si with
+            | some v, .player (.choose _ .color)
+            | some v, .player (.choose _ .colorOrColorless) => { cAlloc with lastColorVar? := some v }
+            | _, .permanent (.modifyCounters ..) => { cAlloc with lastActionWasCounters := true }
+            | _, .life _ => { cAlloc with lastActionWasLife := true }
+            | _, _ => cAlloc
           sSteps := sSteps.push (sv?, si)
           curCtx := cNextFlags
         | none => ok := false; break
@@ -1151,6 +1156,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
       lastActionWasExile := ctx.lastActionWasExile
       lastActionWasControl := ctx.lastActionWasControl
       lastCounterKind? := ctx.lastCounterKind?
+      lastColorVar? := ctx.lastColorVar?
       nextVarIdx := ctx.nextVarIdx
     }
     if let some (reflBody, _, reflCtx') := recParse reflCtx reflStr then

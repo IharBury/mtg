@@ -707,6 +707,9 @@ private def pushHandPutBindCont (g : Game) (ctx : InterpCtx) (stack : Array Inte
           .custom (.exile (.totalManaValueAtLeast (.const (Int.ofNat minMv)))
             .yourGraveyard (.filter (.isKind .card)) true)
         !g.costPicksPayable actor ctx.sourceId #[pick]
+    | .moveZone .this .exile .exile m
+    | .bind _ (.moveZone .this .exile .exile m) _ =>
+      !hasDirectMoveZoneTargets g env ctx .this .exile .exile m
     | _ => false
 
 @[noinline] private def optionalNoCostDefaultAndGuard (g : Game) (env : EvalEnv) (ctx : InterpCtx)

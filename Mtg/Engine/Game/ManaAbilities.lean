@@ -191,7 +191,15 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
   let isSnow := srcSnap.supertypes.contains .snow
   let isLegendary := srcSnap.supertypes.contains .legendary
   let tappedSrc? := (g.findObject? id).orElse (fun _ => some (Game.lkiEventObjectAsGameObject srcSnap))
-  let effMana := if tap && !mana.isEmpty then scaleManaTypes (g.tappedManaMultiplier p (tappedSource? := tappedSrc?)) mana else mana
+  let (effMana, manaReplApplied, manaReplChoice?) :=
+    if tap && !mana.isEmpty then g.applyTappedManaReplacements p tappedSrc? mana
+    else (mana, #[], none)
+  if let some (chooser, choices) := manaReplChoice? then
+    return g.promptChooseReplacement chooser choices
+      (.finishActivateManaAbilityPostSac p id oname srcSnap mana tap activatedIdx
+        restriction damageYou isMountain prevPending powerUp exhaust riders extraEffect?
+        keepUntilEot untap)
+  g := g.consumeReplacementOrder manaReplApplied
   let verb := if tap then "taps" else if untap then "untaps" else "activates"
   if !effMana.isEmpty || extraEffect?.isNone then
     let addedUnits := effMana.map (fun t =>

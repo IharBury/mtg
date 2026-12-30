@@ -587,10 +587,27 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
       let (v1?, ctxMid0) := if b1 || refsStepAction then let (v, c) := ctx1.allocVar; (some v, c) else (none, ctx1)
       let ctxMid :=
         match v1?, actInstr with
+        | some v, .player (.choose _ .color)
+        | some v, .player (.choose _ .colorOrColorless) =>
+          { ctxMid0 with lastColorVar? := some v }
         | some v, .moveZone .attachedHost .graveyard .sacrifice _
         | some v, .permanent (.attach _ _ true) =>
           { ctxMid0 with lastSubject? := some (.stepObjects v) }
         | _, _ => ctxMid0
+      if fLow.startsWith "reveal " || fLow.startsWith "look at " || fLow.startsWith "exile cards " then
+        let fakeSents : Array String := #[followStr] ++ sents.extract (idx + 2) sents.size
+        if let some (inspI, inspConsumed, ctxInsp) := parseInspectLibrarySeq? ctxMid fakeSents 0 then
+          if inspConsumed >= 1 then
+            let combined :=
+              match v1?, actInstr with
+              | some v, .moveZone .this .exile .exile _ =>
+                .bind v actInstr (.ifCond (.stepSucceeded v) inspI .noop)
+              | _, _ => assembleBoundSteps #[(v1?, actInstr), (none, inspI)]
+            return some {
+              ctx := ctxInsp
+              steps := steps.push (none, .optional .you none combined .noop maxTimes)
+              idx := idx + 1 + inspConsumed
+            }
       if let some (onYes0, bYes, ctx2) := parseSingleClause qp ctxMid followStr then
         let onYes := match ctx1.boundX? with | some xv => substInstrX xv onYes0 | none => onYes0
         let mut combined :=

@@ -880,7 +880,7 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     let body := h.printReplSpec ctx targets (.entersWithCounters .self k v false) anaphor0 true
     let bodyNoDot := if body.endsWith "." then (body.dropEnd 1).copy else body
     s!"{bodyNoDot} if {renderConditionClause ctx c}."
-  | some .isYourTurn, .preventDamage .self none none false none none false false none false none =>
+  | some .isYourTurn, .preventDamage .self none none false none none false false none false none false =>
     s!"Prevent all damage that would be dealt to {ctx.selfRef} during your turn."
   | _, _ =>
     let flat := spec.flatten
@@ -889,18 +889,18 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
         "This land enters tapped. As it enters, choose a color."
       else if let #[.entersTapped .self none, .asEntersChoose (.colorExcept c)] := flat then
         s!"This land enters tapped. As it enters, choose a color other than {c.englishName}."
-      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _ _] := flat then
+      else if let #[.preventDamageToPlayer w none false none (some k1) false none false false false false, .preventDamage (.matching sc) none none false (some k2) none false _ _ _ _ _] := flat then
         if k1 == k2 then
           let wS := if w == .you then "you" else toOracleStr w { ctx with capitalize := false }
           let scS := toOracleStr sc { ctx with plural := false, capitalize := false }
           s!"If a source would deal damage to {wS} or {indefinite scS} {scS}, prevent all but {k1} of that damage."
         else
           String.intercalate " " (flat.toList.map fun s => h.printReplSpec ctx targets s anaphor0 true)
-      else if let #[.preventDamageToPlayer .you none false none none false none false false false true, .preventDamage (.matching sc) none none false none none false _ none true none] := flat then
+      else if let #[.preventDamageToPlayer .you none false none none false none false false false true, .preventDamage (.matching sc) none none false none none false _ none true none _] := flat then
         let scS := toOracleStr sc { ctx with plural := true, capitalize := false }
         s!"Prevent all noncombat damage that would be dealt to you and {scS}."
-      else if flat == #[.preventDamage .self none none true none none false false none false none,
-          .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true none none false false none false none,
+      else if flat == #[.preventDamage .self none none true none none false false none false none false,
+          .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true none none false false none false none false,
           .preventDamageToPlayer .any none true (some (.sameAs .this)) none false none false false false false] then
         "Prevent all combat damage that would be dealt to and dealt by this creature."
       else

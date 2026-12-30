@@ -211,6 +211,24 @@ open Mtg.Engine.OracleNorm
           .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs .this)) true,
           .preventDamageToPlayer .any none true (some (.sameAs .this))
         ])), false, ctx)
+    else if let some (obj, ctx1) := parseObjWithCtx ctx whoStr then
+      let ref? : Option ObjectRef :=
+        match obj with
+        | .this => some .this
+        | .target idx => some (.target idx)
+        | .triggerSubject => some .triggerSubject
+        | .attachedHost => some .attachedHost
+        | .stepObjects v => some (.stepVar v)
+        | _ => none
+      if let some ref := ref? then
+        let subj : StaticSubject :=
+          if ref == .this then .self else .matching { zones := .battlefield, pred := .sameAs ref }
+        return some (.installEffect (.applyReplacement dur
+          (.all #[
+            .preventDamage subj none none true none none false true,
+            .preventDamage (.matching { zones := .battlefield, pred := .anyObject }) none (some (.sameAs ref)) true,
+            .preventDamageToPlayer .any none true (some (.sameAs ref))
+          ])), false, ctx1)
   if let some (rest0, combatOnly) :=
       ((sl.dropPrefixLow? "prevent all combat damage that would be dealt to ").map (·, true)).orElse
         (fun _ => (sl.dropPrefixLow? "prevent all damage that would be dealt to ").map (·, false)) then
@@ -275,12 +293,17 @@ open Mtg.Engine.OracleNorm
     if let some (amtStr, toPart) := splitFirstUnquotedCI? rest " damage that would be dealt to " then
       let (subjStr, dur?) := peelTrailingDuration toPart (some ctx)
       if let some amt := parseValueWithCtx ctx amtStr then
-        let subj : StaticSubject :=
-          if DiscourseCtx.isSelfPhrase subjStr then .self
+        let (subj, ctxOut) : StaticSubject × DiscourseCtx :=
+          if DiscourseCtx.isSelfPhrase subjStr then (.self, ctx)
+          else if (lower subjStr).contains "target " then
+            match parseObjWithCtx ctx subjStr with
+            | some (.target idx, c1) => (.matching { zones := .battlefield, pred := .sameAs (.target idx) }, c1)
+            | some (.allTargets, c1) => (.matching { zones := .battlefield, pred := .sameAs (.target (c1.lastTargetSlot?.getD 0)) }, c1)
+            | _ => (.self, ctx)
           else match parseNounPhrase subjStr with
-            | some np => .matching np.filter
-            | none => .self
-        return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamage subj (some amt))), false, ctx)
+            | some np => (.matching np.filter, ctx)
+            | none => (.self, ctx)
+        return some (.installEffect (.applyReplacement (dur?.getD .untilEndOfTurn) (.preventDamage subj (some amt))), false, ctxOut)
   return none
 
 @[noinline] private def parseYouActionLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)

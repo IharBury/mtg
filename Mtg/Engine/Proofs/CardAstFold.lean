@@ -1315,7 +1315,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | modifyCountersPut sc _ byP? _ _ _ _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectFilter_rel h.expr acc sc)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byP?)
-  | preventDamage subj amt? srcPred? _ _ _ _ _ _ _ =>
+  | preventDamage subj amt? srcPred? _ _ _ _ _ _ _ _ _ =>
     have h1 := h.expr.trans _ _ _ (foldStaticSubject_rel h acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ amt?)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ srcPred?)
@@ -1344,7 +1344,7 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
   | modifyPlayerCounters w _ _ _ | capPlayerCountersOncePerTurn w _ _ | replacePayLifeWithExileTop w =>
     exact ExprFold.foldPlayerFilter_rel h.expr acc w
   | exileIfNotCast sc | asEntersExileTwoCopyAndCounters sc => exact ExprFold.foldObjectFilter_rel h.expr acc sc
-  | replaceTappedMana p _ | preventDamageFrom p _ | asEntersExileAsBackFace _ p _ _ =>
+  | replaceTappedMana p _ _ | preventDamageFrom p _ _ | asEntersExileAsBackFace _ p _ _ =>
     exact ExprFold.foldObjectPred_rel h.expr acc p
   | entersWithKeywords kws =>
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc kws

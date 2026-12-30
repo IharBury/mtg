@@ -517,7 +517,7 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
         match ctx.sourceId with
         | some id =>
           let directMoved :=
-            if (selfResolvedToGraveyard || mods.hauntTarget?.isSome) && dest == .exile && verb == .exile then
+            if (selfDied || selfResolvedToGraveyard || mods.hauntTarget?.isSome) && dest == .exile && verb == .exile then
               g.followMovedAllToZone id (fun | .graveyard _ => true | _ => false)
             else
               g.followMovedAllToZone id (fun | .graveyard _ | .exile => true | _ => false)
@@ -539,6 +539,12 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
           else #[]
         | none => #[]
     | _ => #[]
+
+/-- Whether executing a direct `.moveZone objs dest verb mods` currently resolves to at least
+one live object under the exact same CR 400.7 target resolution as `execMoveZoneDirect`. -/
+def hasDirectMoveZoneTargets (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) : Bool :=
+  !(resolveMoveZoneDirectTargets g env ctx objs dest verb mods).isEmpty
 
 @[noinline] private def execMoveZoneDirect (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (objs : ObjectExpr) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)

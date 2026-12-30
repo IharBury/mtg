@@ -62,6 +62,9 @@ open Mtg.Engine.OracleNorm
     (parseZoneKind? zStr).map fun z => .not (.castFrom z)
   else if let some zStr := (sl.dropPrefixLow? "was cast from ").orElse (fun _ => sl.dropPrefixLow? "were cast from ") then
     (parseZoneKind? zStr).map ObjectPred.castFrom
+  else if low == "isn't attacking" || low == "aren't attacking" ||
+      low == "is not attacking" || low == "are not attacking" then
+    some (.not (.combatRole .attacking))
   else if low == "isn't attacking or blocking" || low == "aren't attacking or blocking" ||
       low == "is not attacking or blocking" || low == "are not attacking or blocking" then
     some (.not (.any #[.combatRole .attacking, .combatRole .blocking]))
@@ -267,6 +270,9 @@ open Mtg.Engine.OracleNorm
     let ol := lower (cleanClause objStr)
     if ol == "that object" || ol == "that spell" then some (.shares .creatureType .triggerSubject)
     else if ol == "it" then some (.shares .creatureType .candidate)
+    else if ol == "each creature tapped this way" || ol == "each permanent tapped this way" ||
+        ol == "each of those objects" then
+      some (.shares .creatureType .costPaidObjects true)
     else (parseObj objStr).map (.shares .creatureType)
   else if let some objStr := (sl.dropPrefixLow? "shares a subtype with ").orElse (fun _ => sl.dropPrefixLow? "share a subtype with ") then
     let ol := lower (cleanClause objStr)
@@ -364,6 +370,7 @@ private def fixedNounPredSuffixes : Array (String × ObjectPred) := #[
   (" blocking alone", .combatRole .blockingAlone),
   (" of the chosen type", .hasSubtype .chosenOnSource),
   (" of the chosen color", .hasColor .chosenOnSource),
+  (" of that color", .hasColor .chosenOnSource),
   (" in your commander's color identity", .hasColor .commanderIdentity),
   (" in your commanders color identity", .hasColor .commanderIdentity),
   (" drawn this turn", .history .drawnThisTurn),
@@ -1331,7 +1338,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   let rawAllPreds := rankObjectPreds (preds ++ ctrlPreds ++ extraPreds)
   let mentionsCand : Bool :=
     rawAllPreds.any fun
-      | .shares _ .candidate => true
+      | .shares _ .candidate _ => true
       | _ => false
   let allPreds :=
     if mentionsCand then

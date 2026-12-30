@@ -56,7 +56,7 @@ theorem id_mapPlayerPred (p : PlayerPred) :
   | .mostLife | .mostLifeAmongOpponents | .moreLifeThanAnotherOpponent
   | .lifeLeHalfStarting _ | .isChosenPlayer | .isSecretChosenPlayer | .highestSpeedStrict | .hasFullParty | .notAttackedByThisLastCombat
   | .isStartingPlayer | .isWayBehind | .isAfraidOfYou | .beingAttacked | .attackedYouThisTurn | .attackedYouOrPlaneswalkerThisTurn
-  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice | .lastChoseAnchor _ => unfold mapPlayerPred; rfl
+  | .attackingYouDirectly | .votedForYourChoice | .votedAgainstYourChoice | .strictlyMostLife | .castOrPutNontokenDuringLastTurn | .lastChoseAnchor _ => unfold mapPlayerPred; rfl
   | .isOpponentOf who => unfold mapPlayerPred; dsimp only [id]; rw [id_mapPlayerExpr who]
   | .wasDealtDamageThisTurn _ sp? _ =>
     unfold mapPlayerPred
@@ -230,7 +230,7 @@ theorem id_mapObjectPred (op : ObjectPred) :
   | .protectedBy pf => unfold mapObjectPred; dsimp only [id]; rw [id_mapPlayerFilter pf]
   | .hasAttachment flt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectFilter flt]
   | .targets tgt => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectOrPlayerExpr tgt]
-  | .shares _ o => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr o]
+  | .shares _ o _ => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectExpr o]
   | .history h => unfold mapObjectPred; dsimp only [id]; rw [id_mapObjectHistoryPred h]
 termination_by sizeOf op
 

@@ -739,6 +739,147 @@ def scaleManaTypes (mult : Nat) (ts : Array ManaType) : Array ManaType :=
   if mult <= 1 || ts.isEmpty then ts
   else ts.foldl (fun acc t => acc ++ Array.replicate mult t) #[]
 
+/-- Collect all active `.multiplyTappedMana` and `.replaceTappedMana` static replacement
+candidates applicable when `p` taps `tappedSource?` for `curMana` (CR 106.12b / 616.1). -/
+private def collectTappedManaCandidates (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject) (curMana : Array ManaType) :
+    Array (ReplacementCandidate × (Nat ⊕ ManaType)) :=
+  if curMana.isEmpty then #[]
+  else Id.run do
+    let mut specs : Array (ReplacementCandidate × (Nat ⊕ ManaType)) := #[]
+    for o in g.battlefieldAndEmblems do
+      let srcCtrl := (g.controllerOf o).getD o.owner
+      if g.stillInGame srcCtrl then
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
+        for ab in g.staticAbilities o do
+          match ab with
+          | .replacement cond? rspec =>
+            if cond?.all (EvalExpr.evalCondition g env) then
+              for sp in rspec.flatten do
+                match sp with
+                | .multiplyTappedMana who factor srcPred? =>
+                  let srcOk :=
+                    srcPred?.all fun sp =>
+                      tappedSource?.any fun src => EvalExpr.evalObjectPred g env (.live src) sp
+                  if factor > 1 && EvalExpr.matchesPlayerFilter g env who p && srcOk then
+                    let spec : ReplacementSpec :=
+                      { id := { kind := .multiplyTappedMana, object := some o.id }
+                        source := some o.id
+                        controller := some srcCtrl
+                        affectedPlayer := p
+                        kind := .multiplyTappedMana factor }
+                    specs := specs.push
+                      ((ReplacementOrPrevention.replacement spec).toCandidate, Sum.inl factor)
+                | .replaceTappedMana srcPred replMana minAmt =>
+                  let srcOk :=
+                    tappedSource?.any fun src => EvalExpr.evalObjectPred g env (.live src) srcPred
+                  if curMana.size ≥ minAmt && srcOk then
+                    let spec : ReplacementSpec :=
+                      { id := { kind := .replaceTappedMana, object := some o.id }
+                        source := some o.id
+                        controller := some srcCtrl
+                        affectedPlayer := p
+                        kind := .replaceTappedMana replMana minAmt }
+                    specs := specs.push
+                      ((ReplacementOrPrevention.replacement spec).toCandidate, Sum.inr replMana)
+                | _ => pure ()
+          | _ => pure ()
+    return specs
+
+/-- Run the CR 616.1 / 106.12b replacement loop for tapping a permanent (`tappedSource?`)
+for `mana` across all active `.multiplyTappedMana` (Nyxbloom Ancient, Virtue of Strength)
+and `.replaceTappedMana` (Contamination, Damping Sphere) static replacement effects.
+Returns `(resultingMana, appliedIds, pendingChoice?)`. -/
+def applyTappedManaReplacements (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject) (mana : Array ManaType) :
+    Array ManaType × Array ReplacementId × Option (PlayerId × Array ReplacementId) :=
+  if mana.isEmpty then (mana, #[], none)
+  else
+    let loop :=
+      g.runReplacementLoopPure (α := Array ManaType) (β := Nat ⊕ ManaType)
+        (init := mana)
+        (maxSteps := 32)
+        (collectCandidates := fun curMana => g.collectTappedManaCandidates p tappedSource? curMana)
+        (applyChosen := fun curMana _ action =>
+          match action with
+          | Sum.inl factor => scaleManaTypes factor curMana
+          | Sum.inr replMana => #[replMana])
+    (loop.state, loop.applied, loop.choice?)
+
+private def collectTappedManaOutcomesGo (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject) :
+    Nat → Array ManaType → Array ReplacementId → Array ReplacementId →
+      Array (Array ManaType) → Array (Array ManaType)
+  | 0, curMana, _, _, acc =>
+    if acc.contains curMana then acc else acc.push curMana
+  | fuel + 1, curMana, applied, order, acc =>
+    if curMana.isEmpty then
+      if acc.contains curMana then acc else acc.push curMana
+    else
+      let pairs := g.collectTappedManaCandidates p tappedSource? curMana
+      let candidates := pairs.map Prod.fst
+      match g.selectNextReplacementStep candidates applied order with
+      | .none =>
+        if acc.contains curMana then acc else acc.push curMana
+      | .chosen chosen ord' =>
+        match pairs.find? (fun (c, _) => c.id == chosen.id) with
+        | none => if acc.contains curMana then acc else acc.push curMana
+        | some (_, action) =>
+          let nextMana :=
+            match action with
+            | Sum.inl factor => scaleManaTypes factor curMana
+            | Sum.inr replMana => #[replMana]
+          collectTappedManaOutcomesGo g p tappedSource? fuel nextMana (applied.push chosen.id) ord' acc
+      | .needChoice _ choices ord' =>
+        -- Explore `replaceTappedMana` choices before `multiplyTappedMana` so index 0
+        -- preserves `effectiveTappedMana`'s preferred projection (e.g. Ancient Tomb +
+        -- Nyxbloom Ancient + Damping Sphere -> {C}{C}{C}), while deduplicating choices
+        -- with identical semantic `ReplacementKind` to bound branching.
+        let orderedChoices :=
+          (choices.filter (·.kind == .replaceTappedMana)) ++
+          (choices.filter (·.kind != .replaceTappedMana))
+        let distinctChoices : Array (ReplacementId × (Nat ⊕ ManaType)) := Id.run do
+          let mut out : Array (ReplacementId × (Nat ⊕ ManaType)) := #[]
+          let mut seenKinds : Array ReplacementKind := #[]
+          for cid in orderedChoices do
+            if let some (cand, action) := pairs.find? (fun (c, _) => c.id == cid) then
+              match cand.spec with
+              | .replacement s =>
+                if !seenKinds.contains s.kind then
+                  seenKinds := seenKinds.push s.kind
+                  out := out.push (cid, action)
+              | .prevention _ =>
+                out := out.push (cid, action)
+          return out
+        distinctChoices.foldl (fun curAcc (cid, action) =>
+          if curAcc.size ≥ 16 then curAcc
+          else
+            let nextMana :=
+              match action with
+              | Sum.inl factor => scaleManaTypes factor curMana
+              | Sum.inr replMana => #[replMana]
+            collectTappedManaOutcomesGo g p tappedSource? fuel nextMana (applied.push cid) ord' curAcc) acc
+
+/-- Enumerate all distinct reachable tapped-mana outcomes across legal CR 616.1
+replacement orderings (for example, Forest + Contamination + Nyxbloom Ancient +
+Damping Sphere legally yields both `{C}` and `{B}`). Index 0 applies
+`replaceTappedMana` before `multiplyTappedMana` when non-commuting choices tie. -/
+def effectiveTappedManaOutcomes (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject) (mana : Array ManaType) : Array (Array ManaType) :=
+  if mana.isEmpty then #[mana]
+  else
+    let out := collectTappedManaOutcomesGo g p tappedSource? 32 mana #[] g.replacementOrder #[]
+    if out.isEmpty then #[mana] else out
+
+/-- Single-outcome solver projection of `applyTappedManaReplacements`: returns
+the first outcome from `effectiveTappedManaOutcomes` (applying `replaceTappedMana`
+before `multiplyTappedMana` on non-commuting ties). Multi-outcome solver callers
+should use `effectiveTappedManaOutcomes`. -/
+def effectiveTappedMana (g : Game) (p : PlayerId)
+    (tappedSource? : Option GameObject) (mana : Array ManaType) : Array ManaType :=
+  if mana.isEmpty then mana
+  else (g.effectiveTappedManaOutcomes p tappedSource? mana)[0]?.getD mana
+
 /-- Validate that `o` is in the activation zone required by `ab` for `p`
 (CR 113.6 / 602.5 / 605.3). Shared by `validateActivationCore`,
 `activateManaAbility`, and `Activation.validateActivation`. -/

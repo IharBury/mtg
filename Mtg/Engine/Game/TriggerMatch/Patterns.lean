@@ -2234,25 +2234,30 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                   else acc
                 | _ => acc) 0
               (true, some (Int.ofNat produced))
-            | .tappedForMana mType?, .mana _ _ _ tappedForCost =>
+            | .tappedForMana mType? chosenColor, .mana _ _ _ tappedForCost =>
               let wasTapped := tappedForCost || batch.any fun ev =>
                 match ev.change with
                 | .rules (.permanent (.tapped toObj _ _)) => toObj.id == sourceSnap.id
                 | _ => false
+              let effType? : Option ManaType :=
+                if chosenColor then src.status.chosenColor.map ManaType.colored
+                else mType?
               let producedOk :=
-                match mType? with
-                | none =>
-                  batch.any fun ev =>
-                    match ev.change with
-                    | .rules (.player (.manaAdded mp units)) =>
-                      mp == ctrl && units.any (fun u => u.source == sourceSnap.id)
-                    | _ => false
-                | some mt =>
-                  batch.any fun ev =>
-                    match ev.change with
-                    | .rules (.player (.manaAdded mp units)) =>
-                      mp == ctrl && units.any (fun u => u.mana == mt && u.source == sourceSnap.id)
-                    | _ => false
+                if chosenColor && effType?.isNone then false
+                else
+                  match effType? with
+                  | none =>
+                    batch.any fun ev =>
+                      match ev.change with
+                      | .rules (.player (.manaAdded mp units)) =>
+                        mp == ctrl && units.any (fun u => u.source == sourceSnap.id)
+                      | _ => false
+                  | some mt =>
+                    batch.any fun ev =>
+                      match ev.change with
+                      | .rules (.player (.manaAdded mp units)) =>
+                        mp == ctrl && units.any (fun u => u.mana == mt && u.source == sourceSnap.id)
+                      | _ => false
               (wasTapped && producedOk, none)
             | .nonMana, .nonMana .. => (true, none)
             | .loyalty minRem, .nonMana (some k) .. =>

@@ -168,7 +168,7 @@ private def compoundModVerbSeps : Array (String × String) := #[
 private def rebindSharedTriggerTr : ExprTransform := {
   onObjectPred := fun
     | .otherThan .this => .otherThan .triggerSubject
-    | .shares ch .this => .shares ch .triggerSubject
+    | .shares ch .this wa => .shares ch .triggerSubject wa
     | other => other
 }
 

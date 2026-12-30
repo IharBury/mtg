@@ -133,6 +133,8 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     ("the number of spells you've cast this turn", .playerMetric .spellsCastThisTurn .you),
     ("for each spell you've cast this turn", .aggregate .count .one (.spellsCastThisTurn .you false)),
     ("for each spell you cast this turn", .aggregate .count .one (.spellsCastThisTurn .you false)),
+    ("for each other spell cast this turn", .aggregate .count .one (.filter (.spellsCastThisTurn .any false) (.otherThan .this))),
+    ("the number of other spells cast this turn", .aggregate .count .one (.filter (.spellsCastThisTurn .any false) (.otherThan .this))),
     ("the number of spells you've cast this game", .playerMetric .spellsCastThisGame .you),
     ("the number of extra turns you've begun this game", .playerMetric .extraTurnsBegunThisGame .you),
     ("the number of turns you've taken this game", .playerMetric .turnsTakenThisGame .you),

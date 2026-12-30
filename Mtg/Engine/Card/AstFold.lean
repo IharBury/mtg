@@ -1221,7 +1221,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.expr.foldPlayerFilter acc fromW
     if f.sc acc then acc else f.expr.foldPlayerFilter acc toW
   | .shuffleIntoLibraryInsteadOfGraveyard subj _ => f.foldStaticSubject acc subj
-  | .exileSelfInsteadOfGraveyard | .exileSelfIfWouldLeaveBattlefield | .discardSelfToBattlefieldIfOpponent | .umbraArmor => acc
+  | .exileSelfInsteadOfGraveyard | .exileSelfIfWouldLeaveBattlefield | .discardSelfToBattlefieldIfOpponent _ | .umbraArmor => acc
   | .extraDrawOnConnive w sc _ =>
     let acc := f.expr.foldPlayerFilter acc w
     if f.sc acc then acc else f.expr.foldObjectFilter acc sc
@@ -1229,7 +1229,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
     let acc := f.expr.foldObjectFilter acc sc
     f.foldOption f.expr.foldPlayerFilter acc byP?
   | .modifyPlayerCounters w _ _ _ | .capPlayerCountersOncePerTurn w _ _ => f.expr.foldPlayerFilter acc w
-  | .preventDamage subj amt? srcPred? _ _ _ _ _ _ _ _ =>
+  | .preventDamage subj amt? srcPred? _ _ _ _ _ _ _ _ _ =>
     let acc := f.foldStaticSubject acc subj
     let acc := f.foldOption f.expr.foldValueExpr acc amt?
     f.foldOption f.expr.foldObjectPred acc srcPred?
@@ -1255,7 +1255,7 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .healOtherDamageWhenDealt subj => f.foldStaticSubject acc subj
   | .exileSpellOnResolve sp _ _ _ _ _ => f.expr.foldObjectExpr acc sp
   | .exileIfNotCast sc | .asEntersExileTwoCopyAndCounters sc => f.expr.foldObjectFilter acc sc
-  | .replaceTappedMana p _ | .preventDamageFrom p _ _ | .asEntersExileAsBackFace _ p _ _ =>
+  | .replaceTappedMana p _ _ | .preventDamageFrom p _ _ | .asEntersExileAsBackFace _ p _ _ =>
     f.expr.foldObjectPred acc p
   | .entersUnderChosenOpponentControl => acc
   | .asTurnedFaceUpWithCounters _ cnt _ => f.expr.foldValueExpr acc cnt

@@ -110,7 +110,8 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
     | _ => fallback
   let emitEntry (env : EvalEnv) (trigSrcId : Option ObjectId) (eff : Effect)
       (fallbackCtrl : PlayerId)
-      (acc : Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec)) :
+      (acc : Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec))
+      (matchedColor? : Option Color := none) :
       Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec) :=
     match eff.manaProduction? with
     | some mp =>
@@ -120,7 +121,10 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
         match mp.spec with
         | .oneOf .typesProducedByTrigger amtExpr =>
           let n := (EvalExpr.evalValue g env amtExpr).toNat
-          if n > 0 && !dedupBase.isEmpty then acc.push (recip, trigSrcId, dedupBase, n, mp) else acc
+          let opts := match matchedColor? with
+            | some c => #[.colored c]
+            | none => dedupBase
+          if n > 0 && !opts.isEmpty then acc.push (recip, trigSrcId, opts, n, mp) else acc
         | _ =>
           match g.evalManaSpec env mp.spec with
           | .fixed ts =>
@@ -155,13 +159,20 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in ab.pattern.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType?) _ _ =>
+              | .activateAbility who srcPred (.tappedForMana mType? chosenCol) _ _ =>
+                let effType? : Option ManaType :=
+                  if chosenCol then trigSrc.status.chosenColor.map ManaType.colored
+                  else mType?
+                let typeOk :=
+                  if chosenCol then effType?.any (fun mt => baseMana.contains mt)
+                  else mType?.all (fun mt => baseMana.contains mt)
                 if EvalExpr.matchesPlayerFilter g env who p &&
-                    mType?.all (fun mt => baseMana.contains mt) &&
+                    typeOk &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
                     ab.interveningIf?.all (EvalExpr.evalCondition g env) then
-                  out := emitEntry env (some trigSrc.id) ab.effect trigCtrl out
+                  let mCol? := if chosenCol then trigSrc.status.chosenColor else none
+                  out := emitEntry env (some trigSrc.id) ab.effect trigCtrl out mCol?
                   fired := true
               | .activateAbility who srcPred .manaAbility _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
@@ -188,13 +199,21 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in pat.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType?) _ _ =>
+              | .activateAbility who srcPred (.tappedForMana mType? chosenCol) _ _ =>
+                let srcChosenCol? := dt.source.bind (fun s => (g.findObject? s.id).bind (·.status.chosenColor) <|> s.status.chosenColor)
+                let effType? : Option ManaType :=
+                  if chosenCol then srcChosenCol?.map ManaType.colored
+                  else mType?
+                let typeOk :=
+                  if chosenCol then effType?.any (fun mt => baseMana.contains mt)
+                  else mType?.all (fun mt => baseMana.contains mt)
                 if EvalExpr.matchesPlayerFilter g env who p &&
-                    mType?.all (fun mt => baseMana.contains mt) &&
+                    typeOk &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
                     intIf?.all (EvalExpr.evalCondition g env) then
-                  out := emitEntry env (dt.source.map (·.id)) eff p out
+                  let mCol? := if chosenCol then srcChosenCol? else none
+                  out := emitEntry env (dt.source.map (·.id)) eff p out mCol?
                   fired := true
               | .activateAbility who srcPred .manaAbility _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
@@ -432,11 +451,10 @@ def baseManaTypesFromTap (g : Game) (o : GameObject) (mana : ManaType)
     (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : Array ManaType :=
   let defs := g.manaAbilityDefs o
   let p := (g.controllerOf o).getD o.owner
-  let mult := g.tappedManaMultiplier p (tappedSource? := some o)
   match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
   | some i =>
     match defs[i]? with
-    | some d => scaleManaTypes mult ((d.output.withType mana).getD #[])
+    | some d => g.effectiveTappedMana p (some o) ((d.output.withType mana).getD #[])
     | none => #[]
   | none => #[]
 
@@ -490,12 +508,11 @@ def addTapManaToPool (g : Game) (pool : ManaPool) (o : GameObject) (mana : ManaT
     (prop? : Option ProposedSpell := none) (spend : ManaSpend := {}) : ManaPool :=
   let defs := g.manaAbilityDefs o
   let p := (g.controllerOf o).getD o.owner
-  let mult := g.tappedManaMultiplier p (tappedSource? := some o)
   let (base, r, riders) :=
     match g.manaAbilityIndexForWithDefs o defs mana (plainOnly := true) (prop? := prop?) (spend := spend) with
     | some i =>
       match defs[i]? with
-      | some d => (scaleManaTypes mult ((d.output.withType mana).getD #[]), d.restriction, d.riders)
+      | some d => (g.effectiveTappedMana p (some o) ((d.output.withType mana).getD #[]), d.restriction, d.riders)
       | none => (#[], none, #[])
     | none => (#[], none, #[])
   let extra := g.extraMountainRedUnitsFromTap o base
@@ -585,49 +602,57 @@ def tapChoicesForSource (g : Game) (o : GameObject) (types : Array ManaType)
       | none =>
         let idx? := g.manaAbilityIndexForWithDefs o defs t (plainOnly := true) (prop? := activeProp?)
         (idx?, cache.push (t, idx?))
-    let mult := g.tappedManaMultiplier p (tappedSource? := some o)
     let pushChoice (abilityIdx : Nat) (tup : Array ManaType) (d : ManaAbilityDef)
         (singleCands : Array ManaType) (curOut : Array TapManaChoice)
         (cache : Array (ManaType × Option Nat)) :
         Array TapManaChoice × Array (ManaType × Option Nat) :=
       if tup.isEmpty then (curOut, cache)
-      else
-        let scaledTup := scaleManaTypes mult tup
-        let extra := g.extraMountainRedUnitsFromTap o scaledTup
-        let dup :=
-          curOut.any (fun ch =>
-            ch.baseAdded == scaledTup && ch.extraRed == extra &&
-              ch.restriction == d.restriction && ch.riders == d.riders)
-        if dup then (curOut, cache)
-        else
-          let (resolvedSingle?, nextCache) :=
-            if !needSingleTapResolution || singleCands.isEmpty then (none, cache)
-            else Id.run do
-              let mut c := cache
-              let mut found? : Option ManaType := none
-              for t in singleCands do
-                if found?.isNone then
-                  let (idx?, c') := getSingleTapIdx t c
-                  c := c'
-                  if idx? == some abilityIdx && d.output.withType t == some tup then
-                    found? := some t
-              return (found?, c)
-          let ch : TapManaChoice := {
-            abilityIdx := abilityIdx
-            baseAdded := scaledTup
-            actionMana := tup
-            extraRed := extra
-            restriction := d.restriction
-            riders := d.riders
-            source := some o.id
-            fromTreasure := isTreasure
-            fromArtifact := isArtifact
-            fromCreature := g.isCreature o
-            fromSnow := isSnow
-            fromLegendary := isLegendary
-            singleTapType? := resolvedSingle?
-          }
-          (curOut.push ch, nextCache)
+      else Id.run do
+        let outcomes := g.effectiveTappedManaOutcomes p (some o) tup
+        let mut nextOut := curOut
+        let mut nextCache := cache
+        let mut resolvedSingleCache? : Option (Option ManaType) := none
+        for scaledTup in outcomes do
+          let extra := g.extraMountainRedUnitsFromTap o scaledTup
+          let dup :=
+            nextOut.any (fun ch =>
+              ch.baseAdded == scaledTup && ch.extraRed == extra &&
+                ch.restriction == d.restriction && ch.riders == d.riders)
+          if !dup then
+            let (resolvedSingle?, updatedCache) :=
+              match resolvedSingleCache? with
+              | some cached => (cached, nextCache)
+              | none =>
+                if !needSingleTapResolution || singleCands.isEmpty then (none, nextCache)
+                else Id.run do
+                  let mut c := nextCache
+                  let mut found? : Option ManaType := none
+                  for t in singleCands do
+                    if found?.isNone then
+                      let (idx?, c') := getSingleTapIdx t c
+                      c := c'
+                      if idx? == some abilityIdx && d.output.withType t == some tup then
+                        found? := some t
+                  return (found?, c)
+            nextCache := updatedCache
+            resolvedSingleCache? := some resolvedSingle?
+            let ch : TapManaChoice := {
+              abilityIdx := abilityIdx
+              baseAdded := scaledTup
+              actionMana := tup
+              extraRed := extra
+              restriction := d.restriction
+              riders := d.riders
+              source := some o.id
+              fromTreasure := isTreasure
+              fromArtifact := isArtifact
+              fromCreature := g.isCreature o
+              fromSnow := isSnow
+              fromLegendary := isLegendary
+              singleTapType? := resolvedSingle?
+            }
+            nextOut := nextOut.push ch
+        return (nextOut, nextCache)
     for i in [0 : defs.size] do
       let some d := defs[i]? | continue
       if g.isPlainTapManaAbilityDef p o d && g.manaAbilityDefUsable p o d then

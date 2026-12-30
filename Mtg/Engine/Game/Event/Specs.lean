@@ -395,8 +395,14 @@ inductive ReplacementKind where
   | discardToLibraryTop (object : ObjectId)
   /-- CR 616.1e / 614.1a: Declines optional Library of Leng replacement, putting discarded `object` into graveyard. -/
   | discardToGraveyardDeclineLeng (object : ObjectId)
-  /-- CR 616.1e / 614.1a: Puts discarded `object` onto the battlefield instead of into its owner's graveyard when discarded by an opponent's spell or ability (Obstinate Baloth). -/
-  | discardSelfToBattlefield (object : ObjectId)
+  /-- CR 616.1e / 614.1a: Puts discarded `object` onto the battlefield (optionally with
+  `withCounters?` counters, e.g. Dodecapod) instead of into its owner's graveyard when discarded
+  by an opponent's spell or ability (Obstinate Baloth). -/
+  | discardSelfToBattlefield (object : ObjectId) (withCounters? : Option (CounterKind × Nat) := none)
+  /-- CR 106.12b / 614.1a: Multiply mana produced when tapping a permanent for mana (Nyxbloom Ancient, Virtue of Strength). -/
+  | multiplyTappedMana (factor : Nat)
+  /-- CR 106.12b / 614.1a: Replace mana produced when tapping a permanent for at least `minAmount` mana with one `replacement` (Contamination, Damping Sphere). -/
+  | replaceTappedMana (replacement : ManaType) (minAmount : Nat := 1)
   /-- CR 616.1e / 104.2b: Replaces drawing from an empty library with winning the game (Laboratory Maniac). -/
   | winOnEmptyLibraryDraw (player : PlayerId)
   /-- CR 616.1e / 121.4: Skips drawing a card while the player's library is empty (Living Conundrum). -/
@@ -539,6 +545,7 @@ inductive PreventionKind where
   optionally giving each player a `giveEachPlayerKind?` counter for each counter removed (Undergrowth Champion, Bloatfly Swarm). -/
   | preventDamageRemoveCounter (target : ObjectId) (kind : CounterKind)
       (perDamage : Bool := false) (giveEachPlayerKind? : Option CounterKind := none)
+      (unconditional : Bool := false)
   /-- CR 615: Prevent damage to `player` from matching sources (or a specific chosen source), optionally dealing back to source/controller (Comeuppance) or strictly to controller (Deflecting Palm), or putting a counter on the effect's source (Nine Lives). -/
   | preventDamageToPlayerWith (player : PlayerId) (sourcePred? : Option ObjectPred := none)
       (dealBack : Bool := false) (putCounterOnSource? : Option CounterKind := none)

@@ -549,7 +549,7 @@ private def parseFilterPairList? (raw : String) : Option (Array ManaType) := Id.
 
 @[noinline] private def parseManaSpecPaletteAndFixed? (s : String) (sl : LowerSlice) : Option ManaSpec := Id.run do
   let lowS := sl.low
-  if lowS == "one mana of the chosen color" then
+  if lowS == "one mana of the chosen color" || lowS == "one mana of that color" then
     return some (.oneOf .chosenColorOnSource (.const 1))
   if lowS == "one mana of this artifact's last noted type" ||
       lowS == "one mana of this permanent's last noted type" ||

@@ -1491,8 +1491,8 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
               s!"Prevent the next {share} damage that would be dealt to {g.playerName pid}"
           | .card _ => pure ()
     return g
-  | .preventDamage _ none _ true _ _ _ false _ _ _ | .preventDamageToPlayer _ none true .. => g
-  | .preventDamage (.matching filter) none srcPred? false none none true _ _ false _ =>
+  | .preventDamage _ none _ true _ _ _ false _ _ _ _ | .preventDamageToPlayer _ none true .. => g
+  | .preventDamage (.matching filter) none srcPred? false none none true _ _ false _ _ =>
     let pspec : PreventionSpec := {
       id := { kind := .preventDamageDealBack, grantor := ctx.sourceId }
       source := ctx.sourceId
@@ -1500,7 +1500,7 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
       kind := .preventDamageToMatchingDealBack filter srcPred? ctx.controller true
     }
     g.createEffect (.prevention pspec dur) (cause := some cause)
-  | .preventDamage subj none srcPred? combatOnly none none false true none false none =>
+  | .preventDamage subj none srcPred? combatOnly none none false true none false none false =>
     match subj with
     | .matching filter =>
       let isLockedRef : Bool :=
@@ -1538,7 +1538,7 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
           kind := .preventAllDamageToPermanent o.id combatOnly
         }
         g.createEffect (.prevention pspec dur) (cause := some cause)) g
-  | .preventDamage subj none _ false none (some ctrKind) false true none false none =>
+  | .preventDamage subj none _ false none (some ctrKind) false true none false none false =>
     let live : Array GameObject :=
       match subj with
       | .self =>
@@ -1797,23 +1797,51 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
   | some dur =>
     let flat := spec.flatten
     let hasCombatAll := flat.any fun
-      | .preventDamage _ none _ true _ _ _ false _ _ | .preventDamageToPlayer _ none true .. => true
+      | .preventDamage _ none _ true _ _ _ false _ _ _ _ | .preventDamageToPlayer _ none true .. => true
       | _ => false
     let combatSrcPred? : Option ObjectPred :=
       flat.findSome? fun
-        | .preventDamage _ none srcPred? true _ _ _ false _ _ => srcPred?
+        | .preventDamage _ none srcPred? true _ _ _ false _ _ _ _ => srcPred?
         | .preventDamageToPlayer _ none true srcPred? .. => srcPred?
         | _ => none
     let g :=
       if hasCombatAll then
-        let pspec : PreventionSpec := {
-          id := { kind := .preventAllCombatDamage, grantor := ctx.sourceId }
-          source := ctx.sourceId
-          controller := some ctx.controller
-          kind := .preventAllCombatDamage combatSrcPred? (some ctx.controller)
-        }
-        (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
-          "Prevent all combat damage that would be dealt"
+        let isLockedSrc : Bool :=
+          match combatSrcPred? with
+          | some (.sameAs (.target _)) | some (.sameAs (.stepVar _)) | some (.sameAs .this)
+          | some (.sameAs .triggerSubject) | some (.sameAs .attachedHost) => true
+          | _ => false
+        match combatSrcPred? with
+        | some sp =>
+          if isLockedSrc then
+            let live := resolveLiveObjects g env (.inZones { zones := #[.battlefield, .stack], owner := .any } sp)
+            live.foldl (fun g o =>
+              let pspec : PreventionSpec := {
+                id := { kind := .preventDamageGrantedBy, object := some o.id, grantor := ctx.sourceId }
+                source := ctx.sourceId
+                controller := some ctx.controller
+                kind := .preventAllDamageFromSource o.id true
+              }
+              (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+                s!"Prevent all combat damage that would be dealt by {g.name o}") g
+          else
+            let pspec : PreventionSpec := {
+              id := { kind := .preventAllCombatDamage, grantor := ctx.sourceId }
+              source := ctx.sourceId
+              controller := some ctx.controller
+              kind := .preventAllCombatDamage (some sp) (some ctx.controller)
+            }
+            (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+              "Prevent all combat damage that would be dealt"
+        | none =>
+          let pspec : PreventionSpec := {
+            id := { kind := .preventAllCombatDamage, grantor := ctx.sourceId }
+            source := ctx.sourceId
+            controller := some ctx.controller
+            kind := .preventAllCombatDamage none (some ctx.controller)
+          }
+          (g.createEffect (.prevention pspec dur) (cause := some cause)).logMsg
+            "Prevent all combat damage that would be dealt"
       else g
     flat.foldl (fun g sp => execInstallOneReplacement g env ctx cause dur sp) g
 
