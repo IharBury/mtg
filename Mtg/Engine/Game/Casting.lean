@@ -1278,7 +1278,7 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
   else rawFace.isPermanentCard || rawFace.spellEffect.isSome || rawFace.isModal
 
 /-- Whether `orig` may be cast converted (as its back face via More Than Meets the Eye,
-CR 702.162a / 601.3 / 712.8e) from its origin zone. -/
+CR 702.162a / 601.3 / 712.8a,d) from its origin zone. -/
 def canPlayConvertedFromOrigin (g : Game) (p : PlayerId) (orig : GameObject)
     (backFace : CardDef) (resolutionCast : Bool := false) : Bool :=
   let backObj : GameObject :=

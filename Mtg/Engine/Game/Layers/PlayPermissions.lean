@@ -183,7 +183,7 @@ def actualPrintedManaCost? (g : Game) (card : GameObject) (face : CardDef) : Opt
               match bc.otherFace with
               | some of =>
                 if of.name == face.name then
-                  -- CR 712.8b / 712.8e: MDFC back face uses its own mana cost; TDFC back face uses front face's mana cost.
+                  -- CR 712.6e / 712.6b,d / 202.3b: MDFC back face uses its own mana cost; TDFC back face uses front face's mana cost for mana value.
                   if of.manaCost.symbols.isEmpty then some bc.manaCost else some of.manaCost
                 else if card.status.transformed && !g.isCopyObject card &&
                     bc.manaCost.symbols.isEmpty && !of.manaCost.symbols.isEmpty then
