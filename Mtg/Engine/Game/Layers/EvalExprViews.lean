@@ -442,6 +442,10 @@ def viewChosenNumber? : ObjectView → Option Int
   | .live o => o.status.chosenNumber
   | .lki eo => eo.chosenNumber
 
+def viewEtbLifePaid? : ObjectView → Option Nat
+  | .live o => o.status.etbLifePaid
+  | .lki eo => eo.etbLifePaid
+
 def viewChosenPlayer? : ObjectView → Option PlayerId
   | .live o => o.status.chosenPlayer
   | .lki eo => eo.chosenPlayer

@@ -97,7 +97,7 @@ def canActivateManaAbility (g : Game) (p : PlayerId) : Bool :=
 Wild Growth, High Tide, Kinnan): each entry is `(recipient, sourceId?, choices, count, spec)`.
 When `choices.size > 1`, `applyTriggeredTapForMana` offers an interactive color choice. -/
 def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
-    (baseMana : Array ManaType) :
+    (baseMana : Array ManaType) (wasTapped : Bool := true) :
     Array (PlayerId × Option ObjectId × Array ManaType × Nat × ManaProductionSpec) := Id.run do
   if baseMana.isEmpty then return #[]
   let dedupBase : Array ManaType :=
@@ -159,14 +159,15 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in ab.pattern.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType? chosenCol) _ _ =>
+              | .activateAbility who srcPred (.tappedForMana mType? chosenCol requireTap) _ _ =>
                 let effType? : Option ManaType :=
                   if chosenCol then trigSrc.status.chosenColor.map ManaType.colored
                   else mType?
                 let typeOk :=
                   if chosenCol then effType?.any (fun mt => baseMana.contains mt)
                   else mType?.all (fun mt => baseMana.contains mt)
-                if EvalExpr.matchesPlayerFilter g env who p &&
+                if (!requireTap || wasTapped) &&
+                    EvalExpr.matchesPlayerFilter g env who p &&
                     typeOk &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
@@ -199,7 +200,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in pat.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType? chosenCol) _ _ =>
+              | .activateAbility who srcPred (.tappedForMana mType? chosenCol requireTap) _ _ =>
                 let srcChosenCol? := dt.source.bind (fun s => (g.findObject? s.id).bind (·.status.chosenColor) <|> s.status.chosenColor)
                 let effType? : Option ManaType :=
                   if chosenCol then srcChosenCol?.map ManaType.colored
@@ -207,7 +208,8 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
                 let typeOk :=
                   if chosenCol then effType?.any (fun mt => baseMana.contains mt)
                   else mType?.all (fun mt => baseMana.contains mt)
-                if EvalExpr.matchesPlayerFilter g env who p &&
+                if (!requireTap || wasTapped) &&
+                    EvalExpr.matchesPlayerFilter g env who p &&
                     typeOk &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
@@ -229,8 +231,8 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
 Wild Growth, High Tide, Kinnan): concrete `ManaUnit` projection (taking the first option when
 multiple types are choosable, for solver/planning queries). -/
 def triggeredTapForManaUnits (g : Game) (p : PlayerId) (srcSnap : EventObject)
-    (baseMana : Array ManaType) : Array (PlayerId × Array ManaUnit) :=
-  (g.triggeredTapForManaEntries p srcSnap baseMana).filterMap fun (recip, trigSrcId, opts, n, mp) =>
+    (baseMana : Array ManaType) (wasTapped : Bool := true) : Array (PlayerId × Array ManaUnit) :=
+  (g.triggeredTapForManaEntries p srcSnap baseMana wasTapped).filterMap fun (recip, trigSrcId, opts, n, mp) =>
     let addTypes : Array ManaType :=
       if n == 0 then opts
       else match opts[0]? with | some t => Array.replicate n t | none => #[]

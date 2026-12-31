@@ -625,6 +625,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       applyContinuousModTypesColors g ctx o dur
         (.modifyTypes { mode := .set, subtypes := #[sub], removeAllCreatureTypes := true }) cause
     | none => g
+  | .setBasicLandTypeFromStep sv =>
+    match (env.stepOutcome? sv).bind (·.chosenSubtype?) with
+    | some sub =>
+      applyContinuousModTypesColors g ctx o dur
+        (.modifyTypes { mode := .set, subtypes := #[sub] }) cause
+    | none => g
   | .replaceSubtypeText fromRef toRef =>
     let resolveSub (sr : SubtypeRef) : Option CardSubtype :=
       match sr with
@@ -1250,7 +1256,7 @@ termination_by p => sizeOf p
         (EvalExpr.evalPlayerFilter g env who).foldl (fun g p =>
           g.createEffect (.playerRule p (.nextSpellPayLifeEqualManaValue pred) dur) (cause := some cause)) g
       else g
-    | .spells who .anyObject none none _ none false false none, .increaseGeneric amtExpr =>
+    | .spells who .anyObject none none _ none false false none false, .increaseGeneric amtExpr =>
       let n := (EvalExpr.evalValue g env amtExpr).toNat
       if n == 0 then g
       else

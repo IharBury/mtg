@@ -788,6 +788,16 @@ def broRuling (id : Nat) : OracleRuling :=
 
 end Mtg.Engine.BroRulingTests
 
+namespace Mtg.Engine.BrrRulingTests
+
+open Mtg.Engine
+
+/-- Look up a unique judge ruling by 1-based id in `uniqueOracleRulings`. -/
+def brrRuling (id : Nat) : OracleRuling :=
+  uniqueOracleRulings[id - 1]!
+
+end Mtg.Engine.BrrRulingTests
+
 namespace Mtg.Engine
 
 /-- Check a batch of `(rulingId, expectedSubstring)` assertions against `uniqueOracleRulings`,

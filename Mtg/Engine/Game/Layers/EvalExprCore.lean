@@ -2029,6 +2029,8 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
     else Int.ofNat env.chosenX
   | .chosenNumberOnSource =>
     ((resolveRefViewsWith ops g env .this)[0]?.bind viewChosenNumber?).getD 0
+  | .etbLifePaidOnSource =>
+    Int.ofNat (((resolveRefViewsWith ops g env .this)[0]?.bind viewEtbLifePaid?).getD 0)
   | .castTimeGreatestPower =>
     let fromSrc :=
       (ops.sourceObj?.bind (·.castTimeMaxPower)).orElse fun _ =>

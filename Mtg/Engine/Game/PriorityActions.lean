@@ -621,7 +621,7 @@ def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
                 let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
                 (probeG.staticAbilities bObj).foldl (fun acc sab =>
                   match sab with
-                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.reduceGeneric amt) =>
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone? exceptCtrlTurn) (.reduceGeneric amt) =>
                     let fromZOk :=
                       match fromZone?, secondFromZone? with
                       | none, none => true
@@ -632,6 +632,7 @@ def maxSpellTargetGenericReduction (g : Game) (p : PlayerId) (o : GameObject)
                         activeZones.contains bObj.zone.kind &&
                         EvalExpr.matchesPlayerFilter probeG bEnv casterFilter p &&
                         (!duringYourTurnOnly || probeG.isOnActiveTeam bCtrl) &&
+                        (!exceptCtrlTurn || !probeG.isOnActiveTeam p) &&
                         notFrom?.all (fun zk => o.zone.kind != zk) &&
                         fromZOk &&
                         nth?.all (fun n => probeG.countMatchingSpellsCastThisTurn p bEnv spellPred + 1 == n) &&
@@ -1032,7 +1033,7 @@ def spellTargetGenericIncreaseFor (g : Game) (p : PlayerId) (spellObj : GameObje
       let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
       (g.staticAbilities bObj).foldl (fun acc sab =>
         match sab with
-        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.increaseGeneric amt) =>
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone? exceptCtrlTurn) (.increaseGeneric amt) =>
           let fromZOk :=
             match fromZone?, secondFromZone? with
             | none, none => true
@@ -1043,6 +1044,7 @@ def spellTargetGenericIncreaseFor (g : Game) (p : PlayerId) (spellObj : GameObje
               activeZones.contains bObj.zone.kind &&
               EvalExpr.matchesPlayerFilter g bEnv casterFilter p &&
               (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+              (!exceptCtrlTurn || !g.isOnActiveTeam p) &&
               notFrom?.all (fun zk => origZone != zk) &&
               fromZOk &&
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn p bEnv spellPred + 1 == n) &&

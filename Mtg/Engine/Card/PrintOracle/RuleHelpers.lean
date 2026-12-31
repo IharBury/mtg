@@ -2281,7 +2281,7 @@ def activationTagWord : ActivationMechanicTag → String
   let subjS :=
     match appliesTo with
     | .thisSpell => "this spell"
-    | .spells who p nth notFrom _ fromZ? yourTurn once secondFromZ? =>
+    | .spells who p nth notFrom _ fromZ? yourTurn once secondFromZ? exceptCtrlTurn =>
       let colorOrPair? : Option (Color × Color) :=
         match p with
         | .any #[.hasColor (.literal c1), .hasColor (.literal c2)] => some (c1, c2)
@@ -2320,6 +2320,7 @@ def activationTagWord : ActivationMechanicTag → String
       let turnS :=
         if dur? == some DurationExpr.untilEndOfTurn then " this turn"
         else if yourTurn then " during each of your turns"
+        else if exceptCtrlTurn then " except during its controller's turn"
         else ""
       let chosenTypeSfx := if p == ObjectPred.isKind .ofChosenCardType then " of the chosen type" else ""
       let colorThatSfx := match colorOrPair? with
@@ -2662,7 +2663,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
 @[noinline] private def renderSpellsCostMod (ctx : PrintCtx) (cond? : Option Condition)
     (caster : PlayerFilter) (pred : ObjectPred) (nth? : Option Nat)
     (notFrom? : Option ZoneKind) (az : Array ZoneKind) (fromZ? : Option ZoneKind)
-    (yourTurn once : Bool) (secondFromZ? : Option ZoneKind) (mod : CostModification) : String :=
+    (yourTurn once : Bool) (secondFromZ? : Option ZoneKind)
+    (exceptCtrlTurn : Bool) (mod : CostModification) : String :=
   if once && yourTurn && fromZ? == some .exile && mod == .alternativeFree &&
       pred == .anyObject && caster == .you && nth?.isNone && notFrom?.isNone &&
       az == #[.battlefield] then
@@ -2798,7 +2800,8 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       (s!"The first spell {whoS}{fromZS} with \{X} in its mana cost {turnS}", true)
     | none, some .hand, .all #[] => (s!"Spells {whoS} from anywhere other than your hand", false)
     | none, none, .all #[] =>
-      if caster == PlayerFilter.any && fromZ?.isNone && secondFromZ?.isNone then ("Spells", false)
+      if exceptCtrlTurn && caster == PlayerFilter.any && fromZ?.isNone && secondFromZ?.isNone then ("Each spell", true)
+      else if caster == PlayerFilter.any && fromZ?.isNone && secondFromZ?.isNone then ("Spells", false)
       else (s!"Spells {whoS}{fromZS}", false)
     | none, none, .not (.ownedBy .you) => (s!"Spells {whoS} but don't own{fromZS}", false)
     | none, none, .targets (.object obj) =>
@@ -2836,9 +2839,11 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | none, none, .all #[.colorCount .eq 0, .stat sk .ge (.const n) false] =>
       (s!"Colorless spells {whoS}{fromZS} with {sk.oracleWord} {n} or greater", false)
     | none, none, .attachedTo .this false => ("Enchanted card", true)
-    | none, none, .not (.hasType .creature) =>
-      if caster == PlayerFilter.any && fromZ?.isNone then ("Noncreature spells", false)
-      else (s!"Noncreature spells {whoS}{fromZS}", false)
+    | none, none, .not (.hasType t) =>
+      if caster == PlayerFilter.any && fromZ?.isNone then (s!"Non{t.oracleWord} spells", false)
+      else (s!"Non{t.oracleWord} spells {whoS}{fromZS}", false)
+    | none, none, .shares .cardType (.linkedExile .this) false =>
+      (s!"Spells {whoS}{fromZS} that share a card type with the exiled card", false)
     | none, none, .any #[.hasType .instant, .hasType .sorcery] =>
       (s!"Instant and sorcery spells {whoS}{fromZS}", false)
     | none, none, .all #[.any #[.hasType .instant, .hasType .sorcery], .stat .manaValue .ge (.const n) false] =>
@@ -2881,10 +2886,12 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
     | .reduceMana _ true =>
       " This effect reduces only the amount of colored mana you pay."
     | _ => ""
+  let exceptTurnSuffix :=
+    if exceptCtrlTurn then " except during its controller's turn" else ""
   let core :=
     match mod with
-    | .increaseLife _ => s!"{subj} {verb} {amtSym} to cast{whereClause}{eminSuffix}.{minSuffix}"
-    | _ => s!"{subj} {verb} {amtSym} {dir} to cast{whereClause}{eminSuffix}.{minSuffix}"
+    | .increaseLife _ => s!"{subj} {verb} {amtSym} to cast{exceptTurnSuffix}{whereClause}{eminSuffix}.{minSuffix}"
+    | _ => s!"{subj} {verb} {amtSym} {dir} to cast{exceptTurnSuffix}{whereClause}{eminSuffix}.{minSuffix}"
   s!"{eminPrefix}{wrapCostModCond ctx cond? core}"
 
 @[noinline] private def renderAbilitiesCostMod (ctx : PrintCtx) (cond? : Option Condition)
@@ -3017,8 +3024,8 @@ def renderCostMod (ctx : PrintCtx) (cond? : Option Condition) (tgt : CostTargetS
     (mod : CostModification) : String :=
   match tgt with
   | .thisSpell => renderThisSpellCostMod ctx cond? mod
-  | .spells caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? =>
-    renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? mod
+  | .spells caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? exceptCtrlTurn =>
+    renderSpellsCostMod ctx cond? caster pred nth? notFrom? az fromZ? yourTurn once secondFromZ? exceptCtrlTurn mod
   | .abilities activator tag? sc tgt? nth? dyt exMana =>
     renderAbilitiesCostMod ctx cond? activator tag? sc tgt? nth? dyt exMana mod
   | .unlockDoors who =>

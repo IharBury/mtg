@@ -409,6 +409,8 @@ inductive ValueExpr where
   | castCount (kind : CastCountKind) (obj : ObjectExpr)
   | stepMetric (metric : StepMetric) (v : VarId)
   | chosenNumberOnSource
+  /-- Amount of life paid as the source permanent entered the battlefield (CR 614.12, e.g. Phyrexian Processor). -/
+  | etbLifePaidOnSource
   | countSacrificedThisTurn (who : PlayerExpr) (pred : ObjectPred) (excludeCostPaid : Bool := false)
   /-- Count of turn events (permanents entering or dying) matching `(who, pred)` this turn
   (CR 700.4 for deaths; e.g. Gravestorm CR 702.69a). -/

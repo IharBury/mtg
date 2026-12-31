@@ -755,9 +755,9 @@ def mapStaticGameRule (tr : AstTransform) : StaticGameRule → StaticGameRule
 def mapCostTargetSpec (tr : AstTransform) : CostTargetSpec → CostTargetSpec
   | .thisSpell => .thisSpell
   | .thisDisguise => .thisDisguise
-  | .spells caster pred nth notFrom az fromZ yourTurn once fromZ2 =>
+  | .spells caster pred nth notFrom az fromZ yourTurn once fromZ2 exceptCtrlTurn =>
     .spells (tr.expr.mapPlayerFilter caster) (tr.expr.mapObjectPred pred) nth notFrom az
-      fromZ yourTurn once fromZ2
+      fromZ yourTurn once fromZ2 exceptCtrlTurn
   | .abilities act tag? sc tgt? nth dyt exMana =>
     .abilities (tr.expr.mapPlayerFilter act) (tag?.map tr.mapActivationMechanicTag)
       (tr.expr.mapObjectFilter sc) (tgt?.map tr.expr.mapObjectPred) nth dyt exMana
@@ -1105,6 +1105,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .creatureCardName r => .creatureCardName r
   | .numberRange lo hi => .numberRange lo hi
   | .nonbasicLandType => .nonbasicLandType
+  | .basicLandType => .basicLandType
   | .cardType opts => .cardType opts
   | .twoPlayers => .twoPlayers
   | .landOrNonland => .landOrNonland
@@ -1151,6 +1152,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .chooseObjects (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectExpr o) (tr.mapExprCountRange cnt) link rand gc?
   | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>
     .chooseOnePerPlayerThenSacrificeUnshared (tr.expr.mapPlayerExpr ch) (tr.expr.mapObjectPred flt)
+  | .chooseOnePerSubtype ch subs pool =>
+    .chooseOnePerSubtype (tr.expr.mapPlayerExpr ch) subs (tr.expr.mapObjectFilter pool)
   | .clash who opp =>
     .clash (tr.expr.mapPlayerExpr who) (tr.expr.mapPlayerExpr opp)
   | .airbend objs => .airbend (tr.expr.mapObjectExpr objs)
@@ -1447,6 +1450,7 @@ def mapContinuousModificationLeaf (tr : AstTransform) : ContinuousModification �
   | .setEnchantRestriction sl => .setEnchantRestriction (tr.mapTargetSlot sl)
   | .applyRule r => .applyRule (tr.mapRuleModification r)
   | .setCreatureTypeFromStep v => .setCreatureTypeFromStep (tr.expr.onVar v)
+  | .setBasicLandTypeFromStep v => .setBasicLandTypeFromStep (tr.expr.onVar v)
   | .shareKeywordsFrom src kws => .shareKeywordsFrom (tr.expr.mapObjectExpr src) kws
   | .copyChosenCraftCard => .copyChosenCraftCard
   | .replaceSubtypeText ft tt =>

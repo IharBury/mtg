@@ -686,6 +686,7 @@ inductive CostTargetSpec where
       (duringYourTurnOnly : Bool := false)
       (onceEachTurn : Bool := false)
       (secondFromZone? : Option ZoneKind := none)
+      (exceptDuringControllersTurn : Bool := false)
   /-- Activated abilities matching `tag?` on sources matching `sourceScope`. -/
   | abilities (activator : PlayerFilter := .you)
       (tag? : Option ActivationMechanicTag := none)
@@ -827,6 +828,8 @@ inductive AsEntersChoiceKind where
   | namedAnchors (options : Array String)
   | numberRange (lo hi : Nat)
   | anyNumber
+  /-- CR 614.12 / 119.4: Pay any amount of life (including 0) as this permanent enters (e.g. Phyrexian Processor). -/
+  | payAnyLife
   | opponent
   | player
   /-- Choose two distinct players as this permanent enters (CR 614.12, Sower of Discord). -/
@@ -1700,6 +1703,8 @@ inductive ResolutionChoiceKind where
   | creatureCardName (recordOnSource : Bool := true)
   | numberRange (lo hi : Nat)
   | nonbasicLandType
+  /-- Choose a basic land type (Plains, Island, Swamp, Mountain, or Forest; e.g. Elsewhere Flask). -/
+  | basicLandType
   /-- Choose a card type (restricted to `options` when non-empty; e.g. Winding Way: creature or land). -/
   | cardType (options : Array CardType := #[])
   /-- Choose land or nonland (Abundant Harvest). -/
@@ -1792,6 +1797,10 @@ inductive PlayerOp where
   simultaneously sacrifices all other matching permanents they control that don't share a creature type
   with the chosen permanent they control (Winnowing). -/
   | chooseOnePerPlayerThenSacrificeUnshared (chooser : PlayerExpr) (filter : ObjectPred)
+  /-- Choose one permanent matching `pool` for each subtype in `subtypes` present on the battlefield
+  (a permanent with multiple matching subtypes may be chosen more than once); binds `stepObjects`
+  to the chosen permanents (e.g. Sundering Titan). -/
+  | chooseOnePerSubtype (chooser : PlayerExpr) (subtypes : Array CardSubtype) (pool : ObjectFilter)
   /-- CR 701.30: `who` clashes with `withOpponent` (both reveal top library card, put top/bottom in
   APNAP order; binds `stepSucceeded := won`). -/
   | clash (who : PlayerExpr) (withOpponent : PlayerExpr)

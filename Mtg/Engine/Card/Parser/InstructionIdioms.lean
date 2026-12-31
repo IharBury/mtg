@@ -3150,7 +3150,8 @@ Fateful Tempest, Hofri Ghostforge, Keen Duelist, Oversimplify). -/
               idx := idx + 2
             }
   if let some (whoStr, tail) := sl.splitFirstLow? " copies that spell for each " then
-    if let some filterStr := dropSuffixCI? tail " that the spell could target" then
+    if let some filterStr := (dropSuffixCI? tail " that the spell could target").orElse
+        (fun _ => dropSuffixCI? tail " that spell could target") then
       if h1 : idx + 1 < sents.size then
         let s1 := lower (cleanClause sents[idx + 1])
         if s1.startsWith "each copy targets a different one of those " then

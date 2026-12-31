@@ -128,6 +128,8 @@ structure Status where
   chosenBasicLandType : Option CardSubtype := none
   /-- Number chosen as this permanent entered (CR 614.12). -/
   chosenNumber : Option Int := none
+  /-- Amount of life paid as this permanent entered (Phyrexian Processor, CR 614.1c / 614.12). -/
+  etbLifePaid : Option Nat := none
   /-- Saddled designation (CR 702.171b); cleared during cleanup, not copiable. -/
   saddled : Bool := false
   /-- Solved designation for Cases (CR 720.3b); persists until the Case leaves the battlefield, not copiable. -/

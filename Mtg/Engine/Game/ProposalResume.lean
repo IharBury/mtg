@@ -277,6 +277,8 @@ def defaultReplacementId (g : Game) (p : PlayerId) (choices : Array ReplacementI
       let any := g.knownCardFaces.find? (fun card => g.isCardName card.name)
       ((opp.map (·.name)).orElse (fun _ => any.map (·.name))).map fun nm =>
         { c with kind := .asEntersChooseCardName nm }
+    | .asEntersPayLifePrompt =>
+      some { c with kind := .asEntersPayLife 0 }
     | _ => some c
 
 /-- Continue a discard chain. -/

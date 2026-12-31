@@ -2059,6 +2059,43 @@ def stepEachDiscardThenDrawIfNot (g : Game) (controller : PlayerId) (pred : Obje
     else g1
   return (g2, some { objects := discIds, movedCount := discIds.size, succeeded := !discIds.isEmpty })
 
+/-- Sundering Titan: for each subtype in `remainingSubtypes` that has at least one matching
+permanent in `pool`, have `chooser` pick one (auto-picking if exactly 1 candidate, skipping
+if 0 candidates, never excluding already-chosen lands so a dual/triome land can be chosen
+more than once). Once all subtypes are processed, return the deduplicated chosen ids in
+`StepOutcome.objects` so the following destroy happens simultaneously with no priority window. -/
+def stepChooseOnePerSubtype (g : Game) (chooser : PlayerId) (pool : ObjectFilter)
+    (remainingSubtypes : Array CardSubtype) (chosen : Array ObjectId) :
+    Game × Option StepOutcome := Id.run do
+  let env : EvalEnv := { controller := chooser }
+  let poolObjs := (resolveLiveObjects g env pool.toExpr).filter (·.isOnBattlefield)
+  let mut chosen := chosen
+  for i in [0:remainingSubtypes.size] do
+    if let some sub := remainingSubtypes[i]? then
+      let tail := remainingSubtypes.extract (i + 1) remainingSubtypes.size
+      let cands := (poolObjs.filter (g.hasSubtype · sub)).map (·.id)
+      if !cands.isEmpty then
+        if h1 : cands.size = 1 then
+          chosen := chosen.push (cands[0]'(by omega))
+        else if g.stillInGame chooser then
+          let g1 := g.beginResolutionChoice chooser
+            (.chooseObjects {
+              candidates := cands
+              prompt := s!"choose a {sub.englishName}"
+              policy := .range 1 1 false
+              defaultPick := .first 1
+              action := .chooseOnePerSubtype chooser pool tail chosen
+            })
+            s!"{g.playerName chooser} chooses a {sub.englishName}"
+          return (g1, none)
+  let deduped := chosen.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
+  let gLog :=
+    if deduped.isEmpty then g
+    else
+      let names := String.intercalate ", " (deduped.toList.map fun id => (g.findObject? id).map g.name |>.getD "a land")
+      g.logMsg s!"{g.playerName chooser} chooses {names}"
+  return (gLog, some { objects := deduped, succeeded := !deduped.isEmpty })
+
 /-- Winnowing: for each living player in `remainingPlayers` who controls at least one
 permanent matching `filter`, have `chooser` pick one; once all players have been chosen for,
 each player simultaneously sacrifices all other matching permanents they control that don't
@@ -4109,6 +4146,10 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
       (g.beginResolutionChoice chooser
         (.chooseOption (.subtype CardSubtype.allNonbasicLandSubtypes true "choose a nonbasic land type"))
         s!"{g.playerName chooser} chooses a nonbasic land type", none, #[])
+    | .basicLandType =>
+      (g.beginResolutionChoice chooser
+        (.chooseOption (.subtype CardSubtype.basicLandSubtypes true "choose a basic land type"))
+        s!"{g.playerName chooser} chooses a basic land type", none, #[])
     | .cardType opts =>
       let optList :=
         if opts.isEmpty then #[.artifact, .creature, .enchantment, .instant, .land, .planeswalker, .sorcery]
@@ -4655,6 +4696,10 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
     let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
     let pids := g.apnapOrder.filter g.stillInGame
     (g.stepChooseOnePerPlayerUnshared chooser filter pids #[] cause, none, #[])
+  | .chooseOnePerSubtype chExpr subtypes pool =>
+    let chooser := (EvalExpr.evalPlayer g env chExpr)[0]?.getD ctx.controller
+    let (g1, ov?) := g.stepChooseOnePerSubtype chooser pool subtypes #[]
+    (g1, ov?, #[])
   | .airbend objsExpr =>
     -- CR 701.65a–b: Exile each object in `objs` (permanents and/or spells), grant each
     -- exiled card's owner indefinite permission to cast it from exile for `{2}`, and

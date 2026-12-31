@@ -690,7 +690,14 @@ private def parseTransformsOrEntersTrigger?
         return some (mkPat pred, if isBatch then .oncePerBatch else .perOccurrence, zLim, zones)
 
   -- Passive tap-for-mana trigger (`"enchanted land is tapped for mana"`, Wild Growth;
-  -- `"a basic land is tapped for mana of the chosen color"`, Gauntlet of Power)
+  -- `"a basic land is tapped for mana of the chosen color"`, Gauntlet of Power;
+  -- `"a land's ability causes you to add one or more mana of the chosen color"`, Caged Sun)
+  if let some (srcPoss, tail) := sl.splitFirstLow? "'s ability causes " false then
+    if let some whoStr := dropSuffixCI? tail " to add one or more mana of the chosen color" then
+      match parseTriggerSubjectPred? srcPoss cardName, parsePlayerFilter? whoStr with
+      | some (pred, _), some who =>
+        return some (.activateAbility who pred (.tappedForMana none true false), .perOccurrence, .unlimited, #[.battlefield])
+      | _, _ => pure ()
   if let some subjStr := sl.dropSuffixLow? " is tapped for mana of the chosen color" then
     if let some (pred, _) := parseTriggerSubjectPred? subjStr cardName then
       return some (.activateAbility .any pred (.tappedForMana none true), .perOccurrence, .unlimited, #[.battlefield])

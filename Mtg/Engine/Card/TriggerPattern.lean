@@ -220,10 +220,12 @@ inductive ActivatedTriggerKind where
   | loyalty (minRemoved : Nat := 0)
   | manaAbility
   | nonMana
-  /-- CR 106.12 / 605.1b: activating a mana ability that includes `{T}` in its cost,
+  /-- CR 106.12 / 605.1b: activating a mana ability that includes `{T}` in its cost
+  (or any ability of a matching permanent producing mana when `requireTap := false`, e.g. Caged Sun),
   optionally filtering to a specific produced mana type (e.g. `{C}` on Forsaken Monument)
-  or to the color chosen on the trigger source (`chosenColor := true`, e.g. Gauntlet of Power). -/
+  or to the color chosen on the trigger source (`chosenColor := true`, e.g. Gauntlet of Power / Caged Sun). -/
   | tappedForMana (manaType? : Option ManaType := none) (chosenColor : Bool := false)
+      (requireTap : Bool := true)
   /-- Activating a power-up ability (CR 702.193, e.g. Marvel Boy, Noh-Varr). -/
   | powerUp
   /-- Activating an exhaust ability (CR 702.177, e.g. Afterburner Expert, Rangers' Refueler). -/
@@ -564,7 +566,7 @@ from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
   | .activateAbility _ _ .manaAbility false _ none none false => true
-  | .activateAbility _ _ (.tappedForMana _ _) false _ none none false => true
+  | .activateAbility _ _ (.tappedForMana _ _ _) false _ none none false => true
   | .playerAction _ .manaAdded _ _ => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>

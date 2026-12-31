@@ -650,6 +650,11 @@ def exactCondStaticMap : Std.HashMap String (Option Condition → Array StaticAb
         .grantKeywords #[Keyword.firstStrike],
         .modifyPT (.aggregate .count .one (.inZones .yourGraveyard (.any #[.hasType .instant, .hasType .sorcery]))) (.const 0)
       ])]),
+    ("equipped creature has first strike and gets +x/+0, where x is the number of instant and sorcery cards in your graveyard",
+      fun c => #[.continuous c ObjectFilter.equippedCreature (.all #[
+        .grantKeywords #[Keyword.firstStrike],
+        .modifyPT (.aggregate .count .one (.inZones .yourGraveyard (.any #[.hasType .instant, .hasType .sorcery]))) (.const 0)
+      ])]),
     ("damage that would reduce your life total to less than 1 reduces it to 1 instead",
       fun c => #[.ruleModifying c (.player (.damageReducesLifeToAtLeastOne .you))]),
     ("if you would flip a coin, you may instead roll a d20. 1-10 is tails and 11-20 is heads",

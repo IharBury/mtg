@@ -70,7 +70,7 @@ Live `Game` checks in `Part2` exercise official ONC rulings across:
 namespace Mtg.Engine.OncRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16252
+#guard uniqueOracleRulingCount == 16309
 #guard uniqueOncOracleRulingCount == 257
 #guard uniqueOncOracleRulings.all (fun r => (oncRuling r.id).id == r.id)
 #guard uniqueOncOracleRulings.all (fun r => r.sets.any (· == "onc"))

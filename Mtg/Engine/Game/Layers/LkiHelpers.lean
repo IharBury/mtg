@@ -726,6 +726,7 @@ def lkiEventObjectAsGameObject (eo : EventObject) (prepared : Option Bool := non
       chosenBasicLandType := eo.chosenBasicLandType
       chosenAnchor := eo.chosenAnchor
       chosenNumber := eo.chosenNumber
+      etbLifePaid := eo.etbLifePaid
       chosenPlayer := eo.chosenPlayer
       secondChosenPlayer := eo.secondChosenPlayer
       pairedWith := eo.pairedWith

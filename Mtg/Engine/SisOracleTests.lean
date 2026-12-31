@@ -60,7 +60,7 @@ Live `Game` checks in `Part2` exercise official SIS rulings across:
 namespace Mtg.Engine.SisRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16252
+#guard uniqueOracleRulingCount == 16309
 #guard uniqueSisOracleRulingCount == 112
 #guard uniqueSisOracleRulings.all (fun r => (sisRuling r.id).id == r.id)
 #guard uniqueSisOracleRulings.all (fun r => r.sets.any (· == "sis"))

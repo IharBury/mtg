@@ -677,7 +677,7 @@ theorem foldCostTargetSpec_rel {α : Type} {f : AstFold α} {R : α → α → P
     R acc (f.foldCostTargetSpec acc c) := by
   cases c with
   | thisSpell | thisDisguise => exact h.expr.refl acc
-  | spells caster pred _ _ _ _ _ _ _ =>
+  | spells caster pred _ _ _ _ _ _ _ _ =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc caster) (ExprFold.foldObjectPred_rel h.expr _ pred)
   | abilities act tag? sc tgt? _ _ _ =>
     have h1 := h.expr.trans _ _ _ (ExprFold.foldPlayerFilter_rel h.expr acc act)
@@ -1096,7 +1096,7 @@ theorem foldResolutionChoiceKind_rel {α : Type} {f : AstFold α} {R : α → α
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc ks)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ r?)
   | opponentAtRandom pred | playerAtRandom pred => exact ExprFold.foldPlayerPred_rel h.expr acc pred
-  | creatureType _ | color | colorOrColorless | oddOrEven | playerWithMostLife | cardName | landCardName | creatureCardName _ | opponent | player | numberRange _ _ | nonbasicLandType | cardType _ | twoPlayers | landOrNonland | planeswalkerType | leftOrRight => exact h.expr.refl acc
+  | creatureType _ | color | colorOrColorless | oddOrEven | playerWithMostLife | cardName | landCardName | creatureCardName _ | opponent | player | numberRange _ _ | nonbasicLandType | basicLandType | cardType _ | twoPlayers | landOrNonland | planeswalkerType | leftOrRight => exact h.expr.refl acc
 
 theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : PlayerOp) :
@@ -1110,6 +1110,8 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     exact step_if h.expr.trans h1 (foldExprCountRange_rel h _ cnt)
   | chooseOnePerPlayerThenSacrificeUnshared ch p =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc ch) (ExprFold.foldObjectPred_rel h.expr _ p)
+  | chooseOnePerSubtype ch _ pool =>
+    exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc ch) (ExprFold.foldObjectFilter_rel h.expr _ pool)
   | eachOpponentChoosesDistinctToBattlefield zs flt =>
     exact step_if h.expr.trans (ExprFold.foldZoneSetSpec_rel h.expr acc zs) (ExprFold.foldObjectPred_rel h.expr _ flt)
   | eachMayDiscardHandAndDraw _ _ | resolveRadiation | rollPlanarDie | planeswalkRevealPlanes _ _ _ => exact h.expr.refl acc
@@ -1423,7 +1425,7 @@ private theorem foldContinuousModificationLeaf_rel {α : Type} {f : AstFold α} 
   | gainControl who => exact ExprFold.foldPlayerExpr_rel h.expr acc who
   | exchangeControl o => exact ExprFold.foldObjectExpr_rel h.expr acc o
   | applyRule r => exact foldRuleModification_rel h acc r
-  | setCreatureTypeFromStep v => exact h.expr.onVar v acc
+  | setCreatureTypeFromStep v | setBasicLandTypeFromStep v => exact h.expr.onVar v acc
   | shareKeywordsFrom src _ => exact ExprFold.foldObjectExpr_rel h.expr acc src
   | replaceSubtypeText ft tt =>
     exact step_if h.expr.trans (ExprFold.foldSubtypeRef_rel h.expr acc ft) (ExprFold.foldSubtypeRef_rel h.expr _ tt)

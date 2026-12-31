@@ -92,6 +92,7 @@ structure DiscourseCtx where
   lastActionWasSacrifice : Bool := false
   lastActionWasControl : Bool := false
   lastActionIsPlural : Bool := false
+  lastChoiceIsBasicLand : Bool := false
   lastCounterKind? : Option CounterKind := none
   diffThreshold? : Option Int := none
   condValueRef? : Option ValueExpr := none

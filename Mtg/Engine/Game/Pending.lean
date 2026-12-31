@@ -689,6 +689,10 @@ inductive ObjectChoiceAction where
   /-- Winnowing: choose one creature controlled by each player, then sacrifice unshared others. -/
   | chooseOnePerPlayerUnshared (chooser : PlayerId) (filter : ObjectPred)
       (remainingPlayers : Array PlayerId) (chosen : Array (PlayerId × ObjectId)) (cause : EventCause)
+  /-- Sundering Titan: choose one matching permanent of each subtype in `remainingSubtypes`,
+  delivering the deduplicated chosen ids in `StepOutcome.objects`. -/
+  | chooseOnePerSubtype (chooser : PlayerId) (pool : ObjectFilter)
+      (remainingSubtypes : Array CardSubtype) (chosen : Array ObjectId)
   /-- Sanar: for each controlled color, optionally exile a card of that color from revealed cards. -/
   | exileOnePerControlledColor (controller : PlayerId) (remainingColors : Array Color)
       (revealedIds : Array ObjectId) (exiledIds : Array ObjectId)

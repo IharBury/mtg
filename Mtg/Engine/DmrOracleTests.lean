@@ -70,7 +70,7 @@ Live `Game` checks in `Part2` exercise official DMR rulings across:
 namespace Mtg.Engine.DmrRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16252
+#guard uniqueOracleRulingCount == 16309
 #guard uniqueDmrOracleRulingCount == 309
 #guard uniqueDmrOracleRulings.all (fun r => (dmrRuling r.id).id == r.id)
 #guard uniqueDmrOracleRulings.all (fun r => r.sets.any (· == "dmr"))

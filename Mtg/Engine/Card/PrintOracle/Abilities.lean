@@ -1093,6 +1093,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{isVerb} the chosen creature type"], [])
   | .setCreatureTypeFromStep _ =>
     ([s!"{isVerb} the chosen creature type"], [])
+  | .setBasicLandTypeFromStep _ =>
+    ([s!"{isVerb} the chosen basic land type"], [])
   | .grantEmbalmEqualManaCost =>
     ([s!"{haveVerb} embalm. The embalm cost is equal to its mana cost"], [])
   | .grantScavengeEqualManaCost =>

@@ -295,6 +295,8 @@ inductive ReplacementKind where
   | asEntersChooseAnchor (object : ObjectId) (anchor : String)
   /-- CR 616.1e / 614.1c / 614.12: Choose number `n` as `object` enters. -/
   | asEntersChooseNumber (object : ObjectId) (n : Int)
+  /-- CR 616.1e / 614.1c / 614.12: Pay `amount` life as `object` enters (Phyrexian Processor). -/
+  | asEntersPayLife (object : ObjectId) (amount : Nat)
   /-- CR 616.1e / 614.1c: Permanent enters with `kws` (e.g. Voidpouncer kicked). -/
   | entersWithKeywords (object : ObjectId) (kws : Array KeywordAbility)
   /-- CR 616.1e / 614.1c: Corrupted Shapeshifter enters as chosen `power`/`toughness` with `kw`. -/

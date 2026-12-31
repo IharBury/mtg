@@ -520,6 +520,8 @@ inductive ReplacementEffectKind where
   | asEntersChooseCardNamePrompt         -- 616.1e / 614.1c / 614.12
   | asEntersChooseAnyCardNamePrompt      -- 616.1e / 614.1c / 614.12 (Sorcerous Spyglass)
   | asEntersChooseCardName (name : String) -- 616.1e / 614.1c / 614.12
+  | asEntersPayLifePrompt                 -- 616.1e / 614.1c / 614.12 (Phyrexian Processor)
+  | asEntersPayLife (amount : Nat)        -- 616.1e / 614.1c / 614.12 (Phyrexian Processor)
   | asEntersChooseCardType (cardType : CardType) -- 616.1e / 614.1c / 614.12
   | asEntersChooseBasicLandType (subtype : CardSubtype) -- 616.1e / 614.1c / 614.12 (Multiversal Passage)
   | entersWithKeywords -- 616.1e / 614.1c (Voidpouncer: enters with haste)
@@ -927,6 +929,7 @@ structure EventObject where
   chosenBasicLandType : Option CardSubtype         := none
   chosenAnchor       : Option String               := none
   chosenNumber       : Option Int                  := none
+  etbLifePaid        : Option Nat                  := none
   chosenPlayer       : Option PlayerId             := none
   secondChosenPlayer : Option PlayerId             := none
   pairedWith         : Option ObjectId             := none

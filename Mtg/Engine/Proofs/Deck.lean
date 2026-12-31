@@ -475,6 +475,7 @@ private theorem instructionManaColors_preserves_subset :
       | .player (.eachMayDiscardOrSacrifice ..)
       | .player (.eachExilesCardOrPermanent ..)
       | .player (.chooseOnePerPlayerThenSacrificeUnshared ..)
+      | .player (.chooseOnePerSubtype ..)
       | .player (.discardHandThenDrawDelta ..)
       | .player (.mutualTopCardRevealLifeLoss ..)
       | .player (.chooseUpToThenSacrificeRest ..)

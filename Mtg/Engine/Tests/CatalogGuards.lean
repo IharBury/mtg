@@ -80,6 +80,7 @@ import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Catalog.DominariaRemastered
 import Mtg.Engine.Catalog.Jumpstart2022
 import Mtg.Engine.Catalog.TheBrothersWar
+import Mtg.Engine.Catalog.TheBrothersWarRetroArtifacts
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2705,5 +2706,49 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := NamedMeldCard.mishraLostToPhyrexia.toCardDef; c.name == "Mishra, Lost to Phyrexia" && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := NamedMeldCard.titaniaGaeaIncarnate.toCardDef; c.name == "Titania, Gaea Incarnate" && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := NamedMeldCard.urzaPlaneswalker.toCardDef; c.name == "Urza, Planeswalker" && c.isPlaneswalker && c.staticAbilities.size == 1 && c.activatedAbilities.size == 5 && c.modellingError?.isNone)
+
+/-! ### The Brothers' War Retro Artifacts (BRR) spot checks -/
+
+#guard #[
+  (aetherfluxReservoir, "Aetherflux Reservoir"),
+  (altarOfDementia, "Altar of Dementia"),
+  (blackbladeReforged, "Blackblade Reforged"),
+  (boneSaw, "Bone Saw"),
+  (cagedSun, "Caged Sun"),
+  (chromaticStar, "Chromatic Star"),
+  (defenseGrid, "Defense Grid"),
+  (doorToNothingness, "Door to Nothingness"),
+  (elsewhereFlask, "Elsewhere Flask"),
+  (ivoryTower, "Ivory Tower"),
+  (journeyersKite, "Journeyer's Kite"),
+  (keeningStone, "Keening Stone"),
+  (liquimetalCoating, "Liquimetal Coating"),
+  (lodestoneGolem, "Lodestone Golem"),
+  (mesmericOrb, "Mesmeric Orb"),
+  (millstone, "Millstone"),
+  (phyrexianProcessor, "Phyrexian Processor"),
+  (phyrexianRevoker, "Phyrexian Revoker"),
+  (platinumAngel, "Platinum Angel"),
+  (precursorGolem, "Precursor Golem"),
+  (quicksilverAmulet, "Quicksilver Amulet"),
+  (quietusSpike, "Quietus Spike"),
+  (runechantersPike, "Runechanter's Pike"),
+  (semblanceAnvil, "Semblance Anvil"),
+  (sigilOfValor, "Sigil of Valor"),
+  (staffOfDomination, "Staff of Domination"),
+  (sunderingTitan, "Sundering Titan"),
+  (wurmcoilEngine, "Wurmcoil Engine")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := cagedSun; c.staticAbilities.size == 2 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := defenseGrid; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := elsewhereFlask; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := lodestoneGolem; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := phyrexianProcessor; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := precursorGolem; c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := semblanceAnvil; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := sunderingTitan; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := wurmcoilEngine; c.hasSimpleKeyword .deathtouch && c.hasSimpleKeyword .lifelink && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

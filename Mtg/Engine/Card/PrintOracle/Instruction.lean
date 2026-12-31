@@ -221,6 +221,9 @@ namespace PrintOracle
   | .asEntersChoose (.anyCardName true) =>
     if isStatic then s!"As {ctx.selfRef} enters, look at an opponent's hand, then choose any card name."
     else s!"as {ctx.selfRef} enters, look at an opponent's hand, then choose any card name"
+  | .asEntersChoose .payAnyLife =>
+    if isStatic then s!"As {ctx.selfRef} enters, pay any amount of life."
+    else s!"as {ctx.selfRef} enters, pay any amount of life"
   | .asEntersChoose kind =>
     let phrase := printAsEntersChoicePhrase kind
     if isStatic then s!"As {ctx.selfRef} enters, choose {phrase}."
@@ -2333,6 +2336,8 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
     applyCap ctx s!"choose a number between {lo} and {hi}"
   | .choose _ .nonbasicLandType =>
     applyCap ctx "choose a nonbasic land type"
+  | .choose _ .basicLandType =>
+    applyCap ctx "choose a basic land type"
   | .choose _ (.cardType opts) =>
     if opts.isEmpty then applyCap ctx "choose a card type"
     else
@@ -2483,6 +2488,10 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
       applyCap ctx s!"{chS} {cntS} from among {printObjRef ctx targets objs anaphor0}{randS}{gcS}{linkS}"
   | .chooseOnePerPlayerThenSacrificeUnshared _ _ =>
     applyCap ctx "for each player, you choose a creature that player controls. Then each player sacrifices all other creatures they control that don't share a creature type with the chosen creature they control"
+  | .chooseOnePerSubtype _ _ pool =>
+    let noun := toOracleStr pool.pred { ctx with plural := false, capitalize := false }
+    let noun := if noun.isEmpty then "permanent" else noun
+    applyCap ctx s!"choose {indefinite noun} {noun} of each basic land type"
   | .clash who withOpp =>
     let oppS := match withOpp with
       | .chosenBy .you (.exact 1) { relation := .opponent, pred := .any } => "an opponent"
@@ -3223,6 +3232,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .addChosenCreatureType => s!"{if isPlural then "become" else "becomes"} the chosen type in addition to its other types"
   | .setChosenCreatureType => s!"{if isPlural then "are" else "is"} the chosen type"
   | .setCreatureTypeFromStep _ => s!"{if isPlural then "become" else "becomes"} the chosen creature type"
+  | .setBasicLandTypeFromStep _ => s!"{if isPlural then "become" else "becomes"} the chosen basic land type"
   | .grantEmbalmEqualManaCost => s!"{if isPlural then "gain" else "gains"} embalm"
   | .grantScavengeEqualManaCost => s!"{if isPlural then "gain" else "gains"} scavenge"
   | .grantEncoreEqualManaValue => s!"{if isPlural then "gain" else "gains"} encore \{X}, where X is its mana value"

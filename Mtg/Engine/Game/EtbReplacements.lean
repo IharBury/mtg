@@ -934,6 +934,47 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               affectedPlayer := ctrl
               kind := .asEntersChooseNumber cur.id nv
             }
+      | .asEntersChoose .payAnyLife =>
+        if cur.status.etbLifePaid.isNone &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with | .asEntersPayLife _ => true | _ => false) then
+          pushedInteractive616e := true
+          match curOrder.findSome? (fun rid =>
+            if rid.object == some cur.id && rid.player == some ctrl then
+              match rid.kind with
+              | .asEntersPayLife amt => some (rid, amt)
+              | _ => none
+            else none) with
+          | some (rid, amt) =>
+            specs := specs.push {
+              id := rid
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .asEntersPayLife cur.id amt
+            }
+          | none =>
+            let canPayPositive :=
+              !board.playerLifeTotalCantChange ctrl &&
+                !board.playerCantLoseLife ctrl &&
+                (board.findPlayer? ctrl).any (fun pl => pl.life > 0)
+            if canPayPositive then
+              specs := specs.push {
+                id := { kind := .asEntersPayLifePrompt, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .asEntersPayLife cur.id 0
+              }
+            else
+              specs := specs.push {
+                id := { kind := .asEntersPayLife 0, object := some cur.id, player := some ctrl }
+                source := some cur.id
+                controller := some ctrl
+                affectedPlayer := ctrl
+                kind := .asEntersPayLife cur.id 0
+              }
       | .entersWithKeywords kws =>
         if !kws.isEmpty &&
             !curApplied.any (fun rid =>
@@ -1910,6 +1951,8 @@ selection (CR 303.4f–g). -/
     ({ st with cur := { cur with status := { cur.status with chosenAnchor := some anch } } }, #[], false)
   | .asEntersChooseNumber _ nv =>
     ({ st with cur := { cur with status := { cur.status with chosenNumber := some nv } } }, #[], false)
+  | .asEntersPayLife _ amt =>
+    ({ st with cur := { cur with status := { cur.status with etbLifePaid := some amt } } }, #[], false)
   | .asEntersChooseProtector _ prot =>
     ({ st with cur := { cur with status := { cur.status with protector := some prot } } }, #[], false)
   | .asEntersChoosePlayer _ pl =>
@@ -2209,7 +2252,7 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
   | .asEntersChooseColor .. | .asEntersChooseTwoColors .. | .asEntersBuddyList .. | .asEntersChooseCreatureType .. | .asEntersChoosePlaneswalkerType .. | .asEntersChooseOdd ..
   | .asEntersChooseCardName .. | .asEntersChooseCardType .. | .asEntersChooseBasicLandType ..
   | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
+  | .asEntersChooseNumber .. | .asEntersPayLife .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
   | .asEntersChooseTwoPlayers .. =>
     applyEtbCandidateChoice st spec.kind
   | .entersUnderControl .. | .entersAsCopy .. | .entersAsCopyCreatureUntilEot ..

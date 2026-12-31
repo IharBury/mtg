@@ -2316,6 +2316,8 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
             else if adLow.contains "charge counter" then .charge
             else .plusOnePlusOne
           return some #[.replacement none (.entersRemovingAllCounters { zones := .battlefield, pred := sp } addKind mult)]
+  if sl.startsWithLow "as " && sl.endsWithLow " enters, pay any amount of life" then
+    return some #[.replacement none (.asEntersChoose .payAnyLife)]
   if sl.startsWithLow "as " && selfLow.contains " enters, choose " then
     if let some (_, colStr) := sl.splitFirstLow? "choose a color other than " false then
       if let some c := parseColorWord? colStr then

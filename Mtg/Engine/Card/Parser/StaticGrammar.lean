@@ -402,10 +402,14 @@ open Mtg.Engine.OracleNorm
     match bSl.dropSuffixLow? " and can't be countered" with
     | some pre => (LowerSlice.of pre, true)
     | none => (bSl, false)
-  let (bCostSl, coloredOnly) : LowerSlice × Bool :=
+  let (bCostSl1, coloredOnly) : LowerSlice × Bool :=
     match bCostSl0.dropSuffixLow? ". this effect reduces only the amount of colored mana you pay" with
     | some pre => (LowerSlice.of pre, true)
     | none => (bCostSl0, false)
+  let (bCostSl, exceptCtrlTurn) : LowerSlice × Bool :=
+    match bCostSl1.dropSuffixLow? " except during its controller's turn" with
+    | some pre => (LowerSlice.of pre, true)
+    | none => (bCostSl1, false)
   if let some (subjPart, costPart) := (bCostSl.splitFirstLow? " cost " false).orElse
       (fun _ => bCostSl.splitFirstLow? " costs " false) then
     let cLow := lower costPart
@@ -443,15 +447,19 @@ open Mtg.Engine.OracleNorm
         return (firstGenericBraceNat? costPart).map fun n =>
           if isLess then .reduceGeneric (.const n) else .increaseGeneric (.const n)
       if let some cm := cm? then
-        if lower subjPart == "spells" || lower subjPart == "each spell a player casts" then
-          return some #[.costModifier cond? (.spells .any .anyObject) cm]
+        if lower subjPart == "spells" || lower subjPart == "each spell a player casts" || lower subjPart == "each spell" then
+          return some #[.costModifier cond? (.spells .any .anyObject (exceptDuringControllersTurn := exceptCtrlTurn)) cm]
         if lower subjPart == "spells of the chosen type" then
-          return some #[.costModifier cond? (.spells .any (.isKind .ofChosenCardType)) cm]
+          return some #[.costModifier cond? (.spells .any (.isKind .ofChosenCardType) (exceptDuringControllersTurn := exceptCtrlTurn)) cm]
         if lower subjPart == "noncreature spells" then
-          return some #[.costModifier cond? (.spells .any (.not (.hasType .creature))) cm]
+          return some #[.costModifier cond? (.spells .any (.not (.hasType .creature)) (exceptDuringControllersTurn := exceptCtrlTurn)) cm]
         if let some spHead := (LowerSlice.of subjPart).dropSuffixLow? " spells" then
-          if let some ty := CardType.ofOracle? (lower (cleanClause spHead)) then
-            return some #[.costModifier cond? (.spells .any (.hasType ty)) cm]
+          let spLow := lower (cleanClause spHead)
+          if let some nonRest := dropPrefixCI? spLow "non" then
+            if let some ty := CardType.ofOracle? nonRest then
+              return some #[.costModifier cond? (.spells .any (.not (.hasType ty)) (exceptDuringControllersTurn := exceptCtrlTurn)) cm]
+          if let some ty := CardType.ofOracle? spLow then
+            return some #[.costModifier cond? (.spells .any (.hasType ty) (exceptDuringControllersTurn := exceptCtrlTurn)) cm]
         if lower subjPart == "spells with the chosen name" then
           return some #[.costModifier cond? (.spells .any (.named .chosenOnSource)) cm]
         if lower subjPart == "creature spells of the chosen type" then
@@ -489,6 +497,15 @@ open Mtg.Engine.OracleNorm
             (some .you, some cleanedRest, none)
           else if let some withTail := sSl.dropPrefixLow? "spells you cast with " then
             match parseNounPhrase ("spells with " ++ withTail) with
+            | some np =>
+              let sp := match np.filter.pred with
+                | .isKind .spell => .anyObject
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .spell))
+                | other => other
+              (some .you, some "", some sp)
+            | none => (none, none, none)
+          else if let some thatTail := sSl.dropPrefixLow? "spells you cast that " then
+            match parseNounPhrase ("spells that " ++ thatTail) with
             | some np =>
               let sp := match np.filter.pred with
                 | .isKind .spell => .anyObject
