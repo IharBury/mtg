@@ -88,6 +88,7 @@ import Mtg.Engine.Proofs.RulesDetain
 import Mtg.Engine.Proofs.RulesDethroneLayer6
 import Mtg.Engine.Proofs.RulesDethrone
 import Mtg.Engine.Proofs.RulesDevoid
+import Mtg.Engine.Proofs.RulesDies
 import Mtg.Engine.Proofs.RulesDoubleStrikeLayer6
 import Mtg.Engine.Proofs.RulesDoubleStrike
 import Mtg.Engine.Proofs.RulesEmerge
