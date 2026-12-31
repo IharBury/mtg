@@ -560,10 +560,21 @@ def playerBlock (g : Game) (pl : Player) (viewer : Option PlayerId := none) : St
   let marker := if pl.id == g.activePlayer then " (active)" else ""
   let handText :=
     if canSeeZoneFaces viewer (.hand pl.id) || g.handRevealedThisTurn pl.id then
-      let hand := pl.hand.toList.map (handLine g)
+      let hand := pl.hand.toList.map fun id =>
+        let base := handLine g id
+        if g.isIndividuallyRevealedInHand id then s!"{base} (revealed)" else base
       if hand.isEmpty then "  (empty)" else String.intercalate "\n  " hand
     else
-      "  (hidden)"
+      let revIds := pl.hand.filter (g.isIndividuallyRevealedInHand ·)
+      if revIds.isEmpty then
+        "  (hidden)"
+      else
+        let revLines := revIds.toList.map fun id => s!"{handLine g id} (revealed)"
+        let hiddenCount := pl.hand.size - revIds.size
+        let lines :=
+          if hiddenCount == 0 then revLines
+          else revLines ++ [s!"({hiddenCount} hidden)"]
+        String.intercalate "\n  " lines
   let gy := pl.graveyard.toList.map (handLine g)
   let gyText := if gy.isEmpty then "  (empty)" else String.intercalate "\n  " gy
   let scryLines : List String :=
@@ -2085,6 +2096,7 @@ def canSeeObjectChoice (g : Game) (viewer : Option PlayerId) (chooser : PlayerId
           | .hand owner =>
             canSeeZoneFaces (some vp) (.hand owner) ||
               g.handRevealedThisTurn owner ||
+              g.isIndividuallyRevealedInHand o.id ||
               g.controllingPlayerOf? owner == some vp
           | z => canSeeZoneFaces (some vp) z
 
@@ -2105,6 +2117,7 @@ def canSeeOrderObjects (g : Game) (viewer : Option PlayerId) (chooser : PlayerId
           | .hand owner =>
             canSeeZoneFaces (some vp) (.hand owner) ||
               g.handRevealedThisTurn owner ||
+              g.isIndividuallyRevealedInHand o.id ||
               g.controllingPlayerOf? owner == some vp
           | z => canSeeZoneFaces (some vp) z
 
@@ -2858,6 +2871,9 @@ def changedZones (before after : Game) : Array Zone :=
     | .library p =>
       zoneObjectIds before z != zoneObjectIds after z ||
         scryLook before p != scryLook after p
+    | .hand p =>
+      zoneObjectIds before z != zoneObjectIds after z ||
+        before.individuallyRevealedHandIds p != after.individuallyRevealedHandIds p
     | _ => zoneObjectIds before z != zoneObjectIds after z)
 
 def zoneLine (g : Game) (z : Zone) (id : ObjectId) (viewer : Option PlayerId := none) : String :=
@@ -2898,9 +2914,29 @@ def zoneBlock (g : Game) (z : Zone) (viewer : Option PlayerId := none) : String 
         let lines := look.ids.toList.map (scryCardLine g)
         title ++ ":\n  looking at (top last):\n  " ++ String.intercalate "\n  " lines
     | none => title
+  | .hand owner =>
+    let handRevealed := g.handRevealedThisTurn owner
+    if canSeeZoneFaces viewer (.hand owner) || handRevealed then
+      if shown.isEmpty then
+        s!"{title}: (empty)"
+      else
+        let lines := shown.toList.map fun id =>
+          let base := zoneLine g z id viewer
+          if g.isIndividuallyRevealedInHand id then s!"{base} (revealed)" else base
+        title ++ ":\n  " ++ String.intercalate "\n  " lines
+    else
+      let revIds := shown.filter (g.isIndividuallyRevealedInHand ·)
+      if revIds.isEmpty then
+        title
+      else
+        let revLines := revIds.toList.map fun id => s!"{zoneLine g z id viewer} (revealed)"
+        let hiddenCount := shown.size - revIds.size
+        let lines :=
+          if hiddenCount == 0 then revLines
+          else revLines ++ [s!"({hiddenCount} hidden)"]
+        title ++ ":\n  " ++ String.intercalate "\n  " lines
   | _ =>
-    let handRevealed := match z with | .hand owner => g.handRevealedThisTurn owner | _ => false
-    if !canSeeZoneFaces viewer z && !handRevealed then
+    if !canSeeZoneFaces viewer z then
       title
     else if shown.isEmpty then
       s!"{title}: (empty)"

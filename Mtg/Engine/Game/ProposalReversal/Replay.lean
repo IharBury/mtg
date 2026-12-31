@@ -54,7 +54,8 @@ private def replayEffObjId? : ContinuousEffectSpec → Option ObjectId
   | .gameRule (.mergedPermanent id) _
   | .gameRule (.cantActivateAbilitiesOf id _) _
   | .gameRule (.uncounterable id) _
-  | .gameRule (.commandEmblem id) _ => some id
+  | .gameRule (.commandEmblem id) _
+  | .gameRule (.cardRevealedInHand id) _ => some id
   | .replacement r _ => r.id.object
   | .prevention p _ => p.id.object
   | _ => none
@@ -79,6 +80,7 @@ private def replayEffObjId? : ContinuousEffectSpec → Option ObjectId
         (prepCopyId?.isSome && replayEffObjId? eff == prepCopyId?) ||
         (match eff.duration with
          | .whileInZone wid _
+         | .untilLeaveHandOrNonUpkeep wid
          | .whileSourceOnBattlefield wid
          | .whileTapped wid
          | .whileAttached wid _

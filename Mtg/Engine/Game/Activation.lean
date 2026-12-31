@@ -291,6 +291,23 @@ def canActivate (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbilit
   else
     (g.validateActivation p o ab (idx? := idx?)).isOk
 
+/-- Record the hand-card reveal (and, for CR 702.57b Forecast abilities, the
+persistent `.cardRevealedInHand` continuous effect lasting until the card
+leaves its owner's hand or a non-upkeep step or phase begins) inside the
+activation's proposal scope so CR 602.2 / 734.1 reversal rolls both back. -/
+private def recordHandActivationReveal (g : Game) (p : PlayerId) (pName : String)
+    (o : GameObject) (ab : ActivatedAbility) : Game :=
+  let g :=
+    if o.zone == .hand p && (ab.isForecast || (!ab.cost.discardSource && !ab.cost.exileSourceFromHand)) then
+      (g.record (GameEvent.revealed g.turnNumber p #[o.id]
+        (cause := some (.gameRule .abilityActivated)))).logMsg
+        s!"{pName} reveals {g.name o} from their hand"
+    else g
+  if ab.isForecast && o.zone == .hand o.owner && !g.hasActiveForecastReveal o.id then
+    g.createEffect (.gameRule (.cardRevealedInHand o.id) (.untilLeaveHandOrNonUpkeep o.id))
+      (cause := some (.gameRule .abilityActivated))
+  else g
+
 def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat) :
     Except String Game := do
   let some o := g.findObject? id | throw "no such object"
@@ -404,12 +421,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
   let newId := abilityObj.id
   let g := g.changes (if ab.cantBeCopied then #[.object newId (.abilityCantBeCopied true)] else #[])
   let g := g.logMsg s!"{pName} begins activating {g.name o}"
-  let g :=
-    if o.zone == .hand p && !ab.cost.discardSource && !ab.cost.exileSourceFromHand then
-      (g.record (GameEvent.revealed g.turnNumber p #[o.id]
-        (cause := some (.gameRule .abilityActivated)))).logMsg
-        s!"{pName} reveals {g.name o} from their hand"
-    else g
+  let g := g.recordHandActivationReveal p pName o ab
   let manaCost := g.activationManaCost p ab (some o)
   let costHasX := ab.cost.items.any fun
     | .tapObjects (.count .chosenX) _ | .tapObjects (.countDistinctNames .chosenX) _

@@ -1883,14 +1883,16 @@ theorem zoneBlock_library_noLook (g : Game) (owner : PlayerId) (viewer : Option 
   unfold zoneBlock
   simp [hlook]
 
-/-- CR 400.2 / 402.1: For a non-owner viewer when the hand is not revealed,
+/-- CR 400.2 / 402.1: For a non-owner viewer when the hand is not revealed and
+no individual card in that hand is revealed (e.g. CR 702.57b Forecast),
 `zoneBlock` shows only the card count for a hand (hiding all card faces). -/
 theorem zoneBlock_hand_hidden (g : Game) (owner v : PlayerId)
-    (hne : v ≠ owner) (hnoRev : g.handRevealedThisTurn owner = false) :
+    (hne : v ≠ owner) (hnoRev : g.handRevealedThisTurn owner = false)
+    (hnoCardRev : ((zoneObjectIds g (.hand owner)).filter (g.isIndividuallyRevealedInHand ·)).isEmpty = true) :
     zoneBlock g (.hand owner) (some v) =
       s!"zone {zoneLabel g (.hand owner)} ({(zoneObjectIds g (.hand owner)).size})" := by
   unfold zoneBlock
-  simp [canSeeZoneFaces_hand_other v owner hne, hnoRev]
+  simp [canSeeZoneFaces_hand_other v owner hne, hnoRev, hnoCardRev]
 
 /-- CR 400.2: In `canSeeObjectChoice`, candidates located in any non-exile
 public zone (`.battlefield`, `.graveyard _`, `.stack`, `.command`, `.ante`) are
@@ -2130,8 +2132,17 @@ theorem concrete_cr400_2_public_hidden_facedown_reveal_witness :
     have hlbl : Mtg.Demo.Render.zoneLabel g (.library ⟨0⟩) = "Alice's library" := rfl
     have hsz : (Mtg.Demo.Render.zoneObjectIds g (.library ⟨0⟩)).size = 1 := rfl
     rw [hlbl, hsz]; decide
+  have hnoCardRev : ((Mtg.Demo.Render.zoneObjectIds g (.hand ⟨0⟩)).filter (g.isIndividuallyRevealedInHand ·)).isEmpty = true := by
+    have h1 : Mtg.Demo.Render.zoneObjectIds g (.hand ⟨0⟩) = #[⟨1⟩] := rfl
+    have h2 : g.isIndividuallyRevealedInHand ⟨1⟩ = false := by
+      unfold isIndividuallyRevealedInHand
+      have hact : g.activeEffects = #[] := rfl
+      rw [hact]
+      cases g.findObject? ⟨1⟩ <;> simp
+    rw [h1]
+    simp [h2]
   have hhandBlk : Mtg.Demo.Render.zoneBlock g (.hand ⟨0⟩) (some ⟨1⟩) = "zone Alice's hand (1)" := by
-    rw [Mtg.Demo.Render.zoneBlock_hand_hidden g ⟨0⟩ ⟨1⟩ (by decide) hnoRev]
+    rw [Mtg.Demo.Render.zoneBlock_hand_hidden g ⟨0⟩ ⟨1⟩ (by decide) hnoRev hnoCardRev]
     have hlbl : Mtg.Demo.Render.zoneLabel g (.hand ⟨0⟩) = "Alice's hand" := rfl
     have hsz : (Mtg.Demo.Render.zoneObjectIds g (.hand ⟨0⟩)).size = 1 := rfl
     rw [hlbl, hsz]; decide

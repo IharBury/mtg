@@ -130,6 +130,49 @@ def handRevealedThisTurn (g : Game) (p : PlayerId) : Bool :=
     | .playerRule q .handRevealed d => q == p && g.durationActive d
     | _ => false
 
+/-- True when `oid` is currently in its owner's hand and individually marked
+as persistently revealed to all players (CR 702.57b Forecast). -/
+def isIndividuallyRevealedInHand (g : Game) (oid : ObjectId) : Bool :=
+  match g.findObject? oid with
+  | some o =>
+    o.zone == .hand o.owner &&
+      g.activeEffects.any fun (_, s) =>
+        match s with
+        | .gameRule (.cardRevealedInHand id) d => id == oid && g.durationActive d
+        | _ => false
+  | none => false
+
+/-- True when `oid` already has an active Forecast reveal continuous effect in
+`g.activeEffects` (CR 702.57b). -/
+def hasActiveForecastReveal (g : Game) (oid : ObjectId) : Bool :=
+  g.activeEffects.any fun (_, s) =>
+    match s with
+    | .gameRule (.cardRevealedInHand id) (.untilLeaveHandOrNonUpkeep id') =>
+      id == oid && id' == oid && g.durationActive (.untilLeaveHandOrNonUpkeep id')
+    | _ => false
+
+/-- True when `oid` is currently in its owner's hand and persistently revealed
+to all players, either because its owner's whole hand is revealed
+(`handRevealedThisTurn`) or because `oid` itself is individually revealed
+(CR 702.57b Forecast). -/
+def isCardRevealedInHand (g : Game) (oid : ObjectId) : Bool :=
+  match g.findObject? oid with
+  | some o =>
+    o.zone == .hand o.owner &&
+      (g.handRevealedThisTurn o.owner ||
+        g.activeEffects.any fun (_, s) =>
+          match s with
+          | .gameRule (.cardRevealedInHand id) d => id == oid && g.durationActive d
+          | _ => false)
+  | none => false
+
+/-- Object IDs currently in `p`'s hand that are individually revealed to all
+players (CR 702.57b Forecast). -/
+def individuallyRevealedHandIds (g : Game) (p : PlayerId) : Array ObjectId :=
+  match g.findPlayer? p with
+  | some pl => pl.hand.filter (g.isIndividuallyRevealedInHand ·)
+  | none => #[]
+
 def mayPlayFromHandOfThisTurn (g : Game) (p : PlayerId) (owner : PlayerId) (isLand : Bool) : Bool :=
   g.activeEffects.any fun (_, s) =>
     match s with

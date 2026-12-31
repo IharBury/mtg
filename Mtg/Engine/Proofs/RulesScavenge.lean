@@ -236,7 +236,8 @@ private theorem scavengeAbility_isFromHand_eq (c : CostSpec) :
     simp [ActivatedAbility.scavengeAbility, CostSpec.exileSourceFromHand, CostSpec.append,
       CostSpec.ofItem, ZoneSetSpec.yourGraveyard,
       show (ZoneKind.hand == ZoneKind.graveyard) = false from rfl]
-  simp [ActivatedAbility.isFromHand, hmem, hdisc, hex]
+  have hfc : (ActivatedAbility.scavengeAbility c).isForecast = false := rfl
+  simp [ActivatedAbility.isFromHand, hmem, hdisc, hex, hfc]
 
 /-- CR 702.97a / 113.6b,m: Activating a Scavenge ability on any object outside its owner's
 graveyard (battlefield, hand, exile, library, stack, command, or another player's graveyard)

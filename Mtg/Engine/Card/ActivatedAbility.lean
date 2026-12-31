@@ -91,8 +91,13 @@ def allowsZeroTargets (ab : ActivatedAbility) : Bool :=
 def isFromGraveyard (ab : ActivatedAbility) : Bool :=
   ab.activeZones.contains .graveyard || ab.cost.exileSourceFromGraveyard
 
+/-- A forecast activated ability (CR 702.57a–b): functions only from its
+owner's hand, only during its owner's upkeep step, and only once each turn. -/
+def isForecast (ab : ActivatedAbility) : Bool :=
+  ab.tag? == some .forecast
+
 def isFromHand (ab : ActivatedAbility) : Bool :=
-  ab.activeZones.contains .hand || ab.cost.discardSource || ab.cost.exileSourceFromHand
+  ab.activeZones.contains .hand || ab.cost.discardSource || ab.cost.exileSourceFromHand || ab.isForecast
 
 def isFromExile (ab : ActivatedAbility) : Bool :=
   ab.activeZones.contains .exile

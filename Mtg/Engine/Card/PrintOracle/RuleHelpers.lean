@@ -2462,6 +2462,32 @@ def peelSolvedCond : Option Condition → Bool × Option Condition
         else (false, some c)
       | _ => (false, some c)
 
+def forecastCondition : Condition :=
+  .all #[.isYourTurn, .duringStep .upkeep]
+
+private def isForecastTimingCond : Condition → Bool
+  | .isYourTurn => true
+  | .duringStep .upkeep => true
+  | .all #[.isYourTurn, .duringStep .upkeep] => true
+  | .all #[.duringStep .upkeep, .isYourTurn] => true
+  | _ => false
+
+/-- Peel top-level CR 702.57b Forecast timing conjuncts (`.isYourTurn`,
+`.duringStep .upkeep`, or `.all #[.isYourTurn, .duringStep .upkeep]`) from
+`cond?` for canonical `"Forecast — ..."` rendering. -/
+def peelForecastCond : Option Condition → Option Condition
+  | none => none
+  | some c =>
+    if isForecastTimingCond c then none
+    else
+      match c with
+      | .all cs =>
+        let rest := cs.filter fun x => !isForecastTimingCond x
+        if h0 : rest.size = 0 then none
+        else if h1 : rest.size = 1 then some (rest[0]'(by omega))
+        else some (.all rest)
+      | _ => some c
+
 def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModification)
     (targets : TargetSpec := .none) (anaphor0 : Array Nat := #[]) : String :=
   let flat := rule.flatten

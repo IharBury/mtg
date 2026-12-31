@@ -697,6 +697,9 @@ inductive EffectDuration where
   | whileAttached (attachment host : ObjectId)
   /-- Lasts for as long as `obj` remains in `z` (CR 611.2b / 400.7). -/
   | whileInZone (obj : ObjectId) (z : Zone)
+  /-- Lasts until `obj` leaves its owner's hand or a step or phase that isn't
+  an upkeep step begins, whichever comes first (CR 702.57b Forecast). -/
+  | untilLeaveHandOrNonUpkeep (obj : ObjectId)
   /-- Lasts for as long as exiled card `exiledCard` remains encoded on battlefield creature `creature` (CR 702.99a Cipher). -/
   | whileEncoded (exiledCard creature : ObjectId)
   /-- Lasts indefinitely (until the affected object leaves its zone, CR 400.7 / 611.2a). -/
@@ -714,7 +717,7 @@ def EffectDuration.isTimedResolvingDuration : EffectDuration → Bool
   | .untilSourceLeaves _ | .untilAnotherExiledWith _ | .untilPlaneswalkAwayFromPlane _ => true
   | .whileSourceOnBattlefield _ | .whileTapped _ | .whileSourceHasCounter _ _
   | .whilePlayerHasCounter _ _ | .whilePlayerIsMonarch _
-  | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .whileEncoded _ _ | .whileFaceUp _ | .indefinite | .perpetual => false
+  | .whileControlledBy _ _ | .whileAttached _ _ | .whileInZone _ _ | .untilLeaveHandOrNonUpkeep _ | .whileEncoded _ _ | .whileFaceUp _ | .indefinite | .perpetual => false
 
 /-- Whether this duration ends in the cleanup step of the current turn (CR 514.2). -/
 @[inline] def EffectDuration.endsAtCleanup : EffectDuration → Bool
@@ -1000,6 +1003,9 @@ inductive GameRule where
   in the last chosen direction (`directionRight = false` = left, `true` = right) and planeswalkers
   controlled by that opponent. -/
   | attackNearestOpponent (directionRight : Bool)
+  /-- CR 702.57b (Forecast): `object` is played with revealed in its owner's hand
+  until it leaves the hand or a non-upkeep step or phase begins. -/
+  | cardRevealedInHand (object : ObjectId)
 deriving Inhabited, BEq
 
 /-- Continuous permission to play or cast an object or spend mana on it (CR 611.2 / 701.18). -/

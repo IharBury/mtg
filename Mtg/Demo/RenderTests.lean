@@ -3473,5 +3473,64 @@ def freeCloudAfterDeath : Game :=
     !rawLog.any (mentions · "IntelTopSecret") &&
     mentions mtmteSnap "More Than Meets the Eye"
 
+-- Regression 16 (CR 702.57b Forecast persistent revealed-in-hand rendering & diffing):
+-- Activating Forecast during upkeep shows ONLY the forecasted card with `(revealed)` to
+-- opponents in `playerBlock`, `zoneBlock`, and `snapshot` while keeping other hand cards
+-- hidden (CR 400.2), triggers `changedZones` for `.hand`, survives consecutive upkeep steps,
+-- and hides the hand again as soon as a non-upkeep step (`.draw`) begins.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let shCard : CardDef := fromOracle [
+    "Sky Hussar RT",
+    "{3}{W}{U}",
+    "Creature — Human Knight",
+    "4/3",
+    "Forecast — {W}, Reveal this card from your hand: Draw a card. (Activate only during your upkeep and only once each turn.)"
+  ]
+  let secretCard : CardDef := fromOracle ["ForecastSecretCard", "{2}", "Artifact"]
+  let gUp0 := skipTo (skipTo (skipTo miniAfterDraw .end 40) .precombatMain 40) .upkeep 80
+  let g0 := withWhiteMana (addToHand (addToHand (emptyHand gUp0 p0) shCard p0) secretCard p0) p0 2
+  let sh := handCardNamed g0 p0 "Sky Hussar RT"
+  let sec := handCardNamed g0 p0 "ForecastSecretCard"
+  -- Pre-forecast: opponent sees hidden hand
+  let preOppZone := zoneBlock g0 (.hand p0) (some p1)
+  let preOppPlayer := playerBlock g0 (g0.player p0) (some p1)
+  let preOk :=
+    preOppZone == "zone Chandra's hand (2)" &&
+    mentions preOppPlayer "(hidden)" &&
+    !mentions preOppPlayer "Sky Hussar RT" &&
+    !mentions preOppPlayer "ForecastSecretCard"
+  -- Activate Forecast: opponent now sees Sky Hussar RT (revealed) and (1 hidden), NEVER ForecastSecretCard!
+  let g1 := Idle.settle (mustApply (mustApply g0 p0 (.activate sh.id 0)) p0 .pay) 40
+  let actOppZone := zoneBlock g1 (.hand p0) (some p1)
+  let actOppPlayer := playerBlock g1 (g1.player p0) (some p1)
+  let actSelfPlayer := playerBlock g1 (g1.player p0) (some p0)
+  let actOk :=
+    (changedZones g0 g1).contains (.hand p0) &&
+    !canSeeZoneFaces (some p1) (.hand p0) &&
+    mentions actOppZone "Sky Hussar RT" &&
+    mentions actOppZone "(revealed)" &&
+    mentions actOppZone "(2 hidden)" &&
+    !mentions actOppZone "ForecastSecretCard" &&
+    mentions actOppPlayer "Sky Hussar RT" &&
+    mentions actOppPlayer "(revealed)" &&
+    !mentions actOppPlayer "ForecastSecretCard" &&
+    mentions actSelfPlayer "Sky Hussar RT" &&
+    mentions actSelfPlayer "(revealed)" &&
+    mentions actSelfPlayer "ForecastSecretCard" &&
+    canSeeObjectChoice g1 (some p1) p0 { prompt := "Discard", policy := .range 1 1 false } #[sh.id] &&
+    !canSeeObjectChoice g1 (some p1) p0 { prompt := "Discard", policy := .range 1 1 false } #[sec.id]
+  -- Advance to draw step: reveal expires, changedZones detects `.hand p0`, opponent sees hidden again!
+  let gDraw := skipTo g1 .draw 20
+  let drawOppZone := zoneBlock gDraw (.hand p0) (some p1)
+  let drawOppPlayer := playerBlock gDraw (gDraw.player p0) (some p1)
+  let drawOk :=
+    (changedZones g1 gDraw).contains (.hand p0) &&
+    !mentions drawOppZone "Sky Hussar RT" &&
+    !mentions drawOppPlayer "Sky Hussar RT" &&
+    mentions drawOppPlayer "(hidden)"
+  preOk && actOk && drawOk
+
 end Mtg.Demo.RenderTestsB
 end

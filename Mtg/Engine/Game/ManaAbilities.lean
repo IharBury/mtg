@@ -900,6 +900,13 @@ private structure ManaAbilityModeResolved where
     (spentUnits? : Option (Array ManaUnit)) (extraManaLife : Nat) (res : ManaAbilityModeResolved)
     (isMountain : Bool) (prevPending : Pending) : Except String Game := do
   let mut g := g
+  if (d.isForecast || d.revealSelf) && (g.findObject? id).any (fun o => o.zone == .hand o.owner) then
+    g := (g.record (GameEvent.revealed g.turnNumber p #[id]
+      (cause := some (.gameRule .abilityActivated)))).logMsg
+      s!"{g.playerName p} reveals {oname} from their hand"
+    if d.isForecast && !g.hasActiveForecastReveal id then
+      g := g.createEffect (.gameRule (.cardRevealedInHand id) (.untilLeaveHandOrNonUpkeep id))
+        (cause := some (.gameRule .abilityActivated))
   if let some spentUnits := spentUnits? then
     g := g.record (GameEvent.manaSpent g.turnNumber p spentUnits (some id)
       (cause := some (.costPayment .mana p (some id))))
@@ -1029,7 +1036,8 @@ def activateManaAbilityWith (g : Game) (drain : TrampolineDrain) (p : PlayerId) 
   let needsManaCkpt :=
     d.untap || !d.picks.isEmpty || d.removesSource || d.removeStoryCounter ||
       d.removeIndestructibleCounter || d.removeChargeCounter || d.removeAnyNumberPlusOne ||
-      d.putSelfCounterOnSource?.isSome || !crewIds.isEmpty || !exileSymIds.isEmpty || !tapXIds.isEmpty
+      d.putSelfCounterOnSource?.isSome || !crewIds.isEmpty || !exileSymIds.isEmpty || !tapXIds.isEmpty ||
+      d.isForecast || d.revealSelf
   let hadOuterCkpt := g.hasProposalScope
   let prevTaskBase := g.taskInsertBase
   let (g, stop, _) ← g.withProtectedTaskPrefixM fun g => do

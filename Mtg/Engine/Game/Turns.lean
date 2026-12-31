@@ -51,18 +51,24 @@ def expireAtPhaseEnd (g : Game) (ph : Phase) : Game :=
       | _ => false
     expiredCtrl.foldl (fun acc (eid, _) => acc.expireEffectById eid (cause := cause)) g
 
-/-- Expire effects lasting until `ph` begins (CR 500.4). -/
+/-- Expire effects lasting until `ph` begins (CR 500.4 / 702.57b). -/
 def expireAtPhaseBegin (g : Game) (ph : Phase) : Game :=
-  g.expireEffectsByDuration (fun _ d => d == .untilStepOrPhase (.phase ph))
+  g.expireEffectsByDuration
+    (fun _ d =>
+      match d with
+      | .untilStepOrPhase (.phase p) => p == ph
+      | .untilLeaveHandOrNonUpkeep _ => ph != .beginning
+      | _ => false)
     (some (.turnBased .expireAtStepBegin))
 
-/-- Expire effects lasting until `st` begins (CR 500.4). -/
+/-- Expire effects lasting until `st` begins (CR 500.4 / 702.57b). -/
 def expireAtStepBegin (g : Game) (st : Step) : Game :=
   g.expireEffectsByDuration
     (fun _ d =>
       match d with
       | .untilStepOrPhase (.step s) => s == st
       | .untilNextStepOf p s => s == st && (g.activePlayer == p || g.areTeammates g.activePlayer p)
+      | .untilLeaveHandOrNonUpkeep _ => st != .upkeep
       | _ => false)
     (some (.turnBased .expireAtStepBegin))
 
@@ -106,20 +112,25 @@ def recordPhaseEnded (g : Game) (ph : Phase) : Game :=
     (g.record (GameEvent.phaseEnded g.turnNumber ph
       (cause := some (.gameRule .stepAdvance)))).expireAtPhaseEnd ph
 
-/-- Record `TurnEvent.phaseBegan ph` and expire effects lasting until `ph` begins (CR 500.4). -/
+/-- Record `TurnEvent.phaseBegan ph` and expire effects lasting until `ph` begins (CR 500.4 / 702.57b). -/
 def recordPhaseBegan (g : Game) (ph : Phase) : Game :=
-  let hasExpiry := g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.phase ph))
+  let hasExpiry := g.activeEffects.any fun (_, e) =>
+    match e.duration with
+    | .untilStepOrPhase (.phase p) => p == ph
+    | .untilLeaveHandOrNonUpkeep _ => ph != .beginning
+    | _ => false
   let body (g : Game) : Game :=
     (g.record (GameEvent.phaseBegan g.turnNumber ph
       (cause := some (.gameRule .stepAdvance)))).expireAtPhaseBegin ph
   if hasExpiry then g.withBatch none body else body g
 
-/-- Record `TurnEvent.stepBegan st` and expire effects lasting until `st` begins (CR 500.4). -/
+/-- Record `TurnEvent.stepBegan st` and expire effects lasting until `st` begins (CR 500.4 / 702.57b). -/
 def recordStepBegan (g : Game) (st : Step) : Game :=
   let hasExpiry := g.activeEffects.any fun (_, e) =>
     match e.duration with
     | .untilStepOrPhase (.step s) => s == st
     | .untilNextStepOf p s => s == st && (g.activePlayer == p || g.areTeammates g.activePlayer p)
+    | .untilLeaveHandOrNonUpkeep _ => st != .upkeep
     | _ => false
   let body (g : Game) : Game :=
     (g.record (GameEvent.stepped g.turnNumber st g.activePlayer)).expireAtStepBegin st

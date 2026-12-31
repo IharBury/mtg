@@ -291,6 +291,9 @@ def effectExpiresWithLeavingObj (g : Game) (oid : ObjectId) (z : Zone)
   effectObject? e == some oid ||
     (match e.duration with
      | .whileInZone did dz => did == oid && (z == dz || !(g.findObject? did).any (·.zone == dz))
+     | .untilLeaveHandOrNonUpkeep did =>
+       did == oid && ((match z with | .hand _ => true | _ => false) ||
+         !(g.findObject? did).any (fun o => o.zone == .hand o.owner))
      | .whileSourceOnBattlefield s | .whileTapped s | .whileAttached s _ | .untilSourceLeaves s | .whileSourceHasCounter s _ =>
        z == .command && s == oid
      | .whileControlledBy s _ =>

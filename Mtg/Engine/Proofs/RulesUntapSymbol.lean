@@ -86,7 +86,7 @@ theorem Game.ManaAbilityDef.isPlainTapWithCost_false_of_untap (d : Game.ManaAbil
     simp only [Bool.and_eq_true, Array.all_eq_true] at h
     rw [Array.mem_iff_getElem] at hmem
     rcases hmem with ⟨i, hi, hEq⟩
-    have hbad := h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2 i hi
+    have hbad := h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2 i hi
     simp [hEq] at hbad
 
 /-- CR 106.12 / 107.6: `Game.ManaAbilityDef.isPlainTap` is `false` whenever `d.untap = true`. -/

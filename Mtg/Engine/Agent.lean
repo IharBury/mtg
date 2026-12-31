@@ -1095,8 +1095,8 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     -- Spend {4}{T} on Rogue's Passage only after attackers are declared.
     !(ab.effect == Effect.targetCantBeBlockedThisTurn &&
       !(g.permanentsOf p).any (fun c => g.isCreature c && c.status.attacking)) &&
-    -- Don't typecycle a card you can currently afford to cast.
-    !(ab.isFromHand &&
+    -- Don't typecycle a card you can currently afford to cast (Forecast keeps the card in hand).
+    !(ab.isFromHand && !ab.isForecast &&
       ((g.canCastFrontFace p o &&
         let rawFace := g.baseCard o
         let perm? := g.playPermissionFor? p o (face? := some rawFace)

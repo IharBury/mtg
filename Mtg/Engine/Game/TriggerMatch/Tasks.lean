@@ -926,7 +926,8 @@ def effectObject? : ContinuousEffectSpec → Option ObjectId
   | .gameRule (.mergedPermanent id) _
   | .gameRule (.cantActivateAbilitiesOf id _) _
   | .gameRule (.uncounterable id) _
-  | .gameRule (.commandEmblem id) _ => some id
+  | .gameRule (.commandEmblem id) _
+  | .gameRule (.cardRevealedInHand id) _ => some id
   | .replacement r _ => r.id.object
   | .prevention p _ => p.id.object
   | _ => none
