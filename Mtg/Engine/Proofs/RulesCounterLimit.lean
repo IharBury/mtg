@@ -769,7 +769,7 @@ theorem maxCountersLimitsOf_nodup (g : Game) (target : GameObject) :
       | cons src rest ih =>
         intro a ha
         exact ih _ (g.maxCountersLimitsFromSource_equiv src target a ha).1
-    exact hfold g.battlefieldAndEmblems.toList #[] counterLimitKeysUnique_empty
+    exact hfold (g.boardStaticsCandidates staticHasMaxCountersLimit).toList #[] counterLimitKeysUnique_empty
   · simp only [Bool.eq_false_iff.mpr hbf, Bool.not_false, ↓reduceIte]
     exact counterLimitKeysUnique_empty
 
@@ -795,7 +795,7 @@ theorem maxCountersLimitsOf_lookup_eq (g : Game) (target : GameObject) (kind : C
         have h1 := g.maxCountersLimitsFromSource_equiv src target a ha
         rw [ih _ h1.1, h1.2 kind]
     simpa [lookupCounterLimit] using
-      hfold g.battlefieldAndEmblems.toList #[] counterLimitKeysUnique_empty
+      hfold (g.boardStaticsCandidates staticHasMaxCountersLimit).toList #[] counterLimitKeysUnique_empty
   · simp [Bool.eq_false_iff.mpr hbf, lookupCounterLimit]
 
 /-- CR 122.4 / 704.5r: If `target` is phased-in on the battlefield and has an unconditional
@@ -844,19 +844,21 @@ theorem maxCountersLimitFromSource_self_static (g : Game) (target : GameObject)
       | some prev => exact hrestLe rest (some (min prev lim)) ⟨min prev lim, rfl, Nat.min_le_right prev lim⟩
     · exact ih _ hrest
 
-/-- CR 122.4 / 704.5r: Whenever a phased-in battlefield permanent `target ∈ g.battlefieldAndEmblems`
-has `StaticAbility.ruleModifying none (.game (.maxCounters .self k lim)) ∈ g.staticAbilities target`,
+/-- CR 122.4 / 704.5r: Whenever a phased-in battlefield permanent
+`target ∈ g.boardStaticsCandidates staticHasMaxCountersLimit` has
+`StaticAbility.ruleModifying none (.game (.maxCounters .self k lim)) ∈ g.staticAbilities target`,
 `g.maxCountersLimit target k none` is `some lim'` with `lim' ≤ lim`. -/
 theorem maxCountersLimit_self_of_static (g : Game) (target : GameObject)
     (k : CounterKind) (lim : Nat)
     (hbf : target.isOnBattlefield = true)
-    (hsrc : target ∈ g.battlefieldAndEmblems)
+    (hsrc : target ∈ g.boardStaticsCandidates staticHasMaxCountersLimit)
     (hmem : StaticAbility.ruleModifying none (.game (.maxCounters .self k lim)) ∈ g.staticAbilities target) :
     ∃ lim', g.maxCountersLimit target k none = some lim' ∧ lim' ≤ lim := by
   unfold maxCountersLimit
   simp only [hbf, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   rw [← Array.foldl_toList]
-  have hsrcL : target ∈ g.battlefieldAndEmblems.toList := Array.mem_toList_iff.mpr hsrc
+  have hsrcL : target ∈ (g.boardStaticsCandidates staticHasMaxCountersLimit).toList :=
+    Array.mem_toList_iff.mpr hsrc
   have hfold : ∀ (srcs : List GameObject) (acc : Option Nat), target ∈ srcs →
       ∃ lim', srcs.foldl (fun a src => g.maxCountersLimitFromSource src target k a) acc = some lim' ∧ lim' ≤ lim := by
     intro srcs
@@ -878,7 +880,34 @@ theorem maxCountersLimit_self_of_static (g : Game) (target : GameObject)
             exact ih0 _ (g.maxCountersLimitFromSource_le s0 target k lim a ha)
         exact htail rest _ h1
       · exact ih _ hrest
-  exact hfold g.battlefieldAndEmblems.toList none hsrcL
+  exact hfold (g.boardStaticsCandidates staticHasMaxCountersLimit).toList none hsrcL
+
+/-- CR 122.4 / 704.5r: Any face-up permanent in `g.battlefieldAndEmblems` whose Layer-1 base
+card carries a `maxCounters` static ability is retained by `boardStaticsCandidates` and therefore
+bounds `g.maxCountersLimit target k none` by `≤ lim`. -/
+theorem maxCountersLimit_self_of_printed_static (g : Game) (target : GameObject)
+    (k : CounterKind) (lim : Nat)
+    (hbf : target.isOnBattlefield = true)
+    (hsrc : target ∈ g.battlefieldAndEmblems)
+    (hfd : target.status.faceDown = false)
+    (hbase : (g.fastBaseCard g.layerSummary.hasCopy target).staticAbilities.any staticHasMaxCountersLimit = true)
+    (hmem : StaticAbility.ruleModifying none (.game (.maxCounters .self k lim)) ∈ g.staticAbilities target) :
+    ∃ lim', g.maxCountersLimit target k none = some lim' ∧ lim' ≤ lim := by
+  have hcand : target ∈ g.boardStaticsCandidates staticHasMaxCountersLimit := by
+    unfold boardStaticsCandidates
+    have hne : g.battlefieldAndEmblems.isEmpty = false := by
+      rcases Array.mem_iff_getElem.mp hsrc with ⟨i, hi, _⟩
+      simp only [Array.isEmpty]; exact decide_eq_false (by omega)
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    split
+    · exact hsrc
+    · apply Array.mem_filter.mpr
+      refine ⟨hsrc, ?_⟩
+      have hstNe : (g.fastBaseCard g.layerSummary.hasCopy target).staticAbilities.isEmpty = false := by
+        rcases Array.any_eq_true.mp hbase with ⟨i, hi, _⟩
+        simp only [Array.isEmpty]; exact decide_eq_false (by omega)
+      simp [hfd, hstNe, hbase]
+  exact g.maxCountersLimit_self_of_static target k lim hbf hcand hmem
 
 /-- CR 614.12 / 122.4: During ETB `entersWith` lookahead (`entering = some ent` with
 `ent.isOnBattlefield = true` and `ent` not yet in `g.battlefield`), `ent`'s own
@@ -890,8 +919,8 @@ theorem maxCountersLimit_entering_self (g : Game) (ent : GameObject)
     (hmem : StaticAbility.ruleModifying none (.game (.maxCounters .self k lim)) ∈ g.staticAbilities ent) :
     ∃ lim', g.maxCountersLimit ent k (some ent) = some lim' ∧ lim' ≤ lim := by
   unfold maxCountersLimit
-  simp only [hbf, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hnotIn, Bool.not_false,
-    Bool.and_self]
+  simp only [hbf, Bool.not_true, Bool.false_eq_true, ↓reduceIte, anyBattlefield_eq_battlefield_any,
+    hnotIn, Bool.not_false, Bool.and_self]
   exact g.maxCountersLimitFromSource_self_static ent k lim _ hmem
 
 /-! ### 4. Counter-Putting Capping, Costs, & CR 122.5 Counter Moving -/

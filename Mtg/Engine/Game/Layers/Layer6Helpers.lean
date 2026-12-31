@@ -559,7 +559,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod
   | .ruleModifying _ rule =>
-    rule.flatten.any fun
+    rule.anyLeaf fun
       | .play (.cardsNotOnBattlefieldHaveFlash _ _) => true
       | _ => false
   | _ => false
@@ -581,7 +581,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .shareKeywordsFrom _ tags => !tags.isEmpty
       | _ => false) mod
   | .ruleModifying _ rule =>
-    rule.flatten.any fun
+    rule.anyLeaf fun
       | .play (.cardsNotOnBattlefieldHaveFlash _ _) => true
       | _ => false
   | _ => false
@@ -600,7 +600,7 @@ def isStackAbilityObj (o : GameObject) : Bool :=
 def staticMayAffectZone (zk : ZoneKind) : StaticAbility → Bool
   | .continuous _ sc _ => sc.zones.zones.contains zk
   | .ruleModifying _ rule =>
-    zk != .battlefield && rule.flatten.any fun
+    zk != .battlefield && rule.anyLeaf fun
       | .play (.cardsNotOnBattlefieldHaveFlash _ _) => true
       | _ => false
   | _ => false
@@ -833,7 +833,7 @@ def hasPeerOrEmblemStaticLayer6 (g : Game) (target : GameObject)
   else
     let zk := target.zone.kind
     let hasCopy := hasCopy?.getD g.layerSummary.hasCopy
-    g.battlefield.any (fun src =>
+    g.anyBattlefield (fun src =>
       !src.status.faceDown &&
         let bc := g.fastBaseCard hasCopy src
         !bc.staticAbilities.isEmpty &&

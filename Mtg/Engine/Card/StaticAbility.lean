@@ -638,6 +638,28 @@ def anyReplacement (ab : StaticAbility) (p : Option Condition → StaticReplacem
   | .replacement cond? spec => spec.flatten.any (p cond?)
   | _ => false
 
+/-- Zero-allocation variant of `anyReplacement` for condition-independent leaf predicates. -/
+def anyReplacementLeaf (ab : StaticAbility) (p : StaticReplacementSpec → Bool) : Bool :=
+  match ab with
+  | .replacement _ spec => spec.anyLeaf p
+  | _ => false
+
+/-- Zero-allocation predicate check across all leaf `ContinuousModification`s inside nested `.all`. -/
+private def contModAnyLeaf (p : ContinuousModification → Bool) : ContinuousModification → Bool
+  | .all ms => ms.attach.any (fun ⟨m, _⟩ => contModAnyLeaf p m)
+  | m => p m
+termination_by m => sizeOf m
+
+/-- Zero-allocation variant of `anyRule` for condition- and scope-independent leaf predicates. -/
+def anyRuleLeaf (ab : StaticAbility) (p : RuleModification → Bool) : Bool :=
+  match ab with
+  | .ruleModifying _ rule => rule.anyLeaf p
+  | .continuous _ _ mod =>
+    contModAnyLeaf (fun
+      | .applyRule r => r.anyLeaf p
+      | _ => false) mod
+  | _ => false
+
 /-- Fold over every `RuleModification` inside `ab`, passing the enclosing
 `Option ObjectFilter` scope (`none` for `.ruleModifying`, `some sc` for `.continuous`). -/
 def foldRulesWithScope {α : Type} (ab : StaticAbility) (init : α)

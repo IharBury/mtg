@@ -1813,6 +1813,35 @@ theorem evalLayer6Aux_infinity_faceDown (g : Game) (needStaticsTs : Bool)
   | zero => exact hstep none
   | succ fuel' => exact hstep _
 
+private theorem modAnyLeaf_false_of_imp {p q : ContinuousModification → Bool}
+    (himp : ∀ m, p m = true → q m = true) (m : ContinuousModification)
+    (hq : modAnyLeaf q m = false) : modAnyLeaf p m = false := by
+  suffices ∀ n m, sizeOf m ≤ n → modAnyLeaf q m = false → modAnyLeaf p m = false from
+    this (sizeOf m) m (Nat.le_refl _) hq
+  intro n
+  induction n with
+  | zero =>
+    intro m hle _
+    cases m <;> simp at hle
+  | succ k ih =>
+    intro m hle hq
+    cases m with
+    | all ms =>
+      unfold modAnyLeaf at hq ⊢
+      rw [Array.any_eq_false] at hq ⊢
+      intro i hi
+      have hqi : modAnyLeaf q ms.attach[i].1 = false := Bool.eq_false_iff.mpr (hq i hi)
+      have hlt : sizeOf ms.attach[i].1 < sizeOf ms := Array.sizeOf_lt_of_mem ms.attach[i].2
+      have hms : sizeOf ms < sizeOf (ContinuousModification.all ms) := by simp
+      have hsub := ih ms.attach[i].1 (by omega) hqi
+      rw [Bool.not_eq_true]
+      exact hsub
+    | _ =>
+      unfold modAnyLeaf at hq ⊢
+      cases hp : p _ with
+      | false => rfl
+      | true => rw [himp _ hp] at hq; cases hq
+
 /-- Helper: on a single-permanent battlefield `g.battlefield = #[o]` with clean command zone,
 graveyards, and `activeEffects`, `scanLayer6Board` never detects basic-land-type setting,
 attachments, emblems, or graveyard sources when `o` has `o.printed.staticAbilities = #[infinityStatic mod]`
@@ -1830,11 +1859,21 @@ private theorem scanLayer6Board_singleton_infinity (g : Game) (mode : Layer6Mode
     sc.emblems = #[] ∧ sc.gySources = #[] := by
   have hne : (o.id != o.id) = false := by simp [bne, objectId_beq_self_inf]
   have hfb := fastBaseCard_false_notRoom g o hfd hnotRoom
+  have hnoExtBasic : staticIsExternalBasicLandSet 3 (infinityStatic mod) = false := by
+    unfold infinityStatic at hnoBasic ⊢
+    unfold staticIsExternalBasicLandSet
+    unfold staticIsBasicLandSet at hnoBasic
+    refine modAnyLeaf_false_of_imp (fun m hm => ?_) mod hnoBasic
+    cases m with
+    | modifyTypes tm => exact (Bool.and_eq_true _ _ |>.mp hm).2
+    | setChosenBasicLandType => rfl
+    | grantStatic sas => exact hm
+    | _ => exact hm
   unfold scanLayer6Board
   dsimp only
   simp only [Bool.false_eq_true, ↓reduceIte, hbfOn, hfd, Bool.not_false,
     forIn_singleton_id, forIn_empty_id, hfb,
-    hostat, array_singleton_isEmpty, hnoBasic, Bool.and_false, Bool.false_or, hne,
+    hostat, array_singleton_isEmpty, hnoExtBasic, Bool.and_false, Bool.false_or, hne,
     forIn_players_empty_gy_id g _ _ hgy]
   cases o.attachedTo <;> simp [id_bind_eq, id_pure_eq, Id.run]
 
@@ -1947,10 +1986,12 @@ private theorem evalLayer6Prepare_singleton_infinity_unharnessed (g : Game) (mod
       g.extractContinuousL6 o oCtrl o (infinityStatic mod) m tk pk pe pl sk = none :=
     fun oCtrl m tk pk pe pl sk =>
       extractContinuousL6_infinity_unharnessed_none g o oCtrl o mod hhar m tk pk pe pl sk
+  have hanyNoBasic : (#[infinityStatic mod].any fun a => staticIsBasicLandSet 3 a) = false := by
+    rw [← Array.any_toList]; simp [hnoBasic]
   unfold evalLayer6Prepare evalLayer6PrepareCore
   dsimp only
   simp only [hbf, hcmd, hls, hnotStack, hbfOn, hbas, hfdm, hostat, evalLayer3,
-    array_nil_isEmpty, array_singleton_isEmpty, Bool.not_false, Bool.or_true,
+    array_nil_isEmpty, array_singleton_isEmpty, hanyNoBasic, Bool.not_false, Bool.or_true,
     Bool.false_eq_true, Bool.and_false, Bool.false_and, Bool.false_or, Bool.or_false,
     ↓reduceIte, array_foldl_singleton, hunharExt, ite_self, array_foldl_nil, hselfEmpty]
   refine ⟨?_, trivial, trivial, trivial⟩
@@ -2160,10 +2201,12 @@ private theorem evalLayer6Prepare_singleton_infinity_harnessed (g : Game) (mode 
       · rfl
       · exact hdash
     simp [hfdm, hblFast, hdaFast, hcnts, hsus]
+  have hanyNoBasic : (#[infinityStatic mod].any fun a => staticIsBasicLandSet 3 a) = false := by
+    rw [← Array.any_toList]; simp [hnoBasic]
   unfold evalLayer6Prepare evalLayer6PrepareCore
   dsimp only
   simp only [hbf, hcmd, hls, hnotStack, hbfOn, hbas, hfdm, hostat, evalLayer3,
-    array_nil_isEmpty, array_singleton_isEmpty, Bool.not_false, Bool.or_true,
+    array_nil_isEmpty, array_singleton_isEmpty, hanyNoBasic, Bool.not_false, Bool.or_true,
     Bool.false_eq_true, Bool.and_false, Bool.false_and, Bool.false_or, Bool.or_false,
     ↓reduceIte, array_foldl_singleton, array_push_nil, hrel, hext, hnoPreL6]
   refine ⟨?_, trivial, trivial, trivial⟩

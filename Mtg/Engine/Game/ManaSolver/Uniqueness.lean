@@ -132,7 +132,7 @@ def spellManaSpentInterest (g : Game) (spend : ManaSpend)
     let mut acc : ManaSpentInterest := {}
     let ls := g.layerSummary
     let anyBfStaticLayer3Or6 : Bool :=
-      g.battlefieldAndEmblems.any fun o =>
+      (g.boardStaticsCandidates staticHasLayer3Or6Mod ls).any fun o =>
         (g.staticAbilities o).any fun
           | .continuous _ _ mod => modIsLayer3Or6 mod
           | _ => false
@@ -169,14 +169,18 @@ def spellManaSpentInterest (g : Game) (spend : ManaSpend)
       if !o.status.phasedOut then
         let oid := some o.id
         if o.isOnBattlefield || o.zone == .command then
-          for kw in g.currentKeywords o do
-            acc := acc.mergeStatic oid kw.manaSpentInterest
-          for ab in g.activatedAbilitiesOf o do
-            acc := acc.mergeStatic oid ab.manaSpentInterest
-          for ab in g.triggeredAbilities o do
-            acc := acc.mergeStatic oid ab.manaSpentInterest
-          for sa in g.staticAbilities o do
-            acc := acc.mergeStatic oid sa.manaSpentInterest
+          if !hasDynamicLayer3Or6 && !o.status.faceDown && o.status.counters.isEmpty && !o.status.suspected then
+            acc := acc.mergeStatic oid (g.fastBaseCard false o).manaSpentInterest.permanent
+          else
+            let l6 := g.evalLayer6Fast o
+            for kw in l6.kw do
+              acc := acc.mergeStatic oid kw.manaSpentInterest
+            for ab in g.finishActivatedAbilities o l6.activated l6.strippedAllAbilities do
+              acc := acc.mergeStatic oid ab.manaSpentInterest
+            for ab in l6.triggers do
+              acc := acc.mergeStatic oid ab.manaSpentInterest
+            for (sa, _) in l6.staticsWithTs do
+              acc := acc.mergeStatic oid sa.manaSpentInterest
         else if o.zone == .stack then
           let zk := o.zone.kind
           let srcOid := o.sourceId.orElse fun () => oid

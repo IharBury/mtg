@@ -2475,10 +2475,7 @@ private theorem withSpendAsAnyColor_preserves_color_fields (g : Game) (p : Playe
     out.abilitySourceIsColorless = spend.abilitySourceIsColorless ∧
     out.abilitySourceOnBattlefield = spend.abilitySourceOnBattlefield := by
   unfold withSpendAsAnyColor
-  dsimp only
-  split
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 105.2a–c / 106.6: For a proposed spell `prop` with live stack object `o`,
 `Game.proposedManaSpend` populates `spellIsColorless`, `spellIsMulticolored`,

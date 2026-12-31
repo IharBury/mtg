@@ -2157,7 +2157,18 @@ theorem concrete_cr400_2_public_hidden_facedown_reveal_witness :
     rfl, rfl,
     hlibBlk,
     hhandBlk,
-    rfl, rfl,
+    by
+      let o2 := witnessObj 2 "Grizzly Bears" ⟨0⟩ .battlefield (some ⟨0⟩)
+      have hf2 : g.findObject? ⟨2⟩ = some o2 := rfl
+      have hbf2 : g.battlefield = #[o2, witnessObj 3 "Hidden Morph" ⟨0⟩ .battlefield (some ⟨0⟩) (fd := true)] := rfl
+      rw [hf2]; dsimp only [Option.map]
+      rw [Game.name_eq_baseCard_name_noL3 g o2 rfl rfl (by
+        intro att hatt _
+        rw [hbf2] at hatt
+        simp only [List.mem_toArray, List.mem_cons, List.not_mem_nil, or_false] at hatt
+        rcases hatt with rfl | rfl <;> decide)]
+      rfl,
+    rfl,
     rfl,
     by rw [hf5]; simp [hnoSee ⟨0⟩],
     by rw [hf5]; simp [hnoSee ⟨1⟩],

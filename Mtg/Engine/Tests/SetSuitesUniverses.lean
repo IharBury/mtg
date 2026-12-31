@@ -112,6 +112,98 @@ private def pickRepl (g : Game) (p : PlayerId) (pred : ReplacementId → Bool) :
     g3.hasSubtype mp .mountain &&
     (g3.player ⟨0⟩).life == 20
 
+#guard
+  -- CR 614.12 / 305.7 regression: a 1st Multiversal Passage on the battlefield must NOT
+  -- strip a 2nd Multiversal Passage's own ETB choice or optional 2-life payment.
+  let g0 := addToHand spmMain multiversalPassage ⟨0⟩
+  let land1 := handCardNamed g0 ⟨0⟩ "Multiversal Passage"
+  let g1 := mustApply g0 ⟨0⟩ (.playLand land1.id)
+  let g2 := pickRepl g1 ⟨0⟩ (fun rid => rid.kind == .asEntersChooseBasicLandType .island)
+  let g3 := pickRepl g2 ⟨0⟩ (fun rid => rid.kind == .entersUntappedPayLife 2)
+  let mp1Id := (namedPermanent g3 "Multiversal Passage").id
+  -- Advance to player 0's next main phase and play a 2nd Multiversal Passage.
+  let gNextOpp := skipTo (passBoth g3) .precombatMain 200
+  let gNextOwn := skipTo (passBoth gNextOpp) .precombatMain 200
+  let g4 := addToHand gNextOwn multiversalPassage ⟨0⟩
+  let land2 := handCardNamed g4 ⟨0⟩ "Multiversal Passage"
+  let g5 := mustApply g4 ⟨0⟩ (.playLand land2.id)
+  let promptedType := match g5.pending with
+    | .chooseReplacement _ cs => cs.any (fun rid => rid.kind == .asEntersChooseBasicLandType .plains)
+    | _ => false
+  let g6 := pickRepl g5 ⟨0⟩ (fun rid => rid.kind == .asEntersChooseBasicLandType .plains)
+  let promptedLife := match g6.pending with
+    | .chooseReplacement _ cs => cs.any (fun rid => rid.kind == .entersUntappedPayLife 2)
+    | _ => false
+  -- Branch A: decline paying 2 life on 2nd copy -> enters tapped, Plains only, life stays 18.
+  let g7Decline := pickRepl g6 ⟨0⟩ (fun rid => rid.kind == .entersTappedDeclinePayLife)
+  let mp1A := g7Decline.object! mp1Id
+  let declineOk :=
+    match (g7Decline.battlefield.filter (fun o => o.name == "Multiversal Passage" && o.id != mp1Id))[0]? with
+    | some mp2A =>
+      mp2A.status.tapped &&
+      g7Decline.hasSubtype mp2A .plains && !g7Decline.hasSubtype mp2A .island &&
+      g7Decline.hasSubtype mp1A .island && !g7Decline.hasSubtype mp1A .plains &&
+      (g7Decline.player ⟨0⟩).life == 18
+    | none => false
+  -- Branch B: pay 2 life on 2nd copy -> enters untapped, life drops to 16, taps for {W}.
+  let g7Pay := pickRepl g6 ⟨0⟩ (fun rid => rid.kind == .entersUntappedPayLife 2)
+  let payOk :=
+    match (g7Pay.battlefield.filter (fun o => o.name == "Multiversal Passage" && o.id != mp1Id))[0]? with
+    | some mp2B =>
+      let g8Pay := mustApply g7Pay ⟨0⟩ (.tapForMana mp2B.id (.colored .white))
+      !mp2B.status.tapped &&
+      g7Pay.hasSubtype mp2B .plains &&
+      (g7Pay.player ⟨0⟩).life == 16 &&
+      (g8Pay.player ⟨0⟩).manaPool.white == 1
+    | none => false
+  promptedType && promptedLife && declineOk && payOk
+
+#guard
+  -- CR 305.7 / 614.12 / 613.8 & CR 205.3d regression:
+  -- 1. Under Blood Moon, Multiversal Passage enters as an untapped Mountain with no ETB prompts.
+  -- 2. Under Blood Moon + Urborg, Tomb of Yawgmoth, CR 613.8 strips Urborg so nonbasic lands
+  --    are Mountains and NOT Swamps.
+  -- 3. CR 205.3d: `hasSubtype` strips creature subtypes on non-creature non-Kindred permanents.
+  let bmCard : CardDef := fromOracle [
+    "Blood Moon",
+    "{2}{R}",
+    "Enchantment",
+    "Nonbasic lands are Mountains."
+  ]
+  let urborgCard : CardDef := fromOracle [
+    "Urborg, Tomb of Yawgmoth",
+    "Legendary Land",
+    "Each land is a Swamp in addition to its other land types."
+  ]
+  let gBm0 := addToHand (addPermanent spmMain bmCard ⟨1⟩ ⟨1⟩) multiversalPassage ⟨0⟩
+  let mpHand := handCardNamed gBm0 ⟨0⟩ "Multiversal Passage"
+  let gBm1 := mustApply gBm0 ⟨0⟩ (.playLand mpHand.id)
+  let mpBm := namedPermanent gBm1 "Multiversal Passage"
+  let gBmTap := mustApply gBm1 ⟨0⟩ (.tapForMana mpBm.id (.colored .red))
+  let bloodMoonEtbOk :=
+    gBm1.pending == .none &&
+    !mpBm.status.tapped &&
+    (gBm1.player ⟨0⟩).life == 20 &&
+    gBm1.hasSubtype mpBm .mountain &&
+    !gBm1.hasSubtype mpBm .island &&
+    (gBmTap.player ⟨0⟩).manaPool.red == 1
+  let gUrb := addPermanent gBm1 urborgCard ⟨1⟩ ⟨1⟩
+  let urbObj := namedPermanent gUrb "Urborg, Tomb of Yawgmoth"
+  let mpUrb := namedPermanent gUrb "Multiversal Passage"
+  let urborgDepOk :=
+    gUrb.hasSubtype urbObj .mountain && !gUrb.hasSubtype urbObj .swamp &&
+    gUrb.hasSubtype mpUrb .mountain && !gUrb.hasSubtype mpUrb .swamp
+  let weirdArtifact : CardDef := {
+    name := "Typeless Elf Artifact"
+    types := #[.artifact]
+    subtypes := #[.equipment, .elf]
+  }
+  let gArt := addPermanent spmMain weirdArtifact ⟨0⟩ ⟨0⟩
+  let artObj := namedPermanent gArt "Typeless Elf Artifact"
+  let cr205_3dOk :=
+    gArt.hasSubtype artObj .equipment && !gArt.hasSubtype artObj .elf
+  bloodMoonEtbOk && urborgDepOk && cr205_3dOk
+
 /-! ### `Spider-Man 2099` (turn count restriction & non-hand end-step trigger) -/
 
 private def advanceToOwnMain (g : Game) (p : PlayerId) (turns : Nat) : Game :=

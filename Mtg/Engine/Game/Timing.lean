@@ -1259,19 +1259,24 @@ def grantedForetellCost? (g : Game) (p : PlayerId) (o : GameObject) : Option Cos
 
 /-- Cards in exile that `p` currently may play. -/
 def exiledPlayable (g : Game) (p : PlayerId) : Array GameObject :=
-  g.objects.filter (fun o => g.mayPlayFromExile p o || g.mayCastExiledBySource p o)
+  let exiled := g.zoneObjects .exile
+  if exiled.isEmpty then #[]
+  else
+    let nonLinkedCands := g.boardStaticsCandidates staticHasNonLinkedExilePlay
+    exiled.filter (fun o => g.mayPlayFromExile p o || g.mayCastExiledBySource p o (some nonLinkedCands))
 
 /-- True when `p` controls a permanent with an active static `.play` rule matching `pred`. -/
 def anyControlledPlayRule (g : Game) (p : PlayerId)
     (pred : GameObject → EvalEnv → StaticPlayRule → Bool) : Bool :=
-  (g.permanentsOf p).any fun src =>
-    let env : EvalEnv := { controller := p, sourceId := some src.id }
-    (g.staticAbilities src).any fun ab =>
-      ab.anyRule fun cond? r =>
-        cond?.all (EvalExpr.evalCondition g env) &&
-          match r with
-          | .play pr => pred src env pr
-          | _ => false
+  (g.boardStaticsCandidates staticHasAnyPlayRule).any fun src =>
+    src.isOnBattlefield && g.controlledBy src p &&
+      let env : EvalEnv := { controller := p, sourceId := some src.id }
+      (g.staticAbilities src).any fun ab =>
+        ab.anyRule fun cond? r =>
+          cond?.all (EvalExpr.evalCondition g env) &&
+            match r with
+            | .play pr => pred src env pr
+            | _ => false
 
 /-- True when `o`'s graveyard owner matches `zoneOwner?` (`none` means only `p`'s own
 graveyard; `some pf` allows matching graveyard owners such as `.any` for Coram). -/
@@ -1300,7 +1305,7 @@ def availableMuldrothaSlotsFor (g : Game) (p : PlayerId) (o : GameObject)
   let coramEligible : Array CardType :=
     if cardTypes.contains .land then #[.land] else #[.instant]
   let mut out : Array (ObjectId × CardType) := #[]
-  for src in g.battlefieldAndEmblems do
+  for src in g.boardStaticsCandidates staticHasMuldrothaSlot do
     let srcCtrl := (g.controllerOf src).getD src.owner
     if g.stillInGame srcCtrl && g.isOnActiveTeam srcCtrl then
       let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
@@ -2555,16 +2560,24 @@ abilities). Leaves `ManaCost` symbols untouched so `{C}` (CR 107.4c), `{A/B}` /
 `{2/C}` (CR 107.4e), and `{C/P}` pay-2-life alternatives (CR 107.4f) are preserved. -/
 def withSpendAsAnyColor (g : Game) (p : PlayerId) (spend : ManaSpend := {})
     (forSource? : Option ObjectId := none) : ManaSpend :=
-  if g.playerCanSpendManaAsAnyType p forSource? then
-    { spend with spendAsAnyColor := true, spendAsAnyType := true }
-  else if g.playerCanSpendManaAsAnyColor p none forSource? then
-    { spend with spendAsAnyColor := true }
-  else
-    let wild := Color.all.foldl (fun acc c =>
-      if g.playerCanSpendManaAsAnyColor p (some c) forSource? then
-        acc.union (ColorSet.singleton c)
-      else acc) spend.spendColorAsAny
-    { spend with spendColorAsAny := wild }
+  let hasSpendEff := g.activeEffects.any fun (_, s) =>
+    match s with
+    | .playerRule q (.spendManaAsAnyColor ..) _ => q == p
+    | _ => false
+  let (anyColor, anyType, wild) : Bool × Bool × ColorSet :=
+    if !hasSpendEff && (g.boardStaticsCandidates staticHasSpendManaAsAnyColor).isEmpty then
+      (spend.spendAsAnyColor, spend.spendAsAnyType, spend.spendColorAsAny)
+    else if g.playerCanSpendManaAsAnyType p forSource? then
+      (true, true, spend.spendColorAsAny)
+    else if g.playerCanSpendManaAsAnyColor p none forSource? then
+      (true, spend.spendAsAnyType, spend.spendColorAsAny)
+    else
+      let w := Color.all.foldl (fun acc c =>
+        if g.playerCanSpendManaAsAnyColor p (some c) forSource? then
+          acc.union (ColorSet.singleton c)
+        else acc) spend.spendColorAsAny
+      (spend.spendAsAnyColor, spend.spendAsAnyType, w)
+  { spend with spendAsAnyColor := anyColor, spendAsAnyType := anyType, spendColorAsAny := wild }
 
 end Game
 end Mtg.Engine

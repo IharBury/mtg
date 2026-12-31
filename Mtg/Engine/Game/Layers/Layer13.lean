@@ -45,6 +45,21 @@ def staticIsBasicLandSet : Nat → StaticAbility → Bool
       | _ => false) mod
   | _, _ => false
 
+/-- Pure AST helper: true when `ab` can set a basic land type on a permanent other
+than its source (either via a non-self scope such as Blood Moon / Harbinger of the Seas /
+Spreading Seas / Song of the Dryads, or by transitively granting a basic-land-type-setting
+static ability). Self-only statics such as Multiversal Passage (`"This land is the chosen
+type."`) return `false` so they do not force board-wide Layer 4 stripping scans. -/
+def staticIsExternalBasicLandSet : Nat → StaticAbility → Bool
+  | 0, _ => false
+  | fuel + 1, .continuous _ sc mod =>
+    modAnyLeaf (fun
+      | .modifyTypes tm => !StaticAbility.isScopeSelf sc && typeModIsBasicLandSet tm
+      | .setChosenBasicLandType => !StaticAbility.isScopeSelf sc
+      | .grantStatic sas => sas.any (staticIsBasicLandSet fuel)
+      | _ => false) mod
+  | _, _ => false
+
 /-- Cheap single-pass summary over `g.activeEffects` covering CR 613 Layers 1–7 so
 layer evaluators and `Game.snapshot` skip inactive effect layers without rescanning
 `g.activeEffects`. -/
@@ -427,7 +442,8 @@ private def layer3SetName? (g : Game) (o : GameObject) : Option String :=
               | none => some (ts, nm)
               | some (bts, _) => if ts.1 > bts.1 || (ts.1 == bts.1 && ts.2 >= bts.2) then some (ts, nm) else best
         | _ => pure ()
-    if o.isOnBattlefield then
+    if o.isOnBattlefield &&
+        g.anyBattlefield (fun att => att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown) then
       for att in g.battlefield do
         if att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown then
           let attBc := g.fastBaseCard ls.hasCopy att
@@ -492,16 +508,6 @@ theorem name_faceDownExiled (g : Game) (o : GameObject)
   rw [hfd, hz]
   cases o.isLkiSnapshot <;> rfl
 
-private theorem forIn_skip_false_id {α β : Type} (xs : List α) (init : β)
-    (cond : α → Bool) (body : α → β → Id (ForInStep β))
-    (hfalse : ∀ a ∈ xs, cond a = false) :
-    (forIn (m := Id) xs init (fun a s => if cond a then body a s else ForInStep.yield s)) = init := by
-  induction xs with
-  | nil => rfl
-  | cons a rest ih =>
-    simp only [List.forIn_cons, hfalse a List.mem_cons_self, Bool.false_eq_true, ↓reduceIte, bind]
-    exact ih (fun x hx => hfalse x (List.mem_cons_of_mem _ hx))
-
 /-- When no active effects exist and no other battlefield object is attached to `o`,
 Layer 3 imposes no name override and `g.name o = (g.baseCard o).name` (CR 201 / 613.1c). -/
 theorem name_eq_baseCard_name_noL3 (g : Game) (o : GameObject)
@@ -517,33 +523,30 @@ theorem name_eq_baseCard_name_noL3 (g : Game) (o : GameObject)
       dsimp only [Id.run]
       simp only [hls, Bool.false_eq_true, ↓reduceIte, pure, bind]
       split
-      · rw [← Array.forIn_toList]
-        have hskip : ∀ att ∈ g.battlefield.toList,
-            (att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown) = false := by
-          intro att hatt
-          by_cases hid : att.id = o.id
-          · rw [hid]
-            have hrefl : (o.id == o.id) = true := by cases o.id; exact Nat.beq_refl _
-            simp [bne, hrefl]
-          · have hna := hnoAtt att (Array.mem_toList_iff.mp hatt) hid
-            have hbeq : (att.attachedTo == some o.id) = false := by
-              cases ha : att.attachedTo with
-              | none => rfl
-              | some aid =>
-                have hne : aid ≠ o.id := fun h => hna (by rw [ha, h])
-                cases haid : aid with
-                | mk r1 =>
-                  cases hoid : o.id with
-                  | mk r2 =>
-                    have hr : r1 ≠ r2 := fun h => hne (by rw [haid, hoid, h])
-                    change (r1 == r2) = false
-                    exact beq_false_of_ne hr
-            simp [hbeq]
-        rw [forIn_skip_false_id g.battlefield.toList
-          (none : Option ((Nat × Nat) × String))
-          (fun att => att.id != o.id && att.attachedTo == some o.id && !att.status.faceDown)
-          _ hskip]
-        rfl
+      · rename_i hcond
+        simp only [Bool.and_eq_true, anyBattlefield_eq_battlefield_any, ← Array.any_toList,
+          List.any_eq_true] at hcond
+        rcases hcond with ⟨_, att, hatt, ⟨⟨hneId, hattEq⟩, _⟩⟩
+        have hatt' : att ∈ g.battlefield := Array.mem_toList_iff.mp hatt
+        have hid : att.id ≠ o.id := by
+          intro h
+          have hrefl : (att.id == o.id) = true := by rw [h]; cases o.id; exact Nat.beq_refl _
+          simp [bne, hrefl] at hneId
+        have hna := hnoAtt att hatt' hid
+        have hbeq : (att.attachedTo == some o.id) = false := by
+          cases ha : att.attachedTo with
+          | none => rfl
+          | some aid =>
+            have hne : aid ≠ o.id := fun h => hna (by rw [ha, h])
+            cases haid : aid with
+            | mk r1 =>
+              cases hoid : o.id with
+              | mk r2 =>
+                have hr : r1 ≠ r2 := fun h => hne (by rw [haid, hoid, h])
+                change (r1 == r2) = false
+                exact beq_false_of_ne hr
+        rw [hbeq] at hattEq
+        cases hattEq
       · rfl
   unfold name
   simp [hl3, hlki]
@@ -566,15 +569,18 @@ deriving Inhabited
 unconditional static `.gainControl` ability affecting the enchanted permanent
 (CR 613.1b / 613.7e, e.g. *Fealty to the Realm*, *Control Magic*). -/
 def hasAttachedGainControlAura (g : Game) (ls : LayerSummary) (hostId : ObjectId) : Bool :=
-  g.battlefield.any fun att =>
-    att.id != hostId && att.attachedTo == some hostId && !att.status.faceDown &&
-      !(g.fastBaseCard ls.hasCopy att).staticAbilities.isEmpty &&
-      (g.fastBaseCard ls.hasCopy att).staticAbilities.any fun ab =>
-        match ab with
-        | .continuous none sc mod =>
-          StaticAbility.isAttachedHostScope sc &&
-            mod.flatten.any (fun | .gainControl _ => true | _ => false)
-        | _ => false
+  g.anyBattlefield fun att =>
+    match att.attachedTo with
+    | some hid =>
+      hid == hostId && att.id != hostId && !att.status.faceDown &&
+        !(g.fastBaseCard ls.hasCopy att).staticAbilities.isEmpty &&
+        (g.fastBaseCard ls.hasCopy att).staticAbilities.any fun ab =>
+          match ab with
+          | .continuous none sc mod =>
+            StaticAbility.isAttachedHostScope sc &&
+              modAnyLeaf (fun | .gainControl _ => true | _ => false) mod
+          | _ => false
+    | none => false
 
 /-- Fuel-bounded Layer 2 controller evaluation used when resolving `.gainControl .you`
 on an attached Aura (CR 613.1b / 613.7e / 613.8). -/

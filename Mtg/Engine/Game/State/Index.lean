@@ -67,6 +67,9 @@ structure StateIndex where
   hasPlayFromExilePerm : Bool := false
   hasFlashbackPerm : Bool := false
   hasHarmonizePerm : Bool := false
+  hasChosenXEvent : Bool := false
+  hasMonstrosityLkiEvent : Bool := false
+  hasPausedBatchEvent : Bool := false
 deriving Inhabited
 
 instance : BEq StateIndex where
@@ -161,6 +164,27 @@ def isHarmonizePermEvent (e : GameEvent) : Bool :=
   | .rules (.continuousEffect (.created _ (.permission _ (.harmonize _) _))) => true
   | _ => false
 
+def isChosenXEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .engine (.object _ (.chosenX (some _))) => true
+  | .rules (.cast (.announced _ _ (some _) _)) => true
+  | .rules (.zone (.moved before after .stack _ _ _ _ _ _)) =>
+    before.chosenX.isSome || after.chosenX.isSome
+  | .rules (.stackObject (.copied _ copy _)) => copy.chosenX.isSome
+  | _ => false
+
+def isMonstrosityLkiEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .rules (.zone (.moved before ..)) => before.monstrosityX.isSome
+  | .rules (.zone (.ceasedToExist before)) => before.monstrosityX.isSome
+  | .rules (.permanent (.phasedOut before _)) => before.monstrosityX.isSome
+  | _ => false
+
+def isPausedBatchEvent (e : GameEvent) : Bool :=
+  match e.change with
+  | .engine (.pauseBatch ..) => true
+  | _ => false
+
 /-- Monotonic over-approximation invariant for `StateIndex` event-presence flags:
 whenever a matching event occurs in `evs`, the corresponding flag is `true`. -/
 def EventFlagsValid (ix : StateIndex) (evs : Array GameEvent) : Prop :=
@@ -171,7 +195,10 @@ def EventFlagsValid (ix : StateIndex) (evs : Array GameEvent) : Prop :=
     (isDrawFromEmptyEvent evs[i] = true → ix.hasDrawFromEmpty = true) ∧
     (isPlayFromExilePermEvent evs[i] = true → ix.hasPlayFromExilePerm = true) ∧
     (isFlashbackPermEvent evs[i] = true → ix.hasFlashbackPerm = true) ∧
-    (isHarmonizePermEvent evs[i] = true → ix.hasHarmonizePerm = true)
+    (isHarmonizePermEvent evs[i] = true → ix.hasHarmonizePerm = true) ∧
+    (isChosenXEvent evs[i] = true → ix.hasChosenXEvent = true) ∧
+    (isMonstrosityLkiEvent evs[i] = true → ix.hasMonstrosityLkiEvent = true) ∧
+    (isPausedBatchEvent evs[i] = true → ix.hasPausedBatchEvent = true)
 
 /-- No continuous effect ID is recorded as created at two distinct indices in `evs`. -/
 def DistinctCreatedEffectIds (evs : Array GameEvent) : Prop :=
@@ -398,26 +425,31 @@ theorem rebuildObjects_objCount (ix : StateIndex) (objs : Array GameObject) :
 
 /-- Update monotonic event-presence flags on `ix` for one newly appended `GameEvent`. -/
 @[inline] def recordEventFlags (ix : StateIndex) (e : GameEvent) : StateIndex :=
-  match e.change with
-  | .rules (.cast (.proposed _ _ _ (.alternative way))) =>
-    if way == "evoke" then { ix with hasEvokeCast := true }
-    else if way == "blitz" then { ix with hasBlitzCast := true }
-    else if way == "dash" then { ix with hasDashCast := true }
-    else ix
-  | .rules (.cast (.announced _ _ _ costs)) =>
-    { ix with
-      hasEvokeCast := ix.hasEvokeCast || costs.contains .evoke
-      hasBlitzCast := ix.hasBlitzCast || costs.contains .blitz
-      hasDashCast := ix.hasDashCast || costs.contains .dash }
-  | .rules (.player (.drawFromEmptyAttempted _)) =>
-    { ix with hasDrawFromEmpty := true }
-  | .rules (.continuousEffect (.created _ (.permission _ perm _))) =>
-    match perm with
-    | .playFromExile .. => { ix with hasPlayFromExilePerm := true }
-    | .flashback _ _ => { ix with hasFlashbackPerm := true }
-    | .harmonize _ => { ix with hasHarmonizePerm := true }
+  let ix1 :=
+    match e.change with
+    | .rules (.cast (.proposed _ _ _ (.alternative way))) =>
+      if way == "evoke" then { ix with hasEvokeCast := true }
+      else if way == "blitz" then { ix with hasBlitzCast := true }
+      else if way == "dash" then { ix with hasDashCast := true }
+      else ix
+    | .rules (.cast (.announced _ _ _ costs)) =>
+      { ix with
+        hasEvokeCast := ix.hasEvokeCast || costs.contains .evoke
+        hasBlitzCast := ix.hasBlitzCast || costs.contains .blitz
+        hasDashCast := ix.hasDashCast || costs.contains .dash }
+    | .rules (.player (.drawFromEmptyAttempted _)) =>
+      { ix with hasDrawFromEmpty := true }
+    | .rules (.continuousEffect (.created _ (.permission _ perm _))) =>
+      match perm with
+      | .playFromExile .. => { ix with hasPlayFromExilePerm := true }
+      | .flashback _ _ => { ix with hasFlashbackPerm := true }
+      | .harmonize _ => { ix with hasHarmonizePerm := true }
+      | _ => ix
     | _ => ix
-  | _ => ix
+  { ix1 with
+    hasChosenXEvent := ix1.hasChosenXEvent || isChosenXEvent e
+    hasMonstrosityLkiEvent := ix1.hasMonstrosityLkiEvent || isMonstrosityLkiEvent e
+    hasPausedBatchEvent := ix1.hasPausedBatchEvent || isPausedBatchEvent e }
 
 /-- Record one newly appended `GameEvent` at index `evIdx`. -/
 def recordEvent (ix : StateIndex) (e : GameEvent) (evIdx : Nat) : StateIndex :=
@@ -480,7 +512,10 @@ def clearEventCaches (ix : StateIndex) : StateIndex :=
     hasDrawFromEmpty := false
     hasPlayFromExilePerm := false
     hasFlashbackPerm := false
-    hasHarmonizePerm := false }
+    hasHarmonizePerm := false
+    hasChosenXEvent := false
+    hasMonstrosityLkiEvent := false
+    hasPausedBatchEvent := false }
 
 /-- Tail-recursive suffix trim of `turnRanges` down to `newSize` for `truncateEvents`. -/
 def truncateTurnRanges (tr : Array (Nat × Nat)) (i newSize : Nat)

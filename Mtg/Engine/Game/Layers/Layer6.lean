@@ -97,7 +97,7 @@ structure Layer6BoardScan where
       if !srcBc.staticAbilities.isEmpty then
         for ab in srcBc.staticAbilities do
           if let .continuous .. := ab then
-            boardBasic := boardBasic || (checkBasic && staticIsBasicLandSet 3 ab)
+            boardBasic := boardBasic || (checkBasic && staticIsExternalBasicLandSet 3 ab)
             boardAnyL6 := boardAnyL6 || staticAffectsAnyL6 ab
             boardKwL6 := boardKwL6 || staticAffectsKeywordsL6 ab
             boardGrant := boardGrant || staticTransitivelyGrants staticAffectsAnyL6 3 ab
@@ -115,7 +115,7 @@ structure Layer6BoardScan where
       embs := embs.push emb
       for ab in emb.printed.staticAbilities do
         if let .continuous .. := ab then
-          boardBasic := boardBasic || (checkBasic && staticIsBasicLandSet 3 ab)
+          boardBasic := boardBasic || (checkBasic && staticIsExternalBasicLandSet 3 ab)
           boardAnyL6 := boardAnyL6 || staticAffectsAnyL6 ab
           boardKwL6 := boardKwL6 || staticAffectsKeywordsL6 ab
           boardGrant := boardGrant || staticTransitivelyGrants staticAffectsAnyL6 3 ab
@@ -753,7 +753,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
       if !attSkip then
         let attCtrl := g.controllerOf att |>.getD att.owner
         let attIsRoom := (if hasCopy then g.copiableValues att else att.printed).isRoomCard
-        let attSimple := globalSimple && !att.status.faceDown && !attIsRoom && !attachedHostIds.contains att.id
+        let attSimple := globalSimple && !att.status.faceDown && !attIsRoom &&
+          !attachedHostIds.contains att.id && !attBc.staticAbilities.any (staticIsBasicLandSet 3)
         if attSimple then
           let attTcs := g.evalLayer3 att
           let mut abIdx : Nat := 0
@@ -784,7 +785,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
         if !srcSkip then
           let srcCtrl := g.controllerOf src |>.getD src.owner
           let srcIsRoom := (if hasCopy then g.copiableValues src else src.printed).isRoomCard
-          let srcSimple := globalSimple && !src.status.faceDown && !srcIsRoom && !attachedHostIds.contains src.id
+          let srcSimple := globalSimple && !src.status.faceDown && !srcIsRoom &&
+            !attachedHostIds.contains src.id && !srcBc.staticAbilities.any (staticIsBasicLandSet 3)
           if srcSimple then
             let srcTcs := g.evalLayer3 src
             let mut abIdx : Nat := 0
@@ -846,7 +848,8 @@ def mkLayer6InitState (mode : Layer6Mode) (trackKw : Bool) (o : GameObject) (bc 
       if !srcSkip then
         let srcCtrl := g.controllerOf src |>.getD src.owner
         let srcIsRoom := (if hasCopy then g.copiableValues src else src.printed).isRoomCard
-        let srcSimple := globalSimple && !src.status.faceDown && !srcIsRoom && !attachedHostIds.contains src.id
+        let srcSimple := globalSimple && !src.status.faceDown && !srcIsRoom &&
+          !attachedHostIds.contains src.id && !srcBc.staticAbilities.any (staticIsBasicLandSet 3)
         if srcSimple then
           let srcTcs := g.evalLayer3 src
           let mut abIdx : Nat := 0
@@ -1209,7 +1212,16 @@ def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
   let hasBoardKwDepL6 := scan.hasBoardKwDepL6
   let hasBoardAnyL6 := scan.hasBoardAnyL6
   let hasBoardKwL6 := scan.hasBoardKwL6
-  let hasBasicLandSet := o.isOnBattlefield && hasBoardBasicLandSet
+  let oHasSelfBasicLandSet :=
+    !bf.isEmpty && o.isOnBattlefield && !o.status.faceDown && !bc.staticAbilities.isEmpty &&
+      bc.staticAbilities.any (staticIsBasicLandSet 3) &&
+      bf.any (·.id == o.id)
+  let hasBasicLandSet := o.isOnBattlefield && (hasBoardBasicLandSet || oHasSelfBasicLandSet)
+  let peerHasBasicLandSet (x : GameObject) : Bool :=
+    hasBoardBasicLandSet ||
+      (!bf.isEmpty && !x.status.faceDown &&
+        let xBc := g.fastBaseCard hasCopy x
+        !xBc.staticAbilities.isEmpty && xBc.staticAbilities.any (staticIsBasicLandSet 3))
   let trackKw : Bool := mode != .statics || hasBoardKwDepL6
   let srcRelPred : StaticAbility → Bool :=
     if isFull then staticAffectsAnyL6
@@ -1232,7 +1244,7 @@ def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
     match evalPeer? with
     | some evalPeer => evalPeer false .keywords x
     | none =>
-      let stripped := x.isOnBattlefield && hasBoardBasicLandSet &&
+      let stripped := x.isOnBattlefield && peerHasBasicLandSet x &&
         (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
       if isFaceDownMasked x || stripped then
         let ckws := keywordCounterAbilities x
@@ -1260,11 +1272,11 @@ def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
       let l6x := evalPeer true .statics x
       if l6x.retainsBase then l6x.staticsWithTs
       else
-        let cont := g.cr613_6ContinuationStaticsWithTs hasBoardBasicLandSet ls x
+        let cont := g.cr613_6ContinuationStaticsWithTs (peerHasBasicLandSet x) ls x
         if cont.isEmpty then l6x.staticsWithTs
         else l6x.staticsWithTs ++ cont
     | none =>
-      let xStripped := x.isOnBattlefield && hasBoardBasicLandSet &&
+      let xStripped := x.isOnBattlefield && peerHasBasicLandSet x &&
         (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
       if isFaceDownMasked x || xStripped then #[]
       else
@@ -1289,7 +1301,7 @@ def evalLayer6FromPrepared (g : Game) (needStaticsTs : Bool) (mode : Layer6Mode)
     match evalPeer? with
     | some evalPeer => (evalPeer false .statics x).staticsWithTs.map Prod.fst
     | none =>
-      let xStripped := x.isOnBattlefield && hasBoardBasicLandSet &&
+      let xStripped := x.isOnBattlefield && peerHasBasicLandSet x &&
         (g.evalLayer4Full x (some ls)).strippedRulesTextByBasicLandSet
       if isFaceDownMasked x || xStripped then #[]
       else

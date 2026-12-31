@@ -1194,22 +1194,40 @@ def isAttackerEnteredCombatEvent (ev : GameEvent) : Bool :=
   | .rules (.combat (.becameAttacking ..)) => true
   | _ => false
 
+/-- Scan `evs[0..n)` backwards for the highest index satisfying `pred`,
+avoiding `(List.range evs.size).reverse` list allocation on long event logs. -/
+def findLastEventIdx (evs : Array GameEvent) (pred : GameEvent → Bool) : Nat → Option Nat
+  | 0 => none
+  | n + 1 =>
+    if h : n < evs.size then
+      if pred evs[n] then some n else findLastEventIdx evs pred n
+    else findLastEventIdx evs pred n
+
+theorem findLastEventIdx_eq_range_reverse_find? (evs : Array GameEvent)
+    (pred : GameEvent → Bool) (n : Nat) :
+    findLastEventIdx evs pred n =
+      (List.range n).reverse.find? (fun idx => (evs[idx]?).any pred) := by
+  induction n with
+  | zero => rfl
+  | succ m ih =>
+    rw [findLastEventIdx, List.range_succ, List.reverse_append, List.reverse_singleton,
+      List.singleton_append, List.find?_cons]
+    by_cases hm : m < evs.size
+    · simp only [hm, ↓reduceDIte, Array.getElem?_eq_getElem hm, Option.any_some]
+      cases pred evs[m] <;> simp [ih]
+    · simp only [hm, ↓reduceDIte, Array.getElem?_eq_none (Nat.le_of_not_lt hm),
+        Option.any_none, ih]
+
 /-- Slice of `g.events` scoped to the current combat phase (CR 508.8): all events
 strictly after the latest combat-phase boundary (`phaseBegan .combat` /
 `phaseEnded .combat`) on `g.turnNumber`, falling back to events strictly after
 the latest `stepBegan .declareAttackers` on `g.turnNumber`, or all events on
 `g.turnNumber`. -/
 def currentCombatEventSlice (g : Game) : Array GameEvent :=
-  let combatBoundIdx? :=
-    (List.range g.events.size).reverse.find? fun idx =>
-      (g.events[idx]?).any (isCombatPhaseBoundaryEvent g.turnNumber)
-  match combatBoundIdx? with
+  match findLastEventIdx g.events (isCombatPhaseBoundaryEvent g.turnNumber) g.events.size with
   | some boundIdx => g.events.extract (boundIdx + 1) g.events.size
   | none =>
-    let stepStartIdx? :=
-      (List.range g.events.size).reverse.find? fun idx =>
-        (g.events[idx]?).any (isDeclareAttackersStepBeganEvent g.turnNumber)
-    match stepStartIdx? with
+    match findLastEventIdx g.events (isDeclareAttackersStepBeganEvent g.turnNumber) g.events.size with
     | some startIdx => g.events.extract (startIdx + 1) g.events.size
     | none => g.events.filter (·.turn == g.turnNumber)
 

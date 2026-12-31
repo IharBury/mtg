@@ -479,7 +479,12 @@ def playersInOrderFrom (g : Game) (start : PlayerId) (eligible : Player → Bool
 
 /-- Value of X for `id`: its stack `chosenX` if on the stack, or else the announced X from `g.events` (CR 107.3a / 400.7d / 707.10). -/
 def chosenXOf? (g : Game) (id : ObjectId) : Option Nat :=
-  ((g.findObject? id).bind (·.chosenX)).orElse (fun _ => GameEvent.chosenXOf? g.events id)
+  ((g.findObject? id).bind (·.chosenX)).orElse fun _ =>
+    if g.events.isEmpty then none
+    else
+      let ix := g.stateIndex
+      if ix.indexedEventsSize == g.events.size && !ix.hasChosenXEvent then none
+      else GameEvent.chosenXOf? g.events id
 
 /-- Last-known `before` snapshot for `id` from `ZoneEvent.moved`,
 `ZoneEvent.ceasedToExist`, or `PermanentEvent.phasedOut` (CR 113.7a / 608.2h /
@@ -490,11 +495,15 @@ def lastKnownBefore? (g : Game) (id : ObjectId) : Option EventObject :=
 /-- Value of `X` as permanent `id` became monstrous via `"monstrosity X"` (CR 701.37c),
 falling back to LKI when the permanent has since left the battlefield (CR 608.2h). -/
 def monstrosityXOf? (g : Game) (id : ObjectId) : Option Nat :=
+  let lkiMonstrosity := fun () =>
+    let ix := g.stateIndex
+    if ix.indexedEventsSize == g.events.size && !ix.hasMonstrosityLkiEvent then none
+    else (g.lastKnownBefore? id).bind (·.monstrosityX)
   match g.findObject? id with
   | some o =>
     if o.zone == .battlefield then o.status.monstrosityX
-    else (g.lastKnownBefore? id).bind (·.monstrosityX)
-  | none => (g.lastKnownBefore? id).bind (·.monstrosityX)
+    else lkiMonstrosity ()
+  | none => lkiMonstrosity ()
 
 /-- Last-known `EventObject` snapshots of attachments that were attached to `hostId`
 when `hostId` left the battlefield (`ZoneEvent.moved` / `ZoneEvent.ceasedToExist` +
@@ -600,6 +609,8 @@ def objectManaValue (g : Game) (o : GameObject) (includeLkiX : Bool := false) : 
         match o.chosenX with
         | some x => (mc.substituteX x).manaValue + splitExtra
         | none => mc.manaValue + splitExtra
+      else if !mc.symbols.contains .x then
+        mc.manaValue + splitExtra
       else
         let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
         (mc.substituteX x).manaValue + splitExtra

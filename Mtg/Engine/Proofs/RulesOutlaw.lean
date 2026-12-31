@@ -539,95 +539,102 @@ theorem controlsStaticPlayFromZone_library_morphFaceDownProbe_outlaw_false (g : 
   simp only [hlibNeGy, Bool.false_and, Bool.false_or, Bool.or_false]
   rw [Array.any_eq_false]
   intro i hi
-  rw [Bool.not_eq_true, Array.any_eq_false]
-  intro j hj
-  rw [Bool.not_eq_true]
-  have hsrcRule := honlyOut (g.permanentsOf p)[i] (Array.getElem_mem hi)
-    (g.staticAbilities (g.permanentsOf p)[i])[j] (Array.getElem_mem hj)
-  have hImpl :
-      ∀ (ab : StaticAbility) (f : Option Condition → RuleModification → Bool),
-        (∀ cond? r,
-          (cond?.all (EvalExpr.evalCondition g
-              { controller := p, sourceId := some (g.permanentsOf p)[i].id }) = true →
-            match r with
-            | .play (.mayPlayFrom (fromZone := z) (pred := pred) (linkedExile := false)
-                (secondZone? := z2?) (asBeamMeUp := false) (extraCost? := none)
-                (altCost? := none) (thisCardOnly := false) (asSneak := false)
-                (payLifeInsteadOfMana := false) ..) =>
-              (z == .library || z2? == some .library) = true → pred = ObjectPred.outlaw
-            | _ => True) →
-          f cond? r = false) →
-        g.staticAbilityLibraryPlayOnlyOutlaw p (g.permanentsOf p)[i] ab →
-        ab.anyRule f = false := by
-    intro ab f hrule hab
-    cases ab with
-    | ruleModifying cond? rule =>
-      unfold StaticAbility.anyRule StaticAbility.anyRuleWithScope
-      dsimp only
+  by_cases hbfC : (g.boardStaticsCandidates staticHasAnyPlayRule)[i].isOnBattlefield = true
+  · by_cases hctrlC : g.controlledBy (g.boardStaticsCandidates staticHasAnyPlayRule)[i] p = true
+    · simp only [hbfC, hctrlC, Bool.true_and, Bool.not_eq_true]
       rw [Array.any_eq_false]
-      intro k hk
+      intro j hj
       rw [Bool.not_eq_true]
-      exact hrule cond? rule.flatten[k] (hab _ (Array.getElem_mem hk))
-    | continuous cond? sc mod =>
-      unfold StaticAbility.anyRule StaticAbility.anyRuleWithScope
-      dsimp only
-      rw [Array.any_eq_false]
-      intro k hk
-      rw [Bool.not_eq_true]
-      have hmod := hab _ (Array.getElem_mem hk)
-      cases hm : mod.flatten[k] with
-      | applyRule r =>
-        simp only [hm] at hmod ⊢
-        rw [Array.any_eq_false]
-        intro l hl
-        rw [Bool.not_eq_true]
-        exact hrule cond? r.flatten[l] (hmod _ (Array.getElem_mem hl))
-      | _ => rfl
-    | _ => rfl
-  refine hImpl _ _ (fun cond? r hcheck => ?_) hsrcRule
-  apply Bool.eq_false_iff.mpr
-  intro hr
-  simp only [Bool.and_eq_true] at hr
-  rcases hr with ⟨hcond, hr2⟩
-  have hcheck' := hcheck hcond
-  cases r with
-  | play pr =>
-    cases pr with
-    | mayPlayFrom who z pred landsAllowed linkedExile castAnyColorMana freeCast onceEachTurn
-        z2? enterCounter? asBeamMeUp cantReturnSource zo? extraCost? altCost? thisCardOnly
-        grantDieExileGainLife? asSneak enterCounterCreaturesOnly exiledThisTurnOnly perPermType
-        asFlash duringYourTurn castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz
-        entersTapped grantHaste onlyLifeLossMana onceLandAndSpell asBestow enterAddSubtype? notOwnedByCaster =>
-      cases linkedExile with
-      | true => exact Bool.noConfusion hr2
-      | false =>
-      cases asBeamMeUp with
-      | true => exact Bool.noConfusion hr2
-      | false =>
-      cases extraCost? with
-      | some _ => exact Bool.noConfusion hr2
-      | none =>
-      cases altCost? with
-      | some _ => exact Bool.noConfusion hr2
-      | none =>
-      cases thisCardOnly with
-      | true => exact Bool.noConfusion hr2
-      | false =>
-      cases asSneak with
-      | true => exact Bool.noConfusion hr2
-      | false =>
-      cases payLifeInsteadOfMana with
-      | true => exact Bool.noConfusion hr2
-      | false =>
-        simp only [Bool.and_eq_true] at hr2
-        obtain ⟨⟨⟨⟨⟨⟨⟨⟨hz, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, hpredOrX⟩ := hr2
-        have hpeq : pred = ObjectPred.outlaw := hcheck' hz
-        subst hpeq
-        have hf1 := hnotOut { controller := p, sourceId := some (g.permanentsOf p)[i].id } rfl
-        simp only [hf1, hnoX, Bool.and_false, Bool.false_and, Bool.false_or] at hpredOrX
-        exact Bool.noConfusion hpredOrX
-    | _ => exact Bool.noConfusion hr2
-  | _ => exact Bool.noConfusion hr2
+      have hmemP := mem_permanentsOf_of_mem_boardStaticsCandidates (Array.getElem_mem hi) hbfC hctrlC
+      have hsrcRule := honlyOut _ hmemP _ (Array.getElem_mem hj)
+      have hImpl :
+          ∀ (ab : StaticAbility) (f : Option Condition → RuleModification → Bool),
+            (∀ cond? r,
+              (cond?.all (EvalExpr.evalCondition g
+                  { controller := p, sourceId := some (g.boardStaticsCandidates staticHasAnyPlayRule)[i].id }) = true →
+                match r with
+                | .play (.mayPlayFrom (fromZone := z) (pred := pred) (linkedExile := false)
+                    (secondZone? := z2?) (asBeamMeUp := false) (extraCost? := none)
+                    (altCost? := none) (thisCardOnly := false) (asSneak := false)
+                    (payLifeInsteadOfMana := false) ..) =>
+                  (z == .library || z2? == some .library) = true → pred = ObjectPred.outlaw
+                | _ => True) →
+              f cond? r = false) →
+            g.staticAbilityLibraryPlayOnlyOutlaw p (g.boardStaticsCandidates staticHasAnyPlayRule)[i] ab →
+            ab.anyRule f = false := by
+        intro ab f hrule hab
+        cases ab with
+        | ruleModifying cond? rule =>
+          unfold StaticAbility.anyRule StaticAbility.anyRuleWithScope
+          dsimp only
+          rw [Array.any_eq_false]
+          intro k hk
+          rw [Bool.not_eq_true]
+          exact hrule cond? rule.flatten[k] (hab _ (Array.getElem_mem hk))
+        | continuous cond? sc mod =>
+          unfold StaticAbility.anyRule StaticAbility.anyRuleWithScope
+          dsimp only
+          rw [Array.any_eq_false]
+          intro k hk
+          rw [Bool.not_eq_true]
+          have hmod := hab _ (Array.getElem_mem hk)
+          cases hm : mod.flatten[k] with
+          | applyRule r =>
+            simp only [hm] at hmod ⊢
+            rw [Array.any_eq_false]
+            intro l hl
+            rw [Bool.not_eq_true]
+            exact hrule cond? r.flatten[l] (hmod _ (Array.getElem_mem hl))
+          | _ => rfl
+        | _ => rfl
+      refine hImpl _ _ (fun cond? r hcheck => ?_) hsrcRule
+      apply Bool.eq_false_iff.mpr
+      intro hr
+      simp only [Bool.and_eq_true] at hr
+      rcases hr with ⟨hcond, hr2⟩
+      have hcheck' := hcheck hcond
+      cases r with
+      | play pr =>
+        cases pr with
+        | mayPlayFrom who z pred landsAllowed linkedExile castAnyColorMana freeCast onceEachTurn
+            z2? enterCounter? asBeamMeUp cantReturnSource zo? extraCost? altCost? thisCardOnly
+            grantDieExileGainLife? asSneak enterCounterCreaturesOnly exiledThisTurnOnly perPermType
+            asFlash duringYourTurn castAnyTypeMana payLifeInsteadOfMana asWarp asBlitz
+            entersTapped grantHaste onlyLifeLossMana onceLandAndSpell asBestow enterAddSubtype? notOwnedByCaster =>
+          cases linkedExile with
+          | true => exact Bool.noConfusion hr2
+          | false =>
+          cases asBeamMeUp with
+          | true => exact Bool.noConfusion hr2
+          | false =>
+          cases extraCost? with
+          | some _ => exact Bool.noConfusion hr2
+          | none =>
+          cases altCost? with
+          | some _ => exact Bool.noConfusion hr2
+          | none =>
+          cases thisCardOnly with
+          | true => exact Bool.noConfusion hr2
+          | false =>
+          cases asSneak with
+          | true => exact Bool.noConfusion hr2
+          | false =>
+          cases payLifeInsteadOfMana with
+          | true => exact Bool.noConfusion hr2
+          | false =>
+            simp only [Bool.and_eq_true] at hr2
+            obtain ⟨⟨⟨⟨⟨⟨⟨⟨hz, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, hpredOrX⟩ := hr2
+            have hpeq : pred = ObjectPred.outlaw := hcheck' hz
+            subst hpeq
+            have hf1 := hnotOut { controller := p, sourceId := some (g.boardStaticsCandidates staticHasAnyPlayRule)[i].id } rfl
+            simp only [hf1, hnoX, Bool.and_false, Bool.false_and, Bool.false_or] at hpredOrX
+            exact Bool.noConfusion hpredOrX
+        | _ => exact Bool.noConfusion hr2
+      | _ => exact Bool.noConfusion hr2
+    · rw [Bool.not_eq_true] at hctrlC
+      simp only [hctrlC, Bool.and_false, Bool.false_and, Bool.false_eq_true, not_false_eq_true]
+  · rw [Bool.not_eq_true] at hbfC
+    simp only [hbfC, Bool.false_and, Bool.false_eq_true, not_false_eq_true]
 
 /-- CR 700.12 / CR 702.37a / CR 702.168a / CR 708.2a: An outlaw card on top of `p`'s library
 cannot be cast face down via Morph/Disguise when the only library-top play permissions filter

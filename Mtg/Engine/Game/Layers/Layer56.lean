@@ -14,6 +14,299 @@ namespace Game
 def staticAbilities (g : Game) (o : GameObject) : Array StaticAbility :=
   (evalLayer6Aux g false .statics 2 o).staticsWithTs.map Prod.fst
 
+/-- Fast, rules-exact pre-filter for `g.battlefieldAndEmblems` static-ability scans.
+Returns every battlefield permanent and active command-zone card that can possibly carry
+a Layer-6 static ability satisfying `pred` (for top-level AST predicates preserved by
+Layer-3 `TextChange`). When no active continuous effect, board static, emblem static, or
+graveyard-active static transitively grants a static matching `pred`, only sources whose
+own Layer-1 `staticAbilities` directly match `pred` (plus suspected permanents when `pred`
+matches the CR 701.60c cant-block static) are returned. -/
+def boardStaticsCandidates (g : Game) (pred : StaticAbility → Bool)
+    (ls : LayerSummary := g.layerSummary) : Array GameObject :=
+  let bae := g.battlefieldAndEmblems
+  if bae.isEmpty then #[]
+  else
+    let hasCopy := ls.hasCopy
+    let hasGrant :=
+      (ls.hasGrantedStaticAbilities && g.activeEffects.any fun (_, s) =>
+        match s with
+        | .layered _ (.abilities add _) d =>
+          !add.staticAbilities.isEmpty && g.durationActive d &&
+            add.staticAbilities.any (staticDirectlyOrTransitivelyMatches pred 3)
+        | _ => false) ||
+      bae.any (fun src =>
+        !src.status.faceDown &&
+          let bc := g.fastBaseCard hasCopy src
+          !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticTransitivelyGrants pred 3)) ||
+      g.players.any (fun pl =>
+        pl.graveyard.any fun oid =>
+          match g.findObject? oid with
+          | some gyObj =>
+            !gyObj.printed.staticAbilities.isEmpty &&
+              gyObj.printed.staticAbilities.any (fun ab =>
+                staticDirectlyOrTransitivelyMatches isGraveyardActiveL6Static 3 ab &&
+                  staticTransitivelyGrants pred 3 ab)
+          | none => false)
+    if hasGrant then bae
+    else
+      let susMatches := pred (.ruleModifying none (.combat (.cantBlock .self none)))
+      bae.filter fun src =>
+        if src.status.faceDown then
+          susMatches && src.status.suspected
+        else
+          let bc := g.fastBaseCard hasCopy src
+          (!bc.staticAbilities.isEmpty && bc.staticAbilities.any pred) ||
+            (susMatches && src.status.suspected)
+
+theorem boardStaticsCandidates_mem {g : Game} {pred : StaticAbility → Bool}
+    {ls : LayerSummary} {src : GameObject}
+    (h : src ∈ g.boardStaticsCandidates pred ls) :
+    src ∈ g.battlefieldAndEmblems := by
+  have hmem : ∀ (c : Bool) (xs : Array GameObject) (p : GameObject → Bool),
+      src ∈ (if c then xs else xs.filter p) → src ∈ xs := fun c xs p hm => by
+    cases c with
+    | true => exact hm
+    | false => exact (Array.mem_filter.mp hm).1
+  unfold boardStaticsCandidates at h
+  by_cases hemp : g.battlefieldAndEmblems.isEmpty = true
+  · simp [hemp] at h
+  · simp only [hemp] at h
+    exact hmem _ _ _ h
+
+@[simp] theorem boardStaticsCandidates_empty (g : Game) (pred : StaticAbility → Bool)
+    (ls : LayerSummary) (h : g.battlefieldAndEmblems = #[]) :
+    g.boardStaticsCandidates pred ls = #[] := by
+  unfold boardStaticsCandidates
+  simp [h]
+
+theorem mem_permanentsOf_of_mem_boardStaticsCandidates {g : Game} {pred : StaticAbility → Bool}
+    {ls : LayerSummary} {p : PlayerId} {src : GameObject}
+    (h : src ∈ g.boardStaticsCandidates pred ls)
+    (hbf : src.isOnBattlefield = true)
+    (hctrl : g.controlledBy src p = true) :
+    src ∈ g.permanentsOf p := by
+  have hbae := boardStaticsCandidates_mem h
+  unfold permanentsOf
+  apply Array.mem_filter.mpr
+  refine ⟨?_, hctrl⟩
+  have hcmdNotBf : ∀ c ∈ g.zoneObjects .command, c.isOnBattlefield = false := by
+    intro c hc
+    have hzk : (c.zone.kind == .command) = true := by
+      unfold zoneObjects StateIndex.zoneIds? at hc
+      dsimp only at hc
+      split at hc
+      · rcases Array.mem_filterMap.mp hc with ⟨id, _, hfm⟩
+        cases hf : g.findObject? id with
+        | none => simp [hf] at hfm
+        | some o' =>
+          simp only [hf] at hfm
+          split at hfm
+          · rename_i hk; simp only [Option.some.injEq] at hfm; subst hfm; exact hk
+          · cases hfm
+      · exact (Array.mem_filter.mp hc).2
+    unfold GameObject.isOnBattlefield
+    cases hz : c.zone with
+    | battlefield => rw [hz] at hzk; exact absurd hzk (by decide)
+    | _ => rfl
+  have hfold : ∀ (l : List GameObject) (acc : Array GameObject),
+      (∀ c ∈ l, c.isOnBattlefield = false) →
+      src ∈ l.foldl (fun a o => if isCommandActiveCard o (g.baseCard o) then a.push o else a) acc →
+      src ∈ acc := by
+    intro l
+    induction l with
+    | nil => intro acc _ hm; exact hm
+    | cons c rest ih =>
+      intro acc hne hm
+      have hm' := ih _ (fun x hx => hne x (List.mem_cons_of_mem c hx)) hm
+      dsimp only at hm'
+      split at hm'
+      · rcases Array.mem_push.mp hm' with h1 | h2
+        · exact h1
+        · have hcf := hne c List.mem_cons_self
+          rw [h2, hcf] at hbf; cases hbf
+      · exact hm'
+  unfold battlefieldAndEmblems at hbae
+  by_cases hc : (g.zoneObjects .command).isEmpty = true
+  · simp only [hc, ↓reduceIte] at hbae; exact hbae
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at hbae
+    rw [← Array.foldl_toList] at hbae
+    exact hfold (g.zoneObjects .command).toList g.battlefield
+      (fun x hx => hcmdNotBf x (Array.mem_toList_iff.mp hx)) hbae
+
+/-- Fast, rules-exact pre-filter for `triggeredTapForManaEntries` over `g.battlefield`:
+returns only battlefield permanents that can possibly carry a Layer-6 triggered mana
+ability (`TriggeredAbility.isManaAbility`). -/
+def boardTriggeredManaCandidates (g : Game) (ls : LayerSummary := g.layerSummary) :
+    Array GameObject :=
+  let bf := g.battlefield
+  if bf.isEmpty then #[]
+  else Id.run do
+    let hasCopy := ls.hasCopy
+    let mut hasGrant := false
+    if ls.hasAbilities then
+      for (_, s) in g.activeEffects do
+        match s with
+        | .layered _ (.abilities add _) d =>
+          if !hasGrant && (!add.triggeredAbilities.isEmpty || !add.staticAbilities.isEmpty) &&
+              g.durationActive d then
+            hasGrant := true
+        | _ => pure ()
+    let mayGrantTrig (ab : StaticAbility) : Bool :=
+      match ab with
+      | .continuous _ _ mod =>
+        modAnyLeaf (fun
+          | .grantTriggered trs => !trs.isEmpty
+          | .copyActivatedFrom _ true _ _ _ => true
+          | .grantStatic sas => !sas.isEmpty
+          | _ => false) mod
+      | _ => false
+    let mut direct : Array GameObject := #[]
+    for src in bf do
+      if !src.status.faceDown then
+        let bc := g.fastBaseCard hasCopy src
+        if !hasGrant && !bc.staticAbilities.isEmpty && bc.staticAbilities.any mayGrantTrig then
+          hasGrant := true
+        if bc.triggeredAbilities.any (·.isManaAbility) then
+          direct := direct.push src
+    if !hasGrant then
+      for emb in g.zoneObjects .command do
+        if !hasGrant && !emb.printed.staticAbilities.isEmpty &&
+            isCommandActiveCard emb (if hasCopy then g.baseCard emb else emb.printed) &&
+            emb.printed.staticAbilities.any mayGrantTrig then
+          hasGrant := true
+    if !hasGrant then
+      for pl in g.players do
+        if !hasGrant then
+          for oid in pl.graveyard do
+            if !hasGrant then
+              if let some gyObj := g.findObject? oid then
+                if !gyObj.printed.staticAbilities.isEmpty &&
+                    gyObj.printed.staticAbilities.any (fun ab =>
+                      staticDirectlyOrTransitivelyMatches isGraveyardActiveL6Static 3 ab &&
+                        mayGrantTrig ab) then
+                  hasGrant := true
+    return if hasGrant then bf else direct
+
+def staticHasSpendManaAsAnyColor (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .player (.spendManaAsAnyColor ..) => true
+    | _ => false
+
+def staticHasCantBecomeTappedExceptAttacking (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .game (.cantBecomeTappedExceptAttacking _) => true
+    | _ => false
+
+def staticHasCantActivateAbilities (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .game (.cantActivateAbilitiesOf ..) => true
+    | _ => false
+
+def staticHasActivateAsThoughHaste (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .player (.activateAsThoughHaste ..) => true
+    | _ => false
+
+def staticHasAbilityCostMod : StaticAbility → Bool
+  | .costModifier _ (.abilities ..) _ => true
+  | _ => false
+
+def staticHasTappedManaRepl (ab : StaticAbility) : Bool :=
+  ab.anyReplacementLeaf fun
+    | .multiplyTappedMana .. | .replaceTappedMana .. => true
+    | _ => false
+
+def staticHasNonLinkedExilePlay (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .play (.mayPlayFrom (fromZone := .exile) (linkedExile := false) (thisCardOnly := false) ..) => true
+    | _ => false
+
+def staticHasModifyPT : StaticAbility → Bool
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun | .modifyPT _ _ => true | _ => false) mod
+  | _ => false
+
+def staticHasIgnoreHexproofAndWard (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .game (.ignoreHexproofAndWard _) => true
+    | _ => false
+
+def staticHasCantBeTargetedBy (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .game (.cantBeTargetedBy ..) => true
+    | _ => false
+
+def staticHasCantPlayFromZone (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .player (.cantPlayFromZone ..) => true
+    | _ => false
+
+def staticHasCastOnlyFromZone (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .play (.castOnlyFromZone _) => true
+    | _ => false
+
+def staticHasCantEnterFromZones (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .game (.cantEnterFromZones ..) => true
+    | _ => false
+
+def staticHasCantHaveCountersPutOn (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .game (.cantHaveCountersPutOn ..) => true
+    | _ => false
+
+def staticHasMaxCountersLimit (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .game (.maxCounters ..) => true
+    | _ => false
+
+def staticHasPlayerProtection (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .player (.protectionFrom ..) => true
+    | _ => false
+
+def staticHasCantPlayLands (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .player (.cantPlayLands _) => true
+    | _ => false
+
+def staticHasPayLifeForColorless (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .player (.payLifeForColorlessAsManaAbility _) => true
+    | _ => false
+
+def staticHasGrantKeywordToSpells (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .play (.grantKeywordToSpells ..) => true
+    | .play (.grantEmerge ..) => true
+    | _ => false
+
+def staticHasMuldrothaSlot (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .play (.mayPlayFrom (perPermanentTypeEachTurn := true) ..) => true
+    | .play (.mayPlayFrom (onceLandAndOnceSpellEachTurn := true) ..) => true
+    | _ => false
+
+def staticHasAnyPlayRule (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .play _ => true
+    | _ => false
+
+def staticHasSuppressEnteringTriggers (ab : StaticAbility) : Bool :=
+  ab.anyRuleLeaf fun
+    | .trigger (.suppressEnteringTriggers ..) => true
+    | _ => false
+
+def staticHasLayer3Or6Mod : StaticAbility → Bool
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .grantKeywords .. | .loseKeywords .. | .grantActivated .. | .grantTriggered ..
+      | .grantStatic .. | .copyActivatedFrom .. | .copyActivatedFromExpr ..
+      | .loseAllAbilities | .becomeCopyOf .. => true
+      | _ => false) mod
+  | _ => false
+
 /-- Evaluated static abilities of `o` in Layer 6 paired with their CR 613.7a/e timestamps. -/
 def staticAbilitiesWithTs (g : Game) (o : GameObject) : Array (StaticAbility × (Nat × Nat)) :=
   (evalLayer6Aux g true .statics 2 o).staticsWithTs

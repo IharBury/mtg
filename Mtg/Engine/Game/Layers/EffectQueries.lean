@@ -35,16 +35,32 @@ def playPermissionEntriesOf (g : Game) (id : ObjectId) :
       match g.findObject? id with
       | some o =>
         if o.zone == .stack then
-          Id.run do
-            for h : rev in [0:g.events.size] do
-              have hrev : rev < g.events.size := h.upper
-              let i := g.events.size - 1 - rev
-              match (g.events[i]'(by omega)).change with
-              | .rules (.zone (.moved before after .exile .stack ..)) =>
-                if after.id == some id then
-                  return before.id
-              | _ => pure ()
-            return none
+          let fromEntry? : Option (Option ObjectId) :=
+            match o.entryEventIdx with
+            | some idx =>
+              match g.events[idx]? with
+              | some ev =>
+                match ev.change with
+                | .rules (.zone (.moved before after fromZ .stack ..)) =>
+                  if after.id == some id then
+                    some (if fromZ == .exile then before.id else none)
+                  else none
+                | _ => none
+              | none => none
+            | none => none
+          match fromEntry? with
+          | some res => res
+          | none =>
+            Id.run do
+              for h : rev in [0:g.events.size] do
+                have hrev : rev < g.events.size := h.upper
+                let i := g.events.size - 1 - rev
+                match (g.events[i]'(by omega)).change with
+                | .rules (.zone (.moved before after .exile .stack ..)) =>
+                  if after.id == some id then
+                    return before.id
+                | _ => pure ()
+              return none
         else none
       | none =>
         Id.run do

@@ -1595,17 +1595,17 @@ theorem types_clean_battlefield_eq (g : Game) (o : GameObject)
     unfold fastBaseCard
     simp [hfd, hnoRoom]
   have hnoStat := hasAnyL4StaticMatching_false_of_clean g o
-    (fun mod => mod.flatten.any fun
+    (fun mod => modAnyLeaf (fun
       | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty
-      | _ => false)
+      | _ => false) mod)
     hnoBfStat ⟨by rw [hbc]; exact hnoOwnStat, by rw [hbc]; exact hnoOwnLm⟩ hnoCmd
   unfold types
   simp only [hlki, Bool.false_eq_true, ↓reduceIte, hnoBestow, hbf, Bool.not_true, hls,
     hnoReconf, Bool.false_and]
   change (if !g.hasAnyL4StaticMatching o
-      (fun mod => mod.flatten.any fun
+      (fun mod => modAnyLeaf (fun
         | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty
-        | _ => false)
+        | _ => false) mod)
       false then _ else _) = o.printed.types
   rw [hnoStat]
   simp [hbc, hfd, hnoProt, hnoOwnStat, hnoChosen]
@@ -1864,8 +1864,8 @@ theorem types_single_activeEffect_eq (g : Game) (o : GameObject)
     hnoOwnChangeling hnoRing hnoBfStat hnoCmd
   unfold types
   simp only [hlki, Bool.false_eq_true, ↓reduceIte, hnoBestow, hbf, Bool.not_true, hls.1, hls.2.2.1,
-    hnoReconf, heff, ← Array.any_toList, List.any_cons, List.any_nil, hdur, Bool.true_and,
-    Bool.or_false]
+    hnoReconf, heff, ← Array.any_toList, List.any_cons, List.any_nil, hdur,
+    Bool.or_false, Array.contains, beq_self_eq_true, Bool.and_true]
   unfold evalLayer4Full
   simp only [hlki, Bool.false_eq_true, ↓reduceIte, hbf, Bool.not_true]
   unfold evalLayer4Prepare
@@ -2330,10 +2330,7 @@ private theorem withSpendAsAnyColor_preserves_type_fields_ct (g : Game) (p : Pla
     out.types = spend.types ∧
     out.abilitySourceTypes = spend.abilitySourceTypes := by
   unfold withSpendAsAnyColor
-  dsimp only
-  split
-  · exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-  · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- CR 205.2b / 106.6: For a proposed spell with live stack object `o`, `Game.proposedManaSpend`
 populates `types` from `g.types o`. -/
@@ -5297,17 +5294,17 @@ theorem types_faceDownBattlefield_clean_eq_creature (g : Game) (o : GameObject)
     rw [hbc]
     cases o.status.faceDownWard <;> (unfold CardDef.hasSimpleKeyword KeywordAbility.hasSimple; rw [Array.contains, ← Array.any_toList]; decide)
   have hnoStat := hasAnyL4StaticMatching_false_of_clean g o
-    (fun mod => mod.flatten.any fun
+    (fun mod => modAnyLeaf (fun
       | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty
-      | _ => false)
+      | _ => false) mod)
     hnoBfStat ⟨hnoOwnStat, hnoOwnLm⟩ hnoCmd
   unfold types
   simp only [hlki, Bool.false_eq_true, ↓reduceIte, hnoBestow, hbf, Bool.not_true, hls,
     hnoReconf, Bool.false_and]
   change (if !g.hasAnyL4StaticMatching o
-      (fun mod => mod.flatten.any fun
+      (fun mod => modAnyLeaf (fun
         | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty
-        | _ => false)
+        | _ => false) mod)
       false then _ else _) = #[CardType.creature]
   rw [hnoStat]
   simp [hbc, hfd]

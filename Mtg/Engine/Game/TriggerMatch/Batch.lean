@@ -493,32 +493,35 @@ def withBatchCoreReturn {α : Type} (g : Game) (cause : Option EventCause := non
           if innerOpenedPause then innerEndCause?
           else if prevCause?.isNone && cause.isSome then none
           else innerEndCause?
-        let replayedPausedBatch? : Option (BatchId × Option EventCause) := Id.run do
-          let mut pauseIdx? : Option (Nat × BatchId × Option EventCause) := none
-          let mut i := g1.events.size
-          while i > 0 do
-            i := i - 1
-            if hi : i < g1.events.size then
-              match g1.events[i].change with
-              | .engine .clearPausedBatch => return none
-              | .engine (.pauseBatch bid c ..) =>
-                pauseIdx? := some (i, bid, c)
-                break
-              | _ => pure ()
-          match pauseIdx? with
-          | none => return none
-          | some (pIdx, bid0, c0) =>
-            let mut cur : BatchId × Option EventCause := (bid0, c0)
-            for h : j in [pIdx + 1 : g1.events.size] do
-              match g1.events[j]'h.upper with
-              | .engine _ (.setPausedBatchCause c') _ =>
-                cur := (cur.1, c')
-              | .rules _ _ evCause evBatch =>
-                if evBatch == some cur.1 then
-                  let (_, _, nextC?) := g1.resolveCauseInBatch cur.2 evCause
-                  cur := (cur.1, nextC?)
-              | _ => pure ()
-            return some cur
+        let replayedPausedBatch? : Option (BatchId × Option EventCause) :=
+          if g1.stateIndex.indexedEventsSize == g1.events.size && !g1.stateIndex.hasPausedBatchEvent then
+            none
+          else Id.run do
+            let mut pauseIdx? : Option (Nat × BatchId × Option EventCause) := none
+            let mut i := g1.events.size
+            while i > 0 do
+              i := i - 1
+              if hi : i < g1.events.size then
+                match g1.events[i].change with
+                | .engine .clearPausedBatch => return none
+                | .engine (.pauseBatch bid c ..) =>
+                  pauseIdx? := some (i, bid, c)
+                  break
+                | _ => pure ()
+            match pauseIdx? with
+            | none => return none
+            | some (pIdx, bid0, c0) =>
+              let mut cur : BatchId × Option EventCause := (bid0, c0)
+              for h : j in [pIdx + 1 : g1.events.size] do
+                match g1.events[j]'h.upper with
+                | .engine _ (.setPausedBatchCause c') _ =>
+                  cur := (cur.1, c')
+                | .rules _ _ evCause evBatch =>
+                  if evBatch == some cur.1 then
+                    let (_, _, nextC?) := g1.resolveCauseInBatch cur.2 evCause
+                    cur := (cur.1, nextC?)
+                | _ => pure ()
+              return some cur
         let g2Core :=
           match replayedPausedBatch? with
           | some (pBid, pCause?) =>

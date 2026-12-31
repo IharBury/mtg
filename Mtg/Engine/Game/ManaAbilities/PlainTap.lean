@@ -55,7 +55,7 @@ def powerUpActivationLimit (g : Game) (p : PlayerId) (source? : Option GameObjec
 (MSH ruling 127: only generic mana). -/
 def hulkPowerUpGenericReduction (g : Game) (p : PlayerId) (sourceId : ObjectId) : Nat :=
   let srcObj? := g.findObject? sourceId
-  g.battlefieldAndEmblems.foldl (fun acc o =>
+  (g.boardStaticsCandidates staticHasAbilityCostMod).foldl (fun acc o =>
     let srcCtrl := (g.controllerOf o).getD o.owner
     let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
     (g.staticAbilities o).foldl (fun acc ab =>
@@ -93,7 +93,7 @@ def cantActivateAbilitiesOfObject (g : Game) (o : GameObject) (isMana : Bool := 
     | .gameRule (.detained oid) d =>
       oid == o.id && g.durationActive d
     | _ => false) ||
-  g.battlefieldAndEmblems.any (fun src =>
+  (g.boardStaticsCandidates staticHasCantActivateAbilities).any (fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
     (g.staticAbilities src).any fun ab =>
@@ -117,7 +117,7 @@ first equip ability they activate this turn (e.g. *Forge Anew*, *Kíli the Resou
 def hasFirstEquipFree (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (source : Option GameObject := none) : Bool :=
   ab.isEquip && !ab.isReconfigure && g.loggedEquipActivations p == 0 &&
-    g.battlefieldAndEmblems.any (fun o =>
+    (g.boardStaticsCandidates staticHasAbilityCostMod).any (fun o =>
       let srcCtrl := (g.controllerOf o).getD o.owner
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).any fun sab =>
@@ -146,9 +146,10 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
       | none => cost.substituteX x
     | none => cost
   let firstEquipFree := useFirstEquipFree && g.hasFirstEquipFree p ab source
+  let costModCands := g.boardStaticsCandidates staticHasAbilityCostMod
   let firstPowerUpFree :=
     ab.isPowerUp && g.powerUpActivationsThisTurn p == 0 &&
-      g.battlefieldAndEmblems.any (fun o =>
+      costModCands.any (fun o =>
         let srcCtrl := (g.controllerOf o).getD o.owner
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).any fun sab =>
@@ -160,9 +161,9 @@ def activationManaCost (g : Game) (p : PlayerId) (ab : ActivatedAbility)
               source.all (fun s => EvalExpr.evalObjectPred g env (.live s) sc.pred)
           | _ => false)
   let (generalAbInc, generalAbRed, generalAbRedMins) : Nat × Nat × Array (Nat × Nat) :=
-    if ab.isPowerUp then (0, 0, #[])
+    if ab.isPowerUp || costModCands.isEmpty then (0, 0, #[])
     else
-      g.battlefieldAndEmblems.foldl (fun (incAcc, redAcc, minAcc) o =>
+      costModCands.foldl (fun (incAcc, redAcc, minAcc) o =>
         let srcCtrl := (g.controllerOf o).getD o.owner
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
         (g.staticAbilities o).foldl (fun (incAcc, redAcc, minAcc) sab =>
@@ -731,7 +732,7 @@ def canPayExileManaSymbols (g : Game) (p : PlayerId) (srcId : ObjectId)
 multiply cumulatively (e.g. two = 9×). -/
 def tappedManaMultiplier (g : Game) (p : PlayerId)
     (tappedSource? : Option GameObject := none) : Nat :=
-  g.battlefieldAndEmblems.foldl (fun acc o =>
+  (g.boardStaticsCandidates staticHasTappedManaRepl).foldl (fun acc o =>
     let ctrl := (g.controllerOf o).getD o.owner
     if !g.stillInGame ctrl then acc
     else
@@ -759,9 +760,12 @@ private def collectTappedManaCandidates (g : Game) (p : PlayerId)
     (tappedSource? : Option GameObject) (curMana : Array ManaType) :
     Array (ReplacementCandidate × (Nat ⊕ ManaType)) :=
   if curMana.isEmpty then #[]
-  else Id.run do
+  else
+    let cands := g.boardStaticsCandidates staticHasTappedManaRepl
+    if cands.isEmpty then #[]
+    else Id.run do
     let mut specs : Array (ReplacementCandidate × (Nat ⊕ ManaType)) := #[]
-    for o in g.battlefieldAndEmblems do
+    for o in cands do
       let srcCtrl := (g.controllerOf o).getD o.owner
       if g.stillInGame srcCtrl then
         let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
@@ -900,39 +904,39 @@ def effectiveTappedMana (g : Game) (p : PlayerId)
 def validateActivationZone (g : Game) (p : PlayerId) (o : GameObject) (ab : ActivatedAbility)
     (isMana : Bool := false) : Except String Unit := do
   let _ := isMana
-  let oname := g.name o
+  let oname := fun () => g.name o
   let fromGy := ab.isFromGraveyard
   let fromHand := ab.isFromHand
   let fromExile := ab.isFromExile
   let fromCmd := ab.activeZones.contains .command
   if (fromGy && fromHand) || (fromGy && fromExile) || (fromHand && fromExile) ||
       (fromCmd && (fromGy || fromExile)) then
-    throw s!"{oname}'s ability has conflicting activation zones"
+    throw s!"{oname ()}'s ability has conflicting activation zones"
   if (fromGy || fromHand || fromExile || fromCmd) && ab.needsBattlefieldSource then
-    throw s!"{oname}'s ability has a battlefield cost that can't be paid from that zone"
+    throw s!"{oname ()}'s ability has a battlefield cost that can't be paid from that zone"
   if fromHand && fromCmd then
     let inHand := o.zone == .hand o.owner && o.owner == p && isDiscardableCard o
     let inCmd := o.zone == .command && o.owner == p && !(g.baseCard o).types.isEmpty && isDiscardableCard o
     if !inHand && !inCmd then
-      throw s!"{oname}'s ability can be activated only from your hand or the command zone"
+      throw s!"{oname ()}'s ability can be activated only from your hand or the command zone"
   else if fromCmd then
     if !(o.zone == .command && o.owner == p && isDiscardableCard o) then
-      throw s!"{oname}'s ability can be activated only from the command zone"
+      throw s!"{oname ()}'s ability can be activated only from the command zone"
   else if fromGy then
     if !(o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o) then
-      throw s!"{oname}'s ability can be activated only from the graveyard"
+      throw s!"{oname ()}'s ability can be activated only from the graveyard"
   else if fromHand then
     if !(o.zone == .hand o.owner && o.owner == p && isDiscardableCard o) then
-      throw s!"{oname}'s ability can be activated only from your hand"
+      throw s!"{oname ()}'s ability can be activated only from your hand"
   else if fromExile then
     if !(o.zone == .exile && o.owner == p && isDiscardableCard o) then
-      throw s!"{oname}'s ability can be activated only while it is exiled"
+      throw s!"{oname ()}'s ability can be activated only while it is exiled"
   else
     if !o.isOnBattlefield then
-      throw s!"{oname} is not on the battlefield"
+      throw s!"{oname ()} is not on the battlefield"
     if ab.opponentsOnlyCanActivate then
       if !((g.controllerOf o).any fun ctrl => ctrl != p && !g.areTeammates ctrl p) then
-        throw s!"Only opponents of {oname}'s controller may activate this ability"
+        throw s!"Only opponents of {oname ()}'s controller may activate this ability"
     else if !ab.anyPlayerCanActivate && !g.controlledBy o p then
       throw "You don't control that permanent"
 
@@ -944,9 +948,9 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
     (isMana : Bool := false) : Except String Unit := do
   if g.cantActivateAbilitiesThisTurn p then
     throw s!"{g.playerName p} can't activate abilities this turn"
-  let oname := g.name o
+  let oname := fun () => g.name o
   if g.cantActivateAbilitiesOfObject o (isMana := isMana) (activator? := some p) then
-    throw s!"{oname}'s activated abilities can't be activated"
+    throw s!"{oname ()}'s activated abilities can't be activated"
   if ab.isBoast then
     let boastUsed :=
       if isMana then false
@@ -955,16 +959,16 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
         | some i => g.abilityActivationsThisTurn o.id i (isBoast := true) > 0
         | none => g.boastUsedThisTurn o.id
     if !g.declaredAsAttackerThisTurn o.id || boastUsed then
-      throw s!"{oname}'s boast ability can be activated only if it attacked this turn and only once each turn"
+      throw s!"{oname ()}'s boast ability can be activated only if it attacked this turn and only once each turn"
   if ab.isForecast then
     if g.step != .upkeep || !g.isOnActiveTeam o.owner then
-      throw s!"{oname}'s forecast ability can be activated only during its owner's upkeep step (CR 702.57b)"
+      throw s!"{oname ()}'s forecast ability can be activated only during its owner's upkeep step (CR 702.57b)"
     let forecastUsed :=
       match resolvedIdx? with
       | some i => g.abilityActivationsThisTurn o.id i
       | none => g.activationsThisTurn o.id
     if forecastUsed > 0 then
-      throw s!"{oname}'s forecast ability can be activated only once each turn (CR 702.57b)"
+      throw s!"{oname ()}'s forecast ability can be activated only once each turn (CR 702.57b)"
   if let some lim := ab.turnLimit? then
     let used :=
       match resolvedIdx? with
@@ -972,11 +976,11 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
       | none => g.activationsThisTurn o.id
     if used ≥ lim then
       if ab.isBoast then
-        throw s!"{oname}'s boast ability can be activated only if it attacked this turn and only once each turn"
+        throw s!"{oname ()}'s boast ability can be activated only if it attacked this turn and only once each turn"
       else if lim == 1 then
-        throw s!"{oname}'s ability can be activated only once each turn"
+        throw s!"{oname ()}'s ability can be activated only once each turn"
       else
-        throw s!"{oname}'s ability can be activated no more than {lim} times each turn"
+        throw s!"{oname ()}'s ability can be activated no more than {lim} times each turn"
   if ab.isPowerUp && g.powerUpsForbidden then
     throw "Power-up abilities can't be activated during this extra turn"
   if let some lim := ab.lifetimeLimit? then
@@ -990,11 +994,11 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
         else 0
     if used ≥ effLim && !(ab.isExhaust && g.mayActivateExhaustAsUnused p) then
       if ab.isExhaust then
-        throw s!"{oname}'s exhaust ability can be activated only once (CR 702.177)"
+        throw s!"{oname ()}'s exhaust ability can be activated only once (CR 702.177)"
       else if ab.isPowerUp then
-        throw s!"{oname}'s power-up ability can be activated only once"
+        throw s!"{oname ()}'s power-up ability can be activated only once"
       else
-        throw s!"{oname}'s ability can be activated only once"
+        throw s!"{oname ()}'s ability can be activated only once"
   match ab.timing with
   | .sorcery =>
     let equipAsInstant :=
@@ -1009,21 +1013,21 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
                   (EvalExpr.evalPlayerFilter g { controller := srcCtrl, sourceId := some src.id } who).contains p
                 | _ => false
     if !g.asSorcery? p && !equipAsInstant then
-      throw s!"{oname}'s ability can be activated only as a sorcery"
+      throw s!"{oname ()}'s ability can be activated only as a sorcery"
   | .loyalty =>
     if isMana && !g.asSorcery? p then
-      throw s!"{oname}'s ability can be activated only as a sorcery"
+      throw s!"{oname ()}'s ability can be activated only as a sorcery"
   | .instant => pure ()
   if let some cond := ab.condition? then
     if !EvalExpr.evalActivationCondition g p o.id (some cond) then
       if cond == .isYourTurn then
-        throw s!"{oname}'s ability can be activated only during your turn"
+        throw s!"{oname ()}'s ability can be activated only during your turn"
       else if isMana && cond == ActivatedAbility.condEnteredThisTurnOrControlBasicLand then
-        throw s!"{oname}'s colored mana ability can be activated only if this land entered this turn or if you control a basic land"
+        throw s!"{oname ()}'s colored mana ability can be activated only if this land entered this turn or if you control a basic land"
       else if isMana then
-        throw s!"{oname}'s ability can't be activated now (its \"Activate only if\" condition isn't met)"
+        throw s!"{oname ()}'s ability can't be activated now (its \"Activate only if\" condition isn't met)"
       else
-        throw s!"{oname}'s ability can be activated only if {ToOracle.toOracle { capitalize := false } cond}"
+        throw s!"{oname ()}'s ability can be activated only if {ToOracle.toOracle { capitalize := false } cond}"
 
 /-- Whether `d` is a plain `{T}` mana ability after `activationManaCost`
 reductions on `o` for `p`. -/
@@ -1051,15 +1055,18 @@ def manaAbilitiesOf (g : Game) (o : GameObject) : Array ManaType :=
 /-- `p` may activate abilities of creatures they control as though those
 creatures had haste (Shang-Chi, Master of Kung Fu; MSH 280). -/
 def activatesAsThoughHaste (g : Game) (p : PlayerId) : Bool :=
-  g.battlefield.any fun o =>
-    let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-    (g.staticAbilities o).any fun ab =>
-      ab.anyRule fun cond? r =>
-        match r with
-        | .player (.activateAsThoughHaste who _) =>
-          cond?.all (EvalExpr.evalCondition g env) &&
-            EvalExpr.matchesPlayerFilter g env who p
-        | _ => false
+  if g.battlefield.isEmpty then false
+  else
+    (g.boardStaticsCandidates staticHasActivateAsThoughHaste).any fun o =>
+    o.isOnBattlefield &&
+      let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+      (g.staticAbilities o).any fun ab =>
+        ab.anyRule fun cond? r =>
+          match r with
+          | .player (.activateAsThoughHaste who _) =>
+            cond?.all (EvalExpr.evalCondition g env) &&
+              EvalExpr.matchesPlayerFilter g env who p
+          | _ => false
 
 /-- Whether `p` can currently tap `o` for a plain `{T}` mana ability (CR 302.6 / 605.3). -/
 def canTapForPlainMana (g : Game) (p : PlayerId) (o : GameObject) : Bool :=

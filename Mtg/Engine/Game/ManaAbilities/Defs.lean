@@ -144,7 +144,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
             let opts := if incC && !dedupTs.contains .colorless then dedupTs.push .colorless else dedupTs
             if !opts.isEmpty then acc.push (recip, trigSrcId, opts, 1, mp) else acc
     | none => acc
-  for trigSrc in g.battlefield do
+  for trigSrc in g.boardTriggeredManaCandidates do
     let trigCtrl := (g.controllerOf trigSrc).getD trigSrc.owner
     if g.stillInGame trigCtrl then
       let env : EvalEnv := {

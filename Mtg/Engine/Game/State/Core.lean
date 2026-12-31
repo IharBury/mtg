@@ -1813,5 +1813,58 @@ def livingOpponents (g : Game) (p : PlayerId) : Array Player :=
 def battlefield (g : Game) : Array GameObject :=
   (g.zoneObjects .battlefield).filter (!·.status.phasedOut)
 
+/-- Zero-allocation equivalent of `g.battlefield.any pred`: checks whether any phased-in
+battlefield permanent satisfies `pred` without materializing intermediate arrays. -/
+@[inline] def anyBattlefield (g : Game) (pred : GameObject → Bool) : Bool :=
+  let ix := g.stateIndex
+  if ix.objCount == g.objects.size then
+    ix.battlefieldIds.any fun id =>
+      match g.findObject? id with
+      | some o => o.zone.kind == .battlefield && !o.status.phasedOut && pred o
+      | none => false
+  else
+    g.objects.any fun o => o.zone.kind == .battlefield && !o.status.phasedOut && pred o
+
+@[simp] theorem anyBattlefield_eq_battlefield_any (g : Game) (pred : GameObject → Bool) :
+    g.anyBattlefield pred = g.battlefield.any pred := by
+  apply Bool.eq_iff_iff.mpr
+  unfold anyBattlefield battlefield zoneObjects StateIndex.zoneIds?
+  dsimp only
+  split
+  · rw [← Array.any_toList, ← Array.any_toList, List.any_eq_true, List.any_eq_true]
+    constructor
+    · rintro ⟨id, hid, hcond⟩
+      have hid' : id ∈ g.stateIndex.battlefieldIds := Array.mem_toList_iff.mp hid
+      cases hf : g.findObject? id with
+      | none => simp [hf] at hcond
+      | some o =>
+        simp only [hf, Bool.and_eq_true] at hcond
+        refine ⟨o, Array.mem_toList_iff.mpr (Array.mem_filter.mpr ⟨?_, hcond.1.2⟩), hcond.2⟩
+        exact Array.mem_filterMap.mpr ⟨id, hid', by simp [hf, hcond.1.1]⟩
+    · rintro ⟨o, ho, hpred⟩
+      rcases Array.mem_filter.mp (Array.mem_toList_iff.mp ho) with ⟨hzo, hpo⟩
+      rcases Array.mem_filterMap.mp hzo with ⟨id, hid, hfm⟩
+      cases hf : g.findObject? id with
+      | none => simp [hf] at hfm
+      | some o' =>
+        simp only [hf] at hfm
+        split at hfm
+        · rename_i hzk
+          simp only [Option.some.injEq] at hfm
+          subst hfm
+          exact ⟨id, Array.mem_toList_iff.mpr hid, by simp [hf, hzk, hpo, hpred]⟩
+        · cases hfm
+  · rw [← Array.any_toList, ← Array.any_toList, List.any_eq_true, List.any_eq_true]
+    constructor
+    · rintro ⟨o, ho, hcond⟩
+      simp only [Bool.and_eq_true] at hcond
+      exact ⟨o, Array.mem_toList_iff.mpr
+        (Array.mem_filter.mpr ⟨Array.mem_filter.mpr ⟨Array.mem_toList_iff.mp ho, hcond.1.1⟩, hcond.1.2⟩),
+        hcond.2⟩
+    · rintro ⟨o, ho, hpred⟩
+      rcases Array.mem_filter.mp (Array.mem_toList_iff.mp ho) with ⟨hzo, hpo⟩
+      rcases Array.mem_filter.mp hzo with ⟨hmem, hzk⟩
+      exact ⟨o, Array.mem_toList_iff.mpr hmem, by simp [hzk, hpo, hpred]⟩
+
 end Game
 end Mtg.Engine

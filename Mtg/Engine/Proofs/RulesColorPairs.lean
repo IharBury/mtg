@@ -3744,7 +3744,7 @@ private theorem currentKeywords_clean_artifact_cp (g : Game) (o : GameObject)
     unfold evalLayer6Prepare evalLayer6PrepareCore
     simp only [hls, hbf, hcmd, hnoStackAb, hscan, hoTcs, hne, hneFull, heqKw, hfd, hsa, hself,
       isFaceDownMasked, Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or,
-      Bool.not_false, Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Array.foldl_empty,
+      Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Array.foldl_empty,
       and_self]
   rcases hprep_props with ⟨hpending, hmasked, htrack, htcs⟩
   unfold currentKeywords evalLayer6Aux evalLayer6Step evalLayer6FromPrepared

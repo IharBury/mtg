@@ -783,6 +783,12 @@ def flatten : StaticReplacementSpec → Array StaticReplacementSpec
   | .all xs => xs.attach.foldl (fun acc ⟨x, _⟩ => acc ++ flatten x) #[]
   | x => #[x]
 
+/-- Zero-allocation predicate check across all leaf `StaticReplacementSpec`s inside nested `.all`. -/
+def anyLeaf (p : StaticReplacementSpec → Bool) : StaticReplacementSpec → Bool
+  | .all xs => xs.attach.any (fun ⟨x, _⟩ => anyLeaf p x)
+  | x => p x
+termination_by x => sizeOf x
+
 end StaticReplacementSpec
 
 namespace Instruction

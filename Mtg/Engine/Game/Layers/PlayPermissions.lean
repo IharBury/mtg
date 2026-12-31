@@ -38,7 +38,8 @@ return `(PlayPermission, extraCost?)` when `p` may play/cast card `o` from exile
 linked-exile static ability (`linkedExile := true`) on `o.exiledBy` or a non-linked battlefield
 static ability (`linkedExile := false`, `thisCardOnly := false`, e.g. Tinybones's stash-counter
 permission). -/
-def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
+def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject)
+    (nonLinkedCands? : Option (Array GameObject) := none) :
     Option (PlayPermission × Option CostSpec) :=
   if o.zone != .exile then none
   else
@@ -105,7 +106,8 @@ def exiledBySourcePlaySpec? (g : Game) (p : PlayerId) (o : GameObject) :
         if src.isOnBattlefield && g.stillInGame srcCtrl then matchSource src srcCtrl true else none
       | none => none
     linked?.orElse fun _ =>
-      g.battlefieldAndEmblems.findSome? fun src =>
+      let cands := nonLinkedCands?.getD (g.boardStaticsCandidates staticHasNonLinkedExilePlay)
+      cands.findSome? fun src =>
         let srcCtrl := (g.controllerOf src).getD src.owner
         if g.stillInGame srcCtrl then matchSource src srcCtrl false else none
 
@@ -118,8 +120,9 @@ def exiledBySourceExtraCost? (g : Game) (p : PlayerId) (o : GameObject) : Option
   (g.exiledBySourcePlaySpec? p o).bind Prod.snd
 
 /-- Null Summoner / Maralen, Fae Ascendant / Dawnhand Dissident: `p` may cast a card it exiled via a `.play (.mayPlayFrom .you .exile .. (linkedExile := true))` static. -/
-def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  (g.exiledBySourcePlaySpec? p o).isSome
+def mayCastExiledBySource (g : Game) (p : PlayerId) (o : GameObject)
+    (nonLinkedCands? : Option (Array GameObject) := none) : Bool :=
+  (g.exiledBySourcePlaySpec? p o nonLinkedCands?).isSome
 
 /-- Stable per-card-type slot offset for one-per-nonland-card-type play permissions (e.g. Aminatou's Augury). -/
 def cardTypeSlotOffset : CardType → Nat

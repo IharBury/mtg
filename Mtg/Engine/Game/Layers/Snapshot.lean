@@ -59,6 +59,8 @@ namespace Game
       match o.chosenX with
       | some x => (mc.substituteX x).manaValue + splitExtra
       | none => mc.manaValue + splitExtra
+    else if !mc.symbols.contains .x then
+      mc.manaValue + splitExtra
     else
       let x := (o.chosenX.orElse (fun _ => g.chosenXOf? o.id)).getD 0
       (mc.substituteX x).manaValue + splitExtra
