@@ -5629,16 +5629,19 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
       if pileA.isEmpty && pileB.isEmpty then
         (g1, some { succeeded := false }, #[])
       else
+        let g1 := g1.record (GameEvent.lookedAt g1.turnNumber ctx.controller (pileA ++ pileB) (cause := some cause))
         let fmtSelfPile (xs : Array ObjectId) : String :=
           if xs.isEmpty then "(empty)"
           else String.intercalate ", " (xs.filterMap fun id => (g1.findObject? id).map (·.printed.name)).toList
         let pADesc := fmtSelfPile pileA
         let pBDesc := fmtSelfPile pileB
+        let hiddenPrompt :=
+          s!"turn a face-down pile face up: Pile 1 ({pileA.size} card(s)) or Pile 2 ({pileB.size} card(s))"
         let g2 := g1.beginResolutionChoice ctx.controller
           (.chooseBool
             s!"turn a pile face up: Pile 1 [{pADesc}] (accept) or Pile 2 [{pBDesc}] (decline)"
             (defaultAns := if pileA.size ≥ pileB.size then .accept else .decline)
-            (guard := { subjectPlayer? := some ctx.controller }))
+            (guard := { subjectPlayer? := some ctx.controller, hiddenPrompt? := some hiddenPrompt }))
           s!"{g1.playerName ctx.controller} chooses a face-down pile to turn face up"
         (g2, none, #[.ext (.hostileNegotiationsTurnUp pileA pileB chooserExpr chosenDest otherDest cause none)])
   | .eachRevealCountPutRest countPred putPred restDest =>

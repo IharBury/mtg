@@ -583,6 +583,9 @@ structure BoolChoiceGuard where
   leaveDeclineMsg? : Option String := none
   declineLog? : Option String := none
   optionalOnceSource? : Option ObjectId := none
+  /-- Optional viewer-redacted prompt shown in `Demo.Render` to players who are not
+  authorized to see hidden card names in `prompt` (CR 406.3 / 724.4). -/
+  hiddenPrompt? : Option String := none
 deriving Inhabited, BEq
 
 /-- Selection validation rule for `ResolutionChoice.chooseObjects`. -/

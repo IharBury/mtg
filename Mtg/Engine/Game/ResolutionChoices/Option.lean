@@ -191,9 +191,9 @@ private def patchMeldLibOrderTask (tasks : Array TaskFrame) (permId : ObjectId)
     | none =>
       throw s!"Choose 0 ({cardAName} closer to top) or 1 ({cardBName} closer to top)"
     | some aCloserToTop =>
-      let topName := if aCloserToTop then cardAName else cardBName
-      let botName := if aCloserToTop then cardBName else cardAName
-      let g := g.logMsg s!"{g.playerName p} orders {topName} above {botName}"
+      -- CR 401.4: The owner puts the cards into their library in their chosen relative order
+      -- without revealing that order to other players.
+      let g := g.logMsg s!"{g.playerName p} orders the melded cards in their library"
       let nextTasks := patchMeldLibOrderTask g.tasks permId aCloserToTop
       let g := if nextTasks != g.tasks then g.change (.setTasks nextTasks) else g
       return g.finishResolutionChoice

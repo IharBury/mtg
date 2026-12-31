@@ -2070,7 +2070,19 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           (g.logMsg s!"{oldName} remains in its current zone (can't be attached legally; CR 303.4f)",
            (id, none, false))
       else
-      let effLibPos := moveRep.libraryPosition?.orElse (fun _ => libraryPosition)
+      let ownerLibSize : Nat :=
+        match dest with
+        | .library p => ((g.findPlayer? p).map (·.library.size)).getD 0
+        | _ => 0
+      -- CR 401.2 / 713.8: Normalize `fromTop 0` to `.top`, and `fromTop k` at or beyond the
+      -- current library size to `.bottom` before prompting or choosing insertion order so
+      -- both halves of a melded permanent preserve the owner's chosen relative order even on
+      -- short libraries where `insertIntoZoneList` would otherwise clamp both to index 0.
+      let effLibPos : Option LibraryPosition :=
+        match moveRep.libraryPosition?.orElse (fun _ => libraryPosition) with
+        | some (.fromTop 0) => some .top
+        | some (.fromTop k) => if k ≥ ownerLibSize then some .bottom else some (.fromTop k)
+        | other => other
       let needsMeldLibOrder : Bool :=
         !quietMove && meldLibOrder?.isNone &&
         old.zone == .battlefield && dest == .library old.owner &&
@@ -2079,15 +2091,23 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
       if needsMeldLibOrder then
         match old.meldCards with
         | some (cardA, cardB) =>
+          let ordinalWord (n : Nat) : String :=
+            match n with
+            | 1 => "top"
+            | 2 => "second"
+            | 3 => "third"
+            | k => s!"{k}th"
           let posDesc :=
             match effLibPos with
             | some .bottom => "on the bottom of their library"
-            | some (.fromTop k) => s!"{k + 1} from the top of their library"
+            | some (.fromTop k) => s!"{ordinalWord (k + 1)} from the top of their library"
             | _ => "on top of their library"
           let prompt :=
             match effLibPos with
             | some .bottom =>
               s!"choose order on the bottom of your library: 0 = {cardA.name} above {cardB.name} ({cardB.name} on bottom), 1 = {cardB.name} above {cardA.name} ({cardA.name} on bottom)"
+            | some (.fromTop k) =>
+              s!"choose order {ordinalWord (k + 1)} from the top of your library: 0 = {cardA.name} above {cardB.name}, 1 = {cardB.name} above {cardA.name}"
             | _ =>
               s!"choose order on top of your library: 0 = {cardA.name} on top (drawn first), 1 = {cardB.name} on top (drawn first)"
           let fromStackTime := fromStackTime?.getD 0

@@ -15,6 +15,7 @@ import Mtg.Engine.Catalog.RealityFracture
 import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
+import Mtg.Engine.Catalog.TheBrothersWar
 import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Tests.RealityFractureFixtures
 import Mtg.Engine.Tests.RulingFixtures
@@ -3316,6 +3317,93 @@ def freeCloudAfterDeath : Game :=
     !acceptRawLog.any (fun s => mentions s "Grizzly Bears") &&
     !declineOppLog.any (fun s => mentions s "Grizzly Bears") &&
     !declineRawLog.any (fun s => mentions s "Grizzly Bears")
+
+-- Regression 12 (BRO Hostile Negotiations face-down pile privacy, CR 406.3):
+-- Before turning a pile face up, the controller sees both face-down piles in their
+-- snapshot, while opponents see NEITHER pile in their snapshot or newLog. After turning
+-- Pile 1 face up, opponents see Pile 1's cards and STILL see none of Pile 2's cards,
+-- while the controller continues to see both piles.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let mkTestCard (nm : String) : CardDef := fromOracle [nm, "{1}", "Artifact"]
+  let cA1 := mkTestCard "PileOneAlpha"
+  let cA2 := mkTestCard "PileOneBeta"
+  let cA3 := mkTestCard "PileOneGamma"
+  let cB1 := mkTestCard "PileTwoDelta"
+  let cB2 := mkTestCard "PileTwoEpsilon"
+  let cB3 := mkTestCard "PileTwoZeta"
+  -- Top of library is last pushed: Pile 1 takes top 3 (Alpha, Beta, Gamma), Pile 2 takes next 3 (Delta, Epsilon, Zeta)
+  let g0 := withBlackMana (addToHand afterDraw hostileNegotiations p0) p0 4
+  let g0 := addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop (addToLibraryTop g0 cB3 p0) cB2 p0) cB1 p0) cA3 p0) cA2 p0) cA1 p0
+  let log0 := g0.log.size
+  let hn := handCardNamed g0 p0 "Hostile Negotiations"
+  let rec stepChoice (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.pending with
+      | .resolutionChoice _ _ => g
+      | _ => stepChoice (applyIdle g) n
+  let gBefore := stepChoice (mustApply (mustApply g0 p0 (.cast hn.id)) p0 .pay) 20
+  let snapCtrlBefore := snapshot gBefore (some p0)
+  let snapOppBefore := snapshot gBefore (some p1)
+  let oppLogBefore := newLog gBefore log0 (some p1)
+  let pile1Names := #["PileOneAlpha", "PileOneBeta", "PileOneGamma"]
+  let pile2Names := #["PileTwoDelta", "PileTwoEpsilon", "PileTwoZeta"]
+  let allNames := pile1Names ++ pile2Names
+  let beforeOk :=
+    allNames.all (mentions snapCtrlBefore ·) &&
+    allNames.all (fun nm => !mentions snapOppBefore nm) &&
+    allNames.all (fun nm => !oppLogBefore.any (mentions · nm))
+  -- Controller turns Pile 1 face up (accept)
+  let gAfter := stepChoice (mustApply gBefore p0 .accept) 20
+  let snapCtrlAfter := snapshot gAfter (some p0)
+  let snapOppAfter := snapshot gAfter (some p1)
+  let oppLogAfter := newLog gAfter log0 (some p1)
+  let afterOk :=
+    allNames.all (mentions snapCtrlAfter ·) &&
+    pile1Names.all (mentions snapOppAfter ·) &&
+    pile2Names.all (fun nm => !mentions snapOppAfter nm) &&
+    pile1Names.all (fun nm => oppLogAfter.any (mentions · nm)) &&
+    pile2Names.all (fun nm => !oppLogAfter.any (mentions · nm))
+  beforeOk && afterOk
+
+-- Regression 13 (BRO melded Mishra library order privacy, CR 401.4 / 713.8):
+-- Both order choices (Mishra on top vs Phyrexian Dragon Engine on top) must produce
+-- identical opponent logs (`newLog`) and identical opponent snapshots (`snapshot`),
+-- without naming which half was placed above the other.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let putOnTopSp : CardDef :=
+    fromOracle ["Top Tuck Privacy", "{U}", "Instant", "Put target creature on top of its owner's library."]
+  let g0 := addPermanent (addPermanent afterDraw mishraClaimedByGix p0 p0) phyrexianDragonEngine p0 p0
+  let mishra := namedPermanent g0 "Mishra, Claimed by Gix"
+  let engine := namedPermanent g0 "Phyrexian Dragon Engine"
+  let gComb := passBoth (skipTo g0 .beginningOfCombat 60)
+  let rec stepChoice (g : Game) : Nat → Game
+    | 0 => g
+    | n + 1 =>
+      match g.pending with
+      | .resolutionChoice _ _ => g
+      | _ => stepChoice (applyIdle g) n
+  let gMid := stepChoice (mustApply gComb p0 (.declareAttackers #[mishra.id, engine.id])) 60
+  let gMelded := Idle.settle (mustApply (mustApply (mustApply (mustApply gMid p0 (.chooseMode 1)) p0 (.chooseMode 3)) p0 (.chooseMode 5)) p0 (.target (.player p1))) 60
+  let mlp := namedPermanent gMelded "Mishra, Lost to Phyrexia"
+  let gTop0 := withBlueMana (addToHand gMelded putOnTopSp p0) p0 2
+  let sp := handCardNamed gTop0 p0 "Top Tuck Privacy"
+  let gAsk := stepChoice (mustApply (proposeTargeted gTop0 p0 sp.id (.permanent mlp.id)) p0 .pay) 30
+  let logStart := gAsk.log.size
+  let gOrd0 := Idle.settle (mustApply gAsk p0 (.chooseMode 0)) 40
+  let gOrd1 := Idle.settle (mustApply gAsk p0 (.chooseMode 1)) 40
+  let oppLog0 := newLog gOrd0 logStart (some p1)
+  let oppLog1 := newLog gOrd1 logStart (some p1)
+  let oppSnap0 := snapshot gOrd0 (some p1)
+  let oppSnap1 := snapshot gOrd1 (some p1)
+  let rawOrd0 := gOrd0.log.extract logStart gOrd0.log.size
+  oppLog0 == oppLog1 &&
+    oppSnap0 == oppSnap1 &&
+    !rawOrd0.any (fun s => mentions s "Mishra, Claimed by Gix" || mentions s "Phyrexian Dragon Engine")
 
 end Mtg.Demo.RenderTestsB
 end

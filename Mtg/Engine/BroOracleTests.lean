@@ -1198,6 +1198,47 @@ private def testXArtifactBro : CardDef :=
   let replayBotB :=
     let r := gBot0.replayEvents (gBotB.events.extract gBot0.events.size gBotB.events.size)
     libNames r == botBNames
+  -- Put melded Mishra THIRD FROM TOP (`.fromTop 2`) on a SHORT 1-card library (`[Island]`):
+  -- offset 2 >= library size 1 normalizes to bottom placement, preserving both orders!
+  let setLib (g : Game) (cards : Array CardDef) : Game :=
+    let gEmpty := { g with players := g.players.set! 0 { g.players[0]! with library := #[] } }
+    cards.foldl (fun acc c => addToLibraryTop acc c me) gEmpty
+  let gShort0 := setLib gMelded #[island]
+  let (gShortAsk, _) := gShort0.move mlp.id (.library me) none (verb := some .put) (libraryPosition := some (.fromTop 2))
+  let shortPromptOk :=
+    match gShortAsk.pending with
+    | .resolutionChoice p (.chooseOption (.mode (.meldLibraryOrder ..) _ pr)) =>
+      p == me && mentions pr "on the bottom of your library"
+    | _ => false
+  let gShortA := Idle.settle (mustApply gShortAsk me (.chooseMode 0)) 40
+  let shortANames := libNames gShortA
+  let replayShortA :=
+    let r := gShort0.replayEvents (gShortA.events.extract gShort0.events.size gShortA.events.size)
+    libNames r == shortANames
+  let gShortB := Idle.settle (mustApply gShortAsk me (.chooseMode 1)) 40
+  let shortBNames := libNames gShortB
+  let replayShortB :=
+    let r := gShort0.replayEvents (gShortB.events.extract gShort0.events.size gShortB.events.size)
+    libNames r == shortBNames
+  -- Put melded Mishra THIRD FROM TOP (`.fromTop 2`) on a 4-card library (`[Plains, Forest, Swamp, Island]`, Island on top):
+  -- prompt accurately describes "third from the top" and both orders place the two halves 3rd & 4th!
+  let gOff0 := setLib gMelded #[plains, forest, swamp, island]
+  let (gOffAsk, _) := gOff0.move mlp.id (.library me) none (verb := some .put) (libraryPosition := some (.fromTop 2))
+  let offPromptOk :=
+    match gOffAsk.pending with
+    | .resolutionChoice p (.chooseOption (.mode (.meldLibraryOrder ..) _ pr)) =>
+      p == me && mentions pr "third from the top of your library" && !mentions pr "on top (drawn first)"
+    | _ => false
+  let gOffA := Idle.settle (mustApply gOffAsk me (.chooseMode 0)) 40
+  let offANames := libNames gOffA
+  let replayOffA :=
+    let r := gOff0.replayEvents (gOffA.events.extract gOff0.events.size gOffA.events.size)
+    libNames r == offANames
+  let gOffB := Idle.settle (mustApply gOffAsk me (.chooseMode 1)) 40
+  let offBNames := libNames gOffB
+  let replayOffB :=
+    let r := gOff0.replayEvents (gOffB.events.extract gOff0.events.size gOffB.events.size)
+    libNames r == offBNames
   topPromptOk &&
     topANames.back? == some "Mishra, Claimed by Gix" &&
     topANames[topANames.size - 2]? == some "Phyrexian Dragon Engine" &&
@@ -1212,6 +1253,16 @@ private def testXArtifactBro : CardDef :=
     replayBotA &&
     botBNames[0]? == some "Mishra, Claimed by Gix" &&
     botBNames[1]? == some "Phyrexian Dragon Engine" &&
-    replayBotB
+    replayBotB &&
+    shortPromptOk &&
+    shortANames == #["Phyrexian Dragon Engine", "Mishra, Claimed by Gix", "Island"] &&
+    replayShortA &&
+    shortBNames == #["Mishra, Claimed by Gix", "Phyrexian Dragon Engine", "Island"] &&
+    replayShortB &&
+    offPromptOk &&
+    offANames == #["Plains", "Forest", "Phyrexian Dragon Engine", "Mishra, Claimed by Gix", "Swamp", "Island"] &&
+    replayOffA &&
+    offBNames == #["Plains", "Forest", "Mishra, Claimed by Gix", "Phyrexian Dragon Engine", "Swamp", "Island"] &&
+    replayOffB
 
 end Mtg.Engine.BroRulingTests.Part2
