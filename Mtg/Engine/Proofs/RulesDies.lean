@@ -115,8 +115,26 @@ The suite is organized into seven sections:
      `EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_false_of_none_id`,
      `EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_empty`,
      `EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_died`,
+     `EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_phasedOut`,
+     `EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_meld_pair`,
      `EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_fromZone_ne_battlefield`,
      `EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_toZone_not_graveyard`,
+     `EvalExpr.countTurnEventsWith_died_empty`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_empty`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_moved_any`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_anyObject`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_hasType`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_creature_count`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_noncreature_creature_count_zero`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_you`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_fromZone_ne_battlefield`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_toZone_not_graveyard`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_phasedOut`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_meldSplitSecondary`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_other_turn_zero`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_singleton_verb_independent`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_meld_pair_anyObject`,
+     `EvalExpr.evalValueWith_countTurnEvents_died_meld_pair_hasType`,
      `EvalExpr.evalEventPatternOnTurnWith_permanentDied_empty`,
      `EvalExpr.evalEventPatternOnTurnWith_permanentDied_singleton_moved_any`,
      `EvalExpr.evalEventPatternOnTurnWith_permanentDied_singleton_fromZone_ne_battlefield`,
@@ -1100,9 +1118,11 @@ end Game
 
 namespace EvalExpr
 
-/-- CR 700.4: Exact characterization of `ObjectHistoryPred.putIntoGraveyardFromBattlefieldThisTurn`
-under `evalObjectPredWith`: holds iff `v` has an `ObjectId` `oid` and some event in the current
-turn range moved an object from `.battlefield` to `.graveyard _` resulting in `after.id = some oid`. -/
+/-- CR 700.4 / CR 702.26b: Exact characterization of
+`ObjectHistoryPred.putIntoGraveyardFromBattlefieldThisTurn` under `evalObjectPredWith`: holds
+iff `v` has an `ObjectId` `oid` and some event in the current turn range moved a phased-in
+(`!before.phasedOut`) permanent from `.battlefield` to `.graveyard _` resulting in
+`after.id = some oid` (covering both meld halves under CR 713.8). -/
 theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_eq
     (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (v : ObjectView) :
     evalObjectPredWith ops g env v (.history .putIntoGraveyardFromBattlefieldThisTurn) =
@@ -1113,8 +1133,8 @@ theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_eq
         let (lo, hi) := st.turnEventRange st.turnNumber
         GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
           match e.change with
-          | .rules (.zone (.moved _ after .battlefield (.graveyard _) ..)) =>
-            after.id == some oid
+          | .rules (.zone (.moved before after .battlefield (.graveyard _) ..)) =>
+            !before.phasedOut && after.id == some oid
           | _ => false) lo hi := by
   unfold evalObjectPredWith defaultEvalFuel evalObjectPredFuel
   rfl
@@ -1138,15 +1158,17 @@ theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_empty
     rw [he]
     simp
 
-/-- CR 700.4: When the sole event on the current turn moved an object from `.battlefield` to
-`.graveyard gyOwner` with `after.id = some oid`, `putIntoGraveyardFromBattlefieldThisTurn` holds
-for any view with `v.id? = some oid`. -/
+/-- CR 700.4 / CR 702.26b / CR 713.8: When the sole event on the current turn moved a phased-in
+(`before.phasedOut = false`) object from `.battlefield` to `.graveyard gyOwner` with
+`after.id = some oid`, `putIntoGraveyardFromBattlefieldThisTurn` holds for any view with
+`v.id? = some oid` (for both `meldSec = false` and `meldSec = true`). -/
 theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_died
     (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (v : ObjectView) (oid : ObjectId)
     (before after : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb) (actor : Option PlayerId)
     (entersWith : CounterBag) (libPos : Option LibraryPosition) (meldSec : Bool)
     (cause : EventCause) (bid : Option BatchId)
     (hvid : v.id? = some oid)
+    (hph : before.phasedOut = false)
     (hid : after.id = some oid)
     (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
       (.zone (.moved before after .battlefield (.graveyard gyOwner) verb actor entersWith libPos meldSec))
@@ -1157,7 +1179,99 @@ theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_die
   dsimp only
   rw [hrange]
   unfold GameEvent.anyTurnRange
-  simp [hev, GameEvent.turn, GameEvent.change, hid]
+  simp [hev, GameEvent.turn, GameEvent.change, hph, hid]
+
+/-- CR 700.4 / CR 702.26b: A phased-out permanent (`before.phasedOut = true`) is treated as
+though it does not exist, so moving it to a graveyard never satisfies
+`putIntoGraveyardFromBattlefieldThisTurn`. -/
+theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_phasedOut
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (v : ObjectView)
+    (before after : EventObject) (fromZ toZ : Zone) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition) (meldSec : Bool)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = true)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after fromZ toZ verb actor entersWith libPos meldSec))
+      cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalObjectPredWith ops g env v (.history .putIntoGraveyardFromBattlefieldThisTurn) = false := by
+  rw [evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_eq]
+  cases v.id? with
+  | none => rfl
+  | some oid =>
+    dsimp only
+    rw [hrange]
+    unfold GameEvent.anyTurnRange
+    cases fromZ <;> cases toZ <;> simp [hev, GameEvent.turn, GameEvent.change, hph]
+
+private theorem forIn'_id_two_of_eq {α β : Type} {xs : List α} {x0 x1 : α}
+    (h : xs = [x0, x1]) (init : β) (f : (a : α) → a ∈ xs → β → Id (ForInStep β)) :
+    forIn' xs init f =
+      match (f x0 (h ▸ List.mem_cons_self) init).run with
+      | .done b => pure b
+      | .yield b =>
+        match (f x1 (h ▸ List.mem_cons_of_mem _ List.mem_cons_self) b).run with
+        | .done b' => pure b'
+        | .yield b' => pure b' := by
+  subst h
+  rfl
+
+/-- CR 700.4 / CR 713.8: When a phased-in melded permanent dies and splits into two graveyard
+cards (primary `meldSplitSecondary = false` with `after1.id = some oid1`, secondary
+`meldSplitSecondary = true` with `after2.id = some oid2`), BOTH graveyard cards satisfy
+`putIntoGraveyardFromBattlefieldThisTurn`. -/
+theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_meld_pair
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (v1 v2 : ObjectView) (oid1 oid2 : ObjectId)
+    (before after1 after2 : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb)
+    (actor : Option PlayerId) (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hv1 : v1.id? = some oid1) (hv2 : v2.id? = some oid2)
+    (hph : before.phasedOut = false)
+    (hid1 : after1.id = some oid1) (hid2 : after2.id = some oid2)
+    (hev : (boardState g env).events = #[
+      .rules (boardState g env).turnNumber
+        (.zone (.moved before after1 .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+        cause bid,
+      .rules (boardState g env).turnNumber
+        (.zone (.moved before after2 .battlefield (.graveyard gyOwner) verb actor entersWith libPos true))
+        cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 2)) :
+    evalObjectPredWith ops g env v1 (.history .putIntoGraveyardFromBattlefieldThisTurn) = true ∧
+    evalObjectPredWith ops g env v2 (.history .putIntoGraveyardFromBattlefieldThisTurn) = true := by
+  have hlist : List.range' 0 [:min 2 #[
+      GameEvent.rules (boardState g env).turnNumber
+        (.zone (.moved before after1 .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+        cause bid,
+      GameEvent.rules (boardState g env).turnNumber
+        (.zone (.moved before after2 .battlefield (.graveyard gyOwner) verb actor entersWith libPos true))
+        cause bid].size].size = [0, 1] := by
+    simp [Std.Legacy.Range.size, List.range']
+  constructor
+  · rw [evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_eq, hv1]
+    dsimp only
+    rw [hrange]
+    unfold GameEvent.anyTurnRange
+    rw [hev]
+    dsimp only [Id.run]
+    rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+    dsimp only [Std.Legacy.Range.start, Std.Legacy.Range.step, Bind.bind, Pure.pure]
+    rw [forIn'_id_two_of_eq hlist]
+    simp [Id.run, GameEvent.turn, GameEvent.change, hph, hid1]
+    rfl
+  · rw [evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_eq, hv2]
+    dsimp only
+    rw [hrange]
+    unfold GameEvent.anyTurnRange
+    rw [hev]
+    dsimp only [Id.run]
+    rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+    dsimp only [Std.Legacy.Range.start, Std.Legacy.Range.step, Bind.bind, Pure.pure]
+    rw [forIn'_id_two_of_eq hlist]
+    simp [Id.run, GameEvent.turn, GameEvent.change, hph, hid2]
+    by_cases h12 : after1.id = some oid2
+    · simp [h12]; rfl
+    · simp [h12]; rfl
 
 /-- CR 700.4: Putting a card into a graveyard from any non-battlefield zone (hand, library,
 stack, exile, etc.) never satisfies `putIntoGraveyardFromBattlefieldThisTurn`. -/
@@ -1208,6 +1322,594 @@ theorem evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_toZ
     | graveyard q => exact absurd rfl (hto q)
     | library _ | hand _ | battlefield | stack | exile | command | ante | outside _ =>
       cases fromZ <;> simp [hev, GameEvent.turn, GameEvent.change]
+
+/-- CR 700.4: On an empty event log, `countTurnEventsWith st .died` returns `0`. -/
+theorem countTurnEventsWith_died_empty (st : Game) (pids : Array PlayerId) (anyPlayer : Bool)
+    (matchesPred : Nat → EventObject → Bool)
+    (he : st.events = #[]) :
+    countTurnEventsWith st .died pids anyPlayer matchesPred = 0 := by
+  cases st with
+  | mk core s1 s2 s3 s4 evs =>
+    dsimp only at he
+    subst he
+    unfold countTurnEventsWith
+    dsimp only [Id.run]
+    rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+    dsimp only [Std.Legacy.Range.start, Std.Legacy.Range.step, Bind.bind, Pure.pure]
+    have hnil : List.range' ((Game.mk core s1 s2 s3 s4 #[]).turnEventRange core.turnNumber).1
+      [((Game.mk core s1 s2 s3 s4 #[]).turnEventRange core.turnNumber).1 :
+       min ((Game.mk core s1 s2 s3 s4 #[]).turnEventRange core.turnNumber).2
+        (#[] : Array GameEvent).size].size = [] := by
+      simp [Std.Legacy.Range.size]
+    change Int.ofNat (Id.run (forIn' (List.range' ((Game.mk core s1 s2 s3 s4 #[]).turnEventRange core.turnNumber).1
+      [((Game.mk core s1 s2 s3 s4 #[]).turnEventRange core.turnNumber).1 :
+       min ((Game.mk core s1 s2 s3 s4 #[]).turnEventRange core.turnNumber).2
+        (#[] : Array GameEvent).size].size) ((0 : Nat), (#[] : Array ObjectId), (#[] : Array ObjectId)) _)).1 = 0
+    rw [GameEvent.forIn'_id_nil_of_eq hnil]
+    rfl
+
+private theorem evalValueWith_countTurnEvents_died_zero_of_count
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (who : PlayerFilter) (pred : ObjectPred)
+    (hzero : ∀ pids anyPlayer,
+      countTurnEventsWith (boardState g env) .died pids anyPlayer (fun i snap =>
+        evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki snap) pred {} 4095) = 0) :
+    evalValueWith ops g env (.countTurnEvents .died who pred) = 0 := by
+  have h : ∃ (pids : Array PlayerId) (anyPlayer : Bool),
+      evalValueWith ops g env (.countTurnEvents .died who pred) =
+        if pids.isEmpty then 0
+        else countTurnEventsWith (boardState g env) .died pids anyPlayer (fun i snap =>
+          evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki snap) pred {} 4095) :=
+    ⟨_, _, rfl⟩
+  rcases h with ⟨pids, anyPlayer, heq⟩
+  rw [heq]
+  split
+  · rfl
+  · exact hzero pids anyPlayer
+
+private theorem evalValueWith_countTurnEvents_died_any_eq
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (pred : ObjectPred) :
+    evalValueWith ops g env (.countTurnEvents .died .any pred) =
+      let st := boardState g env
+      let pids := st.players.filterMap fun pl => some pl.id
+      if pids.isEmpty then 0
+      else countTurnEventsWith st .died pids true (fun i snap =>
+        evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki snap) pred {} 4095) := rfl
+
+private theorem evalValueWith_countTurnEvents_died_you_eq
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (pred : ObjectPred) :
+    evalValueWith ops g env (.countTurnEvents .died .you pred) =
+      let st := boardState g env
+      let pids := st.players.filterMap fun pl =>
+        if pl.id == env.controller then some pl.id else none
+      if pids.isEmpty then 0
+      else countTurnEventsWith st .died pids false (fun i snap =>
+        evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki snap) pred {} 4095) := rfl
+
+/-- CR 700.4: On an empty event log, `EvalExpr.evalValueWith` for `ValueExpr.countTurnEvents .died`
+returns `0` for every player filter `who` and object predicate `pred`. -/
+theorem evalValueWith_countTurnEvents_died_empty (ops : CharacteristicOps) (g : Game)
+    (env : EvalEnv) (who : PlayerFilter) (pred : ObjectPred)
+    (he : (boardState g env).events = #[]) :
+    evalValueWith ops g env (.countTurnEvents .died who pred) = 0 :=
+  evalValueWith_countTurnEvents_died_zero_of_count ops g env who pred fun pids anyPlayer =>
+    countTurnEventsWith_died_empty (boardState g env) pids anyPlayer _ he
+
+private theorem array_filterMap_players_id_nonempty_of_mem {ps : Array Player} {pl : Player}
+    (hmem : pl ∈ ps) :
+    (ps.filterMap fun pl => some pl.id).isEmpty = false := by
+  have hmemId : pl.id ∈ (ps.filterMap fun pl => some pl.id) := by
+    rw [Array.mem_filterMap]
+    exact ⟨pl, hmem, rfl⟩
+  cases his : (ps.filterMap fun pl => some pl.id).isEmpty with
+  | false => rfl
+  | true =>
+    have hsz : (ps.filterMap fun pl => some pl.id).size = 0 := by
+      simpa [Array.isEmpty] using his
+    have hpos : 0 < (ps.filterMap fun pl => some pl.id).size := Array.size_pos_of_mem hmemId
+    omega
+
+/-- CR 700.4 / CR 702.69a / CR 702.26b / CR 713.8: Exact runtime evaluation of
+`ValueExpr.countTurnEvents .died .any pred` under `EvalExpr.evalValueWith` on a singleton
+phased-in primary `.battlefield → .graveyard gyOwner` move on the current turn: equals `1` if
+the LKI pre-snapshot `before` satisfies `pred` and `0` otherwise, regardless of `ZoneVerb`
+(`.destroy`, `.sacrifice`, `.put` / 0-toughness SBA) or token status (CR 111.7). -/
+theorem evalValueWith_countTurnEvents_died_singleton_moved_any (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (pred : ObjectPred)
+    (before after : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g env).players, True)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+      cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died .any pred) =
+      if evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) pred {}
+          (defaultEvalFuel - 1) then 1 else 0 := by
+  rw [evalValueWith_countTurnEvents_died_any_eq]
+  dsimp only
+  have hpidsNonEmpty :
+      ((boardState g env).players.filterMap fun pl => some pl.id).isEmpty = false := by
+    cases hc : before.controller with
+    | some ctrl =>
+      rw [hc] at hctrl
+      rcases hctrl with ⟨pl, hmem, _⟩
+      exact array_filterMap_players_id_nonempty_of_mem hmem
+    | none =>
+      rw [hc] at hctrl
+      rcases hctrl with ⟨pl, hmem, _⟩
+      exact array_filterMap_players_id_nonempty_of_mem hmem
+  simp only [hpidsNonEmpty, Bool.false_eq_true, ↓reduceIte]
+  unfold countTurnEventsWith
+  dsimp only
+  rw [hrange]
+  cases hc : before.controller with
+  | some ctrl =>
+    rw [hc] at hctrl
+    rcases hctrl with ⟨pl, hmem, hid⟩
+    have hex : ∃ a, a ∈ (boardState g env).players ∧ a.id = ctrl := ⟨pl, hmem, hid⟩
+    cases hpred : evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) pred {} 4095 with
+    | true => simp [hev, GameEvent.turn, GameEvent.change, hph, hc, hex, hpred, defaultEvalFuel]
+    | false => simp [hev, GameEvent.turn, GameEvent.change, hph, hc, hpred, defaultEvalFuel]
+  | none =>
+    cases hpred : evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) pred {} 4095 <;>
+      simp [hev, GameEvent.turn, GameEvent.change, hph, hc, hpred, defaultEvalFuel]
+
+/-- CR 700.4 / CR 702.69a / CR 111.7: Any phased-in primary permanent dying (creature, artifact,
+enchantment, land, planeswalker, or token; via `.destroy`, `.sacrifice`, or `.put` / SBA)
+evaluates `ValueExpr.countTurnEvents .died .any .anyObject` (Gravestorm) to `1`. -/
+theorem evalValueWith_countTurnEvents_died_singleton_anyObject (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv)
+    (before after : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g env).players, True)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+      cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died .any .anyObject) = 1 := by
+  rw [evalValueWith_countTurnEvents_died_singleton_moved_any ops g env .anyObject before after
+    gyOwner verb actor entersWith libPos cause bid hph hctrl hev hrange]
+  have hpred : evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) .anyObject {}
+      (defaultEvalFuel - 1) = true := by
+    unfold defaultEvalFuel evalObjectPredFuel ObjectPred.anyObject
+    simp
+  rw [hpred]
+  rfl
+
+/-- CR 700.4: Evaluating `ValueExpr.countTurnEvents .died .any (.hasType ty)` on a dying
+permanent yields `1` iff its LKI pre-snapshot `before.types` contains `ty`, and `0` otherwise. -/
+theorem evalValueWith_countTurnEvents_died_singleton_hasType (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (ty : CardType)
+    (before after : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g env).players, True)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+      cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died .any (.hasType ty)) =
+      if before.types.contains ty then 1 else 0 := by
+  rw [evalValueWith_countTurnEvents_died_singleton_moved_any ops g env (.hasType ty) before after
+    gyOwner verb actor entersWith libPos cause bid hph hctrl hev hrange]
+  have hpred : evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) (.hasType ty) {}
+      (defaultEvalFuel - 1) = before.types.contains ty := rfl
+  rw [hpred]
+
+/-- CR 700.4: A creature dying yields `1` for `ValueExpr.countTurnEvents .died .any (.hasType .creature)`. -/
+theorem evalValueWith_countTurnEvents_died_singleton_creature_count (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv)
+    (before after : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hcr : before.types.contains .creature = true)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g env).players, True)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+      cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died .any (.hasType .creature)) = 1 := by
+  rw [evalValueWith_countTurnEvents_died_singleton_hasType ops g env .creature before after
+    gyOwner verb actor entersWith libPos cause bid hph hctrl hev hrange, hcr]
+  rfl
+
+/-- CR 700.4: A non-creature permanent (e.g., an artifact) dying yields `0` for the creature-only
+filter `ValueExpr.countTurnEvents .died .any (.hasType .creature)` (while still yielding `1`
+for `.anyObject`). -/
+theorem evalValueWith_countTurnEvents_died_singleton_noncreature_creature_count_zero
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
+    (before after : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hnc : before.types.contains .creature = false)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g env).players, True)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+      cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died .any (.hasType .creature)) = 0 := by
+  rw [evalValueWith_countTurnEvents_died_singleton_hasType ops g env .creature before after
+    gyOwner verb actor entersWith libPos cause bid hph hctrl hev hrange, hnc]
+  rfl
+
+/-- CR 700.4: Controller-scoped `ValueExpr.countTurnEvents .died .you .anyObject` counts a dying
+permanent iff its pre-leave controller equals `env.controller`. -/
+theorem evalValueWith_countTurnEvents_died_singleton_you (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (ctrl : PlayerId)
+    (before after : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hctrl : before.controller = some ctrl)
+    (hyou : ∃ pl ∈ (boardState g env).players, pl.id = env.controller)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+      cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died .you .anyObject) =
+      if ctrl == env.controller then 1 else 0 := by
+  rw [evalValueWith_countTurnEvents_died_you_eq]
+  dsimp only
+  rcases hyou with ⟨pl, hplMem, hplId⟩
+  have hmemYou : env.controller ∈ ((boardState g env).players.filterMap fun pl =>
+      if pl.id == env.controller then some pl.id else none) := by
+    rw [Array.mem_filterMap]
+    exact ⟨pl, hplMem, by simp [hplId]⟩
+  have hpidsNonEmpty :
+      ((boardState g env).players.filterMap fun pl =>
+        if pl.id == env.controller then some pl.id else none).isEmpty = false := by
+    cases his : ((boardState g env).players.filterMap fun pl =>
+        if pl.id == env.controller then some pl.id else none).isEmpty with
+    | false => rfl
+    | true =>
+      have hsz : ((boardState g env).players.filterMap fun pl =>
+          if pl.id == env.controller then some pl.id else none).size = 0 := by
+        simpa [Array.isEmpty] using his
+      have hpos : 0 < ((boardState g env).players.filterMap fun pl =>
+          if pl.id == env.controller then some pl.id else none).size := Array.size_pos_of_mem hmemYou
+      omega
+  have hpred : evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) .anyObject {} 4095 = true := by
+    unfold evalObjectPredFuel ObjectPred.anyObject
+    simp
+  simp only [hpidsNonEmpty, Bool.false_eq_true, ↓reduceIte]
+  unfold countTurnEventsWith
+  dsimp only
+  rw [hrange]
+  cases hce : (ctrl == env.controller) with
+  | true =>
+    have hex : ∃ a, a ∈ (boardState g env).players ∧ a.id = env.controller ∧ a.id = ctrl :=
+      ⟨pl, hplMem, hplId, by rw [hplId]; exact (eq_of_beq hce).symm⟩
+    simp [hev, GameEvent.turn, GameEvent.change, hph, hctrl, hex, hpred]
+  | false =>
+    have hnex : ¬ ∃ a, a ∈ (boardState g env).players ∧ a.id = env.controller ∧ a.id = ctrl := by
+      rintro ⟨a, _, ha1, ha2⟩
+      have hEq : ctrl = env.controller := ha2.symm.trans ha1
+      rw [hEq, beq_self_eq_true] at hce
+      cases hce
+    simp [hev, GameEvent.turn, GameEvent.change, hph, hctrl, hnex]
+
+/-- CR 700.4: Putting a card into a graveyard from any non-battlefield zone (discard from hand,
+mill from library, spell resolution from stack, etc.) yields `0` for `countTurnEvents .died`. -/
+theorem evalValueWith_countTurnEvents_died_singleton_fromZone_ne_battlefield
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (who : PlayerFilter) (pred : ObjectPred)
+    (before after : EventObject) (fromZ toZ : Zone) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition) (meldSec : Bool)
+    (cause : EventCause) (bid : Option BatchId)
+    (hfrom : fromZ ≠ .battlefield)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after fromZ toZ verb actor entersWith libPos meldSec)) cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died who pred) = 0 := by
+  refine evalValueWith_countTurnEvents_died_zero_of_count ops g env who pred fun pids anyPlayer => ?_
+  unfold countTurnEventsWith
+  dsimp only
+  rw [hrange]
+  cases fromZ with
+  | battlefield => exact absurd rfl hfrom
+  | library _ | hand _ | graveyard _ | stack | exile | command | ante | outside _ =>
+    simp [hev, GameEvent.turn, GameEvent.change]
+
+/-- CR 700.4 / CR 614.6: Leaving the battlefield to any non-graveyard zone (exile, bounce to hand,
+tuck to library, finality counter / Rest in Peace replacement) yields `0` for
+`countTurnEvents .died`. -/
+theorem evalValueWith_countTurnEvents_died_singleton_toZone_not_graveyard
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (who : PlayerFilter) (pred : ObjectPred)
+    (before after : EventObject) (fromZ toZ : Zone) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition) (meldSec : Bool)
+    (cause : EventCause) (bid : Option BatchId)
+    (hto : ∀ q, toZ ≠ .graveyard q)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after fromZ toZ verb actor entersWith libPos meldSec)) cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died who pred) = 0 := by
+  refine evalValueWith_countTurnEvents_died_zero_of_count ops g env who pred fun pids anyPlayer => ?_
+  unfold countTurnEventsWith
+  dsimp only
+  rw [hrange]
+  cases toZ with
+  | graveyard q => exact absurd rfl (hto q)
+  | library _ | hand _ | battlefield | stack | exile | command | ante | outside _ =>
+    cases fromZ <;> simp [hev, GameEvent.turn, GameEvent.change]
+
+/-- CR 700.4 / CR 702.26b: A phased-out permanent (`before.phasedOut = true`) moving to a
+graveyard yields `0` for `countTurnEvents .died`. -/
+theorem evalValueWith_countTurnEvents_died_singleton_phasedOut
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (who : PlayerFilter) (pred : ObjectPred)
+    (before after : EventObject) (fromZ toZ : Zone) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition) (meldSec : Bool)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = true)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after fromZ toZ verb actor entersWith libPos meldSec)) cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died who pred) = 0 := by
+  refine evalValueWith_countTurnEvents_died_zero_of_count ops g env who pred fun pids anyPlayer => ?_
+  unfold countTurnEventsWith
+  dsimp only
+  rw [hrange]
+  cases fromZ <;> cases toZ <;> cases meldSec <;> simp [hev, GameEvent.turn, GameEvent.change, hph]
+
+/-- CR 700.4 / CR 713.8: The secondary card event (`meldSplitSecondary = true`) of a dying melded
+permanent yields `0` for `countTurnEvents .died`. -/
+theorem evalValueWith_countTurnEvents_died_singleton_meldSplitSecondary
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (who : PlayerFilter) (pred : ObjectPred)
+    (before after : EventObject) (fromZ toZ : Zone) (verb : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hev : (boardState g env).events = #[.rules (boardState g env).turnNumber
+      (.zone (.moved before after fromZ toZ verb actor entersWith libPos true)) cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died who pred) = 0 := by
+  refine evalValueWith_countTurnEvents_died_zero_of_count ops g env who pred fun pids anyPlayer => ?_
+  unfold countTurnEventsWith
+  dsimp only
+  rw [hrange]
+  cases fromZ <;> cases toZ <;> simp [hev, GameEvent.turn, GameEvent.change]
+
+/-- CR 700.4: A death recorded on another turn (`evTurn ≠ st.turnNumber`) contributes `0` to
+`countTurnEvents .died` on the current turn. -/
+theorem evalValueWith_countTurnEvents_died_singleton_other_turn_zero
+    (ops : CharacteristicOps) (g : Game) (env : EvalEnv) (who : PlayerFilter) (pred : ObjectPred)
+    (evTurn : Nat) (ch : RulesEvent) (cause : EventCause) (bid : Option BatchId)
+    (hne : evTurn ≠ (boardState g env).turnNumber)
+    (hev : (boardState g env).events = #[.rules evTurn ch cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 1)) :
+    evalValueWith ops g env (.countTurnEvents .died who pred) = 0 := by
+  refine evalValueWith_countTurnEvents_died_zero_of_count ops g env who pred fun pids anyPlayer => ?_
+  unfold countTurnEventsWith
+  dsimp only
+  rw [hrange]
+  have hbeq : (evTurn == (boardState g env).turnNumber) = false := beq_false_of_ne hne
+  simp [hev, GameEvent.turn, hbeq]
+
+/-- CR 700.4: `evalValueWith` for `countTurnEvents .died` is invariant across all `ZoneVerb`
+values (`.destroy`, `.sacrifice`, `.put` / SBA, etc.) on a single moved event. -/
+theorem evalValueWith_countTurnEvents_died_singleton_verb_independent
+    (ops : CharacteristicOps) (g1 g2 : Game) (env : EvalEnv)
+    (who : PlayerFilter) (pred : ObjectPred)
+    (before after : EventObject) (fromZ toZ : Zone) (v1 v2 : ZoneVerb) (actor : Option PlayerId)
+    (entersWith : CounterBag) (libPos : Option LibraryPosition) (meldSec : Bool)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g1 env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g1 env).players, True)
+    (hpl : (boardState g2 env).players = (boardState g1 env).players)
+    (hev1 : (boardState g1 env).events = #[.rules (boardState g1 env).turnNumber
+      (.zone (.moved before after fromZ toZ v1 actor entersWith libPos meldSec)) cause bid])
+    (hev2 : (boardState g2 env).events = #[.rules (boardState g2 env).turnNumber
+      (.zone (.moved before after fromZ toZ v2 actor entersWith libPos meldSec)) cause bid])
+    (hrange1 : (boardState g1 env).turnEventRange (boardState g1 env).turnNumber = (0, 1))
+    (hrange2 : (boardState g2 env).turnEventRange (boardState g2 env).turnNumber = (0, 1))
+    (hwho : who = .any)
+    (hpredEq : evalObjectPredFuel ops g1 { env with eventIdx? := some 0 } (.lki before) pred {} (defaultEvalFuel - 1) =
+      evalObjectPredFuel ops g2 { env with eventIdx? := some 0 } (.lki before) pred {} (defaultEvalFuel - 1)) :
+    evalValueWith ops g1 env (.countTurnEvents .died who pred) =
+      evalValueWith ops g2 env (.countTurnEvents .died who pred) := by
+  subst hwho
+  cases fromZ with
+  | battlefield =>
+    cases toZ with
+    | graveyard gyOwner =>
+      cases meldSec with
+      | false =>
+        have hctrl2 : match before.controller with
+            | some ctrl => ∃ pl ∈ (boardState g2 env).players, pl.id = ctrl
+            | none => ∃ pl ∈ (boardState g2 env).players, True := by
+          rw [hpl]; exact hctrl
+        rw [evalValueWith_countTurnEvents_died_singleton_moved_any ops g1 env pred before after
+          gyOwner v1 actor entersWith libPos cause bid hph hctrl hev1 hrange1]
+        rw [evalValueWith_countTurnEvents_died_singleton_moved_any ops g2 env pred before after
+          gyOwner v2 actor entersWith libPos cause bid hph hctrl2 hev2 hrange2]
+        rw [hpredEq]
+      | true =>
+        rw [evalValueWith_countTurnEvents_died_singleton_meldSplitSecondary ops g1 env .any pred
+          before after .battlefield (.graveyard gyOwner) v1 actor entersWith libPos cause bid hev1 hrange1]
+        rw [evalValueWith_countTurnEvents_died_singleton_meldSplitSecondary ops g2 env .any pred
+          before after .battlefield (.graveyard gyOwner) v2 actor entersWith libPos cause bid hev2 hrange2]
+    | library _ | hand _ | battlefield | stack | exile | command | ante | outside _ =>
+      rw [evalValueWith_countTurnEvents_died_singleton_toZone_not_graveyard ops g1 env .any pred
+        before after .battlefield _ v1 actor entersWith libPos meldSec cause bid (fun _ h => by cases h) hev1 hrange1]
+      rw [evalValueWith_countTurnEvents_died_singleton_toZone_not_graveyard ops g2 env .any pred
+        before after .battlefield _ v2 actor entersWith libPos meldSec cause bid (fun _ h => by cases h) hev2 hrange2]
+  | library _ | hand _ | graveyard _ | stack | exile | command | ante | outside _ =>
+    rw [evalValueWith_countTurnEvents_died_singleton_fromZone_ne_battlefield ops g1 env .any pred
+      before after _ toZ v1 actor entersWith libPos meldSec cause bid (fun h => by cases h) hev1 hrange1]
+    rw [evalValueWith_countTurnEvents_died_singleton_fromZone_ne_battlefield ops g2 env .any pred
+      before after _ toZ v2 actor entersWith libPos meldSec cause bid (fun h => by cases h) hev2 hrange2]
+
+private theorem countTurnEventsWith_died_meld_pair (st : Game) (pids : Array PlayerId)
+    (anyPlayer : Bool) (matchesPred : Nat → EventObject → Bool)
+    (before after1 after2 : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb)
+    (actor : Option PlayerId) (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hev : st.events = #[
+      .rules st.turnNumber
+        (.zone (.moved before after1 .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+        cause bid,
+      .rules st.turnNumber
+        (.zone (.moved before after2 .battlefield (.graveyard gyOwner) verb actor entersWith libPos true))
+        cause bid])
+    (hrange : st.turnEventRange st.turnNumber = (0, 2)) :
+    countTurnEventsWith st .died pids anyPlayer matchesPred =
+      if (match before.controller with | some p => pids.contains p | none => anyPlayer) &&
+          matchesPred 0 before then 1 else 0 := by
+  cases st with
+  | mk core s1 s2 s3 s4 evs =>
+    dsimp only at hev hrange
+    subst hev
+    have hlist : List.range' 0 [:min 2 #[
+        GameEvent.rules core.turnNumber
+          (.zone (.moved before after1 .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+          cause bid,
+        GameEvent.rules core.turnNumber
+          (.zone (.moved before after2 .battlefield (.graveyard gyOwner) verb actor entersWith libPos true))
+          cause bid].size].size = [0, 1] := by
+      simp [Std.Legacy.Range.size, List.range']
+    unfold countTurnEventsWith
+    dsimp only
+    rw [hrange]
+    dsimp only [Id.run]
+    rw [Std.Legacy.Range.forIn'_eq_forIn'_range']
+    dsimp only [Std.Legacy.Range.start, Std.Legacy.Range.step, Bind.bind, Pure.pure]
+    rw [forIn'_id_two_of_eq hlist]
+    cases hc : before.controller with
+    | some p =>
+      cases hp : pids.contains p with
+      | true =>
+        have hmem : p ∈ pids := by simpa using hp
+        cases hmp : matchesPred 0 before with
+        | true => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmem, hmp]; rfl
+        | false => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmp]; rfl
+      | false =>
+        have hmem : p ∉ pids := by simpa using hp
+        cases hmp : matchesPred 0 before with
+        | true => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmem, hmp]; rfl
+        | false => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmp]; rfl
+    | none =>
+      cases ha : anyPlayer with
+      | true =>
+        cases hmp : matchesPred 0 before with
+        | true => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmp]; rfl
+        | false => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmp]; rfl
+      | false =>
+        cases hmp : matchesPred 0 before with
+        | true => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmp]; rfl
+        | false => simp [Id.run, GameEvent.turn, GameEvent.change, hph, hc, hmp]; rfl
+
+/-- CR 700.4 / CR 713.8: When a phased-in melded permanent dies and emits its primary
+(`meldSplitSecondary = false`) and secondary (`meldSplitSecondary = true`) battlefield-to-graveyard
+events, `ValueExpr.countTurnEvents .died .any .anyObject` counts exactly `1` death, never `2`. -/
+theorem evalValueWith_countTurnEvents_died_meld_pair_anyObject (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv)
+    (before after1 after2 : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb)
+    (actor : Option PlayerId) (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g env).players, True)
+    (hev : (boardState g env).events = #[
+      .rules (boardState g env).turnNumber
+        (.zone (.moved before after1 .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+        cause bid,
+      .rules (boardState g env).turnNumber
+        (.zone (.moved before after2 .battlefield (.graveyard gyOwner) verb actor entersWith libPos true))
+        cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 2)) :
+    evalValueWith ops g env (.countTurnEvents .died .any .anyObject) = 1 := by
+  rw [evalValueWith_countTurnEvents_died_any_eq]
+  dsimp only
+  have hpidsNonEmpty :
+      ((boardState g env).players.filterMap fun pl => some pl.id).isEmpty = false := by
+    cases hc : before.controller with
+    | some ctrl =>
+      rw [hc] at hctrl; rcases hctrl with ⟨pl, hmem, _⟩
+      exact array_filterMap_players_id_nonempty_of_mem hmem
+    | none =>
+      rw [hc] at hctrl; rcases hctrl with ⟨pl, hmem, _⟩
+      exact array_filterMap_players_id_nonempty_of_mem hmem
+  have hpred : evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) .anyObject {} 4095 = true := by
+    unfold evalObjectPredFuel ObjectPred.anyObject
+    simp
+  simp only [hpidsNonEmpty, Bool.false_eq_true, ↓reduceIte]
+  rw [countTurnEventsWith_died_meld_pair (boardState g env) _ true _ before after1 after2
+    gyOwner verb actor entersWith libPos cause bid hph hev hrange]
+  cases hc : before.controller with
+  | some ctrl =>
+    rw [hc] at hctrl
+    rcases hctrl with ⟨pl, hmem, hid⟩
+    have hex : ∃ a, a ∈ (boardState g env).players ∧ a.id = ctrl := ⟨pl, hmem, hid⟩
+    simp [hex, hpred]
+  | none =>
+    simp [hpred]
+
+/-- CR 700.4 / CR 713.8: On a dying melded permanent pair (`meldSplitSecondary = false` + `true`),
+`ValueExpr.countTurnEvents .died .any (.hasType ty)` counts `1` if `before.types.contains ty`
+and `0` otherwise (never double-counting the secondary meld card). -/
+theorem evalValueWith_countTurnEvents_died_meld_pair_hasType (ops : CharacteristicOps)
+    (g : Game) (env : EvalEnv) (ty : CardType)
+    (before after1 after2 : EventObject) (gyOwner : PlayerId) (verb : ZoneVerb)
+    (actor : Option PlayerId) (entersWith : CounterBag) (libPos : Option LibraryPosition)
+    (cause : EventCause) (bid : Option BatchId)
+    (hph : before.phasedOut = false)
+    (hctrl : match before.controller with
+      | some ctrl => ∃ pl ∈ (boardState g env).players, pl.id = ctrl
+      | none => ∃ pl ∈ (boardState g env).players, True)
+    (hev : (boardState g env).events = #[
+      .rules (boardState g env).turnNumber
+        (.zone (.moved before after1 .battlefield (.graveyard gyOwner) verb actor entersWith libPos false))
+        cause bid,
+      .rules (boardState g env).turnNumber
+        (.zone (.moved before after2 .battlefield (.graveyard gyOwner) verb actor entersWith libPos true))
+        cause bid])
+    (hrange : (boardState g env).turnEventRange (boardState g env).turnNumber = (0, 2)) :
+    evalValueWith ops g env (.countTurnEvents .died .any (.hasType ty)) =
+      if before.types.contains ty then 1 else 0 := by
+  rw [evalValueWith_countTurnEvents_died_any_eq]
+  dsimp only
+  have hpidsNonEmpty :
+      ((boardState g env).players.filterMap fun pl => some pl.id).isEmpty = false := by
+    cases hc : before.controller with
+    | some ctrl =>
+      rw [hc] at hctrl; rcases hctrl with ⟨pl, hmem, _⟩
+      exact array_filterMap_players_id_nonempty_of_mem hmem
+    | none =>
+      rw [hc] at hctrl; rcases hctrl with ⟨pl, hmem, _⟩
+      exact array_filterMap_players_id_nonempty_of_mem hmem
+  have hpred : evalObjectPredFuel ops g { env with eventIdx? := some 0 } (.lki before) (.hasType ty) {} 4095 =
+      before.types.contains ty := rfl
+  simp only [hpidsNonEmpty, Bool.false_eq_true, ↓reduceIte]
+  rw [countTurnEventsWith_died_meld_pair (boardState g env) _ true _ before after1 after2
+    gyOwner verb actor entersWith libPos cause bid hph hev hrange]
+  cases hc : before.controller with
+  | some ctrl =>
+    rw [hc] at hctrl
+    rcases hctrl with ⟨pl, hmem, hid⟩
+    have hex : ∃ a, a ∈ (boardState g env).players ∧ a.id = ctrl := ⟨pl, hmem, hid⟩
+    cases hty : before.types.contains ty with
+    | true => simp [hex, hpred, hty]
+    | false => simp [hpred, hty]
+  | none =>
+    cases hty : before.types.contains ty <;> simp [hpred, hty]
 
 /-- CR 700.4: On an empty event log, `EventPattern.permanentDied pred minCount` is `false`
 for every `minCount ≥ 1` (and every player filter `who`). -/
@@ -2695,10 +3397,13 @@ private theorem cr700_4_artifact_not_creature (id : Nat) (z : Zone) (ctrl : Opti
    `loggedCreatureDeaths` to `4`, and populate `lastDiedAttacker`, while the non-creature artifact
    death increments `isPermanentToGraveyard` without incrementing `loggedCreatureDeaths`;
 3. For any `ops : EvalExpr.CharacteristicOps`, `EvalExpr.evalObjectPredWith`
-   (`.putIntoGraveyardFromBattlefieldThisTurn`), `EvalExpr.evalEventPatternOnTurnWith`
-   (`.permanentDied .anyObject 1`), `Game.evalCondL4` (`.permanentDied .anyObject 1`), and
-   `Game.matchZoneAndResourcePattern` (`TriggerPattern.permanentDies .anyObject`) all hold, and
-   `Game.applyZoneMovedEvent` places the dying object in `⟨0⟩`'s graveyard. -/
+   (`.putIntoGraveyardFromBattlefieldThisTurn`), `EvalExpr.evalValueWith`
+   (`.countTurnEvents .died .any .anyObject` = `1` for both creature and non-creature artifact,
+   `.countTurnEvents .died .any (.hasType .creature)` = `1` for creature and `0` for artifact),
+   `EvalExpr.evalEventPatternOnTurnWith` (`.permanentDied .anyObject 1`), `Game.evalCondL4`
+   (`.permanentDied .anyObject 1`), and `Game.matchZoneAndResourcePattern`
+   (`TriggerPattern.permanentDies .anyObject`) all hold, and `Game.applyZoneMovedEvent` places
+   the dying object in `⟨0⟩`'s graveyard. -/
 theorem concrete_cr700_4_dies_verbs_tokens_and_triggers_witness (ops : EvalExpr.CharacteristicOps) :
     let g6 := cr700_4PosBoard
     let watcher := cr700_4MkObj 5 cr700_4BearCard .battlefield (some ⟨0⟩)
@@ -2708,6 +3413,7 @@ theorem concrete_cr700_4_dies_verbs_tokens_and_triggers_witness (ops : EvalExpr.
     let evs := cr700_4PosEvents
     let gDone := { g6 with events := evs }
     let gSingle := { g6 with events := #[cr700_4EvD] }
+    let gSingleArt := { g6 with events := #[cr700_4EvA] }
     let env : EvalEnv := { controller := ⟨0⟩, sourceId := some watcher.id }
     (gMoved.findObject? ⟨100⟩).map (·.zone) = some (.graveyard ⟨0⟩) ∧
     (evs.map GameEvent.isPermanentToGraveyard) = #[true, true, true, true, true] ∧
@@ -2715,14 +3421,19 @@ theorem concrete_cr700_4_dies_verbs_tokens_and_triggers_witness (ops : EvalExpr.
     (evs.map (·.watches .wouldDie)) = #[true, true, true, true, false] ∧
     (evs.map (·.watches .wouldEnterGraveyardFromBattlefield)) = #[true, true, true, true, true] ∧
     gDone.loggedCreatureDeaths = 4 ∧
+    gSingleArt.loggedCreatureDeaths = 0 ∧
     GameEvent.lastDiedAttacker evs = some ⟨100⟩ ∧
     EvalExpr.evalObjectPredWith ops gSingle env (.lki afterD) (.history .putIntoGraveyardFromBattlefieldThisTurn) = true ∧
+    EvalExpr.evalValueWith ops gSingle env (.countTurnEvents .died .any .anyObject) = 1 ∧
+    EvalExpr.evalValueWith ops gSingle env (.countTurnEvents .died .any (.hasType .creature)) = 1 ∧
+    EvalExpr.evalValueWith ops gSingleArt env (.countTurnEvents .died .any .anyObject) = 1 ∧
+    EvalExpr.evalValueWith ops gSingleArt env (.countTurnEvents .died .any (.hasType .creature)) = 0 ∧
     EvalExpr.evalEventPatternOnTurnWith ops gSingle env 1 .any (.permanentDied .anyObject 1) = true ∧
     gSingle.evalCondL4 watcher ⟨0⟩ watcher (#[.creature], #[], #[])
       (.turnHistory (.eventOccurredThisTurn .any (.permanentDied .anyObject 1))) = true ∧
     !(Game.matchZoneAndResourcePattern g6 gSingle #[cr700_4EvD] g6 watcher ⟨0⟩ .perOccurrence
       (.permanentDies .anyObject) .unlimited).isEmpty = true := by
-  intro g6 watcher snapD afterD gMoved evs gDone gSingle env
+  intro g6 watcher snapD afterD gMoved evs gDone gSingle gSingleArt env
   have hcrD : cr700_4EvD.isCreatureToGraveyard = true :=
     GameEvent.isCreatureToGraveyard_of_moved 1 _ _ ⟨0⟩ .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none
       rfl (cr700_4_bear_creature 0 .battlefield (some ⟨0⟩) false true)
@@ -2793,6 +3504,22 @@ theorem concrete_cr700_4_dies_verbs_tokens_and_triggers_witness (ops : EvalExpr.
     rw [GameEvent.creatureDeaths_empty]
     rw [hcrD, hcrS, hcrP, hcrT, hcrA]
     simp [cr700_4EvD, cr700_4EvS, cr700_4EvP, cr700_4EvT, cr700_4EvA, GameEvent.turn]
+  have htrArt : gSingleArt.turnEventRange 1 = (0, 1) := by
+    unfold Game.turnEventRange
+    simp [gSingleArt, hEvIdx, hrest6]
+  have hloggedArt : gSingleArt.loggedCreatureDeaths = 0 := by
+    rw [Game.loggedCreatureDeaths_eq]
+    have hturn : gSingleArt.turnNumber = 1 := rfl
+    rw [hturn, htrArt]
+    change GameEvent.creatureDeaths #[cr700_4EvA] 1 = 0
+    have hcrA' : (GameEvent.rules 1 (.zone (.moved
+        (cr700_4MkSnap 4 cr700_4ArtifactCard .battlefield (some ⟨0⟩))
+        (cr700_4MkSnap 104 cr700_4ArtifactCard (.graveyard ⟨0⟩) none)
+        .battlefield (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none false))
+        (.gameRule .spellCast) none).isCreatureToGraveyard = false := hcrA
+    dsimp only [cr700_4EvA]
+    rw [GameEvent.creatureDeaths_singleton_moved, hcrA']
+    rfl
   have hlastAtk : GameEvent.lastDiedAttacker evs = some ⟨100⟩ := by
     have hevsEq : evs = (((((#[] : Array GameEvent).push cr700_4EvD).push cr700_4EvS).push
         cr700_4EvP).push cr700_4EvT).push cr700_4EvA := rfl
@@ -2811,9 +3538,28 @@ theorem concrete_cr700_4_dies_verbs_tokens_and_triggers_witness (ops : EvalExpr.
       (.history .putIntoGraveyardFromBattlefieldThisTurn) = true :=
     EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_died
       ops gSingle env (.lki afterD) ⟨100⟩ snapD afterD ⟨0⟩
-      .destroy (some ⟨1⟩) #[] none false (.gameRule .spellCast) none rfl rfl rfl htrSingle
+      .destroy (some ⟨1⟩) #[] none false (.gameRule .spellCast) none rfl rfl rfl rfl htrSingle
   have hplMem : ∃ pl ∈ gSingle.players, pl.id = ⟨0⟩ :=
     ⟨{ id := ⟨0⟩, name := "Alice" }, by simp [gSingle, g6, cr700_4PosBoard, Game.withObjects, cr700_4TwoPlayerBase], rfl⟩
+  have hplMemArt : ∃ pl ∈ gSingleArt.players, pl.id = ⟨0⟩ := hplMem
+  have hcntAnyD : EvalExpr.evalValueWith ops gSingle env (.countTurnEvents .died .any .anyObject) = 1 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_anyObject ops gSingle env
+      snapD afterD ⟨0⟩ .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none rfl hplMem rfl htrSingle
+  have hcntCrD : EvalExpr.evalValueWith ops gSingle env (.countTurnEvents .died .any (.hasType .creature)) = 1 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_creature_count ops gSingle env
+      snapD afterD ⟨0⟩ .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none rfl
+      (by simp [snapD, cr700_4MkSnap, cr700_4BearCard]; rfl) hplMem rfl htrSingle
+  have hcntAnyA : EvalExpr.evalValueWith ops gSingleArt env (.countTurnEvents .died .any .anyObject) = 1 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_anyObject ops gSingleArt env
+      (cr700_4MkSnap 4 cr700_4ArtifactCard .battlefield (some ⟨0⟩))
+      (cr700_4MkSnap 104 cr700_4ArtifactCard (.graveyard ⟨0⟩) none)
+      ⟨0⟩ .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none rfl hplMemArt rfl htrArt
+  have hcntCrA : EvalExpr.evalValueWith ops gSingleArt env (.countTurnEvents .died .any (.hasType .creature)) = 0 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_noncreature_creature_count_zero ops gSingleArt env
+      (cr700_4MkSnap 4 cr700_4ArtifactCard .battlefield (some ⟨0⟩))
+      (cr700_4MkSnap 104 cr700_4ArtifactCard (.graveyard ⟨0⟩) none)
+      ⟨0⟩ .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none rfl
+      (by simp [cr700_4MkSnap, cr700_4ArtifactCard]; rfl) hplMemArt rfl htrArt
   have hevPat : EvalExpr.evalEventPatternOnTurnWith ops gSingle env 1 .any
       (.permanentDied .anyObject 1) = true := by
     rw [EvalExpr.evalEventPatternOnTurnWith_permanentDied_singleton_moved_any
@@ -2838,7 +3584,8 @@ theorem concrete_cr700_4_dies_verbs_tokens_and_triggers_witness (ops : EvalExpr.
     exact (Game.matchZoneAndResourcePattern_permanentDies_singleton_moved_iff g6 gSingle g6 watcher ⟨0⟩
       .perOccurrence .anyObject .unlimited none 1 snapD afterD .battlefield (.graveyard ⟨0⟩) .destroy
       (some ⟨1⟩) #[] none false (.gameRule .spellCast) none).mpr ⟨rfl, ⟨⟨0⟩, rfl⟩, rfl, rfl, hpred⟩
-  exact ⟨hmovedZone, hpermMap, hcrMap, hcrMap, hpermMap, hlogged, hlastAtk, hhist, hevPat, hl4, htrig⟩
+  exact ⟨hmovedZone, hpermMap, hcrMap, hcrMap, hpermMap, hlogged, hloggedArt, hlastAtk,
+    hhist, hcntAnyD, hcntCrD, hcntAnyA, hcntCrA, hevPat, hl4, htrig⟩
 
 private def cr700_4NegBoard : Game :=
   let oHand := cr700_4MkObj 0 cr700_4BearCard (.hand ⟨0⟩) none
@@ -2897,6 +3644,8 @@ theorem concrete_cr700_4_non_death_exclusions_witness (ops : EvalExpr.Characteri
     let evs := cr700_4NegEvents
     let gDone := { gFin with events := evs }
     let gDisc := { gFin with events := #[cr700_4EvDisc] }
+    let gMill := { gFin with events := #[cr700_4EvMill] }
+    let gBounce := { gFin with events := #[cr700_4EvBounce] }
     let gExile := { gFin with events := #[cr700_4EvExile] }
     let env : EvalEnv := { controller := ⟨0⟩, sourceId := some watcher.id }
     (evs.map GameEvent.isPermanentToGraveyard) = #[false, false, false, false, false] ∧
@@ -2906,6 +3655,10 @@ theorem concrete_cr700_4_non_death_exclusions_witness (ops : EvalExpr.Characteri
     GameEvent.lastDiedAttacker evs = none ∧
     EvalExpr.evalObjectPredWith ops gDisc env (.lki afterHand) (.history .putIntoGraveyardFromBattlefieldThisTurn) = false ∧
     EvalExpr.evalObjectPredWith ops gExile env (.lki afterExile) (.history .putIntoGraveyardFromBattlefieldThisTurn) = false ∧
+    EvalExpr.evalValueWith ops gDisc env (.countTurnEvents .died .any .anyObject) = 0 ∧
+    EvalExpr.evalValueWith ops gMill env (.countTurnEvents .died .any .anyObject) = 0 ∧
+    EvalExpr.evalValueWith ops gBounce env (.countTurnEvents .died .any .anyObject) = 0 ∧
+    EvalExpr.evalValueWith ops gExile env (.countTurnEvents .died .any .anyObject) = 0 ∧
     EvalExpr.evalEventPatternOnTurnWith ops gDisc env 1 .any (.permanentDied .anyObject 1) = false ∧
     EvalExpr.evalEventPatternOnTurnWith ops gExile env 1 .any (.permanentDied .anyObject 1) = false ∧
     gDisc.evalCondL4 watcher ⟨0⟩ watcher (#[.creature], #[], #[])
@@ -2914,7 +3667,7 @@ theorem concrete_cr700_4_non_death_exclusions_witness (ops : EvalExpr.Characteri
       (.turnHistory (.eventOccurredThisTurn .any (.permanentDied .anyObject 1))) = false ∧
     (Game.matchZoneAndResourcePattern gFin gDone evs gFin watcher ⟨0⟩
       .perOccurrence (.permanentDies .anyObject) .unlimited).isEmpty = true := by
-  intro gFin watcher afterHand afterExile evs gDone gDisc gExile env
+  intro gFin watcher afterHand afterExile evs gDone gDisc gMill gBounce gExile env
   have hpermMap : evs.map GameEvent.isPermanentToGraveyard = #[false, false, false, false, false] := by
     simp [evs, cr700_4NegEvents, cr700_4EvDisc, cr700_4EvMill, cr700_4EvStack, cr700_4EvBounce,
       cr700_4EvExile, GameEvent.isPermanentToGraveyard, GameEvent.change]
@@ -2948,6 +3701,10 @@ theorem concrete_cr700_4_non_death_exclusions_witness (ops : EvalExpr.Characteri
     exact GameEvent.lastDiedAttacker_empty
   have htrDisc : gDisc.turnEventRange 1 = (0, 1) := by
     simp [gDisc, gFin, cr700_4NegBoard, cr700_4TwoPlayerBase, Game.turnEventRange]
+  have htrMill : gMill.turnEventRange 1 = (0, 1) := by
+    simp [gMill, gFin, cr700_4NegBoard, cr700_4TwoPlayerBase, Game.turnEventRange]
+  have htrBounce : gBounce.turnEventRange 1 = (0, 1) := by
+    simp [gBounce, gFin, cr700_4NegBoard, cr700_4TwoPlayerBase, Game.turnEventRange]
   have htrExile : gExile.turnEventRange 1 = (0, 1) := by
     simp [gExile, gFin, cr700_4NegBoard, cr700_4TwoPlayerBase, Game.turnEventRange]
   have hhistDisc : EvalExpr.evalObjectPredWith ops gDisc env (.lki afterHand)
@@ -2959,6 +3716,22 @@ theorem concrete_cr700_4_non_death_exclusions_witness (ops : EvalExpr.Characteri
       (.history .putIntoGraveyardFromBattlefieldThisTurn) = false :=
     EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_toZone_not_graveyard
       ops gExile env (.lki afterExile) _ afterExile .battlefield .exile
+      .destroy (some ⟨1⟩) #[] none false (.gameRule .spellCast) none (fun _ h => by cases h) rfl htrExile
+  have hcntDisc : EvalExpr.evalValueWith ops gDisc env (.countTurnEvents .died .any .anyObject) = 0 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_fromZone_ne_battlefield
+      ops gDisc env .any .anyObject _ afterHand (.hand ⟨0⟩) (.graveyard ⟨0⟩)
+      .discard (some ⟨0⟩) #[] none false (.gameRule .spellCast) none (fun h => by cases h) rfl htrDisc
+  have hcntMill : EvalExpr.evalValueWith ops gMill env (.countTurnEvents .died .any .anyObject) = 0 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_fromZone_ne_battlefield
+      ops gMill env .any .anyObject _ _ (.library ⟨0⟩) (.graveyard ⟨0⟩)
+      .mill (some ⟨0⟩) #[] none false (.gameRule .spellCast) none (fun h => by cases h) rfl htrMill
+  have hcntBounce : EvalExpr.evalValueWith ops gBounce env (.countTurnEvents .died .any .anyObject) = 0 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_toZone_not_graveyard
+      ops gBounce env .any .anyObject _ _ .battlefield (.hand ⟨0⟩)
+      .put none #[] none false (.gameRule .spellCast) none (fun _ h => by cases h) rfl htrBounce
+  have hcntExile : EvalExpr.evalValueWith ops gExile env (.countTurnEvents .died .any .anyObject) = 0 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_toZone_not_graveyard
+      ops gExile env .any .anyObject _ afterExile .battlefield .exile
       .destroy (some ⟨1⟩) #[] none false (.gameRule .spellCast) none (fun _ h => by cases h) rfl htrExile
   have hevDisc : EvalExpr.evalEventPatternOnTurnWith ops gDisc env 1 .any
       (.permanentDied .anyObject 1) = false :=
@@ -3008,14 +3781,18 @@ theorem concrete_cr700_4_non_death_exclusions_witness (ops : EvalExpr.Characteri
       rw [hallFalse e hmemEv] at hperm
       cases hperm
   exact ⟨hpermMap, hcrMap, hcrMap, hlogged, hlastAtk, hhistDisc, hhistExile,
-    hevDisc, hevExile, hl4Disc, hl4Exile, htrig⟩
+    hcntDisc, hcntMill, hcntBounce, hcntExile, hevDisc, hevExile, hl4Disc, hl4Exile, htrig⟩
 
 /-- Concrete witness for CR 700.4 edge cases with CR 713.8 (meld split) and CR 702.26b (phased out):
 1. A melded creature dying (primary `meldSplitSecondary = false` + secondary `meldSplitSecondary = true`)
-   counts as exactly `1` creature death;
+   counts as exactly `1` death in both `creatureDeaths` and `ValueExpr.countTurnEvents .died`
+   (for both `.anyObject` and `.hasType .creature`), while BOTH graveyard cards satisfy
+   `ObjectHistoryPred.putIntoGraveyardFromBattlefieldThisTurn` (CR 713.8);
 2. A phased-out creature moving from `.battlefield → .graveyard` satisfies neither
-   `isPermanentToGraveyard` nor `isCreatureToGraveyard` and produces `0` creature deaths. -/
-theorem concrete_cr700_4_meld_and_phased_out_witness :
+   `isPermanentToGraveyard`, `isCreatureToGraveyard`, nor `putIntoGraveyardFromBattlefieldThisTurn`
+   and produces `0` deaths in both `creatureDeaths` and `ValueExpr.countTurnEvents .died`
+   (CR 702.26b). -/
+theorem concrete_cr700_4_meld_and_phased_out_witness (ops : EvalExpr.CharacteristicOps) :
     let snapMeld := cr700_4MkSnap 0 cr700_4BearCard .battlefield (some ⟨0⟩)
     let after1 := cr700_4MkSnap 300 cr700_4BearCard (.graveyard ⟨0⟩) none
     let after2 := cr700_4MkSnap 301 cr700_4BearCard (.graveyard ⟨0⟩) none
@@ -3026,25 +3803,63 @@ theorem concrete_cr700_4_meld_and_phased_out_witness :
     let snapPh : EventObject := { snapMeld with phasedOut := true }
     let ePh : GameEvent := .rules 1 (.zone (.moved snapPh after1 .battlefield (.graveyard ⟨0⟩)
       .destroy (some ⟨1⟩) #[] none false)) (.gameRule .spellCast) none
+    let gMeld := { cr700_4TwoPlayerBase with events := #[eMeld1, eMeld2] }
+    let gPh := { cr700_4TwoPlayerBase with events := #[ePh] }
+    let env : EvalEnv := { controller := ⟨0⟩ }
     GameEvent.creatureDeaths #[eMeld1, eMeld2] 1 = 1 ∧
     eMeld2.isPermanentToGraveyard = false ∧
     eMeld2.isCreatureToGraveyard = false ∧
+    EvalExpr.evalValueWith ops gMeld env (.countTurnEvents .died .any .anyObject) = 1 ∧
+    EvalExpr.evalValueWith ops gMeld env (.countTurnEvents .died .any (.hasType .creature)) = 1 ∧
+    EvalExpr.evalObjectPredWith ops gMeld env (.lki after1) (.history .putIntoGraveyardFromBattlefieldThisTurn) = true ∧
+    EvalExpr.evalObjectPredWith ops gMeld env (.lki after2) (.history .putIntoGraveyardFromBattlefieldThisTurn) = true ∧
     ePh.isPermanentToGraveyard = false ∧
     ePh.isCreatureToGraveyard = false ∧
-    GameEvent.creatureDeaths #[ePh] 1 = 0 := by
-  intro snapMeld after1 after2 eMeld1 eMeld2 snapPh ePh
+    GameEvent.creatureDeaths #[ePh] 1 = 0 ∧
+    EvalExpr.evalValueWith ops gPh env (.countTurnEvents .died .any .anyObject) = 0 ∧
+    EvalExpr.evalObjectPredWith ops gPh env (.lki after1) (.history .putIntoGraveyardFromBattlefieldThisTurn) = false := by
+  intro snapMeld after1 after2 eMeld1 eMeld2 snapPh ePh gMeld gPh env
   have hcr : snapMeld.creature = true := cr700_4_bear_creature 0 .battlefield (some ⟨0⟩) false false
+  have hplMem : ∃ pl ∈ gMeld.players, pl.id = ⟨0⟩ :=
+    ⟨{ id := ⟨0⟩, name := "Alice" }, by simp [gMeld, cr700_4TwoPlayerBase], rfl⟩
+  have htrMeld : gMeld.turnEventRange 1 = (0, 2) := by
+    simp [gMeld, cr700_4TwoPlayerBase, Game.turnEventRange]
+  have htrPh : gPh.turnEventRange 1 = (0, 1) := by
+    simp [gPh, cr700_4TwoPlayerBase, Game.turnEventRange]
+  have hcntMeldAny : EvalExpr.evalValueWith ops gMeld env (.countTurnEvents .died .any .anyObject) = 1 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_meld_pair_anyObject ops gMeld env
+      snapMeld after1 after2 ⟨0⟩ .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none rfl hplMem rfl htrMeld
+  have hcntMeldCr : EvalExpr.evalValueWith ops gMeld env (.countTurnEvents .died .any (.hasType .creature)) = 1 := by
+    rw [EvalExpr.evalValueWith_countTurnEvents_died_meld_pair_hasType ops gMeld env .creature
+      snapMeld after1 after2 ⟨0⟩ .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none rfl hplMem rfl htrMeld]
+    have hty : snapMeld.types.contains .creature = true := by simp [snapMeld, cr700_4MkSnap, cr700_4BearCard]; rfl
+    rw [hty]
+    rfl
+  have ⟨hhistM1, hhistM2⟩ :=
+    EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_meld_pair ops gMeld env
+      (.lki after1) (.lki after2) ⟨300⟩ ⟨301⟩ snapMeld after1 after2 ⟨0⟩ .destroy (some ⟨1⟩)
+      #[] none (.gameRule .spellCast) none rfl rfl rfl rfl rfl rfl htrMeld
+  have hcntPh : EvalExpr.evalValueWith ops gPh env (.countTurnEvents .died .any .anyObject) = 0 :=
+    EvalExpr.evalValueWith_countTurnEvents_died_singleton_phasedOut ops gPh env .any .anyObject
+      snapPh after1 .battlefield (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none false
+      (.gameRule .spellCast) none rfl rfl htrPh
+  have hhistPh : EvalExpr.evalObjectPredWith ops gPh env (.lki after1)
+      (.history .putIntoGraveyardFromBattlefieldThisTurn) = false :=
+    EvalExpr.evalObjectPredWith_putIntoGraveyardFromBattlefieldThisTurn_singleton_phasedOut ops gPh env
+      (.lki after1) snapPh after1 .battlefield (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none false
+      (.gameRule .spellCast) none rfl rfl htrPh
   refine ⟨GameEvent.creatureDeaths_meld_pair 1 snapMeld after1 after2 ⟨0⟩ .destroy (some ⟨1⟩) #[] none
       (.gameRule .spellCast) none rfl hcr,
     GameEvent.isPermanentToGraveyard_false_of_meldSplitSecondary 1 snapMeld after2 .battlefield
       (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none,
     GameEvent.isCreatureToGraveyard_false_of_meldSplitSecondary 1 snapMeld after2 .battlefield
       (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none (.gameRule .spellCast) none,
+    hcntMeldAny, hcntMeldCr, hhistM1, hhistM2,
     GameEvent.isPermanentToGraveyard_false_of_phasedOut 1 snapPh after1 .battlefield
       (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none false (.gameRule .spellCast) none rfl,
     GameEvent.isCreatureToGraveyard_false_of_phasedOut 1 snapPh after1 .battlefield
       (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none false (.gameRule .spellCast) none rfl,
-    ?_⟩
+    ?_, hcntPh, hhistPh⟩
   rw [GameEvent.creatureDeaths_singleton_moved]
   rw [GameEvent.isCreatureToGraveyard_false_of_phasedOut 1 snapPh after1 .battlefield
     (.graveyard ⟨0⟩) .destroy (some ⟨1⟩) #[] none false (.gameRule .spellCast) none rfl]
