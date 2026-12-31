@@ -222,6 +222,7 @@ namespace ProposedSpell
   | .bargainSacrificeId v => { p with bargainSacrificeId := v }
   | .offeringAnnounced v => { p with offeringAnnounced := v }
   | .offeringPaid v => { p with offeringPaid := v }
+  | .offeringSacrificeId v => { p with offeringSacrificeId? := v }
   | .offeringManaReduction v => { p with offeringManaReduction? := v }
   | .offeringRequiredForFlash v => { p with offeringRequiredForFlash := v }
   | .timesConspire n => { p with timesConspire := n }
@@ -252,7 +253,7 @@ namespace ProposedSpell
   match c with
   | .timesReplicate _ | .replicateAnnounced _ | .timesCasualty _ | .casualtyAnnounced _
   | .casualtyPendingIdx _ | .casualtySacrificeIds _ | .bargained _ | .bargainAnnounced _ | .bargainSacrificeId _
-  | .offeringAnnounced _ | .offeringPaid _ | .offeringManaReduction _ | .offeringRequiredForFlash _ | .timesConspire _
+  | .offeringAnnounced _ | .offeringPaid _ | .offeringSacrificeId _ | .offeringManaReduction _ | .offeringRequiredForFlash _ | .timesConspire _
   | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _ =>
     applyChangeExtraCostsA p c
   | _ => applyChangeExtraCostsB p c
@@ -461,7 +462,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
   | .timesCasualty _ | .casualtyAnnounced _ | .casualtyPendingIdx _ | .casualtySacrificeIds _
   | .bargained _ | .bargainAnnounced _ | .bargainSacrificeId _
-  | .offeringAnnounced _ | .offeringPaid _ | .offeringManaReduction _ | .offeringRequiredForFlash _
+  | .offeringAnnounced _ | .offeringPaid _ | .offeringSacrificeId _ | .offeringManaReduction _ | .offeringRequiredForFlash _
   | .timesConspire _ | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _
   | .needsBlight _ | .optionalBlightAnnounced _
   | .needsBeholdCount _ | .needsBeholdExile _ | .needsBeholdChosen _

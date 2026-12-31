@@ -11,8 +11,9 @@ Exercises BRC signature mechanics end-to-end in live `Game` instances, verifying
 `Game.replayEvents` determinism, `Agent.choose` safety on every new interactive
 prompt, and 3-player multiplayer scenarios:
 - **Blast-Furnace Hellkite**: CR 702.48 `Artifact offering` (`chooseOfferingSacrifice`
-  `Agent.choose` safety at sorcery and instant speed, proposal reversal restoring
-  sacrificed artifact, and replay determinism).
+  `Agent.choose` safety at sorcery and instant speed, CR 601.2b choice with CR 601.2g
+  mana-rock activation and CR 601.2h payment-time sacrifice, CR 734.1 proposal reversal,
+  and replay determinism).
 - **Disciple of Caelus Nin** (3-player multiplayer): `eachPlayerChooseExile` with
   `phaseOutUnchosen := true` across three players, `Agent.choose` safety, and replay
   determinism.
@@ -100,19 +101,32 @@ private def advanceToNextTurnMainR (g : Game) (p : PlayerId) : Nat → Game
     !onBattlefield gFinal "Test Red Art BrcR" && replayMatchesBrc g0 gFinal
 
 #guard
-  -- Instant speed: Agent can act on mandatory Offering prompt; failing payment after sacrifice reverses proposal & restores artifact!
+  -- Instant speed: Agent can act on mandatory Offering prompt; chosen relic stays on battlefield through CR 601.2b–g,
+  -- and failing payment at CR 601.2h reverses proposal (CR 734.1), returning Hellkite to hand!
   let g0 := withRedMana (addToHand (addPermanent brcReplayMain testBrcReplayRedArt ⟨1⟩ ⟨1⟩) blastFurnaceHellkite ⟨1⟩) ⟨1⟩ 2
   let g1 := mustApply g0 ⟨0⟩ .pass
   let hk := handCardNamed g1 ⟨1⟩ "Blast-Furnace Hellkite"
   let rel := namedPermanent g1 "Test Red Art BrcR"
   let gPrompt := mustApply g1 ⟨1⟩ (.cast hk.id)
   let agentOk := agentCanActBrc gPrompt ⟨1⟩
-  let gSac := mustApply gPrompt ⟨1⟩ (.choosePermanents #[rel.id])
-  -- Only 2 red mana available (need 5) -> `.pay` reverses the proposal (CR 734.1), restoring both Hellkite and relic!
-  let gRewound := mustApply gSac ⟨1⟩ .pay
-  agentOk && !onBattlefield gSac "Test Red Art BrcR" &&
+  let gChosen := mustApply gPrompt ⟨1⟩ (.choosePermanents #[rel.id])
+  -- Only 2 red mana available (need 5) -> `.pay` reverses the proposal (CR 734.1), keeping relic and returning Hellkite!
+  let gRewound := mustApply gChosen ⟨1⟩ .pay
+  agentOk && onBattlefield gChosen "Test Red Art BrcR" &&
     onBattlefield gRewound "Test Red Art BrcR" &&
     (gRewound.player ⟨1⟩).hand.any (fun cid => (gRewound.findObject? cid).any (fun o => o.printed.name == "Blast-Furnace Hellkite"))
+
+#guard
+  -- CR 702.48b + 601.2g/h replay determinism: tap chosen mana rock for mana during 601.2g, then sacrifice at 601.2h
+  let rockDef : CardDef := fromOracle ["Test Rock BrcR", "{2}", "Artifact", "{T}: Add {R}{R}."]
+  let g0 := withGreenMana (addToHand (addPermanent brcReplayMain rockDef ⟨0⟩ ⟨0⟩) blastFurnaceHellkite ⟨0⟩) ⟨0⟩ 5
+  let hk := handCardNamed g0 ⟨0⟩ "Blast-Furnace Hellkite"
+  let rock := namedPermanent g0 "Test Rock BrcR"
+  let gChosen := mustApply (mustApply g0 ⟨0⟩ (.cast hk.id)) ⟨0⟩ (.choosePermanents #[rock.id])
+  let gTapped := mustApply gChosen ⟨0⟩ (.activateManaAbility rock.id 0 #[.colored .red, .colored .red])
+  let gFinal := Idle.settle (mustApply gTapped ⟨0⟩ .pay) 20
+  onBattlefield gFinal "Blast-Furnace Hellkite" &&
+    !onBattlefield gFinal "Test Rock BrcR" && replayMatchesBrc g0 gFinal
 
 /-! ### 2. Disciple of Caelus Nin — 3-player multiplayer prompt chain, Agent safety, & replay determinism -/
 

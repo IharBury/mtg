@@ -383,16 +383,18 @@ private def payIfNeededBrc (g : Game) (p : PlayerId) : Game :=
 /-! ### 5. Blast-Furnace Hellkite — CR 702.48 Artifact offering & multiplayer double strike (rulings 16322, 16388) -/
 
 #guard
-  -- Sorcery-speed offering: sacrificing `{2}{R}{R}` reduces `{7}{R}{R}` to `{5}` (exact red + generic reduction!)
+  -- Sorcery-speed offering (CR 702.48b): choosing `{2}{R}{R}` at 601.2b reduces `{7}{R}{R}` to `{5}`
+  -- while keeping the permanent on the battlefield until CR 601.2h payment sacrifices it!
   let g0 := withGreenMana (addToHand (addPermanent brcMain testBrcRedArtifact ⟨0⟩ ⟨0⟩) blastFurnaceHellkite ⟨0⟩) ⟨0⟩ 5
   let hk := handCardNamed g0 ⟨0⟩ "Blast-Furnace Hellkite"
   let rel := namedPermanent g0 "Test Red Relic Brc"
   let g1 := mustApply g0 ⟨0⟩ (.cast hk.id)
   let g2 := mustApply g1 ⟨0⟩ (.choosePermanents #[rel.id])
   let costOk := g2.proposedSpell.any (fun pr => pr.cost == ManaCost.ofGeneric 5)
-  let sacAlreadyGone := !onBattlefield g2 "Test Red Relic Brc"
+  let stillOnBfBeforePay := onBattlefield g2 "Test Red Relic Brc"
   let g3 := Idle.settle (mustApply g2 ⟨0⟩ .pay) 20
-  costOk && sacAlreadyGone && onBattlefield g3 "Blast-Furnace Hellkite"
+  costOk && stillOnBfBeforePay && !onBattlefield g3 "Test Red Relic Brc" &&
+    onBattlefield g3 "Blast-Furnace Hellkite"
 
 #guard
   -- Ruling 16388: Non-matching colored mana (`{1}{U}{U}`) reduces generic by 3: `{7}{R}{R}` -> `{4}{R}{R}`
@@ -406,15 +408,32 @@ private def payIfNeededBrc (g : Game) (p : PlayerId) : Game :=
   costOk && onBattlefield g3 "Blast-Furnace Hellkite"
 
 #guard
-  -- CR 702.48b: Sacrificed mana rock is sacrificed at announcement BEFORE mana abilities, so it cannot also be tapped!
-  let g0 := withRedMana (addToHand (addPermanent brcMain testBrcArtManaRock ⟨0⟩ ⟨0⟩) blastFurnaceHellkite ⟨0⟩) ⟨0⟩ 7
+  -- CR 702.48b + 601.2g/h: Chosen mana rock (`{2}`, `{T}: Add {R}{R}.`) stays on the battlefield after
+  -- CR 601.2b announcement, can be tapped for `{R}{R}` during CR 601.2g, and is sacrificed at CR 601.2h!
+  let g0 := withGreenMana (addToHand (addPermanent brcMain testBrcArtManaRock ⟨0⟩ ⟨0⟩) blastFurnaceHellkite ⟨0⟩) ⟨0⟩ 5
   let hk := handCardNamed g0 ⟨0⟩ "Blast-Furnace Hellkite"
   let rock := namedPermanent g0 "Test Mana Rock Brc"
   let g1 := mustApply g0 ⟨0⟩ (.cast hk.id)
   let g2 := mustApply g1 ⟨0⟩ (.choosePermanents #[rock.id])
-  let cantTapRock := !(g2.apply ⟨0⟩ (.activateManaAbility rock.id 0 #[.colored .red, .colored .red])).isOk
-  let g3 := Idle.settle (mustApply g2 ⟨0⟩ .pay) 20
-  cantTapRock && onBattlefield g3 "Blast-Furnace Hellkite"
+  let stillOnBf := onBattlefield g2 "Test Mana Rock Brc"
+  let costOk := g2.proposedSpell.any (fun pr => pr.cost.genericCount == 5 && pr.cost.coloredCount .red == 2)
+  let g3 := mustApply g2 ⟨0⟩ (.activateManaAbility rock.id 0 #[.colored .red, .colored .red])
+  let g4 := Idle.settle (mustApply g3 ⟨0⟩ .pay) 20
+  stillOnBf && costOk && !onBattlefield g4 "Test Mana Rock Brc" &&
+    onBattlefield g4 "Blast-Furnace Hellkite"
+
+#guard
+  -- CR 702.48b + 734.1: If the permanent chosen for Offering at CR 601.2b is sacrificed for mana during
+  -- CR 601.2g (e.g. a Treasure), it can no longer be sacrificed at CR 601.2h so the casting is reversed!
+  let g0 := withRedMana (withGreenMana (addToHand (addPermanent brcMain testBrcTreasureSac ⟨0⟩ ⟨0⟩) blastFurnaceHellkite ⟨0⟩) ⟨0⟩ 7) ⟨0⟩ 1
+  let hk := handCardNamed g0 ⟨0⟩ "Blast-Furnace Hellkite"
+  let tr := namedPermanent g0 "Test Treasure Brc"
+  let g1 := mustApply g0 ⟨0⟩ (.cast hk.id)
+  let g2 := mustApply g1 ⟨0⟩ (.choosePermanents #[tr.id])
+  let g3 := mustApply g2 ⟨0⟩ (.activateManaAbility tr.id 0 #[.colored .red])
+  let g4 := mustApply g3 ⟨0⟩ .pay
+  !onBattlefield g4 "Blast-Furnace Hellkite" &&
+    (g4.player ⟨0⟩).hand.any (fun cid => (g4.findObject? cid).any (fun o => o.printed.name == "Blast-Furnace Hellkite"))
 
 #guard
   -- CR 702.48a: Instant-speed casting during opponent's turn requires offering (cannot decline!)

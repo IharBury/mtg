@@ -1095,6 +1095,7 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
         .pending .none,
         .proposal (.offeringAnnounced true),
         .proposal (.offeringPaid false),
+        .proposal (.offeringSacrificeId none),
         .proposal (.offeringManaReduction none)]
       return g.advanceProposalWindow .afterAdditionalCost
   | .chooseSpellCostObject _ _ isReveal =>
@@ -1414,8 +1415,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     let g := g.logMsg s!"{g.playerName p} chooses {sacName} to sacrifice for emerge ({cite})"
     return g.advanceProposalWindow .afterAdditionalCost
   | .chooseOfferingSacrifice spellId qual requiredForFlash =>
-    let some _ := g.proposedSpell | throw "No spell is waiting for offering sacrifice"
-    let some _ := g.findObject? spellId | throw "The spell left the stack"
+    let some prop := g.proposedSpell | throw "No spell is waiting for offering sacrifice"
+    let some spell := g.findObject? spellId | throw "The spell left the stack"
     match ids[0]? with
     | none =>
       if requiredForFlash then
@@ -1425,38 +1426,37 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
           .pending .none,
           .proposal (.offeringAnnounced true),
           .proposal (.offeringPaid false),
+          .proposal (.offeringSacrificeId none),
           .proposal (.offeringManaReduction none)]
         return g.advanceProposalWindow .afterAdditionalCost
     | some sacId =>
       let some perm := g.findObject? sacId | throw "That permanent is no longer on the battlefield"
       if !(g.eligibleOfferingSacrifices p spellId qual).any (·.id == sacId) then
         throw s!"{g.name perm} cannot be sacrificed for offering (CR 702.48a)"
-      -- CR 702.48b–c: Capture copiable mana cost before sacrificing, then immediately sacrifice
-      -- at announcement (before targets, CR 601.2f cost calculation, and CR 601.2g mana abilities).
+      -- CR 702.48b: Choose which matching permanent to sacrifice at CR 601.2b and lock its
+      -- copiable mana cost for the CR 601.2f cost reduction; the sacrifice itself happens at
+      -- CR 601.2h in `finishProposedSpellCostsWith`, so the permanent remains on the battlefield
+      -- through targeting (601.2c) and mana abilities (601.2g).
       let sacMc : ManaCost := (g.copiableValues perm).manaCost
       let sacName := g.name perm
+      let prop' : ProposedSpell :=
+        { prop with
+          offeringAnnounced := true
+          offeringPaid := true
+          offeringSacrificeId? := some sacId
+          offeringManaReduction? := some sacMc }
+      let (_, newCost) := prop'.effectiveFaceAndCost g spell
+      let g := g.record (GameEvent.announced g.turnNumber spellId (costs := #[.sacrifice sacId])
+        (cause := some (.costPayment .offering p (some spellId))))
       let g := g.changes #[
         .pending .none,
         .proposal (.offeringAnnounced true),
         .proposal (.offeringPaid true),
-        .proposal (.offeringManaReduction (some sacMc))]
-      let g := g.withProposalAction .costAction fun g =>
-        let g := g.sacrificeToGraveyard perm
-          s!"{g.playerName p} sacrifices {sacName} for offering (CR 702.48b)"
-          (cause := some (.costPayment .offering p (some spellId)))
-        g.record (GameEvent.announced g.turnNumber spellId (costs := #[.sacrifice sacId])
-          (cause := some (.costPayment .offering p (some spellId))))
-      let paused := match g.pending with | .chooseReplacement .. => true | _ => false
-      if paused then
-        return g.chainWork (.finishPostStep .advanceProposalAfterOffering)
-      else
-        let g :=
-          match g.proposedSpell, g.findObject? spellId with
-          | some prop', some sp' =>
-            let (_, newCost) := prop'.effectiveFaceAndCost g sp'
-            g.changeProposal (.cost newCost)
-          | _, _ => g
-        return g.advanceProposalWindow .afterAdditionalCost
+        .proposal (.offeringSacrificeId (some sacId)),
+        .proposal (.offeringManaReduction (some sacMc)),
+        .proposal (.cost newCost)]
+      let g := g.logMsg s!"{g.playerName p} chooses {sacName} to sacrifice for offering (CR 702.48b)"
+      return g.advanceProposalWindow .afterAdditionalCost
   | .chooseSpellCostObject spellId grantPriority isReveal =>
     let g := g.changes #[
       .pending .none,

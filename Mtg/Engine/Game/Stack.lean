@@ -268,11 +268,13 @@ structure ProposedSpell where
   bargainAnnounced : Bool := false
   /-- Artifact, enchantment, or token chosen at CR 601.2b to sacrifice for bargain at CR 601.2h. -/
   bargainSacrificeId : Option ObjectId := none
-  /-- Offering (CR 702.48) choice has been announced (sacrificed or declined at CR 601.2b). -/
+  /-- Offering (CR 702.48) choice has been announced (chosen or declined at CR 601.2b). -/
   offeringAnnounced : Bool := false
-  /-- True when a permanent was sacrificed for Offering on this spell (CR 702.48a–b). -/
+  /-- True when Offering was announced on this spell (CR 702.48a–b). -/
   offeringPaid : Bool := false
-  /-- Mana cost of the permanent sacrificed for Offering, reducing total cost at CR 601.2f (CR 702.48c). -/
+  /-- Matching permanent chosen at CR 601.2b to sacrifice for Offering at CR 601.2h (CR 702.48b). -/
+  offeringSacrificeId? : Option ObjectId := none
+  /-- Mana cost of the permanent chosen for Offering, reducing total cost at CR 601.2f (CR 702.48b–c). -/
   offeringManaReduction? : Option ManaCost := none
   /-- True when casting this spell at instant speed relied on Offering's flash permission (CR 702.48a). -/
   offeringRequiredForFlash : Bool := false

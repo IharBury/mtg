@@ -132,6 +132,7 @@ inductive ProposalChange where
   | bargainSacrificeId (v : Option ObjectId)
   | offeringAnnounced (v : Bool)
   | offeringPaid (v : Bool)
+  | offeringSacrificeId (v : Option ObjectId)
   | offeringManaReduction (v : Option ManaCost)
   | offeringRequiredForFlash (v : Bool)
   | timesConspire (n : Nat)

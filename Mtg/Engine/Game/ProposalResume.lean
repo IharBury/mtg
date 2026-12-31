@@ -1327,6 +1327,24 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             g.reverseProposedSpell?With drain (resumeContinuation := true)
         | none =>
           g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else if let some sid := prop.offeringSacrificeId? then
+        match g.findObject? sid with
+        | some perm =>
+          if perm.isOnBattlefield && g.controlledBy perm prop.caster && !g.cantSacrificeObject prop.caster perm then
+            let permName := g.name perm
+            let sacCause := some (EventCause.costPayment .offering prop.caster (some prop.spellId))
+            let g := g.changeProposal (.offeringSacrificeId none)
+            let (g, _) := g.move sid (.graveyard perm.owner) none (verb := some .sacrifice)
+              (actor := some prop.caster) (cause := sacCause)
+            let g := g.logMsg s!"{g.playerName prop.caster} sacrifices {permName} for offering (CR 702.48b)"
+            if let .chooseReplacement .. := g.pending then
+              return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+            else
+              g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
+          else
+            g.reverseProposedSpell?With drain (resumeContinuation := true)
+        | none =>
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
       else if !prop.conspireTapIds.isEmpty then
         let tapOk : Except String Game :=
           prop.conspireTapIds.foldlM (fun acc oid =>
