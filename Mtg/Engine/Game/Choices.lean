@@ -401,7 +401,9 @@ def mustAttackIfAble (g : Game) (o : GameObject) (attackRequiresCost := false) :
     !prop.removePlusOneX ||
       g.sourceCounterCostPaidFor sid forObj .removeCounters (some .plusOnePlusOne) sinceIdx ||
       (src.isOnBattlefield && g.controlledBy src prop.caster &&
-       src.status.plusOnePlusOne ≥ chosenX)
+       !g.cantRemoveCounterFrom src .plusOnePlusOne &&
+       let minNeed := if prop.activation.any (·.cost.removeOneOrMorePlusOne) then max 1 chosenX else chosenX
+       src.status.plusOnePlusOne ≥ minNeed)
   let removeStoryPayable :=
     !prop.activation.any (·.cost.removeStoryCounter) ||
       g.sourceCounterCostPaidFor sid forObj .removeCounters (some .story) sinceIdx ||

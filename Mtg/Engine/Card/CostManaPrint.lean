@@ -133,6 +133,8 @@ private def renderCounterCount (cnt : CostCountSpec) (kind? : Option CounterKind
   | .count (.const n), some k => k.countersPhrase n.toNat
   | .anyNumber, some k => s!"any number of {k.oracleName} counters"
   | .anyNumber, none => "any number of counters"
+  | .oneOrMore, some k => s!"one or more {k.oracleName} counters"
+  | .oneOrMore, none => "one or more counters"
   | .count (.const 1), none => "a counter"
   | .count (.const n), none => s!"{englishNumber n.toNat} counters"
   | .count e, some k => s!"{ToOracle.toOracle {} e} {k.oracleName} counters"
@@ -945,6 +947,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
       formatCostKeyword s!"emerge from {emergeQualityPhrase ctx qual}" cost
     | .offering qual => s!"{emergeQualityPhrase ctx qual} offering"
     | .disturb cost => formatCostKeyword "disturb" cost
+    | .moreThanMeetsTheEye cost => formatCostKeyword "More Than Meets the Eye" cost
     | .splice sub cost => formatCostKeyword s!"splice onto {sub.englishName}" cost
     | .bestow cost => formatCostKeyword "bestow" cost
     | .foretell cost => formatCostKeyword "foretell" cost

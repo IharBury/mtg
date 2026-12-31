@@ -407,9 +407,9 @@ def sourceCounterPlanForAbility (g : Game) (sourceId : ObjectId) (forObject : Op
         match item with
         | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ _ => acc + n.toNat
         | _ => acc) 0
-      if (a.cost.removeAnyNumberPlusOne || fixedPlusOnes > 0) &&
+      if (a.cost.removeAnyNumberPlusOne || a.cost.removeOneOrMorePlusOne || fixedPlusOnes > 0) &&
           !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
-        some (if a.cost.removeAnyNumberPlusOne then removePlusOnes else fixedPlusOnes)
+        some (if a.cost.removeAnyNumberPlusOne || a.cost.removeOneOrMorePlusOne then removePlusOnes else fixedPlusOnes)
       else none
     logZeroPlusOnes := true
     loyaltyDelta? := a.cost.netLoyaltyDelta chosenX
@@ -447,9 +447,9 @@ def validateSourceBattlefieldCounters (g : Game) (p : PlayerId) (src : GameObjec
     match item with
     | .removeCounters (.count (.const n)) (some .plusOnePlusOne) .self _ _ => acc + n.toNat
     | _ => acc) 0
-  if (a.cost.removeAnyNumberPlusOne || fixedPlusOnes > 0) &&
+  if (a.cost.removeAnyNumberPlusOne || a.cost.removeOneOrMorePlusOne || fixedPlusOnes > 0) &&
       !g.sourceCounterCostPaidFor src.id forObject .removeCounters (some .plusOnePlusOne) sinceIdx then
-    let need := if a.cost.removeAnyNumberPlusOne then removePlusOnes else fixedPlusOnes
+    let need := if a.cost.removeAnyNumberPlusOne || a.cost.removeOneOrMorePlusOne then removePlusOnes else fixedPlusOnes
     if src.status.plusOnePlusOne < need then
       throw s!"{g.name src} doesn't have {need} +1/+1 counters"
   if let some k := a.cost.netLoyaltyDelta chosenX then

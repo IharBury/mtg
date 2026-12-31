@@ -314,7 +314,9 @@ def logPutCounters (g : Game) (o : GameObject) (kind : CounterKind)
   if k == 0 then g
   else
     let cName := kind.oracleName
-    let oName := g.name o
+    let oName :=
+      if o.zone == .exile && o.status.faceDown then "a face-down exiled card"
+      else g.name o
     match logKind with
     | .isPutOn =>
       let art := if indefinite cName == "an" then "An" else "A"

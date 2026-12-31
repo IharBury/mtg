@@ -525,7 +525,8 @@ def applyStackObjectEvent (g : Game) (e : StackObjectEvent) (evIdx? : Option Nat
     let timeCounters :=
       let c := copy.counters.count .time
       if c > 0 then c else origObj?.map (·.status.time) |>.getD 0
-    let baseStatus : Status := { faceDown := isFaceDown, faceDownWard := isFaceDownWard }
+    let isTransformedCopy := !isFaceDown && origObj?.any (·.status.transformed)
+    let baseStatus : Status := { faceDown := isFaceDown, faceDownWard := isFaceDownWard, transformed := isTransformedCopy }
     let copyStatus : Status :=
       if timeCounters > 0 then { baseStatus with counters := baseStatus.counters.set .time timeCounters }
       else baseStatus

@@ -1874,7 +1874,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
   | .targetChooser .. | .assistPlayer .. | .assistManaWindow | .payBlockTax .. | .assistPay ..
   | .secretBid .. | .secretBidWinner .. =>
     redirectChooseOptionAssistAndBid g p q pending abortedProp clearProp kind preLeave?
-  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .staticAltCost .. | .blitzCost .. | .dashCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
+  | .demonstrateOpponent .. | .attachAuraToPlayer .. | .flashbackCost .. | .harmonizeCost .. | .sneakCost .. | .warpCost .. | .staticAltCost .. | .blitzCost .. | .dashCost .. | .moreThanMeetsTheEyeCost .. | .spectacleCost .. | .freerunningCost .. | .surgeCost .. | .prowlCost .. | .plotCost ..
   | .graveyardCastPermission .. | .optionalBehold .. | .optionalBlight .. | .optionalCollectEvidence ..
   | .optionalWaterbend .. | .distributeCounters .. | .divideDamageAtResolution .. | .damageRecipient ..
   | .optionalChooseTypeBehold .. | .entwine .. | .offspring .. | .buyback .. | .miracleReveal ..

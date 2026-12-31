@@ -350,6 +350,10 @@ namespace ProposedSpell
   match c with
   | .dashAnnounced v => { p with dashAnnounced := v }
   | .dashCostOptions opts => { p with dashCostOptions := opts }
+  | .moreThanMeetsTheEyeAnnounced v => { p with moreThanMeetsTheEyeAnnounced := v }
+  | .moreThanMeetsTheEyeCostOptions opts => { p with moreThanMeetsTheEyeCostOptions := opts }
+  | .allowConverted v => { p with allowConverted := v }
+  | .mustCastConverted v => { p with mustCastConverted := v }
   | .spectacleAnnounced v => { p with spectacleAnnounced := v }
   | .spectacleCostOptions opts => { p with spectacleCostOptions := opts }
   | .freerunningAnnounced v => { p with freerunningAnnounced := v }
@@ -490,6 +494,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .warpAnnounced _ | .warpCost _ | .warpCostOptions _
   | .blitzAnnounced _ | .blitzCost _ | .blitzCostOptions _
   | .dashAnnounced _ | .dashCostOptions _ | .spectacleAnnounced _ | .spectacleCostOptions _
+  | .moreThanMeetsTheEyeAnnounced _ | .moreThanMeetsTheEyeCostOptions _ | .allowConverted _ | .mustCastConverted _
   | .freerunningAnnounced _ | .freerunningCostOptions _
   | .surgeAnnounced _ | .surgeCostOptions _
   | .prowlAnnounced _ | .prowlCostOptions _ | .lifeSubCursor _

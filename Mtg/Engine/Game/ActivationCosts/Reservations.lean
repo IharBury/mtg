@@ -240,7 +240,7 @@ def propHasRemainingExtraCosts (g : Game) (prop : ProposedSpell)
     prop.discardSource ||
     g.proposedNeedsBattlefieldSource prop sinceIdx ||
     prop.activation.any (fun a =>
-      a.isFromGraveyard || a.isFromHand || a.isFromExile || a.cost.removeAnyNumberPlusOne)
+      a.isFromGraveyard || a.isFromHand || a.isFromExile || a.cost.removeAnyNumberPlusOne || a.cost.removeOneOrMorePlusOne)
 
 def matchingCounterCount (o : GameObject) (kind? : Option CounterKind)
     (allowedKinds : Array CounterKind := #[]) : Nat :=

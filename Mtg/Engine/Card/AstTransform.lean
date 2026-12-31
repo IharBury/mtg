@@ -267,6 +267,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .emerge c q? => .emerge (tr.mapCostSpec c) (q?.map tr.expr.mapObjectPred)
   | .offering q => .offering (tr.expr.mapObjectPred q)
   | .disturb c => .disturb (tr.mapCostSpec c)
+  | .moreThanMeetsTheEye c => .moreThanMeetsTheEye (tr.mapCostSpec c)
   | .splice sub c => .splice sub (tr.mapCostSpec c)
   | .levelUp c => .levelUp (tr.mapCostSpec c)
   | .scavenge c => .scavenge (tr.mapCostSpec c)
@@ -1099,7 +1100,7 @@ def mapResolutionChoiceKind (tr : AstTransform) : ResolutionChoiceKind → Resol
   | .color => .color
   | .colorOrColorless => .colorOrColorless
   | .oddOrEven => .oddOrEven
-  | .keyword ks r? => .keyword (ks.map tr.mapKeywordAbility) (r?.map tr.expr.mapObjectExpr)
+  | .keyword ks r? atRand => .keyword (ks.map tr.mapKeywordAbility) (r?.map tr.expr.mapObjectExpr) atRand
   | .playerWithMostLife => .playerWithMostLife
   | .cardName => .cardName
   | .landCardName => .landCardName

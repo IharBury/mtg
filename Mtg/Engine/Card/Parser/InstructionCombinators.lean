@@ -629,6 +629,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         | some v, .moveZone .attachedHost .graveyard .sacrifice _
         | some v, .permanent (.attach _ _ true) =>
           { ctxMid0 with lastSubject? := some (.stepObjects v) }
+        | some _, .permanent (.transform .this) =>
+          { ctxMid0 with lastSubject? := some .this }
         | _, _ => ctxMid0
       if fLow.startsWith "reveal " || fLow.startsWith "look at " || fLow.startsWith "exile cards " then
         let fakeSents : Array String := #[followStr] ++ sents.extract (idx + 2) sents.size
@@ -648,7 +650,8 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         let onYes := match ctx1.boundX? with | some xv => substInstrX xv onYes0 | none => onYes0
         let mut combined :=
           match v1?, actInstr with
-          | some v, .player (.schemeAction true) =>
+          | some v, .player (.schemeAction true)
+          | some v, .permanent (.transform _) =>
             .bind v actInstr (.ifCond (.stepSucceeded v) onYes .noop)
           | _, _ =>
             assembleBoundSteps #[(v1?, actInstr), (none, onYes)]
@@ -768,7 +771,12 @@ def tryParseInsteadOrBonus? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
         cardName, isTrigger := true, isSelfTrigger := opts.isSelfTrigger,
         initLastSubject? := ctx2.lastSubject?, initNextVarIdx := ctx2.nextVarIdx
       } then
-        let combined := assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo reflEff)]
+        let combined :=
+          match v1?, actInstr with
+          | some v, .permanent (.transform _) =>
+            .bind v actInstr (mkReflexiveWhenYouDo reflEff)
+          | _, _ =>
+            assembleBoundSteps #[(v1?, actInstr), (none, mkReflexiveWhenYouDo reflEff)]
         return some { ctx := ctx2, steps := steps.push (none, .optional .you none combined .noop maxTimes), idx := idx + 2 + extraR }
   else if !(lower mayBody).contains " if " then
     if let some elseStr := (nxtSl.dropPrefixLow? "if you don't, ").orElse (fun _ => nxtSl.dropPrefixLow? "otherwise, ") then

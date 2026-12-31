@@ -1107,6 +1107,60 @@ def canCastAndPayMorphFaceDown (g : Game) (p : PlayerId) (o : GameObject)
     g.canPaySpellCostFromSources p morphObj cost
       (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
 
+/-- Shared More Than Meets the Eye cast legality check (CR 702.162a / 601.2b) parameterized
+by the caller's cost-affordability predicate `canPay backObj altFace cs perm?`. -/
+def canCastMoreThanMeetsTheEyeWith (g : Game) (p : PlayerId) (o : GameObject)
+    (canPay : GameObject → CardDef → CostSpec → Option PlayPermission → Bool) : Bool :=
+  let bc := g.playBaseCard o
+  let preparedBlocks :=
+    o.zone == .exile &&
+      ((g.playPermissionFor? p o (face? := some bc)).bind (·.prepareSource)).isSome &&
+      g.canCastFrontFace p o
+  let kwFace := { bc with keywords := g.currentKeywords (unmaskExiledForPlay o) }
+  let mtmteCosts := spellMoreThanMeetsTheEyeCosts kwFace
+  match g.transformedBackFaceCardDef? o with
+  | none => false
+  | some backFace =>
+    !preparedBlocks && !mtmteCosts.isEmpty && g.canCastMoreThanMeetsTheEye p o &&
+      let backObj : GameObject :=
+        { o with
+          controller := some p
+          printed := backFace
+          status := { o.status with transformed := true } }
+      mtmteCosts.any fun cs =>
+        g.canPayStaticAltCostNonMana p o.id cs &&
+          let altFace := { backFace with manaCost := cs.mana }
+          if o.zone == .exile then
+            let perms := g.playPermissionsFor p o
+            let cleanPerms :=
+              perms.filter fun pm =>
+                pm.isCleanAlt && !pm.asAdventureOnly && g.playPermMatchesFace o pm (some backFace) &&
+                  pm.extraCost?.all (fun ec =>
+                    g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+                  (pm.ignoreTiming || g.timingAllowsCast p backFace (card? := some o))
+            let nullPerm : Option PlayPermission := g.exiledBySourcePlayPermission? p o
+            cleanPerms.any (fun pm => canPay backObj altFace cs (some pm)) ||
+              ((perms.isEmpty || g.mayCastExiledBySource p o) &&
+                (nullPerm.bind (·.extraCost?)).all (fun ec =>
+                  g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+                g.timingAllowsCast p backFace (card? := some o) && canPay backObj altFace cs nullPerm)
+          else
+            canPay backObj altFace cs none
+
+/-- Whether `p` can legally propose and afford casting `o` converted via More Than Meets the Eye
+(CR 702.162a). -/
+def canCastAndPayMoreThanMeetsTheEye (g : Game) (p : PlayerId) (o : GameObject)
+    (excludeIds : Array ObjectId := #[]) : Bool :=
+  g.canCastMoreThanMeetsTheEyeWith p o fun backObj altFace cs perm? =>
+    let cost :=
+      g.playManaCost backObj altFace
+        (origPerm := perm?) (flashback := some false)
+        (explicitAltCost := true) (useImplicitPermissions := false)
+    let extraLife := (perm?.bind (·.extraCost?) |>.map (·.payLife)).getD 0
+    g.canPayLife p (cs.payLife + extraLife) &&
+      g.canPaySpellCostFromSources p backObj cost
+        (fromHand := o.zone == .hand p) (excludeIds := excludeIds)
+
 /-- Shared Impending alternative-cost cast legality check (CR 118.9a / 601.1a /
 702.176a) parameterized by the caller's cost-affordability predicate
 `canPay casterObj impFace perm?`. -/

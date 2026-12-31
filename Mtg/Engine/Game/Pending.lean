@@ -407,6 +407,8 @@ def instantiateCostItemX (x : Nat) : CostItem → CostItem
   | .removeCounters (.count v) ck tgt zs ak =>
     if v.usesChosenX then .removeCounters (.count (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs ak
     else .removeCounters (.count v) ck tgt zs ak
+  | .removeCounters .oneOrMore ck (.filter pred) zs ak =>
+    .removeCounters (.count (.const (Int.ofNat x))) ck (.filter pred) zs ak
   | .removeCounters (.countDistinctNames v) ck tgt zs ak =>
     if v.usesChosenX then .removeCounters (.countDistinctNames (.const (v.evalConst? x |>.getD (Int.ofNat x)))) ck tgt zs ak
     else .removeCounters (.countDistinctNames v) ck tgt zs ak
@@ -1117,6 +1119,8 @@ inductive OptionChoiceKind where
   | blitzCost (options : Array CostSpec)
   /-- CR 702.109a / 601.2b: choose which dash cost to pay when a card has multiple dash costs. -/
   | dashCost (options : Array CostSpec)
+  /-- CR 702.162a / 601.2b: choose which More Than Meets the Eye cost to pay when a card has multiple instances. -/
+  | moreThanMeetsTheEyeCost (options : Array CostSpec)
   /-- CR 702.137a / 601.2b: choose which spectacle cost to pay when a card has multiple spectacle costs. -/
   | spectacleCost (options : Array CostSpec)
   /-- CR 702.173a / 601.2b: choose which freerunning cost to pay when a card has multiple freerunning costs. -/

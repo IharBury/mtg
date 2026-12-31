@@ -1181,6 +1181,7 @@ inductive ParamKeywordTag where
   | auraSwap
   | mutate
   | craft
+  | moreThanMeetsTheEye
   | counted (kind : CountedKeyword)
   | playtest (tag : PlaytestParamKeywordTag)
 deriving DecidableEq, Inhabited, BEq, HasTextChange
@@ -1268,6 +1269,7 @@ def oracleName : ParamKeywordTag → String
   | .auraSwap => "aura swap"
   | .mutate => "mutate"
   | .craft => "craft"
+  | .moreThanMeetsTheEye => "more than meets the eye"
   | .counted k => k.oracleName
   | .playtest p => p.oracleName
 
@@ -1353,6 +1355,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "aura swap" => some .auraSwap
   | "mutate" => some .mutate
   | "craft" => some .craft
+  | "more than meets the eye" => some .moreThanMeetsTheEye
   | _ =>
     match CountedKeyword.ofOracle? low with
     | some ck => some (.counted ck)

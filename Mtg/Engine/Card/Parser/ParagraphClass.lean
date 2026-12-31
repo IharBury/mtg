@@ -595,9 +595,16 @@ def parseRulesCompositional (base : CardDef) (rules : List String) : Except Stri
        onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
        onObjectPred := fun p acc => acc || p == .isKind .exiledWithSource
     } : ExprFold Bool).foldCondition false c
+  let patternMentionsLinkedExile (pat : TriggerPattern) : Bool :=
+    ({ expr := {
+        shortCircuit := id
+        onObjectExpr := fun o acc => acc || match o with | .linkedExile .this => true | _ => false
+        onObjectPred := fun p acc => acc || p == .isKind .exiledWithSource
+      }
+    } : AstFold Bool).foldTriggerPattern false pat
   let hasLinkedExileRef :=
     c.staticAbilities.any staticMentionsLinkedExile ||
-    c.triggeredAbilities.any (fun tr => effectMentionsLinkedExile tr.effect || (tr.interveningIf?.map condMentionsLinkedExile |>.getD false)) ||
+    c.triggeredAbilities.any (fun tr => patternMentionsLinkedExile tr.pattern || effectMentionsLinkedExile tr.effect || (tr.interveningIf?.map condMentionsLinkedExile |>.getD false)) ||
     c.activatedAbilities.any (fun ab => effectMentionsLinkedExile ab.effect)
   if hasLinkedExileRef then
     let markExileLinkedTr : AstTransform := {

@@ -152,7 +152,8 @@ private def parseStepClause? (clause : String) : Option TriggerPattern :=
         if let some n := parseNatWord? nStr then
           return some (.attacks (.all #[.hasType .creature, .controlledBy .you]) .any false (n + 1) none true none,
             .oncePerBatch, .unlimited, #[.battlefield])
-      if let some afterOneOther := dropPrefixCI? restAtLeast "one other " then
+      if let some afterOneOther := (dropPrefixCI? restAtLeast "one other ").orElse
+          (fun _ => dropPrefixCI? restAtLeast "one ") then
         if let some predStr := dropSuffixCI? afterOneOther " attack" then
           if let some np := parseNounPhrase predStr then
             return some (.attacks (.sameAs .this) .any false 1 none false none false (some np.filter.pred),
@@ -1013,6 +1014,18 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
     return some (.gainCardAdvantage .you, .perOccurrence, .unlimited, #[.battlefield])
   if sl.low == "an opponent pays a tax from a spell or permanent you control" then
     return some (.paysTax .opponent .you, .perOccurrence, .unlimited, #[.battlefield])
+  -- `<who> plays a card exiled with <self>` / `<who> plays a land or casts a spell from among cards exiled with <self>` (Prowl, Stoic Strategist)
+  for (mid, _) in #[
+      (" plays a land or casts a spell from among cards exiled with ", ()),
+      (" play a land or cast a spell from among cards exiled with ", ()),
+      (" plays a card exiled with ", ()),
+      (" play a card exiled with ", ())
+    ] do
+    if let some (whoStr, exRest) := sl.splitFirstLow? mid false then
+      if let some pf := parsePlayerFilter? whoStr then
+        let eNorm := cleanClause (replaceCardNameOutsideQuotes exRest cardName "this permanent")
+        if isSelfObjectPhrase eNorm then
+          return some (.playLandOrCastSpell pf (.isKind .exiledWithSource), .perOccurrence, .unlimited, #[.battlefield])
   if sl.startsWithLow "you " then
     if sl.low == "you set this scheme in motion" then
       return some (.setSchemeInMotion true false, .perOccurrence, .unlimited, #[.command])

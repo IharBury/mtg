@@ -236,6 +236,10 @@ inductive ProposalChange where
   | emergeSacrificeId (v : Option ObjectId)
   | disturbCost (v : Option CostSpec)
   | castingDisturb (v : Bool)
+  | moreThanMeetsTheEyeAnnounced (v : Bool)
+  | moreThanMeetsTheEyeCostOptions (opts : Array CostSpec)
+  | allowConverted (v : Bool)
+  | mustCastConverted (v : Bool)
   | spliceAnnounced (v : Bool)
   | splicedCardIds (ids : Array ObjectId)
   | splicedCostSpecs (cs : Array CostSpec)
@@ -1370,6 +1374,7 @@ inductive AdditionalCostChoice where
   | entwine
   | emerge (sacrificed : ObjectId)
   | disturb
+  | moreThanMeetsTheEye
   | madness
   | splice (splicedCards : Array ObjectId)
   | jumpStart

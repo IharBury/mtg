@@ -1947,6 +1947,17 @@ private def stepAfterRandomIndex (g : Game) (ctx : InterpCtx)
       let g1 := g.logMsg s!"{g.playerName chooser} chooses {g.playerName pid} at random"
       let (g2, st') := deliverStepOutcomeOverride g1 stack { players := #[pid], succeeded := true }
       (g2, { ctx, queue, pc, stack := st' })
+  | .chooseRandomKeyword chooser oid options =>
+    match chosenIdx?.bind (fun i => options[i]?) with
+    | some kw =>
+      let g1 := g.logMsg s!"{g.playerName chooser} chooses {ToOracle.toOracle {} kw} at random"
+      let g2 :=
+        match g1.findObject? oid with
+        | some o => if o.isOnBattlefield then g1.grantKeywordsUntilEot o #[kw] else g1
+        | none => g1
+      let (g3, st') := deliverStepOutcomeOverride g2 stack { chosenKeywords := #[kw], succeeded := true }
+      (g3, { ctx, queue, pc, stack := st' })
+    | none => (g, { ctx, queue, pc, stack })
 
 @[noinline] private def stepInterpContLoopRandomVote (g : Game) (ctx : InterpCtx)
     (queue : Array Instruction) (pc : Nat) (stack : Array InterpCont)

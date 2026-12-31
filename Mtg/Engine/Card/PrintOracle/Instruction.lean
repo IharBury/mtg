@@ -1287,6 +1287,16 @@ partial def printScopedSemiCore (h : PrintOracleHooks) (ctx : PrintCtx) (tgts : 
         (.bind vCh (.player (.chooseObjects .you (.stepObjects vEx') (.exact (.const 1))))
           (.stack (.mayCastOrPlay (.stepObjects vCh') gpp))) s1 optWho?
       if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
+  | .bind v (.damage (.deal src to amt fl))
+      (.ifCond (.cmp .gt (.stepMetric .excessDamage v') (.const 0)) (.permanent (.transform .this)) .noop) =>
+    if v == v' && fl.excessToController then
+      let dS := printScopedSemiCore h ctx tgts (.damage (.deal src to amt { fl with excessToController := false })) seen optWho?
+      s!"{dS}. If excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you transform {ctx.selfRef}"
+    else
+      let a := printScopedSemiCore h ctx tgts (.damage (.deal src to amt fl)) seen optWho?
+      let s1 := mergeSlots seen (instrMentionedSlots (.damage (.deal src to amt fl)))
+      let b := printScopedSemiCore h ctx tgts (.ifCond (.cmp .gt (.stepMetric .excessDamage v') (.const 0)) (.permanent (.transform .this)) .noop) s1 optWho?
+      if a.isEmpty then b else if b.isEmpty then a else s!"{a}; {b}"
   | .bind _ st c =>
     let a := printScopedSemiCore h ctx tgts st seen optWho?
     let s1 := mergeSlots seen (instrMentionedSlots st)
@@ -2076,6 +2086,9 @@ private def printLifeOp (ctx : PrintCtx) (targets : TargetSpec)
         let poss := if who == PlayerExpr.you then "your" else "their"
         if w2 == who then s!"a third of {poss} life, rounded down" else s!"life equal to {printVal ctx amt}"
       | .stepMetric .lifeChanged _ => "that much life"
+      | .playerMetric .lifeLostThisTurn w2 =>
+        if w2 == who then "life equal to the amount of life that player lost this turn"
+        else s!"life equal to {printVal ctx amt}"
       | .const _ | .chosenX | .eventAmount | .counterCount _ _ => s!"{printVal ctx amt} life"
       | _ => s!"life equal to {printVal ctx amt}"
     let base :=
@@ -2341,7 +2354,7 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
   | .choose _ .color => applyCap ctx "choose a color"
   | .choose _ .colorOrColorless => applyCap ctx "choose a color or colorless"
   | .choose _ .oddOrEven => applyCap ctx "choose odd or even"
-  | .choose _ (.keyword ks recipient?) =>
+  | .choose _ (.keyword ks recipient? atRandom) =>
     let kwNames := ks.toList.map fun k => KeywordAbility.toOracleStr { capitalize := false } k
     let subj :=
       match recipient? with
@@ -2349,7 +2362,10 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
       | none =>
         if !anaphor0.contains 0 && !targets.isEmpty then printSlotRef targets 0 "it"
         else "it"
-    applyCap ctx s!"{subj} gains your choice of {String.intercalate " or " kwNames} until end of turn"
+    if atRandom then
+      applyCap ctx s!"choose {String.intercalate " or " kwNames} at random. {capitalizeAscii subj} gains that ability until end of turn"
+    else
+      applyCap ctx s!"{subj} gains your choice of {String.intercalate " or " kwNames} until end of turn"
   | .choose _ .playerWithMostLife =>
     applyCap ctx "choose a player with the most life or tied for most life"
   | .choose _ .cardName =>
@@ -3321,6 +3337,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .applyRule (.combat (.cantBeBlockedBy .self bp)) =>
     s!"can't be blocked by {toOracleStr bp { ctx with plural := true, capitalize := false }}"
   | .applyRule (.combat (.cantBlock .self none)) => "can't block"
+  | .applyRule (.player (.cantSacrifice .any (.sameAs .this) false)) => "can't be sacrificed"
   | .applyRule (.combat (.goaded .self)) =>
     s!"{if isPlural then "are" else "is"} goaded"
   | .applyRule (.combat (.cantAttackPlayer (.sameAs .this) df pp? incl)) =>
@@ -4543,7 +4560,8 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
             let rest := renderScopedOpt targets cont seen1
             if rest.isEmpty then s!"{whoS} may {first}{timesS}"
             else s!"{whoS} may {first}{timesS}. If {whoS} {doS}, {rest}"
-        | .bind v step@(.player (.schemeAction true)) (.ifCond (.stepSucceeded v') cont .noop) =>
+        | .bind v step@(.player (.schemeAction true)) (.ifCond (.stepSucceeded v') cont .noop)
+        | .bind v step@(.permanent (.transform _)) (.ifCond (.stepSucceeded v') cont .noop) =>
           let first := formatMayAction step (recPrint { ctx with capitalize := false } targets step seenWho)
           let seen1 := mergeSlots seenWho (instrMentionedSlots step)
           let rest := renderScopedOpt targets (if v == v' then cont else .ifCond (.stepSucceeded v') cont .noop) seen1
@@ -5134,6 +5152,12 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
   | .bind v step cont =>
     let revealChooseMove? : Option String :=
       match step, cont with
+      | .damage (.deal src to amt fl),
+        .ifCond (.cmp .gt (.stepMetric .excessDamage v') (.const 0)) (.permanent (.transform .this)) .noop =>
+        if v == v' && fl.excessToController then
+          let dS := recPrint { ctx with capitalize := false } targets (.damage (.deal src to amt { fl with excessToController := false })) anaphor0
+          some s!"{dS}. If excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you transform {ctx.selfRef}"
+        else none
       | .player (.choose .you (.creatureType #[])),
         .installEffect (.applyContinuous dur obj (.replaceSubtypeText (.fromStep v') toRef)) =>
         if v == v' then

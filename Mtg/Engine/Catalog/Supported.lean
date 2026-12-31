@@ -83,6 +83,7 @@ import Mtg.Engine.Catalog.Jumpstart2022
 import Mtg.Engine.Catalog.TheBrothersWar
 import Mtg.Engine.Catalog.TheBrothersWarRetroArtifacts
 import Mtg.Engine.Catalog.TheBrothersWarCommander
+import Mtg.Engine.Catalog.TheBrothersWarTransformers
 
 /-!
 # Supported catalog
@@ -184,5 +185,6 @@ open Catalog
     ++ Catalog.theBrothersWarCards
     ++ Catalog.theBrothersWarRetroArtifactsCards
     ++ Catalog.theBrothersWarCommanderCards
+    ++ Catalog.theBrothersWarTransformersCards
 
 end Mtg.Engine

@@ -426,6 +426,8 @@ private def parseSpellCostModStatic? (cleaned : String) (sl : LowerSlice) (cardN
     let rLow := lower rNorm
     if rLow == "spells" then
       return some #[.ruleModifying none (.player (.cantCastSpells .opponent .anyObject))]
+    else if rLow == "spells during combat" then
+      return some #[.ruleModifying (some (.duringPhase .combat)) (.player (.cantCastSpells .opponent .anyObject))]
     else if rLow == "spells with the same name as a card exiled with this permanent" ||
         rLow == "spells with the same name as a card exiled with this artifact" ||
         rLow == "spells with the same name as a card exiled with this creature" ||

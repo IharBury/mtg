@@ -352,8 +352,8 @@ theorem validateActivation_not_ok_of_tapUntap_not_ok (g : Game) (p : PlayerId)
       (g.validateActivationTapUntapCosts p o ab >>= k).isOk = false :=
     fun k => except_bind_isOk_false_of_first_haste _ k hfail
   delta validateActivation
-  dsimp only
   apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
+  dsimp -zeta only
   apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
   apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
   apply except_bind_isOk_false_of_cont_haste
@@ -370,7 +370,6 @@ theorem validateActivation_not_ok_of_tapUntap_not_ok (g : Game) (p : PlayerId)
     · cases ab.cost.netLoyaltyDelta 0 with
       | none => exact hstep _
       | some k =>
-        dsimp only
         apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
         apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)
         apply except_ite_isOk_false_haste _ _ _ (except_throw_bind_isOk_false_haste _ _)

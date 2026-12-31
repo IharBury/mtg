@@ -233,6 +233,16 @@ def validateActivation (g : Game) (p : PlayerId) (o : GameObject) (ab : Activate
       throw s!"{g.name o} doesn't have {fixedPlusOnes} removable +1/+1 counters"
     if ab.cost.removeAnyNumberPlusOne && ab.cost.tap && !ab.cost.untap && o.status.tapped then
       throw s!"{g.name o} is already tapped"
+    if ab.cost.removeOneOrMorePlusOne && (o.status.plusOnePlusOne == 0 || g.cantRemoveCounterFrom o .plusOnePlusOne) then
+      throw s!"{g.name o} doesn't have any removable +1/+1 counters"
+    if let some pred := ab.cost.removeOneOrMoreFilterPlusOne? then
+      let env : EvalEnv := { controller := p, sourceId := some o.id }
+      let totalRemovable := (g.permanentsOf p).foldl (fun acc perm =>
+        if EvalExpr.evalObjectPred g env (.live perm) pred && !g.cantRemoveCounterFrom perm .plusOnePlusOne then
+          acc + perm.status.plusOnePlusOne
+        else acc) 0
+      if totalRemovable == 0 then
+        throw s!"{g.playerName p} doesn't control a permanent with a removable +1/+1 counter"
     if !g.canPayLife p ab.cost.payLife then
       throw s!"{g.playerName p} cannot pay {ab.cost.payLife} life"
     for (k, n) in ab.cost.fixedPlayerCounterCosts do
@@ -411,7 +421,8 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     | .removeCounters (.count .chosenX) _ _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ _ => true
     | .exile (.totalManaValueExact v _) _ _ _ => v.usesChosenX
     | _ => false
-  let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || manaCost.containsX || costHasX
+  let hasOwnX := loyaltyX || ab.cost.removeAnyNumberPlusOne || ab.cost.removeOneOrMorePlusOne ||
+    ab.cost.removeOneOrMoreFilterPlusOne?.isSome || manaCost.containsX || costHasX
   let g :=
     if !hasOwnX then
       match o.status.monstrosityX with
@@ -466,7 +477,7 @@ def activateAbility (g : Game) (p : PlayerId) (id : ObjectId) (abilityIdx : Nat)
     activation := some ab
     abilityIdx := some abilityIdx
     loyaltyX
-    removePlusOneX := ab.cost.removeAnyNumberPlusOne
+    removePlusOneX := ab.cost.removeAnyNumberPlusOne || ab.cost.removeOneOrMorePlusOne
     waterbendActive := wbActive
     waterbendGenericCap := wbInitCap
     grantorId?

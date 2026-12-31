@@ -318,6 +318,7 @@ theorem isPhaseStartStep_beginning_iff (s : Step) (h : s.phase = .beginning) :
 `applyPhaseBeganEvent g .beginning` leaves state fields unchanged. -/
 theorem applyPhaseBeganEvent_beginning_normal (g : Game)
     (hnoUpk : g.pendingAfterPhaseStack.back? ≠ some .upkeepOnlyBeginning)
+    (hnoFull : g.pendingAfterPhaseStack.back? ≠ some .fullBeginning)
     (hnoExtra : g.pendingExtraBeginningPhases = 0) :
     g.applyPhaseBeganEvent .beginning = g := by
   have hupk : (g.pendingAfterPhaseStack.back? == some .upkeepOnlyBeginning) = false := by
@@ -327,18 +328,28 @@ theorem applyPhaseBeganEvent_beginning_normal (g : Game)
       cases k with
       | combat => rfl
       | upkeepOnlyBeginning => exact absurd hb hnoUpk
+      | fullBeginning => rfl
+  have hfull : (g.pendingAfterPhaseStack.back? == some .fullBeginning) = false := by
+    cases hb : g.pendingAfterPhaseStack.back? with
+    | none => rfl
+    | some k =>
+      cases k with
+      | combat => rfl
+      | upkeepOnlyBeginning => rfl
+      | fullBeginning => exact absurd hb hnoFull
   unfold applyPhaseBeganEvent
-  simp only [hupk, hnoExtra, beq_self_eq_true, Bool.true_and, Bool.false_eq_true,
+  simp only [hupk, hfull, hnoExtra, beq_self_eq_true, Bool.true_and, Bool.false_eq_true,
     Nat.lt_irrefl, decide_false, Bool.false_and, ↓reduceIte]
   rfl
 
 /-- CR 501.1 / 500.8: Beginning an additional full beginning phase (e.g.,
 *Shadow of the Second Sun*) when `pendingExtraBeginningPhases > 0` and
-`g.step ≠ .untap ∨ g.inExtraBeginningPhase = true` (with no upkeep-only phase
-on top of `pendingAfterPhaseStack`) decrements `pendingExtraBeginningPhases` and
-sets `inExtraBeginningPhase := true`. -/
+`g.step ≠ .untap ∨ g.inExtraBeginningPhase = true` (with no upkeep-only or
+combat-after full-beginning phase on top of `pendingAfterPhaseStack`) decrements
+`pendingExtraBeginningPhases` and sets `inExtraBeginningPhase := true`. -/
 theorem applyPhaseBeganEvent_beginning_extra (g : Game)
     (hnoUpk : g.pendingAfterPhaseStack.back? ≠ some .upkeepOnlyBeginning)
+    (hnoFull : g.pendingAfterPhaseStack.back? ≠ some .fullBeginning)
     (hpos : 0 < g.pendingExtraBeginningPhases)
     (hguard : g.step ≠ .untap ∨ g.inExtraBeginningPhase = true) :
     g.applyPhaseBeganEvent .beginning =
@@ -352,6 +363,15 @@ theorem applyPhaseBeganEvent_beginning_extra (g : Game)
       cases k with
       | combat => rfl
       | upkeepOnlyBeginning => exact absurd hb hnoUpk
+      | fullBeginning => rfl
+  have hfull : (g.pendingAfterPhaseStack.back? == some .fullBeginning) = false := by
+    cases hb : g.pendingAfterPhaseStack.back? with
+    | none => rfl
+    | some k =>
+      cases k with
+      | combat => rfl
+      | upkeepOnlyBeginning => rfl
+      | fullBeginning => exact absurd hb hnoFull
   have hg : ((g.step != .untap) || g.inExtraBeginningPhase) = true := by
     rcases hguard with hne | hin
     · have hb : (g.step != .untap) = true := by
@@ -360,7 +380,7 @@ theorem applyPhaseBeganEvent_beginning_extra (g : Game)
       simp [hb]
     · simp [hin]
   unfold applyPhaseBeganEvent
-  simp only [hupk, hpos, hg, beq_self_eq_true, Bool.true_and, Bool.false_eq_true,
+  simp only [hupk, hfull, hpos, hg, beq_self_eq_true, Bool.true_and, Bool.false_eq_true,
     decide_true, Bool.and_self, ↓reduceIte]
 
 /-- CR 501.1 / 500.8 / 500.10: Beginning an upkeep-only additional beginning
@@ -381,15 +401,17 @@ theorem applyPhaseBeganEvent_beginning_upkeepOnly (g : Game)
 phase leaves state fields unchanged. -/
 theorem applyTurnEvent_phaseBegan_beginning_normal (g : Game)
     (hnoUpk : g.pendingAfterPhaseStack.back? ≠ some .upkeepOnlyBeginning)
+    (hnoFull : g.pendingAfterPhaseStack.back? ≠ some .fullBeginning)
     (hnoExtra : g.pendingExtraBeginningPhases = 0) :
     g.applyTurnEvent (.phaseBegan .beginning) = g := by
   unfold applyTurnEvent
-  exact applyPhaseBeganEvent_beginning_normal g hnoUpk hnoExtra
+  exact applyPhaseBeganEvent_beginning_normal g hnoUpk hnoFull hnoExtra
 
 /-- CR 501.1 / 500.8: `applyTurnEvent` on `.phaseBegan .beginning` for an
 additional full beginning phase delegates to `applyPhaseBeganEvent`. -/
 theorem applyTurnEvent_phaseBegan_beginning_extra (g : Game)
     (hnoUpk : g.pendingAfterPhaseStack.back? ≠ some .upkeepOnlyBeginning)
+    (hnoFull : g.pendingAfterPhaseStack.back? ≠ some .fullBeginning)
     (hpos : 0 < g.pendingExtraBeginningPhases)
     (hguard : g.step ≠ .untap ∨ g.inExtraBeginningPhase = true) :
     g.applyTurnEvent (.phaseBegan .beginning) =
@@ -397,7 +419,7 @@ theorem applyTurnEvent_phaseBegan_beginning_extra (g : Game)
         pendingExtraBeginningPhases := g.pendingExtraBeginningPhases - 1
         inExtraBeginningPhase := true } := by
   unfold applyTurnEvent
-  exact applyPhaseBeganEvent_beginning_extra g hnoUpk hpos hguard
+  exact applyPhaseBeganEvent_beginning_extra g hnoUpk hnoFull hpos hguard
 
 /-- CR 501.1 / 500.8 / 500.10: `applyTurnEvent` on `.phaseBegan .beginning`
 for an upkeep-only additional beginning phase pops `.upkeepOnlyBeginning` and
@@ -460,24 +482,26 @@ unchanged during a normal beginning phase (`inUpkeepOnlyBeginningPhase = false`,
 `inExtraBeginningPhase = false`). -/
 theorem applyTurnEvent_phaseEnded_beginning_normal (g : Game)
     (hnoUpk : g.inUpkeepOnlyBeginningPhase = false)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hnoExtra : g.inExtraBeginningPhase = false) :
     g.applyTurnEvent (.phaseEnded .beginning) = g := by
   unfold applyTurnEvent applyTurnStepPhaseMiscEvent applyTurnStepPhaseEvent
   simp only [phase_beq_eq_decide_bp, reduceCtorEq, decide_false, decide_true,
-    Bool.false_and, Bool.true_and, hnoUpk, hnoExtra, Bool.false_eq_true, ↓reduceIte]
+    Bool.false_and, Bool.true_and, hnoUpk, hnoCombatBeg, hnoExtra, Bool.false_eq_true, ↓reduceIte]
 
 /-- CR 501.1 / 500.8: Ending the last additional full beginning phase
 (`inExtraBeginningPhase = true`, `pendingExtraBeginningPhases = 0`, not
-upkeep-only) clears `inExtraBeginningPhase := false`. -/
+upkeep-only or combat-extra) clears `inExtraBeginningPhase := false`. -/
 theorem applyTurnEvent_phaseEnded_beginning_extra_last (g : Game)
     (hnoUpk : g.inUpkeepOnlyBeginningPhase = false)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hinExtra : g.inExtraBeginningPhase = true)
     (hzero : g.pendingExtraBeginningPhases = 0) :
     g.applyTurnEvent (.phaseEnded .beginning) =
       { g with inExtraBeginningPhase := false } := by
   unfold applyTurnEvent applyTurnStepPhaseMiscEvent applyTurnStepPhaseEvent
   simp only [phase_beq_eq_decide_bp, reduceCtorEq, decide_false,
-    Bool.false_and, Bool.true_and, hnoUpk, hinExtra, hzero, beq_self_eq_true,
+    Bool.false_and, Bool.true_and, hnoUpk, hnoCombatBeg, hinExtra, hzero, beq_self_eq_true,
     Bool.and_self, Bool.false_eq_true, ↓reduceIte]
 
 /-- CR 501.1 / 500.8: Ending an additional full beginning phase while more
@@ -485,6 +509,7 @@ theorem applyTurnEvent_phaseEnded_beginning_extra_last (g : Game)
 unchanged (`true`) for the next chained beginning phase. -/
 theorem applyTurnEvent_phaseEnded_beginning_extra_more (g : Game)
     (hnoUpk : g.inUpkeepOnlyBeginningPhase = false)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hinExtra : g.inExtraBeginningPhase = true)
     (hpos : 0 < g.pendingExtraBeginningPhases) :
     g.applyTurnEvent (.phaseEnded .beginning) = g := by
@@ -492,7 +517,7 @@ theorem applyTurnEvent_phaseEnded_beginning_extra_more (g : Game)
     beq_false_of_ne (Nat.ne_of_gt hpos)
   unfold applyTurnEvent applyTurnStepPhaseMiscEvent applyTurnStepPhaseEvent
   simp only [phase_beq_eq_decide_bp, reduceCtorEq, decide_false, decide_true,
-    Bool.false_and, Bool.true_and, hnoUpk, hinExtra, hne, Bool.and_false,
+    Bool.false_and, Bool.true_and, hnoUpk, hnoCombatBeg, hinExtra, hne, Bool.and_false,
     Bool.false_eq_true, ↓reduceIte]
 
 /-- CR 501.1 / 500.8 / 500.10: Ending an upkeep-only additional beginning phase
@@ -560,6 +585,7 @@ private structure BeginningTurnFields where
   pendingExtraBeginningPhases : Nat
   inExtraBeginningPhase : Bool
   inUpkeepOnlyBeginningPhase : Bool
+  inCombatExtraBeginningPhase : Bool
   queuedLinkedExile : Array ObjectId
   activePlayer : PlayerId
 
@@ -578,6 +604,7 @@ private def beginningTurnFields (g : Game) : BeginningTurnFields :=
     pendingExtraBeginningPhases := g.pendingExtraBeginningPhases
     inExtraBeginningPhase := g.inExtraBeginningPhase
     inUpkeepOnlyBeginningPhase := g.inUpkeepOnlyBeginningPhase
+    inCombatExtraBeginningPhase := g.inCombatExtraBeginningPhase
     queuedLinkedExile := g.queuedLinkedExile
     activePlayer := g.activePlayer }
 
@@ -696,6 +723,11 @@ private theorem bf_inUpkeepOnlyBeginningPhase {g₁ g₂ : Game}
     (h : beginningFields g₁ = beginningFields g₂) :
     g₁.inUpkeepOnlyBeginningPhase = g₂.inUpkeepOnlyBeginningPhase :=
   btf_inUpkeepOnlyBeginningPhase (bf_turn h)
+
+private theorem bf_inCombatExtraBeginningPhase {g₁ g₂ : Game}
+    (h : beginningFields g₁ = beginningFields g₂) :
+    g₁.inCombatExtraBeginningPhase = g₂.inCombatExtraBeginningPhase :=
+  congrArg BeginningTurnFields.inCombatExtraBeginningPhase (bf_turn h)
 
 private theorem bf_activePlayer {g₁ g₂ : Game} (h : beginningFields g₁ = beginningFields g₂) :
     g₁.activePlayer = g₂.activePlayer := btf_activePlayer (bf_turn h)
@@ -1476,6 +1508,7 @@ and `pendingExtraBeginningPhases = 0`) preserves `step`, `over`, `tasks`,
 `pending`, `inExtraBeginningPhase`, and `inUpkeepOnlyBeginningPhase`. -/
 theorem record_phaseBegan_beginning_normal_preserves (g : Game)
     (hnoUpk : g.pendingAfterPhaseStack.back? ≠ some .upkeepOnlyBeginning)
+    (hnoFull : g.pendingAfterPhaseStack.back? ≠ some .fullBeginning)
     (hnoExtra : g.pendingExtraBeginningPhases = 0)
     (cause : Option EventCause := some (.gameRule .stepAdvance)) :
     let g' := g.record (GameEvent.phaseBegan g.turnNumber .beginning cause)
@@ -1484,10 +1517,11 @@ theorem record_phaseBegan_beginning_normal_preserves (g : Game)
     g'.inUpkeepOnlyBeginningPhase = g.inUpkeepOnlyBeginningPhase := by
   have hsingle : ∀ (st : Game) (bid : BatchId) (c : EventCause) (b? : Option BatchId),
       st.pendingAfterPhaseStack.back? ≠ some .upkeepOnlyBeginning →
+      st.pendingAfterPhaseStack.back? ≠ some .fullBeginning →
       st.pendingExtraBeginningPhases = 0 →
       beginningFields (st.applySingleRulesEventInBatch bid
         (.rules g.turnNumber (.turn (.phaseBegan .beginning)) c b?)).1 = beginningFields st := by
-    intro st bid c b? hsu hse
+    intro st bid c b? hsu hsf hse
     unfold applySingleRulesEventInBatch
     dsimp only
     rcases st.resolveCauseInBatch ((st.currentBatch.map Prod.snd).join) c with
@@ -1502,7 +1536,7 @@ theorem record_phaseBegan_beginning_normal_preserves (g : Game)
       applyChange_rules_beginningFields s2 (.turn (.phaseBegan .beginning)) (some st.events.size)
     have hrul : s2.applyRulesEvent (.turn (.phaseBegan .beginning)) (some st.events.size) = s2 := by
       unfold applyRulesEvent
-      exact applyTurnEvent_phaseBegan_beginning_normal s2 hsu hse
+      exact applyTurnEvent_phaseBegan_beginning_normal s2 hsu hsf hse
     have hbf : beginningFields (s2.applyChange (.rules (.turn (.phaseBegan .beginning))) (some st.events.size)) =
         beginningFields st := by
       rw [hchg, hrul]; rfl
@@ -1514,7 +1548,7 @@ theorem record_phaseBegan_beginning_normal_preserves (g : Game)
     unfold record applyEvent GameEvent.phaseBegan
     dsimp only
     cases g.currentBatch with
-    | some pair => exact hsingle g pair.1 _ _ hnoUpk hnoExtra
+    | some pair => exact hsingle g pair.1 _ _ hnoUpk hnoFull hnoExtra
     | none =>
       dsimp only
       have hfl : ∀ (st : Game),
@@ -1528,7 +1562,7 @@ theorem record_phaseBegan_beginning_normal_preserves (g : Game)
       let g0 : Game := { g with currentBatch := some (⟨g.nextBatchId⟩, none) }
       have hcur : ∀ (x : Game), beginningFields { x with currentBatch := none } = beginningFields x :=
         fun _ => rfl
-      exact (hcur _).trans (hsingle g0 ⟨g.nextBatchId⟩ _ _ hnoUpk hnoExtra)
+      exact (hcur _).trans (hsingle g0 ⟨g.nextBatchId⟩ _ _ hnoUpk hnoFull hnoExtra)
   exact ⟨bf_step h, bf_over h, bf_tasks h, bf_pending h,
          bf_inExtraBeginningPhase h, bf_inUpkeepOnlyBeginningPhase h⟩
 
@@ -1668,16 +1702,18 @@ normal beginning phase (`inUpkeepOnlyBeginningPhase = false`,
 `inExtraBeginningPhase = false`) preserves `step`, `over`, and `tasks`. -/
 theorem record_phaseEnded_beginning_normal_preserves (g : Game)
     (hnoUpk : g.inUpkeepOnlyBeginningPhase = false)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hnoExtra : g.inExtraBeginningPhase = false)
     (cause : Option EventCause := some (.gameRule .stepAdvance)) :
     let g' := g.record (GameEvent.phaseEnded g.turnNumber .beginning cause)
     g'.step = g.step ∧ g'.over = g.over ∧ g'.tasks = g.tasks := by
   have hsingle : ∀ (st : Game) (bid : BatchId) (c : EventCause) (b? : Option BatchId),
       st.inUpkeepOnlyBeginningPhase = false →
+      st.inCombatExtraBeginningPhase = false →
       st.inExtraBeginningPhase = false →
       beginningFields (st.applySingleRulesEventInBatch bid
         (.rules g.turnNumber (.turn (.phaseEnded .beginning)) c b?)).1 = beginningFields st := by
-    intro st bid c b? hsu hse
+    intro st bid c b? hsu hsc hse
     unfold applySingleRulesEventInBatch
     dsimp only
     rcases st.resolveCauseInBatch ((st.currentBatch.map Prod.snd).join) c with
@@ -1692,7 +1728,7 @@ theorem record_phaseEnded_beginning_normal_preserves (g : Game)
       applyChange_rules_beginningFields s2 (.turn (.phaseEnded .beginning)) (some st.events.size)
     have hrul : s2.applyRulesEvent (.turn (.phaseEnded .beginning)) (some st.events.size) = s2 := by
       unfold applyRulesEvent
-      exact applyTurnEvent_phaseEnded_beginning_normal s2 hsu hse
+      exact applyTurnEvent_phaseEnded_beginning_normal s2 hsu hsc hse
     have hbf : beginningFields (s2.applyChange (.rules (.turn (.phaseEnded .beginning))) (some st.events.size)) =
         beginningFields st := by
       rw [hchg, hrul]; rfl
@@ -1704,7 +1740,7 @@ theorem record_phaseEnded_beginning_normal_preserves (g : Game)
     unfold record applyEvent GameEvent.phaseEnded
     dsimp only
     cases g.currentBatch with
-    | some pair => exact hsingle g pair.1 _ _ hnoUpk hnoExtra
+    | some pair => exact hsingle g pair.1 _ _ hnoUpk hnoCombatBeg hnoExtra
     | none =>
       dsimp only
       have hfl : ∀ (x : Game),
@@ -1718,7 +1754,7 @@ theorem record_phaseEnded_beginning_normal_preserves (g : Game)
       let g0 : Game := { g with currentBatch := some (⟨g.nextBatchId⟩, none) }
       have hcur : ∀ (x : Game), beginningFields { x with currentBatch := none } = beginningFields x :=
         fun _ => rfl
-      exact (hcur _).trans (hsingle g0 ⟨g.nextBatchId⟩ _ _ hnoUpk hnoExtra)
+      exact (hcur _).trans (hsingle g0 ⟨g.nextBatchId⟩ _ _ hnoUpk hnoCombatBeg hnoExtra)
   exact ⟨bf_step h, bf_over h, bf_tasks h⟩
 
 private theorem changes_beginStep_fields (g : Game) :
@@ -1886,6 +1922,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_chains_next
     (hover : g.over = false)
     (hstep : g.step = .draw)
     (hinBeg : g.inExtraBeginningPhase = true)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hextra : g.pendingExtraSteps = #[])
     (hnoCombat : g.nextStepIsExtraCombat = false)
     (hmore : 0 < (g.recordPhaseEnded .beginning).pendingExtraBeginningPhases) :
@@ -1897,8 +1934,8 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_chains_next
         (.driver (.turnStep (.beginStepCont .upkeep))) := by
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
-    hstep, hinBeg, step_beq_eq_decide_bp, hnoCombat, hmore, Step.phase,
-    reduceCtorEq, decide_false, decide_true, Bool.false_and, Bool.false_or, Bool.and_self]
+    hstep, hinBeg, hnoCombatBeg, step_beq_eq_decide_bp, hnoCombat, hmore, Step.phase,
+    reduceCtorEq, decide_false, decide_true, Bool.false_and, Bool.false_or, Bool.and_false, Bool.and_self]
 
 /-- CR 501.1 / 500.8 / 500.11: Skipping `.draw` of an additional full beginning
 phase while another `pendingExtraBeginningPhases > 0` remains ends `.beginning`
@@ -2093,6 +2130,7 @@ theorem stepTurnMachineWith_beginStep_upkeep_no_phaseBegan
       cases k with
       | combat => rfl
       | upkeepOnlyBeginning => exact absurd hb hnoUpk
+      | fullBeginning => rfl
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, step_beq_eq_decide_bp, reduceCtorEq,
     decide_false, decide_true, Bool.false_and, Bool.true_and, isPhaseStartStep_upkeep, hupk0]
@@ -2466,6 +2504,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_draw_normal_enters_precombatMa
     (hover : g.over = false)
     (hstep : g.step = .draw)
     (hnoExtraBeg : g.inExtraBeginningPhase = false)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hextra : g.pendingExtraSteps = #[]) :
     let g1 := g.recordPhaseEnded .beginning
     g.stepTurnMachineWith drain .advanceAfterStepEnded =
@@ -2475,7 +2514,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_draw_normal_enters_precombatMa
     nextStepIsExtraCombat_of_beginning g (by rw [hstep]; rfl)
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
-    hstep, hnoExtraBeg, step_beq_eq_decide_bp, hnc, Step.draw_next?, Step.phase,
+    hstep, hnoExtraBeg, hnoCombatBeg, step_beq_eq_decide_bp, hnc, Step.draw_next?, Step.phase,
     reduceCtorEq, decide_false, Bool.false_and, Bool.false_or, Bool.and_false]
 
 /-- CR 501.1 / 103.8a–b / 500.11 / 614.10: Skipping `Step.draw` during a normal
@@ -2527,6 +2566,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_last_enters
     (hover : g.over = false)
     (hstep : g.step = .draw)
     (hinExtraBeg : g.inExtraBeginningPhase = true)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hextra : g.pendingExtraSteps = #[])
     (hnoMore : (g.recordPhaseEnded .beginning).pendingExtraBeginningPhases = 0) :
     let g1 := g.recordPhaseEnded .beginning
@@ -2537,9 +2577,9 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_last_enters
     nextStepIsExtraCombat_of_beginning g (by rw [hstep]; rfl)
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
-    hstep, hinExtraBeg, step_beq_eq_decide_bp, hnc, Step.phase, hnoMore,
+    hstep, hinExtraBeg, hnoCombatBeg, step_beq_eq_decide_bp, hnc, Step.phase, hnoMore,
     reduceCtorEq, decide_false, decide_true, Bool.false_and, Bool.false_or,
-    Bool.and_self, Nat.lt_irrefl]
+    Bool.and_false, Bool.and_self, Nat.lt_irrefl]
 
 /-- CR 501.1 / 500.8 / 500.11 / 614.10: Skipping `Step.draw` during the last
 additional beginning phase (`inExtraBeginningPhase = true` and
@@ -2664,7 +2704,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_chains_nextUpkeepOn
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
     hstep, hinUpk, step_beq_eq_decide_bp, hnc, hnu, Step.phase,
-    reduceCtorEq, decide_false, decide_true, Bool.false_or, Bool.and_false, Bool.and_self]
+    reduceCtorEq, decide_false, decide_true, Bool.false_and, Bool.false_or, Bool.true_or, Bool.and_false, Bool.and_self]
 
 /-- CR 501.1 / 500.8 / 500.10: Completing an upkeep-only additional beginning
 phase when a LIFO `.combat` phase sits atop `pendingAfterPhaseStack` records
@@ -2684,7 +2724,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_chains_extraCombat
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
     hstep, hinUpk, step_beq_eq_decide_bp, hnc, Step.phase,
-    reduceCtorEq, decide_false, decide_true, Bool.false_or, Bool.and_self]
+    reduceCtorEq, decide_false, decide_true, Bool.false_and, Bool.false_or, Bool.true_or, Bool.and_self]
 
 /-- CR 501.1 / 500.8 / 500.10: Completing an upkeep-only additional beginning
 phase before postcombat main ends (or when an extra postcombat main remains,
@@ -2706,6 +2746,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_postcombatMa
       else g1.chainTask (.driver (.turnStep (.beginStepCont .postcombatMain))) := by
   have hns1 : ((none : Option ExtraAfterPhaseKind) == some .combat) = false := rfl
   have hns2 : ((none : Option ExtraAfterPhaseKind) == some .upkeepOnlyBeginning) = false := rfl
+  have hns3 : ((none : Option ExtraAfterPhaseKind) == some .fullBeginning) = false := rfl
   have hcond : (((g.recordPhaseEnded .beginning).pendingExtraMainAfterCombat == 0) &&
       (g.recordPhaseEnded .beginning).firstPostcombatMainEnded) = false := by
     rcases hmain with hpos | hfalse
@@ -2715,7 +2756,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_postcombatMa
     · simp [hfalse]
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
-    hstep, hinUpk, hstk, step_beq_eq_decide_bp, hns1, hns2, hcond,
+    hstep, hinUpk, hstk, step_beq_eq_decide_bp, hns1, hns2, hns3, hcond,
     reduceCtorEq, decide_false, decide_true, Bool.false_or, Bool.and_false, Bool.and_self]
 
 /-- CR 501.1 / 500.8 / 500.10: Completing an upkeep-only additional beginning
@@ -2739,9 +2780,10 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnly_enters_end
       else g1.chainTask (.driver (.turnStep (.beginStepCont .end))) := by
   have hns1 : ((none : Option ExtraAfterPhaseKind) == some .combat) = false := rfl
   have hns2 : ((none : Option ExtraAfterPhaseKind) == some .upkeepOnlyBeginning) = false := rfl
+  have hns3 : ((none : Option ExtraAfterPhaseKind) == some .fullBeginning) = false := rfl
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
-    hstep, hinUpk, hstk, step_beq_eq_decide_bp, hns1, hns2, hnoMain, hpostEnded,
+    hstep, hinUpk, hstk, step_beq_eq_decide_bp, hns1, hns2, hns3, hnoMain, hpostEnded,
     beq_self_eq_true, reduceCtorEq, decide_false, Bool.false_or,
     Bool.and_false, Bool.and_self]
 
@@ -3413,6 +3455,7 @@ private theorem areTeammates_twoPlayer_false (g : Game)
 
 private theorem skipsFirstDraw_twoPlayer_firstTurn (g : Game)
     (hin : g.inExtraBeginningPhase = false)
+    (hinCombat : g.inCombatExtraBeginningPhase = false)
     (hpl : g.players = #[{ id := ⟨0⟩, name := "Alice", life := 20 },
                          { id := ⟨1⟩, name := "Bob", life := 20 }])
     (hap : g.activePlayer = ⟨0⟩)
@@ -3420,7 +3463,7 @@ private theorem skipsFirstDraw_twoPlayer_firstTurn (g : Game)
     (hft : g.isFirstTurn = true) :
     g.skipsFirstDraw = true := by
   unfold skipsFirstDraw
-  simp only [hin, Bool.false_eq_true, ↓reduceIte, hap, hsp, hft, beq_self_eq_true]
+  simp only [hin, hinCombat, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hap, hsp, hft, beq_self_eq_true]
   have hate : ∀ a b : PlayerId, g.areTeammates a b = false :=
     areTeammates_twoPlayer_false g hpl
   have htc : (g.players.foldl (fun (reps : Array PlayerId) pl =>
@@ -3458,6 +3501,7 @@ private structure BeginningWitnessInv (g : Game) : Prop where
   activePlayer : g.activePlayer = ⟨0⟩
   startingPlayer : g.startingPlayer = ⟨0⟩
   inExtraBeginningPhase : g.inExtraBeginningPhase = false
+  inCombatExtraBeginningPhase : g.inCombatExtraBeginningPhase = false
 
 private theorem BeginningWitnessInv.aligned {g : Game} (hw : BeginningWitnessInv g) :
     PlayerSeatsAligned g.players := by
@@ -3475,7 +3519,7 @@ private theorem BeginningWitnessInv.activeStopDepth_zero {g : Game} (hw : Beginn
 private theorem beginningWitnessGame_inv (st : Step) (t : Nat := 2)
     (ft : Bool := false) (initTasks : Array TaskFrame := #[]) :
     BeginningWitnessInv (beginningWitnessGame st t ft initTasks) :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem turnStart_schedules_untap_then_upkeep_abstract (g0 : Game)
     (drain : TrampolineDrain) (hw : BeginningWitnessInv g0)
@@ -3801,7 +3845,7 @@ theorem concrete_beginning_phase_draw_to_precombatMain (drain : TrampolineDrain)
   dsimp only at hadv
   rw [beginningWitnessGame_emptyMana .draw 2 false] at hadv
   have hafter := stepTurnMachineWith_advanceAfterStepEnded_draw_normal_enters_precombatMain
-    g0 drain rfl rfl rfl rfl
+    g0 drain rfl rfl rfl rfl rfl
   exact ⟨rfl, hadv, hafter⟩
 
 private theorem firstTurn_skips_draw_abstract (g0 gTask : Game) (drain : TrampolineDrain)
@@ -3821,7 +3865,7 @@ private theorem firstTurn_skips_draw_abstract (g0 gTask : Game) (drain : Trampol
       (if gEnd.over then gEnd
        else gEnd.chainTask (.driver (.turnStep (.beginStepCont .precombatMain)))) := by
   have hsk0 : g0.skipsFirstDraw = true :=
-    skipsFirstDraw_twoPlayer_firstTurn g0 hw0.inExtraBeginningPhase hw0.players
+    skipsFirstDraw_twoPlayer_firstTurn g0 hw0.inExtraBeginningPhase hw0.inCombatExtraBeginningPhase hw0.players
       hw0.activePlayer hw0.startingPlayer hft0
   have hskScoped :
       let gPop := gTask.popEmptyTopContinuationFrames.change .popTask
@@ -3838,12 +3882,17 @@ private theorem firstTurn_skips_draw_abstract (g0 gTask : Game) (drain : Trampol
       unfold change applyEngineEvent; dsimp only [GameEvent.change]
       rw [applyChange_proj_bp (·.isFirstTurn) (fun _ _ _ _ _ _ => rfl)]
       exact hftT
+    have hcb : (gTask.change .popTask).inCombatExtraBeginningPhase = false := by
+      unfold change applyEngineEvent; dsimp only [GameEvent.change]
+      rw [applyChange_proj_bp (·.inCombatExtraBeginningPhase) (fun _ _ _ _ _ _ => rfl)]
+      exact hwT.inCombatExtraBeginningPhase
     dsimp only
     rw [hpop]
     have hsf : ({ gTask.change .popTask with
         taskInsertBase := some (gTask.change .popTask).tasks.size } : Game).skipsFirstDraw = true :=
       skipsFirstDraw_twoPlayer_firstTurn _
         (hF.2.2.2.2.2.2.2.2.1.trans hwT.inExtraBeginningPhase)
+        hcb
         (hF.2.2.2.2.2.1.trans hwT.players)
         (hF.2.2.2.2.1.trans hwT.activePlayer)
         hsp hft
@@ -3860,6 +3909,8 @@ private theorem firstTurn_skips_draw_abstract (g0 gTask : Game) (drain : Trampol
     (bf_activePlayer (logMsg_beginningFields g0 hdr)).trans hw0.activePlayer
   have hhdrIn : (g0.logMsg hdr).inExtraBeginningPhase = false :=
     (bf_inExtraBeginningPhase (logMsg_beginningFields g0 hdr)).trans hw0.inExtraBeginningPhase
+  have hhdrCb : (g0.logMsg hdr).inCombatExtraBeginningPhase = false :=
+    (bf_inCombatExtraBeginningPhase (logMsg_beginningFields g0 hdr)).trans hw0.inCombatExtraBeginningPhase
   have hhdrSp : (g0.logMsg hdr).startingPlayer = ⟨0⟩ := by
     unfold logMsg change applyEngineEvent; dsimp only [GameEvent.change]
     rw [applyChange_proj_bp (·.startingPlayer) (fun _ _ _ _ _ _ => rfl)]
@@ -3869,7 +3920,7 @@ private theorem firstTurn_skips_draw_abstract (g0 gTask : Game) (drain : Trampol
     rw [applyChange_proj_bp (·.isFirstTurn) (fun _ _ _ _ _ _ => rfl)]
     exact hft0
   have hhdrSk : (g0.logMsg hdr).skipsFirstDraw = true :=
-    skipsFirstDraw_twoPlayer_firstTurn (g0.logMsg hdr) hhdrIn hhdrPl hhdrAp hhdrSp hhdrFt
+    skipsFirstDraw_twoPlayer_firstTurn (g0.logMsg hdr) hhdrIn hhdrCb hhdrPl hhdrAp hhdrSp hhdrFt
   have htm : ((g0.logMsg hdr).teamMembers (g0.logMsg hdr).activePlayer).size = 1 := by
     rw [hhdrAp, teamMembers_twoPlayer_zero (g0.logMsg hdr) hhdrPl]; rfl
   have hbody := stepTurnMachineWith_beginStepBody_draw_skipped_normal_exits_to_precombatMain

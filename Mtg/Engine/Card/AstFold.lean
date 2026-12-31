@@ -186,7 +186,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
     | .echo c | .encore c | .bestow c | .foretell c | .cumulativeUpkeep c | .outlast c
     | .warp c | .ninjutsu c | .commanderNinjutsu c | .blitz c | .dash c | .spectacle c | .freerunning c | .surge c | .prowl c
     | .reinforce _ c | .transfigure c | .transmute c | .harmonize c | .eternalize c | .embalm c
-    | .madness c | .disturb c | .splice _ c | .levelUp c | .scavenge c | .offspring c | .reconfigure c | .plot c | .cleave c | .recover c | .fortify c | .auraSwap c | .mutate c =>
+    | .madness c | .disturb c | .moreThanMeetsTheEye c | .splice _ c | .levelUp c | .scavenge c | .offspring c | .reconfigure c | .plot c | .cleave c | .recover c | .fortify c | .auraSwap c | .mutate c =>
       f.foldCostSpec acc c
     | .emerge c q? =>
       let acc := f.foldOption f.expr.foldObjectPred acc q?
@@ -980,7 +980,7 @@ def foldSearchLibrarySpec {α : Type} (f : AstFold α) (acc : α) (s : SearchLib
   if f.sc acc then acc else f.foldOption f.expr.foldObjectPred acc s.attachToMatching?
 
 def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : ResolutionChoiceKind → α
-  | .keyword ks r? =>
+  | .keyword ks r? _ =>
     let acc := f.foldArray f.foldKeywordAbility acc ks
     f.foldOption f.expr.foldObjectExpr acc r?
   | .opponentAtRandom p | .playerAtRandom p => f.expr.foldPlayerPred acc p

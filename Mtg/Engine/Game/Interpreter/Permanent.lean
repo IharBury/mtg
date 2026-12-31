@@ -687,7 +687,10 @@ def execCounterOpStep (g : Game) (ctx : InterpCtx)
       | some cur =>
         let allowExileTime :=
           cur.zone == .exile &&
-            match mode with | .remove (some .time) _ _ _ | .put .time _ _ => true | _ => false
+            match mode with
+            | .remove (some .time) _ _ _ | .put .time _ _
+            | .remove (some .intel) _ _ _ | .put .intel _ _ => true
+            | _ => false
         if cur.isOnBattlefield || allowExileTime then
           let env := interpEnv g ctx
           match mode with
@@ -1170,7 +1173,10 @@ def removeOneCounterFrom (g : Game) (chooser : PlayerId) (cur : GameObject)
     (cause : EventCause) (mode : CounterModifyMode) (objs : ObjectExpr)
     (choice? : Option MoveChoiceSpec) : Game × Array InterpCont :=
   let allowExileTime : Bool :=
-    match mode with | .remove (some .time) _ _ _ | .put .time _ _ => true | _ => false
+    match mode with
+    | .remove (some .time) _ _ _ | .put .time _ _
+    | .remove (some .intel) _ _ _ | .put .intel _ _ => true
+    | _ => false
   let live := (resolveLiveObjects g env objs).filter fun o =>
     o.isOnBattlefield || (allowExileTime && o.zone == .exile)
   let isHydeSingleRemove : Bool :=

@@ -843,14 +843,17 @@ private def eventCausedBySpellOrAbilityOf (board : Game) (src : GameObject) (src
       else none
     else none
   | .playLand who landPred fromZone? notFromZone?,
-      .rules (.zone (.moved _ after fromZ .battlefield .playLand actor? _ _)) =>
+      .rules (.zone (.moved before after fromZ .battlefield .playLand actor? _ _)) =>
     if fromZ != .battlefield && !after.phasedOut &&
         fromZone?.all (fun z => fromZ.kind == z) &&
         notFromZone?.all (fun z => fromZ.kind != z) then
       let entered := findTriggerEventObj post after
       let actor := actor?.getD ((after.controller.orElse (fun _ => post.controllerOf entered)).getD after.owner)
-      if post.matchTriggerPlayerFilter src srcCtrl who actor (matchCtx? := matchCtx?) &&
-          post.evalTriggerPred src srcCtrl entered landPred (matchCtx? := matchCtx?) then
+      let landPredOk :=
+        post.evalTriggerPred src srcCtrl entered landPred (matchCtx? := matchCtx?) ||
+          (landPred == .isKind .exiledWithSource && fromZ == .exile &&
+            before.id.any (post.allLinkedExilesOf src.id).contains)
+      if post.matchTriggerPlayerFilter src srcCtrl who actor (matchCtx? := matchCtx?) && landPredOk then
         some {
           eventIdx := eIdx, cause := some entered, causeController := some actor,
           groupPlayer? := some actor, groupSourceId? := some entered.id }
@@ -2126,6 +2129,16 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                         if after.id == some castObj.id then before.id else none
                       | _ => none
                   preId?.any (preIds.contains ·)
+              | .isKind .exiledWithSource =>
+                if evFrom == .exile then
+                  let preId? : Option ObjectId :=
+                    post.events.findSomeRev? fun ev =>
+                      match ev.change with
+                      | .rules (.zone (.moved before after .exile .stack .cast _ _ _ _)) =>
+                        if after.id == some castObj.id then before.id else none
+                      | _ => none
+                  preId?.any (post.allLinkedExilesOf src.id).contains
+                else false
               | _ => false
           if ownerOk && hasXOk && !GameEvent.isUncastStackCopy post.events castObj.id && predOk then
             let fromOk :=
@@ -2187,10 +2200,15 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                 (EvalExpr.viewManaCost post (.live castObj)).symbolsIncludingColor c
             let symOk := symCount?.all (· > 0)
             if fromOk && notFromOk && manaOk && prepOk && otherThanFirstOk && nthOk && tgtOk && symOk then
+              let matchingTgtCount? : Option Nat :=
+                if onlySingleTarget then none
+                else targets?.map fun rf =>
+                  (uniqueTgts.filter (targetMatchesRecipient post src srcCtrl · rf matchCtx?)).size
               let lkp : Option Int :=
-                match symCount? with
-                | some n => some (Int.ofNat n)
-                | none => if post.isCreature castObj then some (Int.ofNat spellSnap.manaValue) else none
+                match symCount?, matchingTgtCount? with
+                | some n, _ => some (Int.ofNat n)
+                | none, some cnt => some (Int.ofNat cnt)
+                | none, none => if post.isCreature castObj then some (Int.ofNat spellSnap.manaValue) else none
               let targetsSelfOnly :=
                 match targets? with
                 | some (.object f) => f.pred == .sameAs .this
