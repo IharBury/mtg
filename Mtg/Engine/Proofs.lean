@@ -72,6 +72,7 @@ import Mtg.Engine.Proofs.RulesBolster
 import Mtg.Engine.Proofs.RulesBushidoLayer6
 import Mtg.Engine.Proofs.RulesBushido
 import Mtg.Engine.Proofs.RulesBuyback
+import Mtg.Engine.Proofs.RulesCardTypes
 import Mtg.Engine.Proofs.RulesChangeling
 import Mtg.Engine.Proofs.RulesChooseColor
 import Mtg.Engine.Proofs.RulesColorIndicator
