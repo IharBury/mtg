@@ -485,6 +485,14 @@ def disturbCosts (c : CardDef) : Array CostSpec :=
 def disturbCost? (c : CardDef) : Option CostSpec :=
   c.keywords.findSome? fun | .disturb cost => some cost | _ => none
 
+/-- All printed More Than Meets the Eye `CostSpec`s on `c` (CR 702.162). -/
+def moreThanMeetsTheEyeCosts (c : CardDef) : Array CostSpec :=
+  KeywordAbility.moreThanMeetsTheEyeCosts c.keywords
+
+/-- Printed More Than Meets the Eye `CostSpec`, if any (CR 702.162). -/
+def moreThanMeetsTheEyeCost? (c : CardDef) : Option CostSpec :=
+  c.keywords.findSome? fun | .moreThanMeetsTheEye cost => some cost | _ => none
+
 /-- All printed Splice `(subtype, cost)` pairs on `c` (CR 702.47). -/
 def spliceAbilities (c : CardDef) : Array (CardSubtype × CostSpec) :=
   KeywordAbility.spliceAbilities c.keywords

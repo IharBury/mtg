@@ -1364,6 +1364,9 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
   | .dashCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a dash cost (CR 702.109a): {String.intercalate ", " opts}"
+  | .moreThanMeetsTheEyeCost options =>
+    let opts := renderIndexed options CostSpec.toNotation
+    s!"choose a More Than Meets the Eye cost (CR 702.162a): {String.intercalate ", " opts}"
   | .spectacleCost options =>
     let opts := renderIndexed options CostSpec.toNotation
     s!"choose a spectacle cost (CR 702.137a): {String.intercalate ", " opts}"
@@ -1933,6 +1936,7 @@ private def kickerCostLabel? (cost : CostSpec) (xCantBeZero : Bool := false) :
       | .prowl => "prowl (CR 702.76)"
       | .emerge => "emerge (CR 702.119)"
       | .disturb => "disturb (CR 702.146)"
+      | .moreThanMeetsTheEye => "More Than Meets the Eye (CR 702.162)"
     s!" [announce {label} (alt or decline, {g.playerName p})]"
   | .chooseKicker p =>
     let (_, _, idx, total) := proposedKickerInfo g
@@ -2453,6 +2457,7 @@ private def alternativeCastChoiceLabel : AlternativeCastChoice → String
   | .prowl => "prowl (CR 702.76)"
   | .emerge => "emerge (CR 702.119)"
   | .disturb => "disturb (CR 702.146)"
+  | .moreThanMeetsTheEye => "More Than Meets the Eye (CR 702.162)"
 
 /-- Snapshot and prompt section for a pending alternative casting cost choice
 (CR 118.9a / 601.2b), showing `alt` / `accept` and `decline` / `alt none`. -/

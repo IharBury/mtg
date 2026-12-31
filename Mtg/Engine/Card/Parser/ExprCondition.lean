@@ -183,10 +183,14 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
     (recCond : String → Option Condition) (slI : LowerSlice) (stepVar : VarId)
     (actorP : PlayerExpr) : Option Condition := Id.run do
   let l := slI.low
-  if l == "not" || l == "not " || l == "not (you do)" || l == "you don't" then
+  if l == "not" || l == "not " || l == "not (you do)" || l == "you don't" ||
+      l == "no life is lost this way" || l == "no life was lost this way" then
     return some (.not (.stepSucceeded stepVar))
   if l == "a player does" || l == "an opponent does" then
     return some (.stepSucceeded stepVar)
+  if let some boundStr := slI.dropPrefixLow? "the total power of those objects is " then
+    if let some (op, v) := parseCmpBound? boundStr then
+      return some (.cmp op (.aggregate .sum (.stat .power) (.stepObjects stepVar)) v)
   if let some inner := slI.dropPrefixLow? "not (" then
     if let some core := dropSuffixCI? inner ")" then
       if let some c := recCond core then

@@ -79,7 +79,8 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       pendingExtraBeginningPhases := if sameShared then g.pendingExtraBeginningPhases else 0
       inExtraBeginningPhase := if sameShared then g.inExtraBeginningPhase else false
       pendingAfterPhaseStack := if sameShared then g.pendingAfterPhaseStack else #[]
-      inUpkeepOnlyBeginningPhase := if sameShared then g.inUpkeepOnlyBeginningPhase else false }
+      inUpkeepOnlyBeginningPhase := if sameShared then g.inUpkeepOnlyBeginningPhase else false
+      inCombatExtraBeginningPhase := if sameShared then g.inCombatExtraBeginningPhase else false }
   if sameShared then g else g.clearSummoningSickFor player
 
 @[noinline] def applyPhaseBeganEvent (g : Game) (phase : Phase) : Game :=
@@ -87,6 +88,10 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
     { g with
       pendingAfterPhaseStack := g.pendingAfterPhaseStack.pop
       inUpkeepOnlyBeginningPhase := true }
+  else if phase == .beginning && g.pendingAfterPhaseStack.back? == some .fullBeginning then
+    { g with
+      pendingAfterPhaseStack := g.pendingAfterPhaseStack.pop
+      inCombatExtraBeginningPhase := true }
   else if phase == .beginning && g.pendingExtraBeginningPhases > 0 && (g.step != .untap || g.inExtraBeginningPhase) then
     { g with
       pendingExtraBeginningPhases := g.pendingExtraBeginningPhases - 1
@@ -189,6 +194,8 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
       { g with firstPostcombatMainEnded := true }
     else if phase == .beginning && g.inUpkeepOnlyBeginningPhase then
       { g with inUpkeepOnlyBeginningPhase := false }
+    else if phase == .beginning && g.inCombatExtraBeginningPhase then
+      { g with inCombatExtraBeginningPhase := false }
     else if phase == .beginning && g.inExtraBeginningPhase && g.pendingExtraBeginningPhases == 0 then
       { g with inExtraBeginningPhase := false }
     else g
@@ -235,7 +242,10 @@ def clearSummoningSickFor (g : Game) (ap : PlayerId) : Game :=
           additionalCombatPhases := g.additionalCombatPhases + 1
           additionalCombatAttackerPreds := g.additionalCombatAttackerPreds.push attackerPred? }
     else if phase == .beginning then
-      { g with pendingExtraBeginningPhases := g.pendingExtraBeginningPhases + 1 }
+      if g.step.phase == .combat && afterPhase == .current then
+        { g with pendingAfterPhaseStack := g.pendingAfterPhaseStack.push .fullBeginning }
+      else
+        { g with pendingExtraBeginningPhases := g.pendingExtraBeginningPhases + 1 }
     else g
   | _ => g
 
@@ -285,7 +295,20 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
           if costs.contains .disguise then { status with faceDown := true, faceDownWard := true }
           else if costs.contains .morph then { status with faceDown := true }
           else status
-        g.setObjectAt i { o with status := status, chosenX := chosenX } hi rfl rfl
+        let (printed, status) :=
+          if costs.contains .moreThanMeetsTheEye && !status.transformed then
+            match o.printed.otherFace with
+            | some back =>
+              let keepToken := o.printed.isToken
+              let keepModal := o.printed.isModalDfc
+              ({ back with
+                  isToken := keepToken
+                  isModalDfc := keepModal
+                  otherFace := some { o.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } },
+               { status with transformed := true })
+            | none => (o.printed, status)
+          else (o.printed, status)
+        g.setObjectAt i { o with printed := printed, status := status, chosenX := chosenX } hi rfl rfl
       | none => g
     if hmodes : 0 < modes.size then
       match h : g.stack.findIdx? (·.objectId == obj) with
@@ -335,7 +358,8 @@ def applyTurnEvent (g : Game) (e : TurnEvent) : Game :=
       match ab? with
       | some ab =>
         let hasOwnX :=
-          ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne ||
+          ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne || ab.cost.removeOneOrMorePlusOne ||
+            ab.cost.removeOneOrMoreFilterPlusOne?.isSome ||
             ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false) ||
             ab.cost.items.any (fun
               | .tapObjects (.count .chosenX) _ | .tapObjects (.countDistinctNames .chosenX) _

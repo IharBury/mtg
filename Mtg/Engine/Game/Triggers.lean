@@ -285,7 +285,10 @@ def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAb
     (sourceId : ObjectId) (abilityEffectOverride : Option Effect := none)
     (srcMonX? : Option Nat := none)
     (delayedStepEnv : Array (VarId × StepOutcome) := #[])
-    (triggerLkiObjects : Array (ObjectId × EventObject) := #[]) : Bool :=
+    (triggerLkiObjects : Array (ObjectId × EventObject) := #[])
+    (lastKnownPower : Option Int := none)
+    (causePlayers : Array PlayerId := #[])
+    (causeController : Option PlayerId := none) : Bool :=
   let g :=
     if delayedStepEnv.isEmpty && triggerLkiObjects.isEmpty then g
     else
@@ -298,6 +301,9 @@ def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAb
     if sourceId == noSourceSentinelId then none
     else some sourceId
   let effMonX? := srcMonX?.orElse (fun _ => srcIdOpt.bind g.monstrosityXOf?)
+  let trigPlayers : Array (TriggerPlayerRole × PlayerId) :=
+    (match causeController with | some p => #[(.actor, p)] | none => #[]) ++
+    (causePlayers.map fun p => (.damagedPlayer, p))
   match abilityEffectOverride with
   | some eff =>
     let eff := materializeTriggerEffect g controller srcIdOpt effMonX? eff
@@ -308,10 +314,12 @@ def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAb
       | some (0, _) => false
       | some (_, _) =>
         !targetSpecIsUpToDivision spec &&
-          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
+          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)
+            (eventAmountOverride := lastKnownPower) (triggerPlayersOverride := trigPlayers)).isEmpty
       | none =>
         !eff.allowsZeroTargets && !spec.allowsZero &&
           !g.effectHasEnoughTargets controller eff srcIdOpt (allowFreeX := false)
+            (eventAmountOverride := lastKnownPower) (triggerPlayersOverride := trigPlayers)
   | none =>
     let eff := materializeTriggerEffect g controller srcIdOpt effMonX? ab.effect
     let spec := eff.effectiveTargetSpec
@@ -321,10 +329,12 @@ def triggerHasNoLegalTarget (g : Game) (controller : PlayerId) (ab : TriggeredAb
       | some (0, _) => false
       | some (_, _) =>
         !targetSpecIsUpToDivision spec &&
-          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
+          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)
+            (eventAmountOverride := lastKnownPower) (triggerPlayersOverride := trigPlayers)).isEmpty
       | none =>
         !eff.allowsZeroTargets && !spec.allowsZero &&
-          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)).isEmpty
+          (g.legalTargetsForSpec controller spec srcIdOpt (chosenXOverride := effMonX?)
+            (eventAmountOverride := lastKnownPower) (triggerPlayersOverride := trigPlayers)).isEmpty
 
 /-- Put `ab` on the stack, or log that it is removed for lack of a target (CR 603.3d). -/
 def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
@@ -350,7 +360,7 @@ def putTriggerOrFizzle (g : Game) (controller : PlayerId) (source : GameObject)
     (if source.id == noSourceSentinelId then none else g.monstrosityXOf? source.id).orElse
       (fun _ => source.status.monstrosityX)
   if g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX?
-      delayedStepEnv triggerLkiObjects then
+      delayedStepEnv triggerLkiObjects lastKnownPower causePlayers causeController then
     let isRefl := isReflexive || abilityEffectOverride.isSome
     let srcLabel :=
       if source.id == noSourceSentinelId then source.name

@@ -828,7 +828,7 @@ def payActivationExtraCostsWith (g : Game) (drain : TrampolineDrain) (p : Player
       (ab.any (·.cost.isLoyalty) &&
         !(g.proposedSpell.any (·.loyaltyPaid) ||
           g.sourceCounterCostPaidFor sourceId forObject .loyalty (some .loyalty) sinceIdx)) ||
-      ((removePlusOnes > 0 || ab.any (·.cost.removeAnyNumberPlusOne)) &&
+      ((removePlusOnes > 0 || ab.any (fun a => a.cost.removeAnyNumberPlusOne || a.cost.removeOneOrMorePlusOne)) &&
         !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .plusOnePlusOne) sinceIdx) ||
       (ab.any (·.cost.removeStoryCounter) &&
         !g.sourceCounterCostPaidFor sourceId forObject .removeCounters (some .story) sinceIdx) ||

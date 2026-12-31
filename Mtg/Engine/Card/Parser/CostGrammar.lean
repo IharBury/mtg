@@ -116,6 +116,14 @@ def parseCounterPhrase? (raw : String) : Option (CostCountSpec × Option Counter
         return some (.anyNumber, some k)
     if rest == "counters" || rest == "counter" then
       return some (.anyNumber, none)
+  if let some rest := dropPrefixCI? s "one or more " then
+    let ws := (splitWords rest).toList
+    if let some (k, consumed) := CounterKind.ofPrefix ws then
+      let tail := ws.drop consumed
+      if tail == ["counter"] || tail == ["counters"] || tail.isEmpty then
+        return some (.oneOrMore, some k)
+    if rest == "counters" || rest == "counter" then
+      return some (.oneOrMore, none)
   let ws := (splitWords s).toList
   if let some (n, k, consumed) := CounterKind.matchPhrase ws then
     if consumed == ws.length then

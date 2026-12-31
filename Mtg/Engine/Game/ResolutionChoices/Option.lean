@@ -1606,6 +1606,62 @@ private def patchMeldLibOrderTask (tasks : Array TaskFrame) (permId : ObjectId)
   let g := g.logMsg s!"{g.playerName p} casts {g.name spell} from their graveyard for its bestow cost ({cs.toNotation}) (CR 702.103a / 601.2b)"
   return g.advanceProposalWindow .entry
 
+@[noinline] private def answerChooseOptionMoreThanMeetsTheEyeCost (g : Game) (p : PlayerId)
+    (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
+  match answer with
+  | .mode idx =>
+    let some cs := options[idx]? | throw "Choose a More Than Meets the Eye cost (CR 702.162a)"
+    let some prop := g.proposedSpell | return g.change (.pending .none)
+    let some spell := g.findObject? prop.spellId | return g.change (.pending .none)
+    let backFace := g.baseCard spell
+    let altFace : CardDef := { backFace with manaCost := cs.mana }
+    let some altPerm := g.proposalAltCleanPerm? prop altFace
+      | throw s!"{backFace.name} can't be cast converted for that More Than Meets the Eye cost (CR 702.162a)"
+    if !g.canPayStaticAltCostNonMana p prop.spellId cs then
+      throw s!"{g.playerName p} cannot pay {cs.toNotation}"
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell backFace cs.containsX
+    let extraLife := (altPerm.bind (·.extraCost?) |>.map (·.payLife)).getD 0
+    let newPayLife := cs.payLife + extraLife + entLife + escLife + bbLife
+    let needsSac := (g.mandatorySacrificeFilterFor? spell' backFace).isSome
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .moreThanMeetsTheEye
+        moreThanMeetsTheEyeAnnounced := true
+        moreThanMeetsTheEyeCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        buybackPayLife := bbLife
+        waterbendGenericCap := baseWbCap
+        alternativeCost := true
+        origPerm := altPerm
+        needsSacrificeOther := needsSac
+        sacrificeOtherPred? := none
+        additionalChoiceCostSpec? := none
+        needsDiscardCard := false }
+    let (_, newCost) := prop'.effectiveFaceAndCost g spell'
+    let g := g.changes (#[
+      .pending .none,
+      .proposal (.chosenAltCast (some .moreThanMeetsTheEye)),
+      .proposal (.moreThanMeetsTheEyeAnnounced true),
+      .proposal (.moreThanMeetsTheEyeCostOptions #[]),
+      .proposal (.altCostAnnounced true),
+      .proposal (.altCostSpec (some cs)),
+      .proposal (.payLife newPayLife),
+      .proposal (.alternativeCost true),
+      .proposal (.origPerm altPerm),
+      .proposal (.needsSacrificeOther needsSac),
+      .proposal (.sacrificeOtherPred none),
+      .proposal (.additionalChoiceCostSpec none),
+      .proposal (.needsDiscardCard false),
+      .proposal (.cost newCost)] ++ xResetChgs.map EngineChange.proposal)
+    let g := g.logMsg s!"{g.playerName p} chooses More Than Meets the Eye cost {cs.toNotation} (CR 702.162a)"
+    return g.advanceProposalWindow .afterMorph
+  | _ => throw "Choose a More Than Meets the Eye cost (mode)"
+
 @[noinline] private def answerChooseOptionDashCost (g : Game) (p : PlayerId)
     (options : Array CostSpec) (answer : ChoiceAnswer) : Except String Game := do
   match answer with
@@ -2210,6 +2266,8 @@ def answerChooseOption (g : Game) (p : PlayerId) (resolvingForObj : Option Objec
     answerChooseOptionSurgeCost g p options answer
   | .prowlCost options =>
     answerChooseOptionProwlCost g p options answer
+  | .moreThanMeetsTheEyeCost options =>
+    answerChooseOptionMoreThanMeetsTheEyeCost g p options answer
   | .plotCost cardId options =>
     match answer with
     | .mode idx =>

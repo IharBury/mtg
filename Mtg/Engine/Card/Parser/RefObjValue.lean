@@ -442,6 +442,22 @@ def parseStepWayCountValue? (ctx : DiscourseCtx) (eachStr : String)
       l == "the total power of cards exiled this way" then
     let obj := match ctx.lastActionVar? with | some v => .stepObjects v | none => .costPaidObjects
     return some (.aggregate .sum (.stat .power) obj)
+  if l == "the total power of those objects" || l == "the total power of those creatures" then
+    if let some v := ctx.lastActionVar? then
+      return some (.aggregate .sum (.stat .power) (.stepObjects v))
+  if l == "the total toughness of those objects" || l == "the total toughness of those creatures" then
+    if let some v := ctx.lastActionVar? then
+      return some (.aggregate .sum (.stat .toughness) (.stepObjects v))
+  if let some rest := (sl.dropPrefixLow? "the amount of life ").orElse
+      (fun _ => sl.dropPrefixLow? "the life ") then
+    if let some whoStr := (dropSuffixCI? rest " have lost this turn").orElse
+        (fun _ => dropSuffixCI? rest " lost this turn") then
+      if let some (who, _) := parsePlayerWithCtx ctx whoStr then
+        return some (.playerMetric .lifeLostThisTurn who)
+    if let some whoStr := (dropSuffixCI? rest " have gained this turn").orElse
+        (fun _ => dropSuffixCI? rest " gained this turn") then
+      if let some (who, _) := parsePlayerWithCtx ctx whoStr then
+        return some (.playerMetric .lifeGainedThisTurn who)
   if l == "the total mana value of those objects" || l == "the total mana value of those cards" ||
       l == "the total mana value of those exiled cards" ||
       l == "the total mana value of the cards exiled this way" || l == "the total mana value of cards exiled this way" ||

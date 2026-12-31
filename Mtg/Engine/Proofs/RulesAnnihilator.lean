@@ -1389,6 +1389,9 @@ theorem resolveLiveObjects_annihilator_eq_permanentsOf (g : Game) (ctx : InterpC
     resolveLiveObjects g (interpEnv g ctx) (.inZones .battlefield (.controlledBy .defendingPlayer)) =
       g.permanentsOf d := by
   unfold resolveLiveObjects EvalExpr.evalObjects EvalExpr.evalObjectsWith EvalExpr.defaultEvalFuel
+  have hex : ZoneSetSpec.battlefield.zones.contains .exile = false := by
+    simp [ZoneSetSpec.battlefield]; decide
+  simp only [hex, Bool.false_eq_true, ↓reduceIte]
   rw [EvalExpr.evalObjectsFuel.eq_def]
   have hst : EvalExpr.boardState g (interpEnv g ctx) = g := by
     unfold EvalExpr.boardState interpEnv EvalEnv.ofInterpCtx; rfl

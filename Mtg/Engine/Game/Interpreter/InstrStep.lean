@@ -1059,6 +1059,23 @@ private def valueExprRefsVar (v : VarId) (ve : ValueExpr) : Bool :=
           curEff := mapped
           curEnv := curEnv.push (freshVar, { objects := objIds, succeeded := !objIds.isEmpty })
           nextIdx := nextIdx + 1
+      -- Capture outer cost-paid objects (e.g. Megatron, Destructive Force's sacrificed artifact)
+      -- into a fresh `stepEnv` binding so the reflexive trigger can evaluate its LKI stats
+      -- (mana value, power, etc.) independently of the outer trigger's `InterpCtx` (CR 603.12 / 608.2h).
+      if !ctx.costPaidObjects.isEmpty then
+        let freshVar : VarId := ⟨nextIdx⟩
+        let tr : AstTransform := {
+          expr := {
+            onObjectExpr := fun
+              | .costPaidObjects => .stepObjects freshVar
+              | o => o
+          }
+        }
+        let mapped := tr.mapEffect curEff
+        if mapped != curEff then
+          curEff := mapped
+          curEnv := curEnv.push (freshVar, { objects := ctx.costPaidObjects, succeeded := true })
+          nextIdx := nextIdx + 1
       return (curEff, curEnv)
     let boundObjs :=
       (stepEnv.find? (·.1 == ⟨0⟩)).map (·.2.objects) |>.getD #[]
@@ -1117,7 +1134,9 @@ private def valueExprRefsVar (v : VarId) (ve : ValueExpr) : Bool :=
       match op with
       | .modifyCounters (.put kind countExpr) objs none =>
         let env := interpEnv g ctx
-        let live : Array GameObject := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+        let allowExile := kind == CounterKind.time || kind == CounterKind.intel
+        let live : Array GameObject := (resolveLiveObjects g env objs).filter fun (o : GameObject) =>
+          o.isOnBattlefield || (allowExile && o.zone == Zone.exile)
         if live.size > 1 then
           let n := (EvalExpr.evalValue g env countExpr).toNat
           if n > 0 then

@@ -351,6 +351,7 @@ def parseEmergeQuality? (raw : String) : Option ObjectPred := Id.run do
       ("madness", KeywordAbility.madness),
       ("emerge", fun c => KeywordAbility.emerge c none),
       ("disturb", KeywordAbility.disturb),
+      ("more than meets the eye", KeywordAbility.moreThanMeetsTheEye),
       ("level up", KeywordAbility.levelUp),
       ("reconfigure", KeywordAbility.reconfigure),
       ("recover", KeywordAbility.recover),

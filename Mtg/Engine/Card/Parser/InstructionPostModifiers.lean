@@ -595,7 +595,13 @@ open Mtg.Engine.OracleNorm
       if !(lower s1).contains "the objects from step " &&
           (!isSingleCopy || !(lower s1).startsWith "you may cast those cards") then
         if let some (playObj, gpp, ctx1) := parseGrantPlayPermClause? ctx s1 then
-          return some { ctx := ctx1, steps := steps.push (none, .stack (.mayCastOrPlay playObj { gpp with copyAndCast := true })), idx := idx + 2 }
+          let (vCast, ctx2a) := ctx1.allocLoopVar
+          let nextChecksCast : Bool :=
+            sents[idx + 2]?.any fun s2 =>
+              let s2l := lower (cleanClause s2)
+              s2l.startsWith "if you do," || s2l.startsWith "if you cast "
+          let ctx2 := if nextChecksCast then { ctx2a with lastActionVar? := some vCast } else ctx2a
+          return some { ctx := ctx2, steps := steps.push (some vCast, .stack (.mayCastOrPlay playObj { gpp with copyAndCast := true })), idx := idx + 2 }
 
   -- 2l0b. `"You may cast/play <obj>. If you don't [cast/play it], <consequence>."`
   if let some nextS := sents[idx + 1]? then
@@ -1146,8 +1152,22 @@ open Mtg.Engine.OracleNorm
       sLow == "excess damage is dealt to that permanent's controller instead" then
     match prev with
     | .damage (.deal src to amt fl) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .damage (.deal src to amt { fl with excessToController := true })) (by omega), idx := idx + 1 }
+      let (vDmg, ctx1) := match v? with | some v => (v, st.ctx) | none => st.ctx.allocLoopVar
+      return some { st with ctx := ctx1, steps := steps.set (steps.size - 1) (some vDmg, .damage (.deal src to amt { fl with excessToController := true })) (by omega), idx := idx + 1 }
     | _ => pure ()
+
+  -- `"If excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you convert <self>."` (`Megatron, Destructive Force`)
+  if sLow.startsWith "if excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you " then
+    let sNorm := lower (cleanClause (replaceCardNameOutsideQuotes sl.orig st.ctx.cardName "this permanent"))
+    if sNorm == "if excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you convert this permanent" ||
+        sNorm == "if excess damage would be dealt to that creature this way, instead that damage is dealt to that creature's controller and you transform this permanent" then
+      match prev with
+      | .damage (.deal src to amt fl) =>
+        let (vDmg, ctx1) := match v? with | some v => (v, st.ctx) | none => st.ctx.allocLoopVar
+        let steps1 := steps.set (steps.size - 1) (some vDmg, .damage (.deal src to amt { fl with excessToController := true, trackExcess := true })) (by omega)
+        let convI : Instruction := .ifCond (.cmp .gt (.stepMetric .excessDamage vDmg) (.const 0)) (.permanent (.transform .this)) .noop
+        return some { st with ctx := ctx1, steps := steps1.push (none, convI), idx := idx + 1 }
+      | _ => pure ()
 
   -- `"Round up each time."` / `"Round down each time."` (`Saw in Half`)
   if sLow == "round up each time" || sLow == "round down each time" then
@@ -1186,6 +1206,19 @@ open Mtg.Engine.OracleNorm
                 dontLoseUntilEot := mp.dontLoseUntilEot || keepEot })
             | other => other } : AstTransform).mapInstruction instr
       return some { st with steps := steps.set (steps.size - 1) (v?, patchMana prev) (by omega), idx := idx + 1 }
+
+  -- `"This mana can't be spent to cast nonartifact spells."` (and other trailing mana spending restrictions on `addMana`)
+  if sLow.startsWith "this mana can't be spent to " then
+    if let some restr := ManaSpendRestriction.parseOracle? sl.orig then
+      let hasMana : Bool :=
+        ({ onInstruction := fun i acc => acc || match i with | .player (.addMana ..) => true | _ => false } : AstFold Bool).foldInstruction false prev
+      if hasMana then
+        let patchMana : Instruction → Instruction := fun instr =>
+          ({ onInstrPost := fun
+              | .player (.addMana who mp) =>
+                .player (.addMana who { mp with restriction := some restr })
+              | other => other } : AstTransform).mapInstruction instr
+        return some { st with steps := steps.set (steps.size - 1) (v?, patchMana prev) (by omega), idx := idx + 1 }
 
   -- `Cursecloth Wrappings`: `"The embalm cost is equal to its mana cost."`
   if sLow == "the embalm cost is equal to its mana cost" || sLow == "the embalm cost is equal to their mana costs" then

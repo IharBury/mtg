@@ -43,7 +43,7 @@ with earlier sets). Full BRC catalog-to-ruling card-name coverage and
 namespace Mtg.Engine.BrcRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16395
+#guard uniqueOracleRulingCount == 16438
 #guard uniqueBrcOracleRulingCount == 318
 #guard uniqueBrcOracleRulings.all (fun r => (brcRuling r.id).id == r.id)
 #guard uniqueBrcOracleRulings.all (fun r => r.sets.any (· == "brc"))

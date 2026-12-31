@@ -395,6 +395,13 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
     if prop.removePlusOneX then
       some (((prop.sourceId.bind g.findObject?).map (·.status.plusOnePlusOne)).getD 0)
     else none
+  let filterPlusOneBound? : Option Nat :=
+    prop.activation.bind (·.cost.removeOneOrMoreFilterPlusOne?) |>.map fun pred =>
+      let env : EvalEnv := { controller := prop.caster, sourceId := prop.sourceId }
+      (g.permanentsOf prop.caster).foldl (fun acc perm =>
+        if EvalExpr.evalObjectPred g env (.live perm) pred && !g.cantRemoveCounterFrom perm .plusOnePlusOne then
+          acc + perm.status.plusOnePlusOne
+        else acc) 0
   let maxMvBound? : Option Nat :=
     if prop.kind == .spell then
       prop.maxCastManaValue?.bind fun mx =>
@@ -422,7 +429,7 @@ private def greedyTapExclForPicks (g : Game) (p : PlayerId) (sid? : Option Objec
               | _ => none
           else none
     else none
-  #[minusLoyaltyBound?, plusLoyaltyBound?, plusOneBound?, maxMvBound?, maxXBound?, discardXBound?].filterMap id
+  #[minusLoyaltyBound?, plusLoyaltyBound?, plusOneBound?, filterPlusOneBound?, maxMvBound?, maxXBound?, discardXBound?].filterMap id
 
 /-- Choose `{X}` during CR 107.3a / 601.2b, honoring mana affordability (via
 `ManaSolver.maxAffordableX`), crew/tap-pick reservation (via shared
@@ -583,6 +590,19 @@ private def chooseAlternativeCast (g : Game) (actor p : PlayerId)
                     nonManaOk gAlt propProbe &&
                       gAlt.canPaySpellCostFromSources p spellAlt reducedCost
                         (fromHand := propAlt.original.zone == .hand p) (prop? := some propProbe)
+              else if choice == .moreThanMeetsTheEye && !propAlt.moreThanMeetsTheEyeCostOptions.isEmpty then
+                (List.range propAlt.moreThanMeetsTheEyeCostOptions.size).any fun idx =>
+                  match gAlt.apply actor (.chooseMode idx) with
+                  | .error _ => false
+                  | .ok gOpt =>
+                    match gOpt.proposedSpell with
+                    | none => true
+                    | some propOpt =>
+                      let spellOpt := (gOpt.findObject? propOpt.spellId).getD propOpt.original
+                      nonManaOk gOpt propOpt &&
+                        (propOpt.payLife == 0 || gOpt.canPayLife p propOpt.payLife) &&
+                        gOpt.canPaySpellCostFromSources p spellOpt propOpt.cost
+                          (fromHand := propOpt.original.zone == .hand p) (prop? := some propOpt)
               else if choice == .costSpec && !propAlt.staticAltCostOptions.isEmpty then
                 (List.range propAlt.staticAltCostOptions.size).any fun idx =>
                   match gAlt.apply actor (.chooseMode idx) with
@@ -795,7 +815,8 @@ private def chooseCast (g : Game) (p : PlayerId) : Option Action :=
   let morphOnlyPlayable := candidates.filter (fun o =>
     !reversed.contains (.spell o.id false false) &&
     !playable.any (·.id == o.id) &&
-      (g.canCastAndPayMorphFaceDown p o || g.canCastAndPayImpending p o))
+      (g.canCastAndPayMorphFaceDown p o || g.canCastAndPayImpending p o ||
+        g.canCastAndPayMoreThanMeetsTheEye p o))
   let adventurePlayable := candidates.filter (fun o =>
     !reversed.contains (.spell o.id true false) &&
     g.canCastAdventure p o &&

@@ -164,14 +164,30 @@ theorem canCastMorphFaceDown_false_of_splitSecondOnStack (g : Game) (p : PlayerI
   unfold canCastMorphFaceDown
   simp [hss]
 
+/-- CR 702.61a / 601.3 / 702.162a: While a spell with split second is on the stack,
+`Game.canCastMoreThanMeetsTheEye` rejects casting a spell converted via More Than Meets the Eye. -/
+theorem canCastMoreThanMeetsTheEye_false_of_splitSecondOnStack (g : Game) (p : PlayerId)
+    (o : GameObject) (hss : g.splitSecondOnStack = true) :
+    g.canCastMoreThanMeetsTheEye p o = false := by
+  unfold canCastMoreThanMeetsTheEye
+  dsimp only
+  cases (g.playBaseCard o).otherFace with
+  | none => rfl
+  | some _ =>
+    dsimp only
+    split
+    · rfl
+    · simp [hss]
+
 /-- CR 702.61a / 601.3: While a spell with split second is on the stack, `Game.canCast`
-rejects casting any spell (front face or face-down Morph). -/
+rejects casting any spell (front face, face-down Morph, or converted More Than Meets the Eye). -/
 theorem canCast_false_of_splitSecondOnStack (g : Game) (p : PlayerId) (o : GameObject)
     (hss : g.splitSecondOnStack = true) :
     g.canCast p o = false := by
   unfold canCast
   rw [canCastFrontFace_false_of_splitSecondOnStack g p o hss,
-    canCastMorphFaceDown_false_of_splitSecondOnStack g p o hss]
+    canCastMorphFaceDown_false_of_splitSecondOnStack g p o hss,
+    canCastMoreThanMeetsTheEye_false_of_splitSecondOnStack g p o hss]
   rfl
 
 /-- CR 702.61a / 712.8b: While a spell with split second is on the stack, `Game.canCastBackFace`

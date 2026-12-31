@@ -362,6 +362,40 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals #[.emergeAnnounced true, .emergeCostOptions #[]]
   | .disturb =>
     return g.changeProposals #[.altCostAnnounced true]
+  | .moreThanMeetsTheEye =>
+    if prop.mustCastConverted then
+      throw s!"{rawFace.name} can only be cast converted this way (CR 702.162a)"
+    if Game.isNoManaCostSuspendCard rawFace then
+      throw s!"{rawFace.name} has no mana cost and must be cast using an alternative cost (CR 118.6)"
+    if prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone && kwFace.moreThanMeetsTheEyeCost?.isSome then
+      let effPerm :=
+        if prop.resolutionCast then
+          some { (prop.origPerm.getD { player := prop.caster }) with
+            ignoreTiming :=
+              prop.resolutionIgnoreTiming || prop.origPerm.any (·.ignoreTiming) }
+        else prop.origPerm
+      g.validateFrontFaceCast prop.caster prop.original rawFace
+        (origPermOverride := effPerm)
+        (excludeIdOverride := some prop.spellId)
+      if !prop.resolutionCast && prop.original.zone == .graveyard prop.original.owner &&
+          !GameEvent.castWithFlashback g.events prop.spellId &&
+          !GameEvent.castWithHarmonize g.events prop.spellId &&
+          prop.chosenAltCast.isNone then
+        let frontPermOk : Bool :=
+          match prop.consumedGyRuleEffectId? with
+          | some eid => (g.activeGyOneShotGrant? prop.caster prop.original).any (·.1 == eid)
+          | none =>
+            let gyOpts := g.legalGraveyardCastOptions prop.caster prop.original rawFace
+              prop.hadFlashbackPerm prop.hadHarmonizePerm
+            if prop.gyCastChoseNormalStatic then gyOpts.contains .normalStatic
+            else gyOpts.any GyCastOption.isStaticPermission
+        if !frontPermOk then
+          throw s!"You may not cast {rawFace.name}'s front face from your graveyard"
+    if let some maxMv := prop.maxCastManaValue? then
+      let mv := g.objectManaValue spell
+      if mv > maxMv then
+        throw s!"{rawFace.name} has mana value {mv} (must be {maxMv} or less)"
+    return g.changeProposals #[.moreThanMeetsTheEyeAnnounced true, .moreThanMeetsTheEyeCostOptions #[]]
 
 @[noinline] private def applyMorphToProposed (g : Game) (prop : ProposedSpell)
     (spell : GameObject) (kwFace : CardDef) : Except String Game := do
@@ -1280,8 +1314,169 @@ def resolveCascade (g : Game) (p : PlayerId) (maxMv : Nat) : Game :=
     return g.changeProposals
       #[.chosenAltCast (some .mutate), .mutateAnnounced true, .mutateCostOptions payable]
 
-/-- Apply an alternative casting cost choice (Morph face-down CR 702.37a or
-Impending CR 702.176a) to the proposed spell (CR 118.9a / 601.2b,f). -/
+@[noinline] private def applyMoreThanMeetsTheEyeToProposed (g : Game) (prop : ProposedSpell)
+    (spell : GameObject) (rawFace kwFace : CardDef) : Except String Game := do
+  if !prop.allowConverted then
+    throw "That card can't be cast converted this way (CR 702.162a)"
+  let some backFace := g.transformedBackFaceCardDef? prop.original
+    | throw s!"{rawFace.name} has no castable back face (CR 702.162a)"
+  let mtmteCosts := g.proposalMoreThanMeetsTheEyeCosts prop spell rawFace
+  if mtmteCosts.isEmpty then
+    if (spellMoreThanMeetsTheEyeCosts kwFace).isEmpty then
+      throw "That spell has no More Than Meets the Eye cost"
+    else
+      checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast converted for its More Than Meets the Eye cost (CR 702.162a)"
+      return g
+  if g.spellNameForbidden backFace.name then
+    throw s!"Spells named {backFace.name} can't be cast"
+  if let some err := g.spellCastRuleForbiddenError? prop.caster prop.original backFace then
+    throw err
+  if !g.canPlayConvertedFromOrigin prop.caster prop.original backFace
+      (resolutionCast := prop.resolutionCast && !prop.resolutionOnlyExplicitPerm) then
+    throw "That card can't be cast converted from its current zone (CR 601.3 / 702.162a)"
+  let preSpell : GameObject :=
+    { spell with
+      id := prop.original.id
+      zone := prop.original.zone
+      exiledBy := prop.original.exiledBy
+      controller := some prop.caster }
+  let isStaticGyCast :=
+    !prop.resolutionCast &&
+      (match prop.original.zone with | .graveyard _ => true | _ => false) &&
+      prop.original.owner == prop.caster &&
+      (g.allPlayPermissionsFor prop.caster preSpell).isEmpty
+  let backProbe : GameObject :=
+    { prop.original with
+      printed := backFace
+      status := { prop.original.status with transformed := true } }
+  if isStaticGyCast then
+    match prop.consumedGyRuleEffectId? with
+    | some eid =>
+      if !(g.activeGyOneShotGrant? prop.caster backProbe).any (·.1 == eid) then
+        throw "That card can't be cast converted using the chosen graveyard permission (CR 601.3 / 702.162a)"
+    | none =>
+      if prop.gyCastChoseNormalStatic &&
+          !g.controlsNonOneShotStaticPlayFromZone prop.caster backProbe .graveyard &&
+          (g.staticPlayFromZoneExtraCost? prop.caster backProbe .graveyard).isNone then
+        throw "That card can't be cast converted using the chosen graveyard permission (CR 601.3 / 702.162a)"
+  if h1 : mtmteCosts.size = 1 then
+    let cs := mtmteCosts[0]'(by omega)
+    let altFace : CardDef := { backFace with manaCost := cs.mana }
+    let some rawAltPerm := g.proposalAltCleanPerm? prop altFace
+      | checkCleanAltPermError g prop spell s!"{rawFace.name} can't be cast converted for its More Than Meets the Eye cost (CR 702.162a)"
+        return g
+    if !g.canPayStaticAltCostNonMana prop.caster prop.spellId cs then
+      throw s!"{g.playerName prop.caster} cannot pay {cs.toNotation}"
+    let (effPerm, gyPropChanges, onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?, entTap, statHaste, mSlot?, mAnn, mCands) :=
+      if isStaticGyCast then
+        let p := prop.caster
+        let bkExtraPair? := g.staticPlayFromZoneExtraCost? p backProbe .graveyard
+        let bkPerm : Option PlayPermission :=
+          bkExtraPair?.map fun (ec, _) =>
+            { player := p, landsAllowed := false, extraCost? := some ec }
+        let (onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?) :
+            Option ObjectId × Option Nat × Option CounterKind × Option CardSubtype × Option EffectId :=
+          if prop.consumedGyRuleEffectId?.isSome then
+            (none, none, prop.staticEnterCounter?, prop.staticEnterAddSubtype?, prop.consumedGyRuleEffectId?)
+          else
+            match g.staticPlayFromZoneGrants? p backProbe .graveyard with
+            | some (onceId?, gd?, ctr?) => (onceId?, gd?, ctr?, none, none)
+            | none =>
+              if prop.gyCastChoseNormalStatic then
+                (bkExtraPair?.bind Prod.snd, none, none, none, none)
+              else
+                match g.activeGyOneShotGrant? p backProbe with
+                | some (eid, ck?, sub?) =>
+                  if (g.availableMuldrothaSlotsFor p backProbe (g.types backProbe)).isEmpty &&
+                      bkExtraPair?.isNone then
+                    (none, none, ck?, sub?, some eid)
+                  else
+                    (bkExtraPair?.bind Prod.snd, none, none, none, none)
+                | none => (bkExtraPair?.bind Prod.snd, none, none, none, none)
+        let muldrothaSlots : Array (ObjectId × CardType) :=
+          if consumedGyEffId?.isNone &&
+              (g.staticPlayFromZoneGrants? p backProbe .graveyard).isNone &&
+              bkExtraPair?.isNone then
+            g.availableMuldrothaSlotsFor p backProbe (g.types backProbe)
+          else #[]
+        let (mSlot?, mAnn, mCands) :
+            Option (ObjectId × CardType) × Bool × Array (ObjectId × CardType) :=
+          if muldrothaSlots.isEmpty then (none, true, #[])
+          else if muldrothaSlots.size == 1 then (muldrothaSlots[0]?, true, #[])
+          else (none, false, muldrothaSlots)
+        let entTap :=
+          g.staticPlayFromZoneEntersTapped p backProbe .graveyard ||
+            bkPerm.any (·.entersTapped)
+        let statHaste := g.staticPlayFromZoneGrantsHaste p backProbe .graveyard
+        let chgs : Array ProposalChange := #[
+          .staticGyOnceSourceId onceSrc?,
+          .grantDieExileGainLife grantDie?,
+          .staticEnterCounter enterCtr?,
+          .staticEnterAddSubtype enterAddSub?,
+          .consumedGyRuleEffectId consumedGyEffId?,
+          .permEntersTapped entTap,
+          .staticGrantHaste statHaste,
+          .muldrothaSlot mSlot?,
+          .muldrothaSlotAnnounced mAnn,
+          .muldrothaCandidates mCands
+        ]
+        (bkPerm, chgs, onceSrc?, grantDie?, enterCtr?, enterAddSub?, consumedGyEffId?, entTap, statHaste, mSlot?, mAnn, mCands)
+      else
+        (rawAltPerm, #[], prop.staticGyOnceSourceId?, prop.grantDieExileGainLife?,
+          prop.staticEnterCounter?, prop.staticEnterAddSubtype?, prop.consumedGyRuleEffectId?,
+          prop.permEntersTapped, prop.staticGrantHaste,
+          prop.muldrothaSlot?, prop.muldrothaSlotAnnounced, prop.muldrothaCandidates)
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.moreThanMeetsTheEye]))
+    let spell' := (g.findObject? prop.spellId).getD spell
+    let (g, spell', entLife, escLife, bbLife, baseWbCap, xResetChgs) :=
+      g.applyAltCostZeroXReset prop spell' backFace cs.containsX
+    let extraLife := (effPerm.bind (·.extraCost?) |>.map (·.payLife)).getD 0
+    let newPayLife := cs.payLife + extraLife + entLife + escLife + bbLife
+    let needsSac := (g.mandatorySacrificeFilterFor? spell' backFace).isSome
+    let prop' : ProposedSpell :=
+      { prop with
+        chosenAltCast := some .moreThanMeetsTheEye
+        moreThanMeetsTheEyeAnnounced := true
+        moreThanMeetsTheEyeCostOptions := #[]
+        altCostAnnounced := true
+        altCostSpec? := some cs
+        payLife := newPayLife
+        entwinePayLife := entLife
+        escalatePayLife := escLife
+        buybackPayLife := bbLife
+        waterbendGenericCap := baseWbCap
+        alternativeCost := true
+        origPerm := effPerm
+        staticGyOnceSourceId? := onceSrc?
+        grantDieExileGainLife? := grantDie?
+        staticEnterCounter? := enterCtr?
+        staticEnterAddSubtype? := enterAddSub?
+        consumedGyRuleEffectId? := consumedGyEffId?
+        permEntersTapped := entTap
+        staticGrantHaste := statHaste
+        muldrothaSlot? := mSlot?
+        muldrothaSlotAnnounced := mAnn
+        muldrothaCandidates := mCands
+        needsSacrificeOther := needsSac
+        sacrificeOtherPred? := none
+        additionalChoiceCostSpec? := none
+        needsDiscardCard := false }
+    let (_, cost) := prop'.effectiveFaceAndCost g spell'
+    return g.changeProposals
+      (#[.chosenAltCast (some .moreThanMeetsTheEye), .moreThanMeetsTheEyeAnnounced true,
+         .moreThanMeetsTheEyeCostOptions #[], .altCostAnnounced true, .altCostSpec (some cs),
+         .cost cost, .payLife newPayLife, .alternativeCost true, .origPerm effPerm,
+         .needsSacrificeOther needsSac, .sacrificeOtherPred none,
+         .additionalChoiceCostSpec none, .needsDiscardCard false] ++ gyPropChanges ++ xResetChgs)
+  else
+    let g := g.record (GameEvent.announced g.turnNumber spell.id (costs := #[.moreThanMeetsTheEye]))
+    return g.changeProposals
+      #[.chosenAltCast (some .moreThanMeetsTheEye), .moreThanMeetsTheEyeAnnounced true,
+        .moreThanMeetsTheEyeCostOptions mtmteCosts, .altCostAnnounced true, .alternativeCost true]
+
+/-- Apply an alternative casting cost choice (Morph face-down CR 702.37a,
+More Than Meets the Eye CR 702.162a, or Impending CR 702.176a) to the proposed spell
+(CR 118.9a / 601.2b,f). -/
 def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (pay : Bool) :
     Except String Game := do
   let some prop := g.proposedSpell | throw "No spell is waiting for an alternative cast choice"
@@ -1318,6 +1513,7 @@ def applyAlternativeCastToProposed (g : Game) (choice : AlternativeCastChoice) (
   | .emerge => applyEmergeToProposed g prop spell rawFace kwFace
   | .disturb =>
     throw "Disturb must be chosen when casting from a graveyard (CR 702.146a)"
+  | .moreThanMeetsTheEye => applyMoreThanMeetsTheEyeToProposed g prop spell rawFace kwFace
 
 /-- Mark the proposed spell kicked and add the kicker cost. Supports both single kicker
 (CR 702.33a) and multiple distinct kicker costs (CR 702.33b, e.g. Wastescape Battlemage). -/

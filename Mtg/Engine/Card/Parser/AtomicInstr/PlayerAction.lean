@@ -1655,6 +1655,11 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
             rebindManaTriggerTr.mapManaProductionSpec mp0
           else mp0
         return some (.player (.addMana who mp), false, ctx1)
+      if tail0.endsWith "}" then
+        if let some (valStr, symTail) := splitLastCI? tail0 " {" then
+          if let some ts := parseManaTypeSeq? ("{" ++ symTail) then
+            if let some v := parseValueWithCtx ctx1 valStr then
+              return some (.player (.addMana who { spec := .sequence (ts.map fun t => (t, v)) }), false, ctx1)
   -- `Kwain, Itinerant Meddler`: `"Each player may draw a card, then each player who drew a card this way gains 1 life"`
   if let some kwRest := sl.dropPrefixLow? "each player may draw " then
     if let some (drawPart, gainPart) := splitFirstUnquotedCI? kwRest ", then each player who drew a card this way gains " then

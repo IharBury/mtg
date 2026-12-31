@@ -120,6 +120,7 @@ Cards from Jumpstart 2022 (J22) live in `Mtg.Engine.Catalog.Jumpstart2022`.
 Cards from The Brothers' War (BRO) live in `Mtg.Engine.Catalog.TheBrothersWar`.
 Cards from The Brothers' War Retro Artifacts (BRR) live in `Mtg.Engine.Catalog.TheBrothersWarRetroArtifacts`.
 Cards from The Brothers' War Commander (BRC) live in `Mtg.Engine.Catalog.TheBrothersWarCommander`.
+Cards from The Brothers' War Transformers Cards (BOT) live in `Mtg.Engine.Catalog.TheBrothersWarTransformers`.
 Catalog Oracle text follows official Gatherer Oracle text; when Scryfall does
 not match Gatherer, Gatherer is authoritative.
 Decklists that use them live in `Mtg.Demo`.

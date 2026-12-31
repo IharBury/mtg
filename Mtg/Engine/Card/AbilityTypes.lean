@@ -1704,6 +1704,7 @@ inductive ResolutionChoiceKind where
   | colorOrColorless
   | oddOrEven
   | keyword (options : Array KeywordAbility) (recipient? : Option ObjectExpr := none)
+      (atRandom : Bool := false)
   | playerWithMostLife
   | cardName
   | landCardName
