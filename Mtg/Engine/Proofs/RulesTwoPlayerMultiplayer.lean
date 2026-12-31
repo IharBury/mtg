@@ -2442,10 +2442,15 @@ theorem skipsFirstDraw_two_player_solo_firstTurn (g : Game)
     (h2 : g.players.size = 2) (hnoExtra : g.inExtraBeginningPhase = false)
     (hact : g.activePlayer = g.startingPlayer) (hfirst : g.isFirstTurn = true) :
     g.skipsFirstDraw = true := by
+  have htc : (g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
+      if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
+      else reps.push pl.id) #[]).size = 2 := by
+    rw [solo_teamCount_eq_players_size g halign hsolo, h2]
   unfold skipsFirstDraw
   simp only [hnoExtra, Bool.false_eq_true, ↓reduceIte]
-  rw [solo_teamCount_eq_players_size g halign hsolo, h2]
-  simp [hact, hfirst]
+  rw [dite_eq_left htc]
+  simp only [h2, Nat.lt_irrefl, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    hact, hfirst, beq_self_eq_true]
 
 /-- CR 100.1a / 103.8a: In a solo two-player game, the non-starting player does
 not skip their first draw step. -/
@@ -2453,12 +2458,16 @@ theorem skipsFirstDraw_two_player_solo_nonStarting (g : Game)
     (halign : PlayerSeatsAligned g.players) (hsolo : ∀ pl ∈ g.players, pl.teammate = none)
     (h2 : g.players.size = 2) (hne : g.activePlayer ≠ g.startingPlayer) :
     g.skipsFirstDraw = false := by
+  have htc : (g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
+      if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
+      else reps.push pl.id) #[]).size = 2 := by
+    rw [solo_teamCount_eq_players_size g halign hsolo, h2]
   unfold skipsFirstDraw
   cases g.inExtraBeginningPhase
-  · dsimp only
-    rw [solo_teamCount_eq_players_size g halign hsolo, h2]
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [dite_eq_left htc]
     have hbeq : (g.activePlayer == g.startingPlayer) = false := beq_false_of_ne hne
-    simp [hbeq, areTeammates_false_of_solo g hsolo]
+    simp [h2, hbeq, areTeammates_false_of_solo g hsolo]
   · rfl
 
 /-- CR 100.1b / 103.8c / 800.7: In any solo multiplayer game (`players.size > 2`
@@ -2467,11 +2476,15 @@ theorem skipsFirstDraw_multiplayer_solo_false (g : Game)
     (halign : PlayerSeatsAligned g.players) (hsolo : ∀ pl ∈ g.players, pl.teammate = none)
     (hgt : g.players.size > 2) :
     g.skipsFirstDraw = false := by
+  have hne : (g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
+      if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
+      else reps.push pl.id) #[]).size ≠ 2 := by
+    rw [solo_teamCount_eq_players_size g halign hsolo]
+    omega
   unfold skipsFirstDraw
   cases g.inExtraBeginningPhase
-  · dsimp only
-    rw [solo_teamCount_eq_players_size g halign hsolo]
-    simp [hgt]
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [dite_eq_right hne]
   · rfl
 
 private theorem list_filter_ne_idx_length {xs : List Player} (hnd : (xs.map Player.id).Nodup)

@@ -148,9 +148,27 @@ def continuePostRestartEnterWith (g : Game) (drain : TrampolineDrain)
 
 /-- Ask about the next “you may begin the game with this on the battlefield”
 card, or start the first turn when that was why the game was waiting. -/
-partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest : Array ObjectId) : Game :=
-  match rest[0]? with
-  | none =>
+def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest : Array ObjectId) : Game :=
+  if h0 : 0 < rest.size then
+    let firstId := rest[0]'h0
+    match g.findObject? firstId with
+    | some o =>
+      if !g.stillInGame o.owner || o.zone != .hand o.owner then
+        g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
+      else
+        match g.openingRevealUpkeepSpec? o with
+        | some (lookCount, keepTopCount) =>
+          g.change (.pending (.resolutionChoice o.owner
+            (.chooseBool s!"may reveal {g.name o} from your opening hand ({rest.size} left): accept, or decline"
+              (defaultAns := .decline) (kind := .revealOpeningHandUpkeepLook rest lookCount keepTopCount))))
+            |>.logMsg s!"{g.playerName o.owner} may reveal {g.name o} from their opening hand"
+        | none =>
+          g.change (.pending (.resolutionChoice o.owner
+            (.chooseBool s!"may begin the game with it on the battlefield ({rest.size} left): accept, or decline"
+              (defaultAns := .decline) (kind := .beginOnBattlefield rest))))
+            |>.logMsg s!"{g.playerName o.owner} may begin the game with {g.name o} on the battlefield"
+    | none => g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
+  else
     if g.awaitingOpeningBegin then
       let sp := if g.stillInGame g.startingPlayer then g.startingPlayer else g.nextLiving g.startingPlayer
       let g :=
@@ -171,24 +189,8 @@ partial def continueOpeningBeginWith (g : Game) (drain : TrampolineDrain) (rest 
         g.logMsg s!"{g.playerName g.startingPlayer} takes the first turn"
           |>.beginTurnWith drain
     else g
-  | some firstId =>
-    match g.findObject? firstId with
-    | some o =>
-      if !g.stillInGame o.owner || o.zone != .hand o.owner then
-        g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
-      else
-        match g.openingRevealUpkeepSpec? o with
-        | some (lookCount, keepTopCount) =>
-          g.change (.pending (.resolutionChoice o.owner
-            (.chooseBool s!"may reveal {g.name o} from your opening hand ({rest.size} left): accept, or decline"
-              (defaultAns := .decline) (kind := .revealOpeningHandUpkeepLook rest lookCount keepTopCount))))
-            |>.logMsg s!"{g.playerName o.owner} may reveal {g.name o} from their opening hand"
-        | none =>
-          g.change (.pending (.resolutionChoice o.owner
-            (.chooseBool s!"may begin the game with it on the battlefield ({rest.size} left): accept, or decline"
-              (defaultAns := .decline) (kind := .beginOnBattlefield rest))))
-            |>.logMsg s!"{g.playerName o.owner} may begin the game with {g.name o} on the battlefield"
-    | none => g.continueOpeningBeginWith drain (rest.extract 1 rest.size)
+termination_by rest.size
+decreasing_by all_goals (simp only [Array.size_extract]; omega)
 
 /-- Prompt `exileOwner?` to exile a card from their hand as instructed by a
 CR 103.6 opening-hand action after CR 103.6a battlefield placement (e.g.
