@@ -67,7 +67,7 @@ def extraTriggerCopies (g : Game) (controller : PlayerId) (source : GameObject)
                   | .permanentEnteredOrLeft pred, .rules (.zone (.moved _ after fromZ .battlefield ..)) =>
                     let patOk :=
                       match matchedPat? with
-                      | none | some (.zoneChange ..) => true
+                      | none | some (.zoneChange ..) | some .entersViaEscapeReplacement => true
                       | _ => false
                     patOk && fromZ != .battlefield && !after.phasedOut &&
                       g.evalStaticPredFull o controller (lkiEventObjectAsGameObject after) pred
@@ -380,6 +380,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .discard .. => m.hasDiscard
   | .playLand .. => m.hasPlayLand
   | .championed .. | .hauntedCreatureDies => m.hasZoneLeave
+  | .entersViaEscapeReplacement => m.hasZoneEnter
   | .becomesTapped .. | .saddlesOrCrews .. => m.hasTap
   | .becomesUntapped .. => m.hasUntap
   | .transformsInto .. => m.hasTransform
@@ -912,6 +913,21 @@ and spell countered (CR 603.6a/c / 603.10a,e / 701.6 / 701.9 / 701.21 / 702.29a)
                 groupSourceId? := some beforeObj.id }
             else none
           | _, _ => none
+      | .entersViaEscapeReplacement =>
+        match e.change with
+        | .rules (.zone (.moved _ after evFrom .battlefield _ _ _ _ _)) =>
+          if evFrom != .battlefield && !after.phasedOut &&
+              !post.eventSuppressedByKarn e (some src) &&
+              after.id == some src.id && after.escapeReplacementApplied then
+            let subjObj := findTriggerEventObj post after
+            let subjCtrl :=
+              (after.controller.orElse (fun _ => post.controllerOf subjObj)).getD after.owner
+            some {
+              eventIdx := eIdx, cause := some subjObj,
+              causeController := some subjCtrl,
+              groupPlayer? := some subjCtrl, groupSourceId? := some subjObj.id }
+          else none
+        | _ => none
       | _ => none
     if let some h := hit? then
       hits := hits.push h
@@ -2676,7 +2692,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
     (matchCtx? : Option TriggerMatchCtx := none) : Array TriggerMatchPayload :=
   match pat with
   | .zoneChange .. | .createTokens .. | .sacrifice ..
-  | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. | .hauntedCreatureDies =>
+  | .drawCard .. | .discard .. | .spellCountered .. | .playLand .. | .championed .. | .hauntedCreatureDies | .entersViaEscapeReplacement =>
     applyBatchGrouping ab.grouping
       (matchZoneAndResourcePattern pre post batch board src srcCtrl ab.grouping pat ab.limit matchCtx?)
       (countHitsIntoLk := triggerUsesEventAmount ab)

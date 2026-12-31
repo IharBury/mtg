@@ -900,14 +900,15 @@ theorem collectEtbSelfCountersAndCopy_faceUp_bloodthirst_eq (g board : Game)
 extra sibling applied IDs, and does not terminate the ETB replacement loop. -/
 theorem applyEtbCandidateTapAndCounters_bloodthirst (st : EtbLoopState)
     (spec : ReplacementSpec) (board : Game) (oid : ObjectId) (n : Nat)
-    (hn : n > 0) (hkind : spec.kind = .entersWithCountersSelf oid .plusOnePlusOne n) :
+    (hn : n > 0) (hid : spec.id.kind = .entersWithBloodthirstCounters)
+    (hkind : spec.kind = .entersWithCountersSelf oid .plusOnePlusOne n) :
     let (st', extra, stop) := applyEtbCandidateTapAndCounters st spec board
     st'.rawCounters = st.rawCounters.add .plusOnePlusOne n ∧
     st'.rawCounters.count .plusOnePlusOne = st.rawCounters.count .plusOnePlusOne + n ∧
     (∀ ck : CounterKind, ck ≠ .plusOnePlusOne → st'.rawCounters.count ck = st.rawCounters.count ck) ∧
     st'.cur = st.cur ∧ st'.curCause = st.curCause ∧ extra = #[] ∧ stop = false := by
   unfold applyEtbCandidateTapAndCounters
-  simp only [hkind, hn, ↓reduceIte]
+  simp only [hkind, hid, hn, ↓reduceIte]
   refine ⟨trivial, ?_, ?_, trivial, trivial, trivial, trivial⟩
   · rw [CounterBag.add_count]; simp
   · intro ck hne; rw [CounterBag.add_count]; simp [hne]
@@ -918,6 +919,7 @@ theorem applyEtbCandidate_bloodthirst (g : Game) (st : EtbLoopState)
     (chosen : ReplacementCandidate) (spec : ReplacementSpec) (board : Game)
     (curBf : GameObject) (flatSelfReps : Array StaticReplacementSpec)
     (oid : ObjectId) (n : Nat) (hn : n > 0)
+    (hid : spec.id.kind = .entersWithBloodthirstCounters)
     (hkind : spec.kind = .entersWithCountersSelf oid .plusOnePlusOne n) :
     let ctrl := st.cur.controller.getD st.cur.owner
     let (st', extra, stop) := applyEtbCandidate g st chosen spec board curBf flatSelfReps
@@ -930,7 +932,7 @@ theorem applyEtbCandidate_bloodthirst (g : Game) (st : EtbLoopState)
   simp only [hkind]
   have htap := applyEtbCandidateTapAndCounters_bloodthirst
     { st with curCause := g.wrapReplacedCause chosen.id st.curCause (some (st.cur.controller.getD st.cur.owner)) }
-    spec board oid n hn hkind
+    spec board oid n hn hid hkind
   exact ⟨htap.1, htap.2.1, htap.2.2.2.1, htap.2.2.2.2.1, htap.2.2.2.2.2.1, htap.2.2.2.2.2.2⟩
 
 private theorem runReplacementLoopPure_empty_bt {α β : Type} (g : Game) (init : α)

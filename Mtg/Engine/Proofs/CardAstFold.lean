@@ -430,6 +430,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | paysTax payer srcCtrl =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc payer) (ExprFold.foldPlayerFilter_rel h.expr _ srcCtrl)
   | enchantedZoneCardMove | unlockThisDoor | setSchemeInMotion _ _ | hauntedCreatureDies
+  | entersViaEscapeReplacement
   | planeswalkToThis | planeswalkAwayFromThis | planeswalk | chaosEnsues | encounterThis | whenCond _ _ | or _ _ => exact h.expr.refl acc
   | fullyUnlockRoom who => exact ExprFold.foldPlayerFilter_rel h.expr acc who
 
@@ -1382,6 +1383,9 @@ private theorem foldStaticReplacementSpecLeaf_rel {α : Type} {f : AstFold α} {
     exact ExprFold.foldObjectPred_rel h.expr acc p
   | entersWithKeywords kws =>
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc kws
+  | entersWithChosenCounter opts =>
+    exact f.expr.foldArray_rel R h.expr.refl h.expr.trans (fun a (_, cnt) => f.expr.foldValueExpr a cnt)
+      (fun a (_, cnt) => ExprFold.foldValueExpr_rel h.expr a cnt) acc opts
   | asEntersChoosePtAndKeyword opts =>
     exact f.expr.foldArray_rel R h.expr.refl h.expr.trans (fun a (_, _, kw) => f.foldKeywordAbility a kw)
       (fun a (_, _, kw) => foldKeywordAbility_rel h a kw) acc opts

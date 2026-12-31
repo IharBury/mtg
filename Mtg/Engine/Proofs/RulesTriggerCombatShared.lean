@@ -744,7 +744,7 @@ def extraTriggerEvOk (g : Game) (o : GameObject) (controller : PlayerId)
     | .permanentEnteredOrLeft pred, .rules (.zone (.moved _ after fromZ .battlefield ..)) =>
       let patOk :=
         match matchedPat? with
-        | none | some (.zoneChange ..) => true
+        | none | some (.zoneChange ..) | some .entersViaEscapeReplacement => true
         | _ => false
       patOk && fromZ != .battlefield && !after.phasedOut &&
         g.evalStaticPredFull o controller (lkiEventObjectAsGameObject after) pred

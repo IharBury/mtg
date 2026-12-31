@@ -1599,6 +1599,8 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     "you set a scheme in motion"
   | .hauntedCreatureDies =>
     "the creature it haunts dies"
+  | .entersViaEscapeReplacement =>
+    "it enters this way"
   | .getPlayerCounters who kind =>
     let w := playerClause ctx who
     let v := pluralVerb who "gets" "get"
@@ -1656,7 +1658,7 @@ def renderClause (ctx : PrintCtx) (grouping : BatchGrouping := .perOccurrence)
   | pat@(.attacksInBand ..) | pat@(.paysTax ..) | pat@(.playLandOrCastSpell ..)
   | pat@(.gainCardAdvantage ..) | pat@(.enchantedZoneCardMove)
   | pat@(.unlockThisDoor) | pat@(.fullyUnlockRoom ..) | pat@(.setSchemeInMotion ..)
-  | pat@(.hauntedCreatureDies)
+  | pat@(.hauntedCreatureDies) | pat@(.entersViaEscapeReplacement)
   | pat@(.getPlayerCounters ..) | pat@(.rollDie ..)
   | pat@(.planeswalkToThis) | pat@(.planeswalkAwayFromThis) | pat@(.planeswalk) | pat@(.chaosEnsues)
   | pat@(.encounterThis) | pat@(.rollPlanarDie ..) =>

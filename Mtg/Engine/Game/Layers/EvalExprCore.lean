@@ -2614,11 +2614,34 @@ def evalCastPredWith (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
          | some prop => prop.spellId == oid && prop.chosenAltCast == some .dash
          | none => false)
   | .escapePaid ref =>
-    evalObj ref fun oid =>
-      GameEvent.castForEscape st.events oid ||
-        (match st.proposedSpell with
-         | some prop => prop.spellId == oid && prop.chosenAltCast == some .escape
-         | none => false)
+    let objEscaped (o : GameObject) : Bool :=
+      !o.isCopy &&
+        (o.status.escaped ||
+          GameEvent.castForEscape st.events o.id (isCopy := false) ||
+          (match st.proposedSpell with
+           | some prop =>
+             prop.spellId == o.id && prop.chosenAltCast == some .escape &&
+               prop.original.zone.kind == .graveyard
+           | none => false))
+    match ref, ops.sourceObj? with
+    | .this, some src => objEscaped src
+    | _, _ =>
+      evalObj ref fun oid =>
+        match st.findObject? oid with
+        | some o => objEscaped o
+        | none =>
+          match env.sourceSnapshot with
+          | some eo =>
+            if eo.id == some oid then
+              !eo.isCopy && (eo.escaped || GameEvent.castForEscape st.events oid (isCopy := false))
+            else
+              let lki? := GameEvent.lastKnownBefore? st.events oid
+              !(lki?.any (·.isCopy)) &&
+                (lki?.any (·.escaped) || GameEvent.castForEscape st.events oid (isCopy := false))
+          | none =>
+            let lki? := GameEvent.lastKnownBefore? st.events oid
+            !(lki?.any (·.isCopy)) &&
+              (lki?.any (·.escaped) || GameEvent.castForEscape st.events oid (isCopy := false))
   | .flashbackPaid ref =>
     evalObj ref fun oid =>
       GameEvent.castWithFlashback st.events oid ||

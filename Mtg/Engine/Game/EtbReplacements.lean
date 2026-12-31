@@ -347,7 +347,8 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
     (ctrl : PlayerId) (flatSelfReps : Array StaticReplacementSpec)
     (curApplied curOrder : Array ReplacementId) (preBfOk : GameObject → Bool)
     (originStackId? : Option ObjectId) (coEnteringIds : Array ObjectId)
-    (specs : Array ReplacementSpec) :
+    (specs : Array ReplacementSpec)
+    (escapeFlatIndices : Array Nat := #[]) :
     Array ReplacementSpec := Id.run do
   let mut specs := specs
   let mut pushedInteractive616e : Bool := false
@@ -530,6 +531,32 @@ def mkEtbStackKeywordBoard (g board : Game) (cur : GameObject)
               kind := .entersTappedDeclineRevealHand cur.id
             }
     | _ => pure ()
+  -- 616.1e / CR 702.138c: `"escapes/enters with your choice of [counter1] or [counter2]"` (Tizerus Charger)
+  if !pushedInteractive616e && !cur.status.faceDown then
+    let mut chosenCtrInstIdx : Nat := 0
+    let mut repIdx : Nat := 0
+    for sp in flatSelfReps do
+      if let .entersWithChosenCounter opts := sp then
+        let instIdx := chosenCtrInstIdx
+        chosenCtrInstIdx := chosenCtrInstIdx + 1
+        let isEsc := escapeFlatIndices.contains repIdx
+        if !pushedInteractive616e && !opts.isEmpty &&
+            !curApplied.any (fun rid =>
+              rid.object == some cur.id &&
+                match rid.kind with
+                | .entersWithChosenCounter i _ _ => i == instIdx
+                | _ => false) then
+          pushedInteractive616e := true
+          for (k, amtExpr) in opts do
+            let cnt := (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
+            specs := specs.push {
+              id := { kind := .entersWithChosenCounter instIdx k isEsc, object := some cur.id, player := some ctrl, counterKind := some k }
+              source := some cur.id
+              controller := some ctrl
+              affectedPlayer := ctrl
+              kind := .entersWithChosenCounter cur.id instIdx k cnt isEsc
+            }
+      repIdx := repIdx + 1
   -- 616.1e / CR 113.2c / 702.82a–c: Each Devour N / Devour land N / Devour Food N instance is an
   -- independent replacement effect; a permanent sacrificed for one instance is not sacrificed for another.
   if !pushedInteractive616e && !cur.status.faceDown then
@@ -1269,7 +1296,8 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
 @[noinline] def collectEtbSelfCountersAndCopy (g board : Game) (cur curBf : GameObject)
     (ctrl : PlayerId) (bc : CardDef) (flatSelfReps : Array StaticReplacementSpec)
     (curApplied : Array ReplacementId) (preBfOk : GameObject → Bool)
-    (originStackId? : Option ObjectId) (specs : Array ReplacementSpec) :
+    (originStackId? : Option ObjectId) (specs : Array ReplacementSpec)
+    (escapeFlatIndices : Array Nat := #[]) :
     Array ReplacementSpec := Id.run do
   let mut specs := specs
   -- 616.1e / 614.12: printed enters-with-counters replacements
@@ -1298,7 +1326,10 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             affectedPlayer := ctrl
             kind := .entersWithCountersSelf cur.id .defense defn
           }
+    let mut escCtrIdx : Nat := 0
+    let mut repIdx : Nat := 0
     for sp in flatSelfReps do
+      let isEsc := escapeFlatIndices.contains repIdx
       match sp with
       | .asTurnedFaceUpWithCounters k amtExpr true =>
         let cnt := (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
@@ -1390,7 +1421,20 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
               | .hope => .entersWithHopePerCreature
               | _ => .entersWithPlusOneCounters
             (rk, n)
-        if cnt > 0 then
+        if isEsc then
+          let idx := escCtrIdx
+          escCtrIdx := escCtrIdx + 1
+          -- CR 702.138c: An `"[This permanent] escapes with [counters]"` replacement applies
+          -- whenever the permanent escaped (even if `cnt == 0` or CR 616.1g later prevents
+          -- counters), so a linked `"When it enters this way."` trigger still fires.
+          specs := specs.push {
+            id := { kind := .escapesWithCounters idx, object := some cur.id, counterKind := some k }
+            source := some cur.id
+            controller := some ctrl
+            affectedPlayer := ctrl
+            kind := .entersWithCountersSelf cur.id k cnt
+          }
+        else if cnt > 0 then
           let ck? := if ridKind == .entersWithPlusOneCounters && k != .plusOnePlusOne then some k else none
           specs := specs.push {
             id := { kind := ridKind, object := some cur.id, counterKind := ck? }
@@ -1409,6 +1453,7 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
             kind := .entersBackFaceUp (some cur.id)
           }
       | _ => pure ()
+      repIdx := repIdx + 1
     if board.hasSubtype curBf .saga && (bc.hasSagaChapters || board.finalChapterNumber curBf > 0) then
       let sagaLoreAlreadyApplied := curApplied.any fun rid =>
         rid.object == some cur.id &&
@@ -2129,8 +2174,20 @@ def flipCandidateToBackFace (cur : GameObject) (back : CardDef) : GameObject :=
     ({ st with cur := { cur with status := { cur.status with tapped := true, attackingTarget := defTarget } } },
      #[], false)
   | .entersWithCountersSelf _ k n =>
-    if n > 0 then ({ st with rawCounters := st.rawCounters.add k n }, #[], false)
-    else (st, #[], false)
+    let cur' :=
+      match spec.id.kind with
+      | .escapesWithCounters _ =>
+        { cur with status := { cur.status with escapeReplacementApplied := true } }
+      | _ => cur
+    if n > 0 then ({ st with cur := cur', rawCounters := st.rawCounters.add k n }, #[], false)
+    else ({ st with cur := cur' }, #[], false)
+  | .entersWithChosenCounter _ _ k n isEscape =>
+    let cur' :=
+      if isEscape then
+        { cur with status := { cur.status with escapeReplacementApplied := true } }
+      else cur
+    if n > 0 then ({ st with cur := cur', rawCounters := st.rawCounters.add k n }, #[], false)
+    else ({ st with cur := cur' }, #[], false)
   | .entersWithExtraCounters _ k n =>
     let isWeaver := spec.id.kind == .othersEnterWithPlusOneEqualToughness
     if n > 0 then
@@ -2355,10 +2412,10 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
         let bc := board.baseCard curBf
         let retains := board.retainsPrintedAbilities curBf
         let sas := board.staticAbilities curBf
-        let flatSelfReps : Array StaticReplacementSpec :=
-          if cur.status.faceDown then #[]
+        let (flatSelfReps, escapeFlatIndices) : Array StaticReplacementSpec × Array Nat :=
+          if cur.status.faceDown then (#[], #[])
           else
-            sas.foldl (fun acc ab =>
+            sas.foldl (fun (acc, escIdxs) ab =>
               match ab with
               | .replacement cond? spec =>
                 let condObj :=
@@ -2367,9 +2424,14 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
                   | none => curBf
                 if cond?.all (fun c =>
                     board.evalStaticCondFull (if condUsesCastPred c then condObj else curBf) ctrl c preBfOk) then
-                  acc ++ spec.flatten
-                else acc
-              | _ => acc) #[]
+                  let flat := spec.flatten
+                  let escIdxs' :=
+                    if cond? == some (.castPred (.escapePaid .this)) then
+                      (List.range flat.size).foldl (fun a i => a.push (acc.size + i)) escIdxs
+                    else escIdxs
+                  (acc ++ flat, escIdxs')
+                else (acc, escIdxs)
+              | _ => (acc, escIdxs)) (#[], #[])
         let specs0 : Array ReplacementSpec :=
           if !cur.status.faceDown && !cur.status.tapped && board.selfEntersTapped ctrl curBf preBfOk then
             #[{
@@ -2382,8 +2444,10 @@ def applyEtbReplacements (g : Game) (candidate : GameObject)
           else #[]
         let specs1 := collectEtbSelfInteractive g board cur curBf ctrl flatSelfReps
           curApplied curOrder preBfOk originStackId? coEnteringIds specs0
+          (escapeFlatIndices := escapeFlatIndices)
         let specs2 := collectEtbSelfCountersAndCopy g board cur curBf ctrl bc flatSelfReps
           curApplied preBfOk originStackId? specs1
+          (escapeFlatIndices := escapeFlatIndices)
         let (st', specs) := collectEtbOtherReplacements g board cur curBf ctrl bc
           retains applyHope leavingPlay forceBackFace nonCastBattlefield
           preBattlefield curApplied preBfOk originStackId? st specs2

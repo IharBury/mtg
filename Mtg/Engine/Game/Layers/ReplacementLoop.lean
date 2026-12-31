@@ -655,7 +655,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
   | .asEntersChooseNumber .. | .asEntersPayLife .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
   | .asEntersChooseTwoPlayers ..
-  | .asEntersChoosePtAndKeyword .. => .choose616e
+  | .asEntersChoosePtAndKeyword .. | .entersWithChosenCounter .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
   | .entersWithExtraCounters _ k n => .entersWithExtraCounters k n
   | .modifyCountersPut _ k add mult _ _ _ _ => .modifyCountersPut k add mult

@@ -198,6 +198,12 @@ namespace PrintOracle
     else s!"{toOracleStr sc { ctx with plural := true, capitalize := false }} enter tapped and attacking"
   | .entersWithCounters s k v add =>
     printReplEntersCounters ctx targets anaphor0 isStatic s k v add
+  | .entersWithChosenCounter opts =>
+    let parts := opts.toList.map fun (k, v) =>
+      match printCountInt v with
+      | some n => k.countersPhrase n
+      | none => s!"{printVal ctx v} {k.oracleName} counters"
+    fin s!"{ctx.selfRef} enters with your choice of {orJoin parts} on it"
   | .asTurnedFaceUpWithCounters k v alsoEnters =>
     let whenS := if alsoEnters then s!"as {ctx.selfRef} enters or is turned face up" else s!"as {ctx.selfRef} is turned face up"
     match printCountInt v with
@@ -1167,7 +1173,7 @@ partial def printReplSpecCore (h : PrintOracleHooks) (ctx : PrintCtx) (targets :
     (isStatic : Bool := false) : String :=
   match spec with
   | .entersTapped .. | .entersTappedUnlessPay .. | .mayEnterTappedGetCounters .. | .entersUntapped .. | .entersBackFaceUp ..
-  | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithAddedSubtypes .. | .asEntersMayBounceForCounters .. | .asTurnedFaceUpWithCounters .. | .entersWithDesignation ..
+  | .entersTappedAndAttacking .. | .entersWithCounters .. | .entersWithChosenCounter .. | .entersWithAddedSubtypes .. | .asEntersMayBounceForCounters .. | .asTurnedFaceUpWithCounters .. | .entersWithDesignation ..
   | .entersWithKeywords .. | .asEntersChoosePtAndKeyword ..
   | .asEntersChoose .. | .asTransformsChoose .. | .asTransformsCreateEmblem ..
   | .asEntersMayCopy .. | .asEntersExileTwoCopyAndCounters .. | .entersTappedAndAttackingSameDefender

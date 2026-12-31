@@ -215,6 +215,14 @@ structure Status where
   while phased out per CR 702.26d, cleared when losing `world` while phased in, and reset
   on leaving the battlefield per CR 400.7). -/
   worldSupertypeSince : Option (Nat × Nat) := none
+  /-- CR 702.138b: True when the spell that became this permanent as it resolved was cast from
+  a graveyard with an escape ability (non-copiable per CR 707.2; reset on leaving the
+  battlefield per CR 400.7). -/
+  escaped : Bool := false
+  /-- CR 702.138c / 603.11: True when this permanent entered the battlefield after a linked
+  `"[This permanent] escapes with [counters]"` replacement effect was applied (even if that
+  replacement effect had no effect; non-copiable per CR 707.2, reset on leaving). -/
+  escapeReplacementApplied : Bool := false
 deriving Inhabited, BEq
 
 namespace Status
