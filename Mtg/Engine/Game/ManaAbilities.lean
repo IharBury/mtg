@@ -32,10 +32,10 @@ def finishManaAbilityMountainTrigger (g : Game) (p : PlayerId) (_id : ObjectId) 
     else g
 
 def applyTriggeredTapForMana (g : Game) (p : PlayerId) (srcSnap : EventObject)
-    (baseMana : Array ManaType) (prevPending : Pending := .none) : Game :=
+    (baseMana : Array ManaType) (prevPending : Pending := .none) (wasTapped : Bool := true) : Game :=
   if g.over || !g.stillInGame p || baseMana.isEmpty then g
   else
-    let entries := g.triggeredTapForManaEntries p srcSnap baseMana
+    let entries := g.triggeredTapForManaEntries p srcSnap baseMana wasTapped
     entries.foldl (fun g (trigCtrl, trigSrcId, opts, n, mp) =>
       if !g.stillInGame trigCtrl || opts.isEmpty then g
       else if n > 0 && opts.size > 1 && g.pending == prevPending then
@@ -226,8 +226,8 @@ def finishActivateManaAbilityPostSacWith (g : Game) (drain : TrampolineDrain) (p
     g :=
       if effMana.isEmpty then g.logMsg s!"{g.playerName p} {verb} {oname} but adds no mana"
       else g.logMsg s!"{g.playerName p} {verb} {oname} for {produced}{restrNote}"
-    if tap && !effMana.isEmpty then
-      g := g.applyTriggeredTapForMana p srcSnap effMana prevPending
+    if !effMana.isEmpty then
+      g := g.applyTriggeredTapForMana p srcSnap effMana prevPending (wasTapped := tap)
   else
     g := g.record (GameEvent.abilityActivated g.turnNumber id srcSnap p
       (.mana activatedIdx powerUp exhaust tap))

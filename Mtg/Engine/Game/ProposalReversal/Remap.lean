@@ -206,6 +206,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
   | .asEntersChooseBasicLandType oid s => .asEntersChooseBasicLandType (ro oid) s
   | .asEntersChooseAnchor oid a => .asEntersChooseAnchor (ro oid) a
   | .asEntersChooseNumber oid n => .asEntersChooseNumber (ro oid) n
+  | .asEntersPayLife oid n => .asEntersPayLife (ro oid) n
   | .entersUntapped oid => .entersUntapped (oid.map ro)
   | .entersTappedAndAttacking oid tgt? =>
     .entersTappedAndAttacking (oid.map ro) (tgt?.map (remapProposalAttackTarget ro))

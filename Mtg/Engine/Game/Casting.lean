@@ -996,7 +996,7 @@ def spellStaticAltCostOptions (g : Game) (p : PlayerId) (spell : GameObject) (fa
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       for ab in g.staticAbilities o do
         match ab with
-        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) mod =>
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone? exceptCtrlTurn) mod =>
           let fromZOk :=
             match fromZone?, secondFromZone? with
             | none, none => true
@@ -1007,6 +1007,7 @@ def spellStaticAltCostOptions (g : Game) (p : PlayerId) (spell : GameObject) (fa
               EvalExpr.matchesPlayerFilter g env casterFilter p &&
               (!duringYourTurnOnly ||
                 (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
+              (!exceptCtrlTurn || !g.isOnActiveTeam p) &&
               (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
               notFrom?.all (fun zk => origZoneKind != zk) &&
               fromZOk &&
@@ -2916,7 +2917,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
                 let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
                 (g.staticAbilities bObj).foldl (fun acc sab =>
                   match sab with
-                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.increaseLife amt) =>
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone? exceptCtrlTurn) (.increaseLife amt) =>
                     let fromZOk :=
                       match fromZone?, secondFromZone? with
                       | none, none => true
@@ -2926,6 +2927,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
                     if activeZones.contains bObj.zone.kind &&
                         EvalExpr.matchesPlayerFilter g bEnv casterFilter prop.caster &&
                         (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+                        (!exceptCtrlTurn || !g.isOnActiveTeam prop.caster) &&
                         notFrom?.all (fun zk => prop.original.zone.kind != zk) &&
                         fromZOk &&
                         nth?.all (fun n => g.countMatchingSpellsCastThisTurn prop.caster bEnv spellPred + 1 == n) &&
@@ -2953,7 +2955,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
                 let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
                 (g.staticAbilities bObj).foldl (fun acc sab =>
                   match sab with
-                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.increaseGeneric amt) =>
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone? exceptCtrlTurn) (.increaseGeneric amt) =>
                     let fromZOk :=
                       match fromZone?, secondFromZone? with
                       | none, none => true
@@ -2964,6 +2966,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
                         activeZones.contains bObj.zone.kind &&
                         EvalExpr.matchesPlayerFilter g bEnv casterFilter prop.caster &&
                         (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+                        (!exceptCtrlTurn || !g.isOnActiveTeam prop.caster) &&
                         notFrom?.all (fun zk => prop.original.zone.kind != zk) &&
                         fromZOk &&
                         nth?.all (fun n => g.countMatchingSpellsCastThisTurn prop.caster bEnv spellPred + 1 == n) &&
@@ -3003,7 +3006,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
                 let bEnv : EvalEnv := { controller := bCtrl, sourceId := some bObj.id }
                 (g.staticAbilities bObj).foldl (fun acc sab =>
                   match sab with
-                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) (.reduceGeneric amt) =>
+                  | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone? exceptCtrlTurn) (.reduceGeneric amt) =>
                     let fromZOk :=
                       match fromZone?, secondFromZone? with
                       | none, none => true
@@ -3014,6 +3017,7 @@ def lockInTargetCostReduction (g : Game) : Game :=
                         activeZones.contains bObj.zone.kind &&
                         EvalExpr.matchesPlayerFilter g bEnv casterFilter prop.caster &&
                         (!duringYourTurnOnly || g.isOnActiveTeam bCtrl) &&
+                        (!exceptCtrlTurn || !g.isOnActiveTeam prop.caster) &&
                         notFrom?.all (fun zk => prop.original.zone.kind != zk) &&
                         fromZOk &&
                         nth?.all (fun n => g.countMatchingSpellsCastThisTurn prop.caster bEnv spellPred + 1 == n) &&

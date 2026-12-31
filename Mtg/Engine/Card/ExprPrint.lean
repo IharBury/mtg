@@ -1571,6 +1571,7 @@ private partial def printValueExpr (ctx : PrintCtx) : ValueExpr → String
   | .targetCountOf obj =>
     s!"the number of targets of {printObjectExpr { ctx with plural := false, capitalize := false } obj}"
   | .chosenNumberOnSource => "the chosen number"
+  | .etbLifePaidOnSource => s!"the life paid as {ctx.selfRef} entered"
   | .countSacrificedThisTurn who pred exclCost =>
     let whoS := if who == .you then "you've" else s!"{printPlayerExpr { ctx with capitalize := false } who} has"
     let predS := printObjectPredParts { ctx with plural := true, capitalize := false } pred .battlefield

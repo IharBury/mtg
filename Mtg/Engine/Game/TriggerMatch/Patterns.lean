@@ -421,6 +421,7 @@ def patternCouldMatchMask (m : BatchEventMask) : TriggerPattern → Bool
   | .loseLife .. => m.hasLifeLoss
   | .castSpell .. => m.hasCast
   | .copySpell .. => m.hasCopySpell
+  | .activateAbility _ _ (.tappedForMana _ _ false) .. => m.hasActivate || m.hasPlayerAction
   | .activateAbility .. => m.hasActivate
   | .becomesTarget .. => m.hasTarget
   | .spellCountered .. => m.hasCountered
@@ -2088,7 +2089,8 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
     (batch : Array GameEvent) (src : GameObject) (srcCtrl : PlayerId)
     (pat : TriggerPattern) (limit : TriggerLimit)
     (matchCtx? : Option TriggerMatchCtx := none)
-    (preferSpellCause : Bool := false) : Array TriggerMatchPayload := Id.run do
+    (preferSpellCause : Bool := false)
+    (isManaAbility : Bool := false) : Array TriggerMatchPayload := Id.run do
   let mut hits : Array TriggerMatchPayload := #[]
   for eIdx in [0:batch.size] do
     let some e := batch[eIdx]? | continue
@@ -2235,31 +2237,33 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
                   else acc
                 | _ => acc) 0
               (true, some (Int.ofNat produced))
-            | .tappedForMana mType? chosenColor, .mana _ _ _ tappedForCost =>
-              let wasTapped := tappedForCost || batch.any fun ev =>
-                match ev.change with
-                | .rules (.permanent (.tapped toObj _ _)) => toObj.id == sourceSnap.id
-                | _ => false
-              let effType? : Option ManaType :=
-                if chosenColor then src.status.chosenColor.map ManaType.colored
-                else mType?
-              let producedOk :=
-                if chosenColor && effType?.isNone then false
-                else
-                  match effType? with
-                  | none =>
-                    batch.any fun ev =>
-                      match ev.change with
-                      | .rules (.player (.manaAdded mp units)) =>
-                        mp == ctrl && units.any (fun u => u.source == sourceSnap.id)
-                      | _ => false
-                  | some mt =>
-                    batch.any fun ev =>
-                      match ev.change with
-                      | .rules (.player (.manaAdded mp units)) =>
-                        mp == ctrl && units.any (fun u => u.mana == mt && u.source == sourceSnap.id)
-                      | _ => false
-              (wasTapped && producedOk, none)
+            | .tappedForMana mType? chosenColor requireTap, .mana _ _ _ tappedForCost =>
+              if isManaAbility then (false, none)
+              else
+                let wasTapped := tappedForCost || batch.any fun ev =>
+                  match ev.change with
+                  | .rules (.permanent (.tapped toObj _ _)) => toObj.id == sourceSnap.id
+                  | _ => false
+                let effType? : Option ManaType :=
+                  if chosenColor then src.status.chosenColor.map ManaType.colored
+                  else mType?
+                let producedOk :=
+                  if chosenColor && effType?.isNone then false
+                  else
+                    match effType? with
+                    | none =>
+                      batch.any fun ev =>
+                        match ev.change with
+                        | .rules (.player (.manaAdded mp units)) =>
+                          mp == ctrl && units.any (fun u => u.source == sourceSnap.id)
+                        | _ => false
+                    | some mt =>
+                      batch.any fun ev =>
+                        match ev.change with
+                        | .rules (.player (.manaAdded mp units)) =>
+                          mp == ctrl && units.any (fun u => u.mana == mt && u.source == sourceSnap.id)
+                        | _ => false
+                ((!requireTap || wasTapped) && producedOk, none)
             | .nonMana, .nonMana .. => (true, none)
             | .loyalty minRem, .nonMana (some k) .. =>
               let removed := if k < 0 then (-k).toNat else 0
@@ -2291,6 +2295,37 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               eventIdx := eIdx, cause := some causeObj, causeController := some ctrl,
               lastKnownPower := lkp, groupPlayer? := some ctrl,
               groupSourceId? := some causeObj.id }
+      | .rules (.player (.manaAdded mp units)) =>
+        match kind with
+        | .tappedForMana mType? chosenColor false =>
+          let batchHasManaAct := batch.any fun ev =>
+            match ev.change with
+            | .rules (.cast (.abilityActivated _ _ _ (.mana ..))) => true
+            | _ => false
+          let effType? : Option ManaType :=
+            if chosenColor then src.status.chosenColor.map ManaType.colored
+            else mType?
+          if !batchHasManaAct && !(chosenColor && effType?.isNone) &&
+              post.matchTriggerPlayerFilter src srcCtrl activator mp (matchCtx? := matchCtx?) then
+            let mut seenSrcs : Array ObjectId := #[]
+            for u in units do
+              let typeOk := effType?.all (· == u.mana)
+              if typeOk then
+                if let some sid := u.source then
+                  if !seenSrcs.contains sid then
+                    let srcObj? : Option GameObject :=
+                      (post.findLiveSourceObject? sid).orElse fun _ =>
+                        (post.lastKnownBefore? sid).map damageSourceObjectFromLki
+                    if let some srcObj := srcObj? then
+                      let fromZoneOk := match fromZone? with
+                        | none => !permanentOnly || srcObj.isOnBattlefield || srcObj.isLkiSnapshot
+                        | some z => srcObj.zone.kind == z
+                      if fromZoneOk && post.evalTriggerPred src srcCtrl srcObj sourcePred (matchCtx? := matchCtx?) then
+                        seenSrcs := seenSrcs.push sid
+                        hits := hits.push {
+                          eventIdx := eIdx, cause := some srcObj, causeController := some mp,
+                          groupPlayer? := some mp, groupSourceId? := some sid }
+        | _ => pure ()
       | _ => pure ()
     | .becomesTarget subjFilter byCtrl srcKind firstTimeEachTurn onlyTarget =>
       let alreadyTargeted (targetId : ObjectId) (beforeIdx : Nat) : Bool := Id.run do
@@ -2720,7 +2755,7 @@ applying `ab.grouping` for families that do not self-aggregate. -/
   | .castSpell .. | .copySpell .. | .activateAbility .. | .becomesTarget .. =>
     applyBatchGrouping ab.grouping
       (matchCastAndTargetPattern pre post batch src srcCtrl pat ab.limit matchCtx?
-        (preferSpellCause := triggerTargetsSpellCause ab))
+        (preferSpellCause := triggerTargetsSpellCause ab) (isManaAbility := ab.isManaAbility))
   | .playerAction .. | .bend .. | .rollDie .. | .stepBegins .. | .stackObjectResolves .. | .abilityTriggers .. =>
     applyBatchGrouping ab.grouping
       (matchStepAndMiscPattern pre post batch src srcCtrl pat matchCtx?)

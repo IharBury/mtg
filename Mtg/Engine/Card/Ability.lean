@@ -608,6 +608,9 @@ inductive ContinuousModification where
   | setChosenCreatureType
   /-- CR 205.3m / 613.1d: Replace existing creature subtypes with the creature type chosen in step `var`, keeping noncreature subtypes (Unnatural Selection). -/
   | setCreatureTypeFromStep (var : VarId)
+  /-- CR 305.7 / 613.1d: Set land subtype to the basic land type chosen in step `var`, removing
+  other land types and innate abilities while preserving card types and supertypes (e.g. Elsewhere Flask). -/
+  | setBasicLandTypeFromStep (var : VarId)
   /-- CR 305.7 / 613.1d: Set land subtype to the basic land type chosen on the source permanent
   (e.g. Multiversal Passage). -/
   | setChosenBasicLandType

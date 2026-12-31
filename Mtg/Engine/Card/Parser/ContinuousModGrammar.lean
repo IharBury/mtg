@@ -671,9 +671,15 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
         !l.contains ", it " && !l.contains ", they " &&
         !l.contains " gains " && !l.contains " has " then
       return some (.setName nm, ctx)
-  -- `"becomes that type"` / `"becomes the chosen creature type"` (`Unnatural Selection`)
-  if sl.low == "becomes that type" || sl.low == "become that type" ||
-      sl.low == "becomes the chosen creature type" || sl.low == "become the chosen creature type" then
+  -- `"becomes that type"` / `"becomes the chosen creature type"` / `"becomes the chosen basic land type"` (`Unnatural Selection` / `Elsewhere Flask`)
+  if sl.low == "becomes the chosen basic land type" || sl.low == "become the chosen basic land type" then
+    return some (.setBasicLandTypeFromStep (ctx.lastActionVar?.getD ⟨0⟩), ctx)
+  if sl.low == "becomes that type" || sl.low == "become that type" then
+    if ctx.lastChoiceIsBasicLand then
+      return some (.setBasicLandTypeFromStep (ctx.lastActionVar?.getD ⟨0⟩), ctx)
+    else
+      return some (.setCreatureTypeFromStep (ctx.lastActionVar?.getD ⟨0⟩), ctx)
+  if sl.low == "becomes the chosen creature type" || sl.low == "become the chosen creature type" then
     return some (.setCreatureTypeFromStep (ctx.lastActionVar?.getD ⟨0⟩), ctx)
   -- `"is a creature with power and toughness each equal to the number of <ctr> counters on it"` (`Spark Rupture`)
   if let some ctrRest := (sl.dropPrefixLow? "is a creature with power and toughness each equal to the number of ").orElse

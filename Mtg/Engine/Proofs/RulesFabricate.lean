@@ -2066,7 +2066,8 @@ private theorem selectReplacementFromPool_singleton_fab (c : ReplacementCandidat
     (hnotPrompt : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
       c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
-      c.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
+      c.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      c.id.kind == .asEntersPayLifePrompt) = false) :
     Game.selectReplacementFromPool #[c] chooser #[] = .chosen c #[] := by
   simp only [Bool.or_eq_false_iff] at hnotPrompt
   unfold Game.selectReplacementFromPool
@@ -2078,7 +2079,8 @@ private theorem selectNextReplacementStep_singleton_unapplied_fab (g : Game)
     (hnotPrompt : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
       c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
-      c.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
+      c.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      c.id.kind == .asEntersPayLifePrompt) = false) :
     g.selectNextReplacementStep #[c] applied #[] = .chosen c #[] := by
   unfold Game.selectNextReplacementStep
   have hunapp : (#[c] : Array ReplacementCandidate).filter (fun x => !applied.contains x.id) = #[c] := by
@@ -2126,7 +2128,8 @@ private theorem selectNextReplacementStep_pair_firstApplied_secondUnapplied_fab 
     (hnotPrompt2 : (c2.id.kind == .asEntersChooseCreatureTypePrompt ||
       c2.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c2.id.kind == .asEntersChooseCardNamePrompt ||
-      c2.id.kind == .asEntersChooseAnyCardNamePrompt) = false) :
+      c2.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      c2.id.kind == .asEntersPayLifePrompt) = false) :
     g.selectNextReplacementStep #[c1, c2] applied #[] = .chosen c2 #[] := by
   unfold Game.selectNextReplacementStep
   have hunapp : (#[c1, c2] : Array ReplacementCandidate).filter (fun x => !applied.contains x.id) = #[c2] := by
@@ -2177,7 +2180,8 @@ private theorem runReplacementLoopPure_singleton_fab {α β : Type} (g : Game) (
     (hnotPrompt : (c.id.kind == .asEntersChooseCreatureTypePrompt ||
       c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
-      c.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
+      c.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      c.id.kind == .asEntersPayLifePrompt) = false)
     (hstep0 : collect init = #[(c, payload)])
     (hstep1 : collect (applyChosen init c payload) = #[(c, payload)]) :
     g.runReplacementLoopPure init collect applyChosen applied #[] (steps + 2) =
@@ -2208,11 +2212,13 @@ private theorem runReplacementLoopPure_twoStep_fab {α β : Type} (g : Game) (in
     (hnotPrompt1 : (c1.id.kind == .asEntersChooseCreatureTypePrompt ||
       c1.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c1.id.kind == .asEntersChooseCardNamePrompt ||
-      c1.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
+      c1.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      c1.id.kind == .asEntersPayLifePrompt) = false)
     (hnotPrompt2 : (c2.id.kind == .asEntersChooseCreatureTypePrompt ||
       c2.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c2.id.kind == .asEntersChooseCardNamePrompt ||
-      c2.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
+      c2.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      c2.id.kind == .asEntersPayLifePrompt) = false)
     (hstep0 : collect init = #[(c1, p1)])
     (hstep1 : collect (applyChosen init c1 p1) = #[(c1, p1), (c2, p2)])
     (hstep2 : collect (applyChosen (applyChosen init c1 p1) c2 p2) = #[(c1, p1), (c2, p2)]) :
@@ -2360,7 +2366,8 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_applies (g : Game)
     (hnotPrompt : (spec.id.kind == .asEntersChooseCreatureTypePrompt ||
       spec.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       spec.id.kind == .asEntersChooseCardNamePrompt ||
-      spec.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
+      spec.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      spec.id.kind == .asEntersPayLifePrompt) = false)
     (hspecKind : spec.kind =
       .modifyCountersPut (some target.id) (some .plusOnePlusOne) add mult none none false)
     (heffs : g.activeEffects = #[(eid, .replacement spec dur)]) :
@@ -2432,11 +2439,13 @@ theorem replaceCountersPutChoice_fabricate_cost_nonEffectOnly_then_effectOnly (g
     (hnotPrompt1 : (spec1.id.kind == .asEntersChooseCreatureTypePrompt ||
       spec1.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       spec1.id.kind == .asEntersChooseCardNamePrompt ||
-      spec1.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
+      spec1.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      spec1.id.kind == .asEntersPayLifePrompt) = false)
     (hnotPrompt2 : (spec2.id.kind == .asEntersChooseCreatureTypePrompt ||
       spec2.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       spec2.id.kind == .asEntersChooseCardNamePrompt ||
-      spec2.id.kind == .asEntersChooseAnyCardNamePrompt) = false)
+      spec2.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      spec2.id.kind == .asEntersPayLifePrompt) = false)
     (hspecKind1 : spec1.kind =
       .modifyCountersPut (some target.id) (some .plusOnePlusOne) add1 mult1 none none false)
     (hspecKind2 : spec2.kind =

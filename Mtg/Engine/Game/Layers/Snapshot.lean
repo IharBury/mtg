@@ -178,6 +178,7 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     chosenBasicLandType := o.status.chosenBasicLandType
     chosenAnchor := o.status.chosenAnchor
     chosenNumber := o.status.chosenNumber
+    etbLifePaid := o.status.etbLifePaid
     chosenPlayer := o.status.chosenPlayer
     secondChosenPlayer := o.status.secondChosenPlayer
     pairedWith := o.status.pairedWith

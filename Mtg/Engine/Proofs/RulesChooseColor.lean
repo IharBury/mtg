@@ -2098,7 +2098,8 @@ theorem selectNextReplacementStep_colorFor_no_order_needChoice (g : Game)
         !(c.id.kind == .asEntersChooseCreatureTypePrompt ||
           c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
           c.id.kind == .asEntersChooseCardNamePrompt ||
-          c.id.kind == .asEntersChooseAnyCardNamePrompt)) =
+          c.id.kind == .asEntersChooseAnyCardNamePrompt ||
+          c.id.kind == .asEntersPayLifePrompt)) =
       asEntersColorCandidatesFor cols oid ctrl := by
     rw [← Array.toList_inj, Array.toList_filter, htoList, List.filter_eq_self]
     intro c hc
@@ -2110,7 +2111,8 @@ theorem selectNextReplacementStep_colorFor_no_order_needChoice (g : Game)
         c.id.kind == .asEntersChooseCreatureTypePrompt ||
         c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
         c.id.kind == .asEntersChooseCardNamePrompt ||
-        c.id.kind == .asEntersChooseAnyCardNamePrompt) = false := by
+        c.id.kind == .asEntersChooseAnyCardNamePrompt ||
+        c.id.kind == .asEntersPayLifePrompt) = false := by
     rw [← Array.any_toList, htoList, List.any_map, List.any_eq_false]
     intro _ _
     dsimp only [Function.comp_apply, ReplacementOrPrevention.toCandidate, mkAsEntersColorSpec]
@@ -2122,7 +2124,8 @@ theorem selectNextReplacementStep_colorFor_no_order_needChoice (g : Game)
           (!(e.id.kind == .asEntersChooseCreatureTypePrompt ||
              e.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
              e.id.kind == .asEntersChooseCardNamePrompt ||
-             e.id.kind == .asEntersChooseAnyCardNamePrompt) &&
+             e.id.kind == .asEntersChooseAnyCardNamePrompt ||
+             e.id.kind == .asEntersPayLifePrompt) &&
            replacementPairCommutes d.spec e.spec))) = none := by
     rw [Array.find?_eq_none]
     intro d hd
@@ -2610,6 +2613,15 @@ theorem resolveReplacementChoiceId_colorFor_not_offered_error (g : Game) (cols :
     apply asEntersColorChoicesFor_any_false_cc
     intro c _
     exact replId_beq_color_false_of_ne_kind_cc _ o g0 p ck e ai c oid q rfl
+  have hnoPrompt4 : ∀ o g0 p ck e ai,
+      (asEntersColorChoicesFor cols oid q).contains
+        { kind := .asEntersPayLifePrompt, object := o, grantor := g0, player := p,
+          counterKind := ck, effectId := e, abilityIdx := ai } = false := by
+    intro o g0 p ck e ai
+    rw [array_contains_eq_any_cc]
+    apply asEntersColorChoicesFor_any_false_cc
+    intro c _
+    exact replId_beq_color_false_of_ne_kind_cc _ o g0 p ck e ai c oid q rfl
   have hnoPrompt1p : ∀ o g0 p ck e ai,
       (asEntersColorChoicesFor cols oid q).contains
         { kind := .asEntersChoosePlaneswalkerTypePrompt, object := o, grantor := g0, player := p,
@@ -2637,8 +2649,11 @@ theorem resolveReplacementChoiceId_colorFor_not_offered_error (g : Game) (cols :
     simpa [hsymm] using hnotCol
   unfold resolveReplacementChoiceId
   cases hk : badId.kind with
-  | asEntersChooseCreatureTypePrompt | asEntersChoosePlaneswalkerTypePrompt | asEntersChooseCardNamePrompt | asEntersChooseAnyCardNamePrompt =>
+  | asEntersChooseCreatureTypePrompt | asEntersChoosePlaneswalkerTypePrompt | asEntersChooseCardNamePrompt | asEntersChooseAnyCardNamePrompt | asEntersPayLifePrompt =>
     simp [bind, Except.bind, throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
+  | asEntersPayLife _ =>
+    simp [hnoPrompt4, hnot, hnoFind, bind, Except.bind, pure, Except.pure,
+      throw, throwThe, MonadExceptOf.throw, Except.isOk, Except.toBool]
   | asEntersChooseCreatureType sub =>
     cases hct : sub.isCreatureType <;>
       simp [hct, hnoPrompt1, hnot, hnoFind, bind, Except.bind, pure, Except.pure,

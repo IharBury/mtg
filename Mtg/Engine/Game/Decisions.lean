@@ -1194,6 +1194,10 @@ def resolveRandom (g : Game) (seed : UInt64 := 1) : Game :=
       throw "Name a nonland card"
     | .asEntersChooseAnyCardNamePrompt =>
       throw "Name a card"
+    | .asEntersPayLifePrompt =>
+      throw "Choose an amount of life to pay"
+    | .asEntersPayLife _ =>
+      pure (choices.contains { id with kind := .asEntersPayLifePrompt })
     | .asEntersChooseCreatureType sub =>
       if !sub.isCreatureType then
         throw s!"{sub.englishName} is not a creature type"
@@ -1324,6 +1328,8 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
   match effectiveId.kind with
   | .entersUntappedPayLife n =>
     g.payLifeCost chooser n (forObject := effectiveId.object)
+  | .asEntersPayLife n =>
+    g.payLifeCost chooser n (forObject := effectiveId.object)
   | .devourSacrifice _ sacId =>
     match (g.findObject? sacId).filter (fun o =>
         o.isOnBattlefield && g.controlledBy o chooser &&
@@ -1439,6 +1445,8 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     g.logMsg s!"{g.playerName chooser} chooses {anch}"
   | .asEntersChooseNumber nv =>
     g.logMsg s!"{g.playerName chooser} chooses {nv}"
+  | .asEntersPayLife amt =>
+    if amt == 0 then g.logMsg s!"{g.playerName chooser} pays 0 life" else g
   | .asEntersChooseProtector prot =>
     g.logMsg s!"{g.playerName chooser} chooses {g.playerName prot} as protector"
   | .asEntersChoosePlayer chosenP =>

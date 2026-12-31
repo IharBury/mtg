@@ -1363,18 +1363,21 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
         s!"a mana ability of {ctx.selfRef} resolves"
       else if src == .anyObject && fromZone?.isNone then s!"{w} {v} a mana ability{permS}{xS}"
       else s!"{w} {v} a mana ability{xS} of {srcOfS}"
-    | .tappedForMana (some mt) _ =>
+    | .tappedForMana (some mt) _ _ =>
       let tapVerb := pluralVerb act "taps" "tap"
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
       s!"{w} {tapVerb} {subj} for \{{mt.letter}}"
-    | .tappedForMana none true =>
+    | .tappedForMana none true false =>
+      let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
+      s!"{subj}'s ability causes {w} to add one or more mana of the chosen color"
+    | .tappedForMana none true true =>
       let subj := if src == .anyObject then "a permanent" else subjPhrase ctx src
       if act == .any then
         s!"{subj} is tapped for mana of the chosen color"
       else
         let tapVerb := pluralVerb act "taps" "tap"
         s!"{w} {tapVerb} {subj} for mana of the chosen color"
-    | .tappedForMana none false =>
+    | .tappedForMana none false _ =>
       if act == .any && src == .all #[.hasType .land, .sameAs .attachedHost] then
         "fortified land is tapped for mana"
       else

@@ -653,7 +653,7 @@ def classifyReplKind : ReplacementKind → ReplCommClass
   | .asEntersChoosePlaneswalkerType ..
   | .asEntersChooseOdd .. | .asEntersChooseCardName ..
   | .asEntersChooseCardType .. | .asEntersChooseBasicLandType .. | .asEntersChooseAnchor ..
-  | .asEntersChooseNumber .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
+  | .asEntersChooseNumber .. | .asEntersPayLife .. | .asEntersChooseProtector .. | .asEntersChoosePlayer ..
   | .asEntersChooseTwoPlayers ..
   | .asEntersChoosePtAndKeyword .. => .choose616e
   | .entersWithCountersSelf _ k _ => .entersWithCountersSelf k
@@ -864,7 +864,8 @@ def selectReplacementFromPool (pool : Array ReplacementCandidate)
     c.id.kind == .asEntersChooseCreatureTypePrompt ||
       c.id.kind == .asEntersChoosePlaneswalkerTypePrompt ||
       c.id.kind == .asEntersChooseCardNamePrompt ||
-      c.id.kind == .asEntersChooseAnyCardNamePrompt
+      c.id.kind == .asEntersChooseAnyCardNamePrompt ||
+      c.id.kind == .asEntersPayLifePrompt
   let matchesPref (prefId : ReplacementId) (cid : ReplacementId) : Bool :=
     cid == prefId ||
       (prefId.counterKind.isNone && cid.counterKind.isSome && { cid with counterKind := none } == prefId)

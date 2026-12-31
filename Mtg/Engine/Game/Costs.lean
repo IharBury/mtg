@@ -219,7 +219,7 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
       let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
       (g.staticAbilities o).foldl (fun (inc, red, mreds, cmreds, omni) ab =>
         match ab with
-        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone?) mod =>
+        | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly _ secondFromZone? exceptCtrlTurn) mod =>
           let fromZOk :=
             match fromZone?, secondFromZone? with
             | none, none => true
@@ -231,6 +231,7 @@ def evalSpellCostMods (g : Game) (card : GameObject) (face : CardDef) (caster : 
           if inGame && activeZoneOk &&
               EvalExpr.matchesPlayerFilter g env casterFilter caster &&
               (!duringYourTurnOnly || g.isOnActiveTeam srcCtrl) &&
+              (!exceptCtrlTurn || !g.isOnActiveTeam caster) &&
               notFrom?.all (fun zk => card.zone.kind != zk) &&
               fromZOk &&
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn caster env spellPred + 1 == n) &&

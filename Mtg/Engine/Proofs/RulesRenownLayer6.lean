@@ -1830,6 +1830,7 @@ theorem applyZoneCreatedEvent_fresh_renowned_false (g : Game) (object : EventObj
         chosenBasicLandType := if !faceDown then object.chosenBasicLandType else none
         chosenAnchor := if !faceDown then object.chosenAnchor else none
         chosenNumber := if !faceDown then object.chosenNumber else none
+        etbLifePaid := if !faceDown then object.etbLifePaid else none
         chosenPlayer := if !faceDown then object.chosenPlayer else none
         secondChosenPlayer := if !faceDown then object.secondChosenPlayer else none
         protector := if !faceDown then object.protector else none

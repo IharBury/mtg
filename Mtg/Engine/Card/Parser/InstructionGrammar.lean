@@ -241,6 +241,8 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
         | some v, .player (.choose _ .color)
         | some v, .player (.choose _ .colorOrColorless) =>
           { ctx2a with lastColorVar? := some v }
+        | some _, .player (.choose _ .basicLandType) =>
+          { ctx2a with lastChoiceIsBasicLand := true }
         | some v, .player (.choose _ .player)
         | some v, .player (.choose _ .opponent)
         | some v, .player (.choose _ (.opponentAtRandom _))

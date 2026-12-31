@@ -618,7 +618,7 @@ def foldStaticGameRule {α : Type} (f : AstFold α) (acc : α) : StaticGameRule 
 
 def foldCostTargetSpec {α : Type} (f : AstFold α) (acc : α) : CostTargetSpec → α
   | .thisSpell | .thisDisguise => acc
-  | .spells caster pred _ _ _ _ _ _ _ =>
+  | .spells caster pred _ _ _ _ _ _ _ _ =>
     let acc := f.expr.foldPlayerFilter acc caster
     if f.sc acc then acc else f.expr.foldObjectPred acc pred
   | .abilities act tag? sc tgt? _ _ _ =>
@@ -978,7 +978,7 @@ def foldResolutionChoiceKind {α : Type} (f : AstFold α) (acc : α) : Resolutio
     let acc := f.foldArray f.foldKeywordAbility acc ks
     f.foldOption f.expr.foldObjectExpr acc r?
   | .opponentAtRandom p | .playerAtRandom p => f.expr.foldPlayerPred acc p
-  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .creatureCardName _ | .opponent | .player | .numberRange _ _ | .nonbasicLandType | .cardType _ | .twoPlayers | .landOrNonland | .planeswalkerType | .leftOrRight => acc
+  | .creatureType _ | .color | .colorOrColorless | .oddOrEven | .playerWithMostLife | .cardName | .landCardName | .creatureCardName _ | .opponent | .player | .numberRange _ _ | .nonbasicLandType | .basicLandType | .cardType _ | .twoPlayers | .landOrNonland | .planeswalkerType | .leftOrRight => acc
 
 def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .drawCards w a _ _ | .scry w a | .surveil w a | .fateseal w a | .timeTravel w a
@@ -993,6 +993,9 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .chooseOnePerPlayerThenSacrificeUnshared ch flt =>
     let acc := f.expr.foldPlayerExpr acc ch
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
+  | .chooseOnePerSubtype ch _ pool =>
+    let acc := f.expr.foldPlayerExpr acc ch
+    if f.sc acc then acc else f.expr.foldObjectFilter acc pool
   | .flipCoinForEach objs _ => f.expr.foldObjectExpr acc objs
   | .clash who opp =>
     let acc := f.expr.foldPlayerExpr acc who
@@ -1333,7 +1336,7 @@ def foldContinuousModificationLeaf {α : Type} (f : AstFold α) (acc : α) : Con
   | .exchangeControl o => f.expr.foldObjectExpr acc o
   | .setEnchantRestriction sl => f.foldTargetSlot acc sl
   | .applyRule r => f.foldRuleModification acc r
-  | .setCreatureTypeFromStep v => f.expr.onVar v acc
+  | .setCreatureTypeFromStep v | .setBasicLandTypeFromStep v => f.expr.onVar v acc
   | .shareKeywordsFrom src _ => f.expr.foldObjectExpr acc src
   | .copyChosenCraftCard => acc
   | .replaceSubtypeText ft tt =>

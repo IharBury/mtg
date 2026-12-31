@@ -371,7 +371,7 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
               nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
           | _ => false) ||
         (match ab with
-         | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) (.alternativeCost cs true) =>
+         | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone? exceptCtrlTurn) (.alternativeCost cs true) =>
            let origZk := card?.map (·.zone.kind)
            let fromZOk :=
              match fromZone?, secondFromZone? with
@@ -382,6 +382,7 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
            activeZones.contains o.zone.kind &&
              EvalExpr.matchesPlayerFilter g env casterFilter p &&
              (!duringYourTurnOnly || (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
+             (!exceptCtrlTurn || !g.isOnActiveTeam p) &&
              (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
              notFrom?.all (fun zk => origZk != some zk) &&
              fromZOk &&
@@ -597,7 +598,7 @@ def spellFlashAltCostOnly? (g : Game) (p : PlayerId) (card : GameObject) (face :
           let env : EvalEnv := { controller := srcCtrl, sourceId := some o.id }
           (g.staticAbilities o).findSome? fun ab =>
             match ab with
-            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone?) (.alternativeCost cs true) =>
+            | .costModifier cond? (.spells casterFilter spellPred nth? notFrom? activeZones fromZone? duringYourTurnOnly onceEachTurn secondFromZone? exceptCtrlTurn) (.alternativeCost cs true) =>
               let fromZOk :=
                 match fromZone?, secondFromZone? with
                 | none, none => true
@@ -607,6 +608,7 @@ def spellFlashAltCostOnly? (g : Game) (p : PlayerId) (card : GameObject) (face :
               if activeZones.contains o.zone.kind &&
                   EvalExpr.matchesPlayerFilter g env casterFilter p &&
                   (!duringYourTurnOnly || (if casterFilter.relation == .anyPlayer then g.isOnActiveTeam p else g.isOnActiveTeam srcCtrl)) &&
+                  (!exceptCtrlTurn || !g.isOnActiveTeam p) &&
                   (!onceEachTurn || !g.optionalOnceUsedThisTurn o.id) &&
                   notFrom?.all (fun zk => card.zone.kind != zk) &&
                   fromZOk &&

@@ -83,6 +83,11 @@ def applyActionFor (g : Game) (p : PlayerId) : Action → Except String Game
     | .resolutionChoice _ (.chooseOption (.secretBid ..))
     | .resolutionChoice _ (.chooseOption (.payManaX ..)) =>
       g.answerResolutionChoice p (.mode n)
+    | .chooseReplacement _ choices =>
+      match choices.find? (fun c => c.kind == .asEntersPayLifePrompt) with
+      | some promptId =>
+        g.chooseReplacement p { promptId with kind := .asEntersPayLife n }
+      | none => g.announceX p n
     | _ => g.announceX p n
   | .target t => g.announceTarget p t
   | .targets ts =>

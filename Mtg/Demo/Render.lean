@@ -841,6 +841,7 @@ private def describeReplacementChoice (g : Game) (choices : Array ReplacementId)
   | .asEntersChooseBasicLandType sub => sub.englishName
   | .asEntersChooseAnchor anch => anch
   | .asEntersChooseNumber nv => toString nv
+  | .asEntersPayLife amt => s!"pay {amt} life"
   | .asEntersChooseCardName nm => nm
   | .asEntersChooseOdd odd => if odd then "odd" else "even"
   | .asEntersChoosePtAndKeyword idx =>
@@ -1009,6 +1010,10 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
         some <|
           s!"{who} names a card as {subject} enters:\n" ++
           "  name <card name>"
+      else if choices.any (fun c => c.kind == .asEntersPayLifePrompt) then
+        some <|
+          s!"{who} pays any amount of life as {subject} enters:\n" ++
+          "  x <amount>"
       else if choices.any (fun c => match c.kind with | .asEntersChooseOdd _ => true | _ => false) then
         some <|
           s!"{who} chooses even or odd as {subject} enters:\n" ++
@@ -1744,6 +1749,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [name a nonland card as it enters: name <card name> ({who})]"
   else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersChooseAnyCardNamePrompt) then
     s!" [name a card as it enters: name <card name> ({who})]"
+  else if choices.any (fun (c : ReplacementId) => c.kind == ReplacementEffectKind.asEntersPayLifePrompt) then
+    s!" [pay any amount of life as it enters: x <amount> ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseOdd _ => true | _ => false) then
     s!" [choose even (mode 1) or odd (mode 2) as it enters ({who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseNumber _ => true | _ => false) then

@@ -78,6 +78,8 @@ private def standaloneIdiomMap : Std.HashMap String (Instruction × Bool) :=
     ("choose a creature card name", (.player (.choose .you (.creatureCardName true)), true)),
     ("choose odd or even", (.player (.choose .you .oddOrEven), true)),
     ("choose a nonbasic land type", (.player (.choose .you .nonbasicLandType), true)),
+    ("choose a basic land type", (.player (.choose .you .basicLandType), true)),
+    ("choose a land of each basic land type", (.player (.chooseOnePerSubtype .you CardSubtype.basicLandSubtypes { zones := .battlefield, pred := .hasType .land }), true)),
     ("choose a player with the most life or tied for most life", (.player (.choose .you .playerWithMostLife), true)),
     ("you may play an additional land this turn", (.installEffect (.applyRule .untilEndOfTurn (.player (.additionalLands .you 1))), false)),
     ("the \"legend rule\" doesn't apply to permanents you control this turn", (.installEffect (.applyRule .untilEndOfTurn (.game (.legendRuleDisabled .you))), false)),

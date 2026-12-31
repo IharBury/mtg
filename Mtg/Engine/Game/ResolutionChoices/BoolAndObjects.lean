@@ -1035,6 +1035,8 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     throw s!"Must choose a creature you control to blight {amount} (CR 701.68a)"
   | .chooseOnePerPlayerUnshared .. =>
     throw "Must choose a creature that player controls"
+  | .chooseOnePerSubtype .. =>
+    throw "Must choose a land of that basic land type"
   | .exileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause =>
     return (g.stepExileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause).finishResolutionChoice
   | .takeOnePerCardType ctrl tail revealed taken dest rest cause =>
@@ -1772,6 +1774,13 @@ declines to encode it onto a creature (CR 702.99a / 608.2n / OTC rulings 10959, 
     let some cid := ids[0]? | throw "Choose a creature that player controls"
     let targetP := spec.subjectPlayer?.getD p
     return (g.stepChooseOnePerPlayerUnshared chooser filter tail (chosen.push (targetP, cid)) cause).finishResolutionChoice
+  | .chooseOnePerSubtype chooser pool tail chosen =>
+    let some cid := ids[0]? | throw "Choose a land of that basic land type"
+    let (g1, ov?) := g.stepChooseOnePerSubtype chooser pool tail (chosen.push cid)
+    let g2 := match ov? with
+      | some ov => (g1.deliverStepOutcomeToInterp? ov).getD g1
+      | none => g1
+    return g2.finishResolutionChoice
   | .exileOnePerControlledColor ctrl tail revealed exiled castPerm rest cause =>
     let exiled' := match ids[0]? with | some cid => exiled.push cid | none => exiled
     return (g.stepExileOnePerControlledColor ctrl tail revealed exiled' castPerm rest cause).finishResolutionChoice

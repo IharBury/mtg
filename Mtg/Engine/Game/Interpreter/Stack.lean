@@ -276,7 +276,22 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
                   match spec.slots[0]? with
                   | some slot0 => (g.legalTargetsForSlot copier slot0 (some spell.id) (some spell.id)).contains (.permanent c.id)
                   | none => false
-              let otherCands := (resolveLiveObjects g filterEnv otherFilter.toExpr).filter fun c =>
+              -- "each other Golem" (Precursor Golem) parses "other" as `.otherThan .this`,
+              -- which would wrongly exclude Precursor Golem itself when the original spell
+              -- targeted a different Golem; `!origTargets.contains (.permanent c.id)` already
+              -- excludes the originally targeted permanent (including Mirrorwing Dragon / Zada).
+              let effectivePred : ObjectPred :=
+                match otherFilter.pred with
+                | .otherThan .this => .anyObject
+                | .all ps =>
+                  let ps' := ps.filter (· != .otherThan .this)
+                  match ps'.toList with
+                  | [] => .anyObject
+                  | [p] => p
+                  | _ => .all ps'
+                | p => p
+              let effectiveOtherFilter : ObjectFilter := { otherFilter with pred := effectivePred }
+              let otherCands := (resolveLiveObjects g filterEnv effectiveOtherFilter.toExpr).filter fun c =>
                 c.isOnBattlefield &&
                   !origTargets.contains (.permanent c.id) &&
                   legalCand c

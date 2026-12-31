@@ -112,6 +112,7 @@ def printAsEntersChoicePhrase : AsEntersChoiceKind → String
   | .twoPlayers => "two players"
   | .namedAnchors opts => String.intercalate " or " opts.toList
   | .anyNumber => "a number"
+  | .payAnyLife => "any amount of life"
   | .creatureNameAndType => "a creature card name and a creature type"
 
 def printSlotRef (targets : TargetSpec) (i : Nat) (fallback : String) : String :=

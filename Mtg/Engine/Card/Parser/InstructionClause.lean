@@ -1059,6 +1059,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             match sv?, si with
             | some v, .player (.choose _ .color)
             | some v, .player (.choose _ .colorOrColorless) => { cAlloc with lastColorVar? := some v }
+            | some _, .player (.choose _ .basicLandType) => { cAlloc with lastChoiceIsBasicLand := true }
             | _, .permanent (.modifyCounters ..) => { cAlloc with lastActionWasCounters := true }
             | _, .life _ => { cAlloc with lastActionWasLife := true }
             | _, _ => cAlloc

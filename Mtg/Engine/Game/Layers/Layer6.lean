@@ -1118,7 +1118,7 @@ def staticAbilityStartsBeforeLayer6 : StaticAbility → Bool
       | .gainControl _ | .exchangeControl _
       | .setName _
       | .modifyTypes _ | .addAllCreatureTypes | .addChosenCreatureType
-      | .setCreatureTypeFromStep _ | .setChosenBasicLandType | .loseAllLandTypes
+      | .setCreatureTypeFromStep _ | .setBasicLandTypeFromStep _ | .setChosenBasicLandType | .loseAllLandTypes
       | .modifyColors _ => true
       | _ => false
   | _ => false
