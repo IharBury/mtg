@@ -111,7 +111,18 @@ private def fcPrideOfTheClouds : CardDef :=
     "Creature — Elemental Cat",
     "1/1",
     "Flying",
-    "Forecast — {2}{W}{U}, Reveal this card from your hand: Create a 1/1 white and blue Bird creature token with flying. (Activate only during your upkeep and only once each turn.)"
+    "This creature gets +1/+1 for each other creature on the battlefield with flying.",
+    "Forecast — {2}{W}{U}, Reveal this creature from your hand: Create a 1/1 white and blue Bird creature token with flying. (Activate only during your upkeep and only once each turn.)"
+  ]
+
+private def fcSpiritEnDal : CardDef :=
+  fromOracle [
+    "Spirit en-Dal",
+    "{2}{W}",
+    "Creature — Spirit",
+    "2/1",
+    "Shadow (This creature can block or be blocked by only creatures with shadow.)",
+    "Forecast — {1}{W}, Reveal this creature from your hand: Target creature gains shadow until end of turn. (Activate only during your upkeep and only once each turn.)"
   ]
 
 private def fcSteelingStance : CardDef :=
@@ -293,8 +304,20 @@ private def fcHasRevealedEvent (g : Game) (p : PlayerId) (oid : ObjectId) (since
       "Forecast — Tap two untapped white and/or blue creatures you control, Reveal this card from your hand: Draw a card."
     ],
     [
-      "Pride of the Clouds", "{W}{U}", "Creature — Elemental Cat", "1/1", "Flying",
-      "Forecast — {2}{W}{U}, Reveal this card from your hand: Create a 1/1 white and blue Bird creature token with flying. (Activate only during your upkeep and only once each turn.)"
+      "Pride of the Clouds", "{W}{U}", "Creature — Elemental Cat", "1/1",
+      "Flying",
+      "This creature gets +1/+1 for each other creature on the battlefield with flying.",
+      "Forecast — {2}{W}{U}, Reveal this creature from your hand: Create a 1/1 white and blue Bird creature token with flying. (Activate only during your upkeep and only once each turn.)"
+    ],
+    [
+      "Spirit en-Dal", "{2}{W}", "Creature — Spirit", "2/1",
+      "Shadow (This creature can block or be blocked by only creatures with shadow.)",
+      "Forecast — {1}{W}, Reveal this creature from your hand: Target creature gains shadow until end of turn. (Activate only during your upkeep and only once each turn.)"
+    ],
+    [
+      "Paladin of Prahv", "{4}{W}{W}", "Creature — Human Knight", "3/4",
+      "Whenever this creature deals damage, you gain that much life.",
+      "Forecast — {1}{W}, Reveal this card from your hand: Whenever target creature deals damage this turn, you gain that much life. (Activate only during your upkeep and only once each turn.)"
     ],
     [
       "Steeling Stance", "{1}{W}{W}", "Instant",
@@ -334,12 +357,57 @@ private def fcHasRevealedEvent (g : Game) (p : PlayerId) (oid : ObjectId) (since
 
 #guard
   let ab := skyHussar.activatedAbilities[0]!
+  let prideAb := fcPrideOfTheClouds.activatedAbilities[0]!
+  let spiritAb := fcSpiritEnDal.activatedAbilities[0]!
   let bareAb := fcBareProgrammaticCard.activatedAbilities[0]!
+  -- Official Gatherer self-reveal wordings ("this creature", "this artifact", "this enchantment",
+  -- and card-name self-reference) all parse to `CostItem.revealSelf`.
+  let selfRevealVariantsOk :=
+    [
+      ["Reveal Artifact FC", "{2}", "Artifact",
+       "Forecast — {1}, Reveal this artifact from your hand: Draw a card."],
+      ["Reveal Enchantment FC", "{1}{W}", "Enchantment",
+       "Forecast — {W}, Reveal this enchantment from your hand: Draw a card."],
+      ["Pride Legacy FC", "{W}{U}", "Creature — Elemental Cat", "1/1",
+       "Forecast — {2}{W}{U}, Reveal Pride Legacy FC from your hand: Draw a card."]
+    ].all fun ls =>
+      match parseOracleCard (String.intercalate "\n" ls) with
+      | .ok c =>
+        c.modellingError?.isNone &&
+        c.activatedAbilities.any (fun a => a.isForecast && a.cost.items.contains .revealSelf) &&
+        fcRoundTripOk ls
+      | .error _ => false
+  -- Runtime activation of Spirit en-Dal (official Gatherer "Reveal this creature from your hand")
+  let gSp0 := withWhiteMana
+    (addPermanent (addToHand fcTurn3Upkeep fcSpiritEnDal ⟨0⟩) grizzlyBears ⟨0⟩ ⟨0⟩) ⟨0⟩ 3
+  let sp := handCardNamed gSp0 ⟨0⟩ "Spirit en-Dal"
+  let bear := namedPermanent gSp0 "Grizzly Bears"
+  let gSp1 := fcPassAll (mustApply (mustApply (mustApply gSp0 ⟨0⟩ (.activate sp.id 0))
+    ⟨0⟩ (.target (.permanent bear.id))) ⟨0⟩ .pay)
+  let gSpDraw := skipTo gSp1 .draw 20
+  let spiritRuntimeOk :=
+    gSp1.isIndividuallyRevealedInHand sp.id &&
+    fcHasRevealedEvent gSp1 ⟨0⟩ sp.id gSp0.events.size &&
+    gSp1.hasKeyword (namedPermanent gSp1 "Grizzly Bears") (· == Keyword.shadow) &&
+    !gSpDraw.isIndividuallyRevealedInHand sp.id &&
+    fcReplayOk gSpDraw
   ab.isForecast &&
     ab.isFromHand &&
     ab.activeZones == #[.hand] &&
     ab.turnLimit? == some 1 &&
     ab.cost.items.contains .revealSelf &&
+    prideAb.isForecast &&
+    prideAb.isFromHand &&
+    prideAb.activeZones == #[.hand] &&
+    prideAb.turnLimit? == some 1 &&
+    prideAb.cost.items.contains .revealSelf &&
+    spiritAb.isForecast &&
+    spiritAb.isFromHand &&
+    spiritAb.activeZones == #[.hand] &&
+    spiritAb.turnLimit? == some 1 &&
+    spiritAb.cost.items.contains .revealSelf &&
+    selfRevealVariantsOk &&
+    spiritRuntimeOk &&
     bareAb.isForecast &&
     bareAb.isFromHand &&
     -- Layer-3 HasTextChange preserves `.forecast` tag and `.revealSelf` while transforming colors

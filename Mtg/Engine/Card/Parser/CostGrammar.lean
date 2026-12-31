@@ -546,15 +546,15 @@ private def parseReturnCostItem? (rest : String) : Option CostItem := Id.run do
   return none
 
 private def parseRevealCostItem? (rest0 : String) : Option CostItem := do
-  let rLow := lower (cleanClause rest0)
+  let cleaned := cleanClause rest0
+  let rLow := lower cleaned
   if rLow == "the creature type you chose" || rLow == "the chosen creature type" then
     return .revealSecretChoice
   if rLow == "the player you chose" || rLow == "the chosen player" then
     return .revealSecretPlayer
-  if rLow == "this card from your hand" || rLow == "this card" ||
-      rLow == "this permanent from your hand" || rLow == "this permanent" then
+  let rest := (dropSuffixCI? cleaned " from your hand").getD cleaned
+  if isSelfObjectPhrase rest then
     return .revealSelf
-  let rest := (dropSuffixCI? rest0 " from your hand").getD rest0
   let np ← parseNounPhrase rest
   guard (!np.isTarget)
   let cnt ← nounQuantToCostCount np.quantifier

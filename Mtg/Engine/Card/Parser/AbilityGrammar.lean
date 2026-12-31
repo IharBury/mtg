@@ -51,11 +51,11 @@ private def inferActiveZonesFromCost (cost : CostSpec) (rawCost : String) : Arra
       | .exile _ zs .self _ => zs.zones.contains .graveyard
       | .putOnLibrary _ zs .self _ => zs.zones.contains .graveyard
       | _ => false
-    let hasHandSelfDiscard := cost.items.any fun
-      | .discard _ .self => true
+    let hasHandSelfCost := cost.items.any fun
+      | .discard _ .self | .revealSelf => true
       | _ => false
     if hasGraveyardSelfExile then #[.graveyard]
-    else if hasHandSelfDiscard then #[.hand]
+    else if hasHandSelfCost then #[.hand]
     else #[.battlefield]
 
 private structure ActRestrictions where
