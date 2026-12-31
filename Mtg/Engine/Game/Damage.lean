@@ -1609,6 +1609,8 @@ def computeDamageExcess (g : Game) (o : GameObject) (srcEvent : EventObject)
               if oids.contains o.id then
                 cleared := true
                 marked := 0
+            | .rules (.damage (.markedRemoved oid m)) =>
+              if oid == o.id then marked := marked - m
             | _ => pure ()
       return (pAmt, pDt, pEx, fEo?, cleared, marked)
     if prevAmt == 0 then
@@ -1689,25 +1691,56 @@ def keepOneLoyaltyOnFatalDamage (g : Game) (cur : GameObject) : Bool :=
             EvalExpr.evalObjectPred g srcEnv (.live cur) scope.pred
         | _ => false
 
-/-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 702.80a / 702.90c): clear prior
-marked damage if `o` heals other damage when dealt, record `.dealt`, put `-1 / -1` counters (if
-wither/infect, attributed to the source's controller or owner when controllerless per CR 108.4a) or
-mark creature damage, remove planeswalker loyalty / battle defense counters, and emit `msg`. -/
+/-- CR 701.69a / 614.1a: True when an active `StaticReplacementSpec.healOtherDamageWhenDealt`
+static replacement on any phased-in battlefield permanent or command-zone emblem applies to `o`
+(e.g., *Wolverine, Fierce Fighter*). -/
+def hasHealOtherDamageWhenDealt (g : Game) (o : GameObject) : Bool :=
+  g.battlefieldAndEmblems.any fun src =>
+    let srcCtrl := (g.controllerOf src).getD src.owner
+    let srcEnv : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+    (g.staticAbilities src).any fun ab =>
+      ab.anyReplacement fun cond? sp =>
+        match sp with
+        | .healOtherDamageWhenDealt subj =>
+          g.ruleScopeMatches src srcCtrl o none subj &&
+            cond?.all (EvalExpr.evalCondition g srcEnv)
+        | _ => false
+
+/-- True when `id` has already been dealt positive damage inside the currently open
+simultaneous event batch (CR 120.4b / 510.2 / 701.69a). Used so simultaneous damage
+sources in the same batch do not heal one another's damage via `healOtherDamageWhenDealt`. -/
+def dealtDamageToInCurrentBatch (g : Game) (id : ObjectId) : Bool :=
+  match g.currentBatch with
+  | none => false
+  | some (bid, _) =>
+    let startIdx := g.openBatch.startIdx?.getD 0
+    (g.events.extract startIdx g.events.size).any fun ev =>
+      ev.batch == some bid &&
+        match ev.change with
+        | .rules (.damage (.dealt pkts)) =>
+          pkts.any fun pkt =>
+            pkt.amount > 0 &&
+              match pkt.recipient with
+              | .permanent eo | .battle eo => eo.id == some id
+              | .player _ => false
+        | _ => false
+
+/-- Mark `amt` damage on permanent `o` (CR 108.4a / 120.3c–e,h / 701.69a / 702.80a / 702.90c):
+clear prior marked damage if `o` has an active `healOtherDamageWhenDealt` replacement and has not
+already been dealt damage in the current simultaneous batch, record `.dealt`, put `-1 / -1`
+counters (if wither/infect, attributed to the source's controller or owner when controllerless
+per CR 108.4a) or mark creature damage, remove planeswalker loyalty / battle defense counters,
+and emit `msg`. -/
 def applyMarkedDamage (g : Game) (o : GameObject) (srcEvent : EventObject)
     (amt : Nat) (combat : Bool) (dmgCause : EventCause) (msg : String)
     (infect : Bool := false) (deathtouch : Bool := false) : Game :=
   let g :=
     if amt > 0 then
-      let hasHealsOther : Bool :=
-        let oEnv : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
-        (g.staticAbilities o).any fun ab =>
-          ab.anyReplacement fun cond? sp =>
-            match sp with
-            | .healOtherDamageWhenDealt .self => cond?.all (EvalExpr.evalCondition g oEnv)
-            | _ => false
       let g :=
-        if hasHealsOther then
-          g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := dmgCause))
+        if o.status.damage > 0 && !g.dealtDamageToInCurrentBatch o.id &&
+            g.hasHealOtherDamageWhenDealt o then
+          let healCause := g.healDamageCause o dmgCause true
+          g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := healCause))
         else g
       let o := (g.findObject? o.id).getD o
       let excess := g.computeDamageExcess o srcEvent amt deathtouch

@@ -705,7 +705,7 @@ theorem applyDamageEvent_preserves_harnessed (g : Game) (e : DamageEvent) :
   unfold applyDamageEvent
   cases e with
   | dealt _ | prevented _ _ _ => exact PreservesHarnessed.refl g
-  | marked _ _ =>
+  | marked _ _ | markedRemoved _ _ =>
     dsimp only
     split
     · exact preservesHarnessed_setObjectAt rfl

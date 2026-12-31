@@ -1440,7 +1440,7 @@ theorem applyDamageEvent_preserves_renowned (g : Game) (e : DamageEvent) :
   unfold applyDamageEvent
   cases e with
   | dealt _ | prevented _ _ _ => exact PreservesRenowned.refl g
-  | marked _ _ =>
+  | marked _ _ | markedRemoved _ _ =>
     dsimp only
     split
     · exact preservesRenowned_setObjectAt rfl

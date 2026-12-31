@@ -31,6 +31,15 @@ def applyDamageEvent (g : Game) (e : DamageEvent) : Game :=
         let o := acc.objects[i]
         acc.setObjectAt i { o with status := { o.status with damage := 0 } } hi rfl rfl
       | none => acc) g
+  | .markedRemoved objectId amount =>
+    match h : g.findObjectIdx? objectId with
+    | some i =>
+      have hi : i < g.objects.size := g.findObjectIdx?_lt objectId i h
+      let o := g.objects[i]
+      let rem : Int := o.status.damage - (amount : Int)
+      let dmg' : Int := if rem < 0 then 0 else rem
+      g.setObjectAt i { o with status := { o.status with damage := dmg' } } hi rfl rfl
+    | none => g
 
 /-- Apply one `LifeEvent` in isolation (CR 119.2 / 119.3 / 119.7–119.8 / 810.9). -/
 def applyLifeEvent (g : Game) (e : LifeEvent) : Game :=

@@ -105,10 +105,17 @@ def damageMarked (turn : Nat) (object : ObjectId) (amount : Nat)
     (cause : EventCause) : GameEvent :=
   rules turn (.damage (.marked object amount)) cause
 
-/-- Result of cleanup (CR 514.2) or regeneration (CR 701.19a): clears marked damage. -/
+/-- Result of cleanup (CR 514.2), regeneration (CR 701.19a), healing (CR 701.69a),
+or umbra armor (CR 702.89a): clears all marked damage on `objects`. -/
 def damageMarkedCleared (turn : Nat) (objects : Array ObjectId)
     (cause : EventCause) : GameEvent :=
   rules turn (.damage (.markedCleared objects)) cause
+
+/-- Result of healing a specific amount of damage already dealt to `object` (CR 701.69a):
+removes up to `amount` marked damage from `object`. -/
+def damageMarkedRemoved (turn : Nat) (object : ObjectId) (amount : Nat)
+    (cause : EventCause) : GameEvent :=
+  rules turn (.damage (.markedRemoved object amount)) cause
 
 /-- Damage that was prevented (CR 615.1 / 615.6). -/
 def damagePrevented (turn : Nat) (source : EventObject)

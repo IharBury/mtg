@@ -682,6 +682,7 @@ private def ensurePayloadCause (minPostCkptEffId : Nat) (ro : ObjectId → Objec
             recipient := remapRecp pkt.recipient }))
       | .marked oid amt => .marked (ro oid) amt
       | .markedCleared oids => .markedCleared (oids.map ro)
+      | .markedRemoved oid amt => .markedRemoved (ro oid) amt
       | .prevented src recp amt =>
         .prevented (remapProposalEventObj ro src) (remapRecp recp) amt
     (gCur.record (.rules t (.damage de') cause' batch), liveMap, effRev1, matIds)

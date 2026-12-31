@@ -93,6 +93,7 @@ import Mtg.Engine.Tests.OwnerZone
 import Mtg.Engine.Tests.ColorIndicator
 import Mtg.Engine.Tests.LostManaTransfer
 import Mtg.Engine.Tests.PredefinedTokens
+import Mtg.Engine.Tests.Heal
 
 /-!
 # Engine Test Fixtures

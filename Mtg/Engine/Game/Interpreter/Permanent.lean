@@ -1596,6 +1596,44 @@ def detainPermanents (g : Game) (controller : PlayerId) (objs : Array GameObject
     (cause : EventCause) : Game :=
   objs.foldl (fun acc o => acc.detainPermanent controller o cause) g
 
+/-- CR 701.69a: Heal marked damage on a single permanent `o` (all marked damage when
+`amount? = none`, or up to `n` marked damage when `amount? = some n`).
+Non-battlefield objects (including phased-out permanents, CR 110.1 / 702.26b),
+permanents with no marked damage (`damage ≤ 0`), and `amount? = some 0` are no-ops.
+Works on any battlefield permanent with marked damage, including noncreature permanents
+that retained marked damage after ceasing to be creatures (CR 120.6).
+When `passive = true` (`"is healed"`), attributes removal to `o`'s controller (CR 701.69a).
+Returns `(g', removedAmount)`. -/
+def healPermanentDamage (g : Game) (o : GameObject) (amount? : Option Nat)
+    (cause : EventCause) (passive : Bool := false) : Game × Nat :=
+  if !o.isOnBattlefield then (g, 0)
+  else
+    match g.findObject? o.id with
+    | none => (g, 0)
+    | some cur =>
+      if !cur.isOnBattlefield || cur.status.damage ≤ 0 then (g, 0)
+      else
+        let effCause := g.healDamageCause cur cause passive
+        let curDmg : Nat := cur.status.damage.toNat
+        match amount? with
+        | none =>
+          let g1 := g.record (GameEvent.damageMarkedCleared g.turnNumber #[cur.id] (cause := effCause))
+          (g1.logMsg s!"All damage marked on {g.name cur} is healed", curDmg)
+        | some 0 => (g, 0)
+        | some n =>
+          let rem := min curDmg n
+          let g1 := g.record (GameEvent.damageMarkedRemoved g.turnNumber cur.id rem (cause := effCause))
+          (g1.logMsg s!"{rem} damage marked on {g.name cur} is healed", rem)
+
+/-- CR 701.69a: Heal marked damage across every live phased-in battlefield permanent in `objs`.
+Returns `(g', healedIds, totalRemoved)`. -/
+def healPermanentsDamage (g : Game) (objs : Array GameObject) (amount? : Option Nat)
+    (cause : EventCause) (passive : Bool := false) : Game × Array ObjectId × Nat :=
+  objs.foldl (fun (acc : Game × Array ObjectId × Nat) o =>
+    let (gCur, ids, tot) := acc
+    let (gNext, rem) := gCur.healPermanentDamage o amount? cause passive
+    if rem > 0 then (gNext, ids.push o.id, tot + rem) else (gNext, ids, tot)) (g, #[], 0)
+
 /-- Prospective face-up battlefield representation of `handCard` entering under `ctrl`'s control
 during CR 702.65a–b Aura swap legality checks (CR 303.4d,f,i / 614.12 / 712.8a). Uses a fresh
 `ObjectId` so object-scoped effects on `handCard.id` do not interfere while global Layer 4/5/6
@@ -2673,7 +2711,7 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
               })
               s!"{g.playerName ctx.controller} chooses another permanent to attach {g.name aura} to"
             (g1, #[])
-  | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. | .removeCountersFromTarget .. => (g, #[])
+  | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. | .removeCountersFromTarget .. | .healDamage .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2823,9 +2861,33 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
   | .attach attExpr toExpr chooseFromPool =>
     let (g1, cs) := execPermanentAttach g ctx env attExpr toExpr chooseFromPool
     (g1, none, cs)
+  | .healDamage objs amount? passive =>
+    let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+    let evalAmt? : Option Nat := amount?.map fun v => (EvalExpr.evalValue g env v).toNat
+    let (g1, healedIds, _) := g.healPermanentsDamage live evalAmt? cause passive
+    let ov : StepOutcome := {
+      objects := healedIds
+      succeeded := !healedIds.isEmpty
+    }
+    (g1, some ov, #[])
   | other =>
     let (g1, cs) := execPermanentMisc g ctx env cause other
     (g1, none, cs)
+
+/-- CR 701.69a / 110.1 / 120.6 / 702.26b: Executing `PermanentOp.healDamage objs amount? passive`
+resolves live phased-in battlefield permanents from `objs`, evaluates `amount?` once (clamping
+negative values to `0` per CR 107.1b), heals marked damage via `Game.healPermanentsDamage`
+(attributing passive `"is healed"` removals to each permanent's controller), and returns a
+`StepOutcome` recording the healed permanent IDs and `succeeded := !healedIds.isEmpty`. -/
+theorem execPermanent_healDamage (g : Game) (ctx : InterpCtx)
+    (objs : ObjectExpr) (amount? : Option ValueExpr) (passive : Bool) :
+    execPermanent g ctx (.healDamage objs amount? passive) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+      let evalAmt? : Option Nat := amount?.map fun v => (EvalExpr.evalValue g env v).toNat
+      let (g1, healedIds, _) := g.healPermanentsDamage live evalAmt? cause passive
+      (g1, some { objects := healedIds, succeeded := !healedIds.isEmpty }, #[]) := rfl
 
 /-- CR 701.64a–b: Executing `PermanentOp.setDesignation objs .harnessed value` filters
 resolved live objects to phased-in battlefield permanents (`isOnBattlefield`), skipping any

@@ -572,7 +572,7 @@ theorem applyDamageEvent_players_size (g : Game) (e : DamageEvent) :
     (g.applyDamageEvent e).players.size = g.players.size := by
   cases e with
   | dealt _ | prevented _ _ _ => rfl
-  | marked _ _ => unfold applyDamageEvent; dsimp only; split <;> rfl
+  | marked _ _ | markedRemoved _ _ => unfold applyDamageEvent; dsimp only; split <;> rfl
   | markedCleared ids =>
     unfold applyDamageEvent; dsimp only
     exact foldl_preserves_players_size ids _ (fun acc _ => by split <;> rfl) g

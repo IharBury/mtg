@@ -9,7 +9,26 @@ reopening helpers.
 -/
 
 namespace Mtg.Engine
+
+/-- Rewrite the one-shot controller on an `EventCause` (recursing through `.replaced` wrappers)
+for passive CR 701.69a `"is healed"` attribution to the damaged permanent's controller. -/
+def EventCause.withOneShotController : EventCause → PlayerId → EventCause
+  | .oneShotEffect eid src _, ctrl => .oneShotEffect eid src (some ctrl)
+  | .replaced rid inner, ctrl => .replaced rid (withOneShotController inner ctrl)
+  | other, _ => other
+
 namespace Game
+
+/-- CR 701.69a: Resolve the `EventCause` for healing damage marked on permanent `o`.
+When `passive = true` (`"is healed"`), CR 701.69a specifies that `o`'s controller removes
+the marked damage; otherwise the resolving effect's `cause` is preserved. -/
+def healDamageCause (g : Game) (o : GameObject) (cause : EventCause) (passive : Bool) :
+    EventCause :=
+  if !passive then cause
+  else
+    match g.controllerOf o with
+    | some ctrl => EventCause.withOneShotController cause ctrl
+    | none => cause
 
 /-- Record removing counters across one or more `(kind, n)` pairs on `id` via
 `PermanentEvent.counters` first, then expire all `.whileSourceHasCounter`
@@ -1368,9 +1387,11 @@ def destroyPermanentReplace (fuel : Nat) (g checkG : Game) (checkO o : GameObjec
       let remAmt := if remAll then o.status.counterCount remKind else 1
       let g := g.recordRemoveCounters o.id remKind remAmt (byPlayer := ctrl) (noActor := ctrl.isNone)
         (cause := some finalCause)
+      let curO := (g.findObject? o.id).getD o
       let g :=
-        if healDmg then
-          g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := finalCause))
+        if healDmg && curO.status.damage > 0 then
+          let healCause := g.healDamageCause curO finalCause true
+          g.record (GameEvent.damageMarkedCleared g.turnNumber #[o.id] (cause := healCause))
         else g
       g.logMsg remMsg
   | none, none =>

@@ -864,7 +864,7 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
     f.expr.foldObjectExpr acc o
   | .removeAllCountersFromTarget _ => acc
   | .removeCountersFromTarget _ _ cnt => f.foldExprCountRange acc cnt
-  | .spellEntersWithCounters o _ cnt? =>
+  | .spellEntersWithCounters o _ cnt? | .healDamage o cnt? _ =>
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.expr.foldValueExpr acc cnt?
   | .becomeBlockedBy a b | .hostAtRealm a b =>

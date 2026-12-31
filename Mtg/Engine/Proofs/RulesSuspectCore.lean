@@ -699,7 +699,7 @@ theorem applyDamageEvent_preserves_suspected (g : Game) (e : DamageEvent) :
   unfold applyDamageEvent
   cases e with
   | dealt _ | prevented _ _ _ => exact PreservesSuspected.refl g
-  | marked _ _ =>
+  | marked _ _ | markedRemoved _ _ =>
     dsimp only
     split
     · exact preservesSuspected_setObjectAt rfl rfl
