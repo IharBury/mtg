@@ -1921,29 +1921,6 @@ theorem snapshotPT_eotObjectPtOrSwitch_layer7c_7d (g : Game) (o : GameObject)
 
 /-! ### 4. `Game.teamMembers` Invariance Under Teammate-Preserving Player Updates -/
 
-private theorem array_forIn_eq_of_map_eq {α β γ : Type} (xs ys : Array α) (f : α → β)
-    (init : γ) (step : β → γ → Id (ForInStep γ))
-    (hmap : xs.map f = ys.map f) :
-    (forIn (m := Id) xs init (fun x acc => step (f x) acc)) =
-      (forIn (m := Id) ys init (fun y acc => step (f y) acc)) := by
-  have hlist : xs.toList.map f = ys.toList.map f := by
-    have := congrArg Array.toList hmap
-    simpa [Array.toList_map] using this
-  rw [← Array.forIn_toList, ← Array.forIn_toList]
-  have hcomp : ∀ (l : List α) (s : γ),
-      (forIn (m := Id) l s (fun x acc => step (f x) acc)) =
-        (forIn (m := Id) (l.map f) s step) := by
-    intro l
-    induction l with
-    | nil => intro _; rfl
-    | cons x rest ih =>
-      intro s
-      simp only [List.map_cons, List.forIn_cons, Bind.bind]
-      cases step (f x) s with
-      | done d => rfl
-      | yield y => exact ih y
-  rw [hcomp xs.toList init, hcomp ys.toList init, hlist]
-
 private theorem array_filterMap_eq_of_map_eq {α β γ : Type} (xs ys : Array α) (f : α → β)
     (g : β → Option γ) (hmap : xs.map f = ys.map f) :
     xs.filterMap (fun x => g (f x)) = ys.filterMap (fun y => g (f y)) := by
@@ -1962,41 +1939,61 @@ private theorem array_filterMap_eq_of_map_eq {α β γ : Type} (xs ys : Array α
       cases g (f x) <;> simp [ih]
   rw [hcomp xs.toList, hcomp ys.toList, hlist]
 
-private def teamMembersLoop (pls : Array Player) (link : PlayerId → PlayerId → Bool) (q : PlayerId) :
-    Array PlayerId × Nat :=
-  (forIn (m := Id) Lean.Loop.mk (#[q], 0) fun _ (s : Array PlayerId × Nat) =>
-    if s.2 < s.1.size then
-      if h : s.2 < s.1.size then
-        let cur := s.1[s.2]'h
-        ForInStep.yield
-          (forIn (m := Id) pls s.1 fun pl (acc : Array PlayerId) =>
-            if (!acc.contains pl.id && link cur pl.id) = true then
-              ForInStep.yield (acc.push pl.id)
-            else ForInStep.yield acc,
-            s.2 + 1)
-      else ForInStep.yield (s.1, s.2 + 1)
-    else ForInStep.done (s.1, s.2)).run
+private theorem array_foldl_eq_of_map_eq {α β γ : Type} (xs ys : Array α) (f : α → β)
+    (init : γ) (step : γ → β → γ) (hmap : xs.map f = ys.map f) :
+    xs.foldl (fun acc a => step acc (f a)) init =
+      ys.foldl (fun acc a => step acc (f a)) init := by
+  have hlist : xs.toList.map f = ys.toList.map f := by
+    have h := congrArg Array.toList hmap
+    simpa [Array.toList_map] using h
+  rw [← Array.foldl_toList, ← Array.foldl_toList]
+  have hfold : ∀ (l1 l2 : List α) (acc : γ), l1.map f = l2.map f →
+      l1.foldl (fun a x => step a (f x)) acc = l2.foldl (fun a x => step a (f x)) acc := by
+    intro l1
+    induction l1 with
+    | nil =>
+      intro l2 acc h
+      cases l2 with
+      | nil => rfl
+      | cons _ _ => simp at h
+    | cons x1 r1 ih =>
+      intro l2 acc h
+      cases l2 with
+      | nil => simp at h
+      | cons x2 r2 =>
+        simp only [List.map_cons, List.cons.injEq] at h
+        simp only [List.foldl_cons, h.1]
+        exact ih r2 _ h.2
+  exact hfold xs.toList ys.toList init hlist
+
+private theorem teamMembersExpand_congr (pls1 pls2 : Array Player) (u : PlayerId)
+    (comp : Array PlayerId)
+    (hmap : pls1.map (·.id) = pls2.map (·.id))
+    (hlink : ∀ a b, playersLinked pls1 a b = playersLinked pls2 a b) :
+    teamMembersExpand pls1 u comp = teamMembersExpand pls2 u comp := by
+  unfold teamMembersExpand
+  have hlinkEq : playersLinked pls1 u = playersLinked pls2 u := funext (hlink u)
+  rw [hlinkEq]
+  exact array_foldl_eq_of_map_eq pls1 pls2 (·.id) comp
+    (fun acc pid => if !acc.contains pid && playersLinked pls2 u pid then acc.push pid else acc)
+    hmap
 
 private theorem teamMembersLoop_congr (pls1 pls2 : Array Player)
-    (link1 link2 : PlayerId → PlayerId → Bool) (q : PlayerId)
     (hmap : pls1.map (·.id) = pls2.map (·.id))
-    (hlink : ∀ a b, link1 a b = link2 a b) :
-    teamMembersLoop pls1 link1 q = teamMembersLoop pls2 link2 q := by
-  have hlinkEq : link1 = link2 := funext fun a => funext fun b => hlink a b
-  subst hlinkEq
-  unfold teamMembersLoop
-  congr 1
-  congr 1
-  funext _ s
-  by_cases hlt : s.2 < s.1.size
-  · simp only [hlt, ↓reduceIte, ↓reduceDIte]
-    have hstep := array_forIn_eq_of_map_eq pls1 pls2 (·.id) s.1
-      (fun pid (acc : Array PlayerId) =>
-        if (!acc.contains pid && link1 (s.1[s.2]'hlt) pid) = true then
-          ForInStep.yield (acc.push pid)
-        else ForInStep.yield acc) hmap
-    exact congrArg (fun c => ForInStep.yield (c, s.2 + 1)) hstep
-  · simp only [hlt, ↓reduceIte]
+    (hlink : ∀ a b, playersLinked pls1 a b = playersLinked pls2 a b)
+    (fuel : Nat) :
+    ∀ (comp : Array PlayerId) (idx : Nat),
+      teamMembersLoop pls1 comp idx fuel = teamMembersLoop pls2 comp idx fuel := by
+  induction fuel with
+  | zero => intro _ _; rfl
+  | succ f ih =>
+    intro comp idx
+    unfold teamMembersLoop
+    by_cases hidx : idx < comp.size
+    · simp only [hidx, ↓reduceDIte]
+      rw [teamMembersExpand_congr pls1 pls2 (comp[idx]'hidx) comp hmap hlink]
+      exact ih _ _
+    · simp only [hidx, ↓reduceDIte]
 
 theorem teamMembers_eq_of_same_teammates (g1 g2 : Game) (q : PlayerId)
     (hsz : g1.players.size = g2.players.size)
@@ -2026,21 +2023,9 @@ theorem teamMembers_eq_of_same_teammates (g1 g2 : Game) (q : PlayerId)
       have hi1 : i < g1.players.size := hsz.symm ▸ hi2
       refine ⟨g1.players[i]'hi1, ⟨i, by simpa using hi1, by simp⟩, ?_⟩
       simpa [← htm i hi1] using h
-  let link1 : PlayerId → PlayerId → Bool := fun a b =>
-    if ha : a.idx < g1.players.size then
-      if hb : b.idx < g1.players.size then
-        a != b && (g1.players[a.idx].teammate == some b || g1.players[b.idx].teammate == some a)
-      else false
-    else false
-  let link2 : PlayerId → PlayerId → Bool := fun a b =>
-    if ha : a.idx < g2.players.size then
-      if hb : b.idx < g2.players.size then
-        a != b && (g2.players[a.idx].teammate == some b || g2.players[b.idx].teammate == some a)
-      else false
-    else false
-  have hlink : ∀ a b, link1 a b = link2 a b := by
+  have hlink : ∀ a b, playersLinked g1.players a b = playersLinked g2.players a b := by
     intro a b
-    dsimp only [link1, link2]
+    unfold playersLinked
     by_cases ha : a.idx < g1.players.size
     · have ha2 : a.idx < g2.players.size := hsz ▸ ha
       by_cases hb : b.idx < g1.players.size
@@ -2065,13 +2050,13 @@ theorem teamMembers_eq_of_same_teammates (g1 g2 : Game) (q : PlayerId)
       have ha2 : g2.players.any (·.teammate.isSome) = true := hany.symm.trans ha1
       unfold teamMembers
       simp only [hq, hq2, ha1, ha2, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      change g1.players.filterMap (fun pl =>
-          if (teamMembersLoop g1.players link1 q).1.contains pl.id then some pl.id else none) =
-        g2.players.filterMap (fun pl =>
-          if (teamMembersLoop g2.players link2 q).1.contains pl.id then some pl.id else none)
-      rw [teamMembersLoop_congr g1.players g2.players link1 link2 q hmapId hlink]
+      have hloop : teamMembersLoop g1.players #[q] 0 (g1.players.size + 1) =
+          teamMembersLoop g2.players #[q] 0 (g2.players.size + 1) := by
+        rw [hsz]
+        exact teamMembersLoop_congr g1.players g2.players hmapId hlink (g2.players.size + 1) #[q] 0
+      rw [hloop]
       exact array_filterMap_eq_of_map_eq g1.players g2.players (·.id)
-        (fun pid => if (teamMembersLoop g2.players link2 q).1.contains pid then some pid else none)
+        (fun pid => if (teamMembersLoop g2.players #[q] 0 (g2.players.size + 1)).contains pid then some pid else none)
         hmapId
 
 end TriggerCombatShared

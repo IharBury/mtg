@@ -104,6 +104,7 @@ import Mtg.Engine.Proofs.RulesFear
 import Mtg.Engine.Proofs.RulesFateseal
 import Mtg.Engine.Proofs.RulesFirebendingLayer6
 import Mtg.Engine.Proofs.RulesFirebending
+import Mtg.Engine.Proofs.RulesFirstTurn
 import Mtg.Engine.Proofs.RulesFiveColors
 import Mtg.Engine.Proofs.RulesFlankingLayer6
 import Mtg.Engine.Proofs.RulesFlanking

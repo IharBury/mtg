@@ -3437,7 +3437,7 @@ private theorem teamMembers_twoPlayer_zero (g : Game)
         [{ id := ⟨0⟩, name := "Alice", life := 20 },
          { id := ⟨1⟩, name := "Bob", life := 20 }] := rfl
     rw [hlst]; rfl
-  simp only [Id.run, Pure.pure, hge, ↓reduceIte, hnoTm, Bool.not_false]
+  simp only [hge, ↓reduceIte, hnoTm, Bool.not_false]
 
 private theorem areTeammates_twoPlayer_false (g : Game)
     (hpl : g.players = #[{ id := ⟨0⟩, name := "Alice", life := 20 },
@@ -3484,8 +3484,9 @@ private theorem skipsFirstDraw_twoPlayer_firstTurn (g : Game)
       rfl
     rw [hne]
     rfl
-  rw [htc]
-  simp only [show ¬(2 > 2) by decide, ↓reduceIte]
+  have hsz : g.players.size = 2 := by rw [hpl]; rfl
+  rw [dite_eq_left htc]
+  simp only [hsz, show ¬(2 > 2) by decide, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- Abstract clean two-player witness invariants, keeping concrete `Game`
 literals out of `whnf` during trampoline unification. -/

@@ -3235,11 +3235,11 @@ private theorem runSingleSbaPass_emptyBoard_twoPlayer (g : Game)
     have htm0 : g0.teamMembers ⟨0⟩ = #[⟨0⟩] := by
       unfold teamMembers
       have hlt : ¬((0 : Nat) ≥ g0.players.size) := by rw [hpl0]; decide
-      simp only [Id.run, Pure.pure, hlt, ↓reduceIte, hnoTm, Bool.not_false]
+      simp only [hlt, ↓reduceIte, hnoTm, Bool.not_false]
     have htm1 : g0.teamMembers ⟨1⟩ = #[⟨1⟩] := by
       unfold teamMembers
       have hlt : ¬((1 : Nat) ≥ g0.players.size) := by rw [hpl0]; decide
-      simp only [Id.run, Pure.pure, hlt, ↓reduceIte, hnoTm, Bool.not_false]
+      simp only [hlt, ↓reduceIte, hnoTm, Bool.not_false]
     have htp0 : g0.teamPoison ⟨0⟩ = 0 := by
       unfold teamPoison; rw [htm0, hpl0]; decide
     have htp1 : g0.teamPoison ⟨1⟩ = 0 := by

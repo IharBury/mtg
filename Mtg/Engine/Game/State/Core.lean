@@ -1609,27 +1609,34 @@ def durationActive (g : Game) (d : EffectDuration) : Bool :=
 def hasActiveEffect (g : Game) (eff : ContinuousEffectSpec) : Bool :=
   g.activeEffects.any (fun (_, e) => e == eff && g.durationActive e.duration)
 
-/-- All seats on `p`'s team in seat order, including `p` (CR 102.3 / 810.2 / 810.11). -/
-def teamMembers (g : Game) (p : PlayerId) : Array PlayerId := Id.run do
-  let n := g.players.size
-  if p.idx ≥ n then return #[p]
-  if !g.players.any (·.teammate.isSome) then return #[p]
-  let linked (a b : PlayerId) : Bool :=
-    if ha : a.idx < g.players.size then
-      if hb : b.idx < g.players.size then
-        a != b && (g.players[a.idx].teammate == some b || g.players[b.idx].teammate == some a)
-      else false
+def playersLinked (players : Array Player) (a b : PlayerId) : Bool :=
+  if ha : a.idx < players.size then
+    if hb : b.idx < players.size then
+      a != b && (players[a.idx].teammate == some b || players[b.idx].teammate == some a)
     else false
-  let mut comp : Array PlayerId := #[p]
-  let mut idx := 0
-  while idx < comp.size do
+  else false
+
+def teamMembersExpand (players : Array Player) (u : PlayerId)
+    (comp : Array PlayerId) : Array PlayerId :=
+  players.foldl (fun acc pl =>
+    if !acc.contains pl.id && playersLinked players u pl.id then acc.push pl.id else acc) comp
+
+def teamMembersLoop (players : Array Player) (comp : Array PlayerId)
+    (idx : Nat) : Nat → Array PlayerId
+  | 0 => comp
+  | fuel + 1 =>
     if hidx : idx < comp.size then
-      let u := comp[idx]
-      for pl in g.players do
-        if !comp.contains pl.id && linked u pl.id then
-          comp := comp.push pl.id
-    idx := idx + 1
-  return g.players.filterMap (fun pl => if comp.contains pl.id then some pl.id else none)
+      teamMembersLoop players (teamMembersExpand players comp[idx] comp) (idx + 1) fuel
+    else comp
+
+/-- All seats on `p`'s team in seat order, including `p` (CR 102.3 / 810.2 / 810.11). -/
+def teamMembers (g : Game) (p : PlayerId) : Array PlayerId :=
+  let n := g.players.size
+  if p.idx ≥ n then #[p]
+  else if !g.players.any (·.teammate.isSome) then #[p]
+  else
+    let comp := teamMembersLoop g.players #[p] 0 (n + 1)
+    g.players.filterMap (fun pl => if comp.contains pl.id then some pl.id else none)
 
 /-- True when `a` and `b` are distinct Two-Headed Giant teammates (CR 102.3 / 810.2 / 810.11). -/
 def areTeammates (g : Game) (a b : PlayerId) : Bool :=
