@@ -371,8 +371,11 @@ inductive TriggerPattern where
   e.g. Canyon Vaulter, Reckless Velocitaur). Binds `triggerSubject` to the Mount or Vehicle. -/
   | saddlesOrCrews (crewMember : ObjectPred) (targetPred : ObjectPred := .any #[.hasSubtype (.literal .mount), .hasSubtype (.literal .vehicle)])
       (duringYourMainPhase : Bool := false)
-  /-- A matching permanent is exerted (CR 701.43a–b). -/
-  | exerts (subject : ObjectPred)
+  /-- A matching permanent is exerted by a player matching `who` (CR 701.43a–d).
+  When `asItAttacksOnly = true`, models the linked `"You may exert [this creature] as it attacks.
+  When you do, ..."` triggered ability (CR 701.43d / 607.2h), matching only attack-declaration
+  exertions (`EventCause.turnBased .declareAttackers`). -/
+  | exerts (subject : ObjectPred) (who : PlayerFilter := .you) (asItAttacksOnly : Bool := false)
   /-- A matching creature exploits a matching creature (CR 702.110b, e.g. Overcharged Amalgam). -/
   | exploits (exploiter : ObjectPred) (sacrificed : ObjectPred := .hasType .creature)
   /-- A matching permanent transforms or converts (optionally into face named `faceName?`
@@ -682,7 +685,7 @@ def label : TriggerPattern → String
   | .becomesTapped (.sameAs .attachedHost) _ _ _ _ => "equipped-tapped trigger"
   | .becomesTapped _ _ _ _ _ => "tap trigger"
   | .becomesUntapped _ _ => "untap trigger"
-  | .exerts _ => "exert trigger"
+  | .exerts _ _ _ => "exert trigger"
   | .exploits _ _ => "exploit trigger"
   | .transformsInto _ _ _ => "transform trigger"
   | .turnedFaceUp _ _ => "turn-face-up trigger"

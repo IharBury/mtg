@@ -1129,8 +1129,14 @@ control-lost, and counter placement including Saga chapters and plan thresholds
               eventIdx := eIdx, cause := some trObj,
               causeController := (post.controllerOf trObj).orElse (fun _ => obj.controller),
               groupSourceId? := some trObj.id }
-      | .exerts subj, .rules (.permanent (.exerted obj actor)) =>
-        if !obj.phasedOut && actor == srcCtrl then
+      | .exerts subj who asItAttacksOnly, .rules (.permanent (.exerted obj actor)) =>
+        let causeOk :=
+          !asItAttacksOnly ||
+            match e.cause? with
+            | some c => c.unreplaced == .turnBased .declareAttackers
+            | none => false
+        if !obj.phasedOut && causeOk &&
+            post.matchTriggerPlayerFilter src srcCtrl who actor (matchCtx? := matchCtx?) then
           let exObj := findTriggerEventObj post obj
           if post.evalTriggerPred src srcCtrl exObj subj (matchCtx? := matchCtx?) then
             hits := hits.push {

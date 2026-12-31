@@ -1077,6 +1077,12 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.detain obj), false, ctx1)
     return none
+  | "exert" =>
+    -- CR 701.43a–c: `"exert <objs>"` (one-shot exert by the spell/ability's controller).
+    if let some rest := sl.dropPrefixLow? "exert " then
+      if let some (obj, ctx1) := parseObjWithCtx ctx rest then
+        return some (.permanent (.exert obj none), true, { ctx1 with lastSubject? := some obj })
+    return none
   | "heal" =>
     -- CR 701.69a: `"heal all damage [already dealt to | marked on | on | from] <obj>"`
     -- or `"heal <amt> damage [already dealt to | marked on | on | from] <obj>"`
@@ -1178,7 +1184,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" | "unattach" => parseTapUntapAttachLead? ctx sl lead
-  | "indicate" | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" | "heal" =>
+  | "indicate" | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" | "heal" | "exert" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 

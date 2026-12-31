@@ -302,6 +302,18 @@ namespace Game
           { liveOnBattlefield := #[sid] } (useAfterCost := true)
       else fallbackNo
     | none => fallbackNo
+  | [.exertSelf] =>
+    match ctx.sourceId with
+    | some sid =>
+      if (g.findObject? sid).any (·.isOnBattlefield) then
+        let srcName := g.effectSourceName (some sid)
+        openOptionalBoolPrompt g ctx queue pc stack whoExpr chooser
+          s!"may exert {srcName} (accept), or decline"
+          s!"{g.playerName chooser} may exert {srcName}" onYes onNo
+          (some cost) 1 .decline
+          { liveOnBattlefield := #[sid] } (useAfterCost := true)
+      else fallbackNo
+    | none => fallbackNo
   | [.removeCounters cnt (some .plusOnePlusOne) .self _ _] =>
     match ctx.sourceId.bind g.findObject? with
     | some src =>

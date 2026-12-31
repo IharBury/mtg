@@ -755,7 +755,7 @@ def splitResolutionNonManaCost (cost : CostSpec) :
   for item in cost.items do
     match item with
     | .mana _ => pure ()
-    | .tapSelf | .untapSelf | .payLife _ | .payPlayerCounters (.count _) _
+    | .tapSelf | .untapSelf | .exertSelf | .payLife _ | .payPlayerCounters (.count _) _
       | .removeCounters _ (some _) .self _ _ | .putCounters _ _ .self | .putCounters _ _ .payer
       | .havePlayerDraw _ _ | .haveSourceDealDamage _ | .mill _
       | .returnToHand (.count (.const 1)) .self =>
@@ -833,6 +833,10 @@ def canPayResolutionNonManaCost (g : Game) (p : PlayerId) (cost : CostSpec)
             untapSelfCount := untapSelfCount + times
             if untapSelfCount > 1 then return false
             let ok := (sourceId.bind g.findObject?).any g.canUntapSelfForCost
+            if !ok then return false
+          | .exertSelf =>
+            let ok := g.stillInGame p &&
+              (sourceId.bind g.findObject?).any (·.isOnBattlefield)
             if !ok then return false
           | .payLife amtExpr =>
             let v := EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr

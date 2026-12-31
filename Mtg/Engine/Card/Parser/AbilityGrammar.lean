@@ -293,7 +293,7 @@ private def isSelfTriggerPattern : TriggerPattern → Bool
   | .becomesUntapped (.sameAs .this) _ => true
   | .exiledWhileActivating (.sameAs .this) .. => true
   | .explores (.sameAs .this) _ => true
-  | .exerts (.sameAs .this) => true
+  | .exerts (.sameAs .this) _ _ => true
   | .evolves (.sameAs .this) => true
   | .trains (.sameAs .this) => true
   | .becomesDesignation (.sameAs .this) _ => true

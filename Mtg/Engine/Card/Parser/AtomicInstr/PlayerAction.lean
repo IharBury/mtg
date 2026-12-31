@@ -1895,6 +1895,11 @@ def parsePlayerStackTurnLead? (ctx : DiscourseCtx) (norm : String) (sl : LowerSl
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       if let some v := parseValueWithCtx ctx1 tail then
         return some (.player (.bolster who v), true, { ctx1 with lastPlayer? := some who })
+  if let some (whoStr, tail) := (sl.splitFirstLow? " exerts ").orElse (fun _ => sl.splitFirstLow? " exert ") then
+    if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
+      if let some (obj, ctx2) := parseObjWithCtx { ctx1 with lastPlayer? := some who } tail then
+        let actor? : Option PlayerExpr := if who == .you then none else some who
+        return some (.permanent (.exert obj actor?), true, { ctx2 with lastPlayer? := some who, lastSubject? := some obj })
   if let some (whoStr, tail) := (sl.splitFirstLow? " incubates ").orElse (fun _ => sl.splitFirstLow? " incubate ") then
     if let some (who, ctx1) := parsePlayerWithCtx ctx whoStr then
       let valStr := (splitFirstUnquotedCI? tail ", where x is ").map Prod.snd |>.getD tail

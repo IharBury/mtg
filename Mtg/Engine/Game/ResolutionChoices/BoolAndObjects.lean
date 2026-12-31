@@ -142,6 +142,25 @@ namespace Game
           pure (g.untapPermanent o (cause := some (.costPayment .untap p forObj)), true, #[])
         else throw s!"{g.name o} can't be untapped"
       | none => throw "The source is gone"
+    | [.exertSelf] =>
+      match sourceId.bind g.findObject? with
+      | some o =>
+        if o.isOnBattlefield && g.stillInGame p then
+          let forObj :=
+            if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+            else g.resolvingAbility <|> g.resolvingSpell
+          let mut gCur := g
+          for _ in [0:times] do
+            match gCur.findObject? o.id with
+            | some cur =>
+              if cur.isOnBattlefield then
+                gCur := (gCur.record (GameEvent.exerted gCur.turnNumber (gCur.snapshot cur) p
+                  (cause := .costPayment .exert p forObj))).logMsg
+                  s!"{gCur.playerName p} exerts {gCur.name cur}"
+            | none => pure ()
+          pure (gCur, true, #[])
+        else throw s!"{g.name o} isn't on the battlefield and can't be exerted (CR 701.43c)"
+      | none => throw "The source is gone"
     | [.removeCounters cnt (some ck) .self _ _] =>
       let n : Nat :=
         (match cnt with
@@ -221,6 +240,23 @@ namespace Game
                 else g.resolvingAbility <|> g.resolvingSpell
               g := g.untapPermanent o (cause := some (.costPayment .untap p forObj))
             else throw s!"{g.name o} can't be untapped"
+          | none => throw "The source is gone"
+        | .exertSelf =>
+          match sourceId.bind g.findObject? with
+          | some o =>
+            if o.isOnBattlefield && g.stillInGame p then
+              let forObj :=
+                if g.currentResolvingContext?.isSome then resolvingForObj <|> sourceId
+                else g.resolvingAbility <|> g.resolvingSpell
+              for _ in [0:times] do
+                match g.findObject? o.id with
+                | some cur =>
+                  if cur.isOnBattlefield then
+                    g := (g.record (GameEvent.exerted g.turnNumber (g.snapshot cur) p
+                      (cause := .costPayment .exert p forObj))).logMsg
+                      s!"{g.playerName p} exerts {g.name cur}"
+                | none => pure ()
+            else throw s!"{g.name o} isn't on the battlefield and can't be exerted (CR 701.43c)"
           | none => throw "The source is gone"
         | .payLife amtExpr =>
           let n := (EvalExpr.evalValue g (g.resolutionCostEvalEnv p sourceId) amtExpr).toNat * times

@@ -410,7 +410,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .becomesBlockedBy a b => .becomesBlockedBy (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
   | .saddlesOrCrews a b dym => .saddlesOrCrews (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b) dym
   | .exploits a b => .exploits (tr.expr.mapObjectPred a) (tr.expr.mapObjectPred b)
-  | .exerts s => .exerts (tr.expr.mapObjectPred s)
+  | .exerts s who atk => .exerts (tr.expr.mapObjectPred s) (tr.expr.mapPlayerFilter who) atk
   | .transformsInto s fn? intoPred? =>
     .transformsInto (tr.expr.mapObjectPred s) fn? (intoPred?.map tr.expr.mapObjectPred)
   | .turnedFaceUp s actor? =>
@@ -1016,6 +1016,8 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .moveAuraToAnotherSameController o => .moveAuraToAnotherSameController (tr.expr.mapObjectExpr o)
   | .healDamage o amt? passive =>
     .healDamage (tr.expr.mapObjectExpr o) (amt?.map tr.expr.mapValueExpr) passive
+  | .exert o actor? =>
+    .exert (tr.expr.mapObjectExpr o) (actor?.map tr.expr.mapPlayerExpr)
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev

@@ -308,6 +308,7 @@ namespace ManaAbilityDef
 
 @[inline] def tap (d : ManaAbilityDef) : Bool := d.ability.cost.tap
 @[inline] def untap (d : ManaAbilityDef) : Bool := d.ability.cost.untap
+@[inline] def exertSelf (d : ManaAbilityDef) : Bool := d.ability.cost.exertsSelf
 @[inline] def cost (d : ManaAbilityDef) : ManaCost := d.ability.cost.mana
 @[inline] def payLife (d : ManaAbilityDef) : Nat := d.ability.cost.payLife
 @[inline] def payPlayerCounters (d : ManaAbilityDef) : Array (CounterKind × Nat) :=
@@ -397,10 +398,11 @@ private def uniqMana (ts : Array ManaType) : Array ManaType :=
 
 /-- True when `item` is projected onto `ManaAbilityDef` and enforced/executed
 by `manaAbilityDefUsable` and `activateManaAbility`. -/
-private def manaAbilityCostItemModeled : CostItem → Bool
+def manaAbilityCostItemModeled : CostItem → Bool
   | .mana _ => true
   | .tapSelf => true
   | .untapSelf => true
+  | .exertSelf => true
   | .payLife (.const n) => n ≥ 0
   | .payPlayerCounters (.count (.const n)) _ => n ≥ 0
   | .sacrifice (.count (.const 1)) .self => true
@@ -449,7 +451,7 @@ private def manaAbilityCostItemModeled : CostItem → Bool
 
 /-- True when `c` contains any unmodeled `CostItem` or duplicate single-slot
 cost item that `ManaAbilityDef` / `activateManaAbility` cannot execute. -/
-private def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
+def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
   if c.items.any (fun item => !manaAbilityCostItemModeled item) then true
   else
     let cnt (p : CostItem → Bool) : Nat := (c.items.filter p).size
@@ -459,6 +461,7 @@ private def manaAbilityCostHasUnmodeledItems (c : CostSpec) : Bool :=
       | _ => false
     cnt (fun | .tapSelf => true | _ => false) > 1 ||
       cnt (fun | .untapSelf => true | _ => false) > 1 ||
+      cnt (fun | .exertSelf => true | _ => false) > 1 ||
       cnt (fun | .tapObjects (.totalPowerAtLeast _) _ => true | _ => false) > 1 ||
       cnt (fun | .tapObjects (.count .chosenX) _ => true | _ => false) > 1 ||
       cnt (fun | .exile (.totalManaSymbolsAtLeast _ _) _ _ _ => true | _ => false) > 1 ||

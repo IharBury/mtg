@@ -90,7 +90,7 @@ partial def parseAtomicInstr (qp : QuotedAbilityParsers) (ctx : DiscourseCtx) (r
         parseMoveZone? ctx norm sl
     | "create" | "conjure" | "indicate" | "distribute" | "remove" | "double"
     | "assimilate" | "tap" | "untap" | "attach" | "unattach"
-    | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" | "heal" =>
+    | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" | "heal" | "exert" =>
       parsePermCounterLead? qp hooks ctx norm sl lead
     | "reselect" | "add" | "draw" | "scry" | "surveil" | "fateseal"
     | "discover" | "proliferate" | "time" | "learn" | "amass" | "empower"
@@ -131,6 +131,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           .moveZone pool (.battlefield (.player (.stepPlayers v))) verb mods
         else .moveZone pool (.battlefield .controller) verb mods
       | .player (.drawCards .you n) => .player (.drawCards (.stepPlayers v) n)
+      | .permanent (.exert obj none) => .permanent (.exert obj (some (.stepPlayers v)))
       | other => other
   } : AstTransform).mapInstruction instr
 
@@ -826,6 +827,7 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             let inner :=
               match inner0 with
               | .player (.drawCards .you n) => .player (.drawCards who n)
+              | .permanent (.exert obj none) => .permanent (.exert obj (some who))
               | .player (.searchLibrary spec) =>
                 if spec.searcher == .you then
                   let zones' :=

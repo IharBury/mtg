@@ -1858,6 +1858,14 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
         applyCap ctx s!"{amtS} damage already dealt to {subj} is healed"
       else
         applyCap ctx s!"heal {amtS} damage already dealt to {subj}"
+  | .exert objs actor? =>
+    let subj := printObjRef ctx targets objs anaphor0
+    let base := match actor? with
+      | none | some .you => s!"exert {subj}"
+      | some .opponents => s!"each opponent exerts {subj}"
+      | some .eachPlayer => s!"each player exerts {subj}"
+      | some p => s!"{printPlayerRef ctx targets p anaphor0} exerts {subj}"
+    applyCap ctx base
   | .removeCountersFromTarget slot kind? cnt =>
     let tgtS := printSlotRef targets slot "target permanent or opponent"
     let whatS := match kind?, cnt with

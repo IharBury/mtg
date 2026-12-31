@@ -723,9 +723,9 @@ def untapStepPermanents (g : Game) (ids : Array ObjectId) : Game :=
                 let rest := ids.extract (i + 1) ids.size
                 g := g.chainWork (.untapStepPermanents rest)
                 return g
-    -- CR 701.43a: exert's skip-next-untap effect for `ap` expires at the end of `ap`'s untap step
-    -- (even for creatures that were already untapped or changed controllers).
-    for o in g.battlefield do
+    -- CR 701.43a / 702.26d: exert's skip-next-untap effect for `ap` expires during `ap`'s untap step
+    -- (even for permanents that were already untapped, changed controllers, or are phased out).
+    for o in g.zoneObjects .battlefield do
       if o.status.exertedUntilNextUntapOf.contains ap then
         g := g.record (GameEvent.exertCleared g.turnNumber (g.snapshot o) ap (cause := baseCause))
     -- CR 611.2a (Lorthos / Tangle): expire `untilControllersNextUntap` effects on permanents `ap` currently controls.

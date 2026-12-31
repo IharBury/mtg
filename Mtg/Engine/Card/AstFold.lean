@@ -305,12 +305,15 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.expr.foldObjectPred acc subj
     f.foldOption f.expr.foldPlayerFilter acc byP?
   | .becomesUntapped subj _ | .phasesOut subj | .phasesIn subj
-  | .blocks subj | .becomesBlocked subj _ | .exerts subj
+  | .blocks subj | .becomesBlocked subj _
   | .connives subj | .evolves subj | .trains subj | .mutates subj | .attacksWithGreaterPower subj
   | .becomesDesignation subj _ _ | .becomesPlotted subj
   | .stackObjectResolves subj | .abilityTriggers subj _
   | .lastCounterRemoved _ subj =>
     f.expr.foldObjectPred acc subj
+  | .exerts subj who _ =>
+    let acc := f.expr.foldObjectPred acc subj
+    f.expr.foldPlayerFilter acc who
   | .spellCountered subj byCtrl? =>
     let acc := f.expr.foldObjectPred acc subj
     f.foldOption f.expr.foldPlayerFilter acc byCtrl?
@@ -867,6 +870,9 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
   | .spellEntersWithCounters o _ cnt? | .healDamage o cnt? _ =>
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.expr.foldValueExpr acc cnt?
+  | .exert o actor? =>
+    let acc := f.expr.foldObjectExpr acc o
+    f.foldOption f.expr.foldPlayerExpr acc actor?
   | .becomeBlockedBy a b | .hostAtRealm a b =>
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldObjectExpr acc b
