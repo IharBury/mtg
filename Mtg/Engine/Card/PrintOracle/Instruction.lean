@@ -3049,9 +3049,13 @@ private def printTurnOp (ctx : PrintCtx) (targets : TargetSpec)
 private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     (op : StackOp) (anaphor0 : Array Nat) : String :=
   match op with
-  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities ifAnySpellMayCastFree toHandInstead whileExiledMayCastFree =>
+  | .counterStack objs exileInstead ifPermCastFree ifMatchingToBattlefield? includeAbilities ifAnySpellMayCastFree toHandInstead whileExiledMayCastFree exilePermanentOnly =>
     let exS :=
-      if exileInstead && whileExiledMayCastFree then
+      if exilePermanentOnly && ifPermCastFree then
+        ". If a permanent spell is countered this way, exile it instead of putting it into its owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled"
+      else if exilePermanentOnly then
+        ". If a permanent spell is countered this way, exile it instead of putting it into its owner's graveyard"
+      else if exileInstead && whileExiledMayCastFree then
         ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled"
       else if exileInstead && ifAnySpellMayCastFree then
         ". If that spell is countered this way, exile it instead of putting it into its owner's graveyard, then you may cast it without paying its mana cost"
@@ -3062,7 +3066,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
       else if ifAnySpellMayCastFree then
         ". If that spell is countered this way, you may cast it without paying its mana cost"
       else ""
-    let castS := if ifPermCastFree then ". If it's a permanent card, you may cast it without paying its mana cost" else ""
+    let castS := if ifPermCastFree && !exilePermanentOnly then ". If it's a permanent card, you may cast it without paying its mana cost" else ""
     let bfS := match ifMatchingToBattlefield? with
       | some pred =>
         let pStr := toOracleStr (ObjectFilter.mk .battlefield pred) { ctx with plural := false, capitalize := false }
@@ -3930,7 +3934,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         let seen1 := mergeSlots anaphor0 (objMentionedSlots aff1)
         let b := recPrint { ctx with capitalize := false } targets (.installEffect (.applyContinuous dur2 aff2 m2)) seen1
         s!"{a}. {capitalizeAscii b}"
-    | [.stack (.counterStack (.target tIdx) false false none false false false false),
+    | [.stack (.counterStack (.target tIdx) false false none false false false false false),
        .ifCond (.cmp .ge (.cardTypeCount (.inZones zsGy (.isKind .card))) (.const 4))
          (.player (.searchLibrary { searcher := .you, zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer (.controllerOf (.target tIdx1)) }, filter := .shares .name (.target tIdx2), count := .anyNumber, reveal := false, dest := .exile, mods := mSrch, shuffle := true, .. }))
          .noop] =>
@@ -5007,7 +5011,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
         some (applyCap ctx "each player who owns a spell you cast this way loses life equal to its mana value")
       else none
     | .eachObject (.inZones zs (.controlledBy { relation := .opponent, pred := .any })),
-      .unlessPays (.controllerOf (.stepObjects v')) cost (.stack (.counterStack (.stepObjects v'') false false none true false false false)) =>
+      .unlessPays (.controllerOf (.stepObjects v')) cost (.stack (.counterStack (.stepObjects v'') false false none true false false false false)) =>
       if zs == .stack && v == v' && v == v'' then
         some (applyCap ctx s!"for each spell and ability your opponents control, counter it unless its controller pays {cost.toInlinePhrase}")
       else none
@@ -5831,7 +5835,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
     let payerS := printPlayerRef ctx targets payer anaphor0
     let powerSink? : Option String :=
       match ifUnpaid with
-      | .seq #[.stack (.counterStack (.target 0) false false none _ false false false),
+      | .seq #[.stack (.counterStack (.target 0) false false none _ false false false false),
                .permanent (.setTapped (.inZones .battlefield (.all #[.hasType .land, .isKind .hasManaAbility, .controlledBy (.ofExpr p1)])) true),
                .player (.emptyManaPool p2 none)] =>
         if p1 == payer && p2 == payer then
@@ -5842,7 +5846,7 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
       | _ => none
     let exileCounter? : Option String :=
       match ifUnpaid with
-      | .stack (.counterStack obj true false none false false false false) =>
+      | .stack (.counterStack obj true false none false false false false ep) =>
         let subjS := printObjRef ctx targets obj anaphor0
         let cStr := cost.toInlinePhrase
         let payS :=
@@ -5853,7 +5857,8 @@ partial def printInstructionWithCore (h : PrintOracleHooks) (ctx : PrintCtx) (ta
             let lowC := lowerFirstAscii cStr
             if lowC.startsWith "pay " then s!"pays {(lowC.drop 4).copy}"
             else s!"pays {cost.toNotation}"
-        some s!"counter {subjS} unless {payerS} {payS}. If that spell is countered this way, exile it instead of putting it into its owner's graveyard"
+        let condS := if ep then "If a permanent spell is countered this way" else "If that spell is countered this way"
+        some s!"counter {subjS} unless {payerS} {payS}. {condS}, exile it instead of putting it into its owner's graveyard"
       | _ => none
     if let some ps := powerSink? then
       applyCap ctx ps

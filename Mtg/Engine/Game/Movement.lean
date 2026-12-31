@@ -3207,16 +3207,18 @@ def isSpellUncounterable (g : Game) (o : GameObject) : Bool :=
         EvalExpr.evalObjectPred g { controller := q } (.live o) pred
     | _ => false)
 
-/-- Counter a spell on the stack (CR 701.6). `exilePermanent` puts a permanent
-spell into exile and `grantFreeCast` may grant a free cast (CR 701.6a /
-Thranduil's Decree). -/
+/-- Counter a spell on the stack (CR 701.6). `exileInstead` exiles any countered
+spell instead of putting it into its owner's graveyard (CR 701.6a / No More Lies,
+Syncopate, Force of Negation, Dissipate, Kheru Spellsnatcher), `exilePermanent`
+exiles only a permanent spell (Thranduil's Decree), and `grantFreeCast` grants a
+free cast while exiled when this effect exiled the spell. -/
 def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
     (grantFreeCast := false) (controller : Option PlayerId := none)
-    (toHandInstead := false) : Game :=
+    (toHandInstead := false) (exileInstead := false) : Game :=
   let ctrl := controller.orElse (fun _ => g.currentResolvingContext?.bind Prod.snd)
   if g.sbaPaused then
     g.chainWork
-      (.counterStackSpell spellId exilePermanent grantFreeCast ctrl none false "" toHandInstead)
+      (.counterStackSpell spellId exilePermanent grantFreeCast ctrl none false "" toHandInstead exileInstead)
   else
   match g.findObject? spellId with
   | none => g.logMsg "The spell is no longer on the stack"
@@ -3239,8 +3241,9 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
     else
       let dest :=
         if toHandInstead then Zone.hand o.owner
-        else if exilePermanent && g.isPermanentCard o then Zone.exile
+        else if exileInstead || (exilePermanent && g.isPermanentCard o) then Zone.exile
         else Zone.graveyard o.owner
+      let effectiveGrantFreeCast := grantFreeCast && dest == .exile
       let name := g.name o
       let (g, cause) : Game × EventCause :=
         match g.currentResolvingContext? with
@@ -3250,9 +3253,9 @@ def counterStackSpell (g : Game) (spellId : ObjectId) (exilePermanent := false)
         (verb := some .counter) (actor := ctrl) (cause := some cause)
       if g.sbaPaused then
         g.chainWork
-          (.counterStackSpell spellId exilePermanent grantFreeCast ctrl (some cause) true name toHandInstead)
+          (.counterStackSpell spellId exilePermanent effectiveGrantFreeCast ctrl (some cause) true name toHandInstead exileInstead)
       else
-        g.finishCounterStackSpell spellId grantFreeCast ctrl cause name
+        g.finishCounterStackSpell spellId effectiveGrantFreeCast ctrl cause name
 
 /-- Sacrifice `o` to its owner's graveyard (CR 701.21a / 101.2). Ignored if
 `actor` can't sacrifice `o` (e.g. Quark, Humble Proprietor, TRK ruling 1236). -/

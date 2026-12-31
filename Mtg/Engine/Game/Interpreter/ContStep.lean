@@ -1493,8 +1493,8 @@ namespace Game
     let (g1, cs) := execRollDieLoopStep g remainingPids sides cause count
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
-  | .afterCounterStackMatchingLoop remainingIds exileInstead ifPermCastFree pred cause =>
-    let (g1, cs) := execCounterStackMatchingLoopStep g ctx remainingIds exileInstead ifPermCastFree pred cause
+  | .afterCounterStackMatchingLoop remainingIds exileInstead ifPermCastFree pred cause exilePermanentOnly =>
+    let (g1, cs) := execCounterStackMatchingLoopStep g ctx remainingIds exileInstead ifPermCastFree pred cause exilePermanentOnly
     g := g1
     if !cs.isEmpty then stack := stack ++ cs
   | .afterConjureLoop remainingPids cards dest tapped extraCounters attachHost? attachPl? shuffleAfter cause =>

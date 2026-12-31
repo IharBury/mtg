@@ -1286,8 +1286,8 @@ def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
     .restartGame (ke?.map tr.expr.mapObjectExpr) (eu?.map tr.expr.mapPlayerExpr)
 
 def mapStackOp (tr : AstTransform) : StackOp → StackOp
-  | .counterStack o ex fc mp? incAb anyFc toHand whileEx =>
-    .counterStack (tr.expr.mapObjectExpr o) ex fc (mp?.map tr.expr.mapObjectPred) incAb anyFc toHand whileEx
+  | .counterStack o ex fc mp? incAb anyFc toHand whileEx exPerm =>
+    .counterStack (tr.expr.mapObjectExpr o) ex fc (mp?.map tr.expr.mapObjectPred) incAb anyFc toHand whileEx exPerm
   | .copyStackObject o n nt copier? chooseOne nonleg em? fOlt? aa grantKws fixedTgt? rad addTys =>
     .copyStackObject (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n) nt
       (copier?.map tr.expr.mapPlayerExpr) chooseOne nonleg (em?.map tr.mapEnterMods)

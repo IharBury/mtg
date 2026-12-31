@@ -1132,11 +1132,12 @@ private def stepRestorePending (g : Game) (drain : TrampolineDrain) (p : Pending
     g.setLife p life msg (cause := cause)
   | .logMessage msg =>
     g.logMsg msg
-  | .counterStackSpell spellId exilePermanent grantFreeCast ctrl cause postMove name toHandInstead =>
+  | .counterStackSpell spellId exilePermanent grantFreeCast ctrl cause postMove name toHandInstead exileInstead =>
     if postMove then
       g.finishCounterStackSpell spellId grantFreeCast ctrl (cause.getD (.gameRule .spellCast)) name
     else
-      g.counterStackSpell spellId exilePermanent grantFreeCast ctrl (toHandInstead := toHandInstead)
+      g.counterStackSpell spellId exilePermanent grantFreeCast ctrl
+        (toHandInstead := toHandInstead) (exileInstead := exileInstead)
   | .returnStackSpell spellId owner name postMove =>
     if postMove then
       g.finishReturnStackSpell spellId owner name

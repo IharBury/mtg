@@ -99,12 +99,12 @@ so a later matching spell does not move onto the battlefield while an earlier sp
 CR 616.1 ETB replacement pause is open (CR 616.1). -/
 def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
     (remainingIds : Array ObjectId) (exileInstead ifPermCastFree : Bool)
-    (pred : ObjectPred) (cause : EventCause) : Game × Array InterpCont := Id.run do
+    (pred : ObjectPred) (cause : EventCause) (exilePermanentOnly : Bool := false) : Game × Array InterpCont := Id.run do
   let mut g := g
   for i in [0:remainingIds.size] do
     if g.sbaPaused then
       return (g, #[.afterCounterStackMatchingLoop (remainingIds.extract i remainingIds.size)
-        exileInstead ifPermCastFree pred cause])
+        exileInstead ifPermCastFree pred cause exilePermanentOnly])
     if let some oid := remainingIds[i]? then
       let rem := remainingIds.extract (i + 1) remainingIds.size
       if let some o := g.findObject? oid then
@@ -112,8 +112,9 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
           let env := interpEnv g ctx
           let prevPending := g.pending
           if o.abilityEffect.isSome || o.triggeredAbility.isSome then
-            g := g.counterStackSpell o.id (exilePermanent := exileInstead)
+            g := g.counterStackSpell o.id (exilePermanent := exilePermanentOnly)
               (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+              (exileInstead := exileInstead && !exilePermanentOnly)
           else if g.isSpellUncounterable o then
             g := g.logMsg s!"{g.name o} can't be countered"
           else if !o.isCopy && EvalExpr.evalObjectPred g env (.live o) pred then
@@ -129,10 +130,11 @@ def execCounterStackMatchingLoopStep (g : Game) (ctx : InterpCtx)
                 | some entered => (g1.logMsg msg).afterPermanentEnters entered
                 | none => g1
           else
-            g := g.counterStackSpell o.id (exilePermanent := exileInstead)
+            g := g.counterStackSpell o.id (exilePermanent := exilePermanentOnly)
               (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
+              (exileInstead := exileInstead && !exilePermanentOnly)
           if (g.sbaPaused || (g.pending != prevPending && g.pending != .none)) && !rem.isEmpty then
-            return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause])
+            return (g, #[.afterCounterStackMatchingLoop rem exileInstead ifPermCastFree pred cause exilePermanentOnly])
   return (g, #[])
 
 /-- Push one copy of `spell` for each permanent ID in `targetIds` in order (first pushed
@@ -162,7 +164,7 @@ def pushOrderedCopyTargets (g : Game) (spell : GameObject) (copier : PlayerId)
 def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : EventCause)
     (op : StackOp) : Game × Option StepOutcome :=
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ toHandInstead whileExiledMayCastFree =>
+  | .counterStack objsExpr exileInstead ifPermCastFree _ includeAbilities _ toHandInstead whileExiledMayCastFree exilePermanentOnly =>
     let isZoneQuery := match objsExpr with | .inZones .. => true | _ => false
     let objs := (resolveLiveObjects g env objsExpr).filter fun o =>
       o.zone == .stack &&
@@ -177,19 +179,12 @@ def execStackNoPause (g : Game) (ctx : InterpCtx) (env : EvalEnv) (cause : Event
           let isAb := cur.abilityEffect.isSome || cur.triggeredAbility.isSome
           let canCounter := if isAb then !g.isAbilityUncounterable cur else !g.isSpellUncounterable cur
           let g' :=
-            if whileExiledMayCastFree && !isAb && canCounter then
-              let nm := g.name cur
-              let (g1, _) := g.move cur.id .exile none
-                (verb := some .counter) (actor := some ctx.controller) (cause := some cause)
-              if g1.sbaPaused then
-                g1.chainWork
-                  (.counterStackSpell cur.id true true (some ctx.controller) (some cause) true nm false)
-              else
-                g1.finishCounterStackSpell cur.id true (some ctx.controller) cause nm
-            else
-              g.counterStackSpell cur.id (exilePermanent := exileInstead)
-                (grantFreeCast := ifPermCastFree) (controller := some ctx.controller)
-                (toHandInstead := toHandInstead)
+            g.counterStackSpell cur.id
+              (exilePermanent := exilePermanentOnly)
+              (grantFreeCast := ifPermCastFree || whileExiledMayCastFree)
+              (controller := some ctx.controller)
+              (toHandInstead := toHandInstead)
+              (exileInstead := (exileInstead || whileExiledMayCastFree) && !exilePermanentOnly)
           (g', if canCounter then ids.push cur.id else ids)) (g, #[])
     let hasAbility := objs.any fun o => o.abilityEffect.isSome || o.triggeredAbility.isSome
     let ov? : Option StepOutcome :=
@@ -762,11 +757,11 @@ def execStackWithConts (g : Game) (ctx : InterpCtx) (op : StackOp) :
   let env := interpEnv g ctx
   let cause := interpCause g ctx
   match op with
-  | .counterStack objsExpr exileInstead ifPermCastFree (some pred) _ _ _ _ =>
+  | .counterStack objsExpr exileInstead ifPermCastFree (some pred) _ _ _ _ exilePermanentOnly =>
     let objs := resolveLiveObjects g env objsExpr
-    let (g1, cs) := execCounterStackMatchingLoopStep g ctx (objs.map (·.id)) exileInstead ifPermCastFree pred cause
+    let (g1, cs) := execCounterStackMatchingLoopStep g ctx (objs.map (·.id)) exileInstead ifPermCastFree pred cause exilePermanentOnly
     (g1, none, cs)
-  | .counterStack objsExpr _ _ none includeAbilities true _ _ =>
+  | .counterStack objsExpr _ _ none includeAbilities true _ _ _ =>
     -- Transcendent Dragon (TDC ruling 6617): counter target spell; if countered this way,
     -- exile it instead of putting it into its owner's graveyard, and controller may cast it
     -- immediately without paying its mana cost (ignoring timing permissions).

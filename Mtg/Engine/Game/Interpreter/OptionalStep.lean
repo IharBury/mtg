@@ -1217,7 +1217,7 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
           g := (g.change (.pending (.payWard payer spellId effCost))).logMsg msg
       | none => pure ()
     | _, _ => pure ()
-  else if ifUnpaid == Instruction.counter (.target 0) then
+  else if (match ifUnpaid with | .stack (.counterStack (.target 0) ..) => true | _ => false) then
     match (resolveLiveObjects g env (.target 0))[0]? with
     | some spell =>
       if spell.zone == .stack then

@@ -181,8 +181,8 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
         if let some (body0, _, ctx2) := parseSub iterCtx bodyStr then
           let body :=
             ({ onInstrPost := fun
-                | .stack (.counterStack o ex fc bf? _ af th we) =>
-                  .stack (.counterStack o ex fc bf? true af th we)
+                | .stack (.counterStack o ex fc bf? _ af th we ep) =>
+                  .stack (.counterStack o ex fc bf? true af th we ep)
                 | other => other } : AstTransform).mapInstruction body0
           return some (.forEach (.eachObject (.inZones .stack (.controlledBy .opponent))) v body, true, { ctx2 with nextVarIdx := ctx.nextVarIdx })
       if iterLow0 == "of them" && (lower bodyStr).contains "reselect which player or permanent " then

@@ -830,7 +830,7 @@ private def valueExprRefsVar (v : VarId) (ve : ValueExpr) : Bool :=
         let whirlwindCost? : Option CostSpec :=
           match body with
           | .unlessPays (.controllerOf (.stepObjects v1)) cost
-              (.stack (.counterStack (.stepObjects v2) false false none true false false false)) =>
+              (.stack (.counterStack (.stepObjects v2) false false none true false false false false)) =>
             if v == v1 && v == v2 then some cost else none
           | _ => none
         match whirlwindCost? with

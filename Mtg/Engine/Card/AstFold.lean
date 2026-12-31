@@ -1169,7 +1169,7 @@ def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
     f.foldOption f.expr.foldPlayerExpr acc eu?
 
 def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
-  | .counterStack o _ _ matchPred? _ _ _ _ =>
+  | .counterStack o _ _ matchPred? _ _ _ _ _ =>
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.expr.foldObjectPred acc matchPred?
   | .chooseNewTargets o _ fixedTgt? =>
