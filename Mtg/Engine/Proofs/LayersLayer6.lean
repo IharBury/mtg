@@ -324,7 +324,7 @@ theorem activatedFunctionsInZone_transfigureAbility (zk : ZoneKind) (c : CostSpe
         Array.any_append] at hhandEx ⊢
       simp [hhandEx]
     simp [activatedFunctionsInZone, ActivatedAbility.transfigureAbility,
-      ActivatedAbility.isFromHand, hdisc', hhandEx']
+      ActivatedAbility.isFromHand, ActivatedAbility.isForecast, hdisc', hhandEx'] <;> decide
   | graveyard =>
     have hgy' : (c.append (CostSpec.ofItem (.sacrifice (.exact 1) .self))).exileSourceFromGraveyard = false := by
       simp only [CostSpec.exileSourceFromGraveyard, CostSpec.append, CostSpec.ofItem,
@@ -438,7 +438,7 @@ theorem activatedFunctionsInZone_scavengeAbility (zk : ZoneKind) (c : CostSpec)
         Array.any_append] at hhandEx ⊢
       simp [hhandEx, ZoneSetSpec.yourGraveyard, show (ZoneKind.hand == ZoneKind.graveyard) = false from rfl]
     simp [activatedFunctionsInZone, ActivatedAbility.scavengeAbility,
-      ActivatedAbility.isFromHand, hdisc', hhandEx'] <;> decide
+      ActivatedAbility.isFromHand, ActivatedAbility.isForecast, hdisc', hhandEx'] <;> decide
   | exile =>
     simp [activatedFunctionsInZone, ActivatedAbility.scavengeAbility,
       ActivatedAbility.isFromExile] <;> decide

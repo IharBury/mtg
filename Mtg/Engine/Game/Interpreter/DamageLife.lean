@@ -881,14 +881,18 @@ private def endCombatPhaseAfterPhaseBegin (g : Game) (actor : PlayerId)
   else if g.sbaPaused then
     g.chainWork (.finishPostStep (.finishEndCombatPhase #[] actor cause (.afterPhaseBegin nextStep)))
   else
+    let stepBeginPred (_ : EffectId) (d : EffectDuration) : Bool :=
+      match d with
+      | .untilStepOrPhase (.step s) => s == nextStep
+      | .untilLeaveHandOrNonUpkeep _ => nextStep != .upkeep
+      | _ => false
     let hasStepBeginExpiry :=
-      g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.step nextStep))
+      g.activeEffects.any (fun (eid, e) => stepBeginPred eid e.duration)
     let beginStep (g : Game) : Game :=
       let g := g.record (GameEvent.stepped g.turnNumber nextStep g.activePlayer)
       let g := g.changes #[.consecutivePasses 0, .blockersQueue #[]]
       let g := g.logMsg "The combat phase ends (CR 725.2)"
-      g.expireEffectsByDuration
-        (fun _ d => d == .untilStepOrPhase (.step nextStep))
+      g.expireEffectsByDuration stepBeginPred
         (some (.turnBased .expireAtStepBegin))
     if hasStepBeginExpiry then g.withBatch none beginStep else beginStep g
 
@@ -903,12 +907,16 @@ private def endCombatPhaseAfterCombatExpiry (g : Game) (actor : PlayerId)
       if g.additionalCombatPhases > 0 then .beginningOfCombat else .postcombatMain
     let g := g.record (GameEvent.stepEnded g.turnNumber g.step (cause := some cause))
     let g := g.record (GameEvent.phaseEnded g.turnNumber .combat (cause := some cause))
+    let phaseBeginPred (_ : EffectId) (d : EffectDuration) : Bool :=
+      match d with
+      | .untilStepOrPhase (.phase ph) => ph == nextStep.phase
+      | .untilLeaveHandOrNonUpkeep _ => nextStep.phase != .beginning
+      | _ => false
     let hasPhaseBeginExpiry :=
-      g.activeEffects.any (fun (_, e) => e.duration == .untilStepOrPhase (.phase nextStep.phase))
+      g.activeEffects.any (fun (eid, e) => phaseBeginPred eid e.duration)
     let beginPhase (g : Game) : Game :=
       (g.record (GameEvent.phaseBegan g.turnNumber nextStep.phase (cause := some cause)))
-        |>.expireEffectsByDuration
-          (fun _ d => d == .untilStepOrPhase (.phase nextStep.phase))
+        |>.expireEffectsByDuration phaseBeginPred
           (some (.turnBased .expireAtStepBegin))
     let g := if hasPhaseBeginExpiry then g.withBatch none beginPhase else beginPhase g
     if g.over then g

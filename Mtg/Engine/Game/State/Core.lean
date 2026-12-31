@@ -1068,6 +1068,8 @@ private def durationActiveCore (g : Game) (d : EffectDuration) : Bool :=
       (g.findObject? host).any (·.isOnBattlefield)
   | .whileInZone oid z =>
     (g.findObject? oid).any (fun o => o.zone == z)
+  | .untilLeaveHandOrNonUpkeep oid =>
+    g.step == .upkeep && (g.findObject? oid).any (fun o => o.zone == .hand o.owner)
   | .whileEncoded exId crId =>
     (g.findObject? exId).any (fun o => o.zone == .exile && o.encodedOn? == some crId) &&
       (g.findObject? crId).any (·.isOnBattlefield)

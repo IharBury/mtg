@@ -340,6 +340,8 @@ namespace ManaAbilityDef
 @[inline] def isPowerUp (d : ManaAbilityDef) : Bool := d.ability.isPowerUp
 @[inline] def isExhaust (d : ManaAbilityDef) : Bool := d.ability.isExhaust
 @[inline] def isBoast (d : ManaAbilityDef) : Bool := d.ability.isBoast
+@[inline] def isForecast (d : ManaAbilityDef) : Bool := d.ability.isForecast
+@[inline] def revealSelf (d : ManaAbilityDef) : Bool := d.ability.cost.items.contains .revealSelf
 
 /-- Whether paying `d`'s cost moves its source out of its current zone. -/
 def removesSource (d : ManaAbilityDef) : Bool :=
@@ -383,7 +385,7 @@ def isPlainTapWithCost (d : ManaAbilityDef) (effCost : ManaCost) : Bool :=
     d.picks.isEmpty && d.modeChoices.isEmpty && d.extraEffect?.isNone &&
     !effCost.includesManaPayment && !effCost.containsX && d.payLife == 0 && d.damageYou == 0 &&
     d.turnLimit?.isNone && d.lifetimeLimit?.isNone &&
-    !d.isExhaust && !d.isPowerUp && !d.isBoast
+    !d.isExhaust && !d.isPowerUp && !d.isBoast && !d.isForecast && !d.revealSelf
 
 /-- Whether `d` can be activated by tapping alone, without sacrificing/exiling
 the source, removing counters, choosing other objects, paying life, or paying
@@ -439,6 +441,7 @@ def manaAbilityCostItemModeled : CostItem → Bool
   | .returnToHand (.count (.const n)) (.filter _) => n > 0
   | .unattach (.count (.const n)) _ _ => n > 0
   | .forage => true
+  | .revealSelf => true
   | .or choices =>
     !choices.isEmpty &&
       choices.all fun cs =>
@@ -953,6 +956,15 @@ def validateActivationRules (g : Game) (p : PlayerId) (o : GameObject)
         | none => g.boastUsedThisTurn o.id
     if !g.declaredAsAttackerThisTurn o.id || boastUsed then
       throw s!"{oname}'s boast ability can be activated only if it attacked this turn and only once each turn"
+  if ab.isForecast then
+    if g.step != .upkeep || !g.isOnActiveTeam o.owner then
+      throw s!"{oname}'s forecast ability can be activated only during its owner's upkeep step (CR 702.57b)"
+    let forecastUsed :=
+      match resolvedIdx? with
+      | some i => g.abilityActivationsThisTurn o.id i
+      | none => g.activationsThisTurn o.id
+    if forecastUsed > 0 then
+      throw s!"{oname}'s forecast ability can be activated only once each turn (CR 702.57b)"
   if let some lim := ab.turnLimit? then
     let used :=
       match resolvedIdx? with

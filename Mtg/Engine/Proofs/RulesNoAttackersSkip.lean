@@ -10623,6 +10623,7 @@ def ActiveEffectIdsBelow (g : Game) (bound : Nat) : Prop :=
     (match e.duration with
      | .whileInZone did _ => decide (did.raw < bound)
      | .whileControlledBy s _ => decide (s.raw < bound)
+     | .untilLeaveHandOrNonUpkeep did => decide (did.raw < bound)
      | _ => true) &&
     (match e with
      | .layered (.objects ids) _ _ => ids.all (fun x => decide (x.raw < bound))
@@ -10782,6 +10783,10 @@ private theorem effectExpiresWithLeavingObj_stack_false_of_activeEffectIdsBelow 
       exact objectId_beq_false_of_lt (Nat.lt_of_lt_of_le hobj hge)
   have h2 : (match e.duration with
       | .whileInZone did dz => did == oid && (Zone.stack == dz || !(g.findObject? did).any (·.zone == dz))
+      | .untilLeaveHandOrNonUpkeep did =>
+        did == oid &&
+          ((match Zone.stack with | .hand _ => true | _ => false) ||
+            !(g.findObject? did).any (fun o => o.zone == .hand o.owner))
       | .whileSourceOnBattlefield s | .whileTapped s | .whileAttached s _ | .untilSourceLeaves s | .whileSourceHasCounter s _ =>
         Zone.stack == .command && s == oid
       | .whileControlledBy s _ =>
@@ -10789,6 +10794,10 @@ private theorem effectExpiresWithLeavingObj_stack_false_of_activeEffectIdsBelow 
       | _ => false) = false := by
     cases hd : e.duration with
     | whileInZone did dz =>
+      rw [hd] at hdur; simp only [decide_eq_true_eq] at hdur
+      have hne : (did == oid) = false := objectId_beq_false_of_lt (Nat.lt_of_lt_of_le hdur hge)
+      simp [hne]
+    | untilLeaveHandOrNonUpkeep did =>
       rw [hd] at hdur; simp only [decide_eq_true_eq] at hdur
       have hne : (did == oid) = false := objectId_beq_false_of_lt (Nat.lt_of_lt_of_le hdur hge)
       simp [hne]

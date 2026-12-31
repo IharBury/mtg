@@ -293,6 +293,7 @@ def remapProposalDuration (ro : ObjectId → ObjectId) : EffectDuration → Effe
   | .whileSourceHasCounter s k => .whileSourceHasCounter (ro s) k
   | .whileControlledBy s p => .whileControlledBy (ro s) p
   | .whileInZone o z => .whileInZone (ro o) z
+  | .untilLeaveHandOrNonUpkeep o => .untilLeaveHandOrNonUpkeep (ro o)
   | .whileEncoded ex cr => .whileEncoded (ro ex) (ro cr)
   | .whileFaceUp s => .whileFaceUp (ro s)
   | .untilControllersNextUntap o => .untilControllersNextUntap (ro o)
@@ -331,6 +332,7 @@ def remapProposalGameRule (ro : ObjectId → ObjectId) : GameRule → GameRule
   | .cantBecomeTappedExceptAttacking o => .cantBecomeTappedExceptAttacking (ro o)
   | .cantBeBlockedUnlessAttackingOwner o => .cantBeBlockedUnlessAttackingOwner (ro o)
   | .mustBeBlockedByMatching o ctrl pred => .mustBeBlockedByMatching (ro o) ctrl pred
+  | .cardRevealedInHand o => .cardRevealedInHand (ro o)
   | r => r
 
 def remapProposalPlayPermSpec (ro : ObjectId → ObjectId) :

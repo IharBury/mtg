@@ -185,7 +185,7 @@ private def zeroOutputManaAbilityChangesState (o : GameObject) (d : ManaAbilityD
     d.extraEffect?.isSome || d.modeChoices.any (·.output?.isNone) ||
     effCost.includesManaPayment || effCost.containsX || d.hasUnmodeledCostItem ||
     d.turnLimit?.isSome || d.lifetimeLimit?.isSome ||
-    d.isBoast || d.isExhaust || d.isPowerUp ||
+    d.isBoast || d.isExhaust || d.isPowerUp || d.isForecast || d.revealSelf ||
     (d.removeAnyNumberPlusOne && o.status.plusOnePlusOne > 0)
 
 private def searchNonPlainEffChoices (s : PreparedManaSource) (hs : s.Valid)
@@ -527,10 +527,16 @@ def hasUsableNonPlainManaAbility (g : Game) (p : PlayerId)
         else if o2.id != o.id then true
         else
           let sameIdx := d.activatedIdx.isSome && d.activatedIdx == d2.activatedIdx
+          let effTurnLim? : Option Nat :=
+            match d2.turnLimit?, d2.isForecast with
+            | some lim, true => some (min lim 1)
+            | some lim, false => some lim
+            | none, true => some 1
+            | none, false => none
           let turnLimitOk : Bool :=
             if !sameIdx then true
             else
-              match d2.turnLimit?, d2.activatedIdx with
+              match effTurnLim?, d2.activatedIdx with
               | some lim, some i => g.abilityActivationsThisTurn o.id i (isBoast := d2.isBoast) + 1 < lim
               | some lim, none => g.activationsThisTurn o.id + 1 < lim
               | none, _ => true

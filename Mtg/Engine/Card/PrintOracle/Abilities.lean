@@ -728,6 +728,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
         rawBody0
     let (isSolvedAct, effCond?) :=
       if ab.tag?.isNone then peelSolvedCond ab.condition?
+      else if ab.tag? == some .forecast then (false, peelForecastCond ab.condition?)
       else (false, ab.condition?)
     let prefixTag :=
       match ab.tag? with
@@ -791,7 +792,7 @@ def printActivatedAbilityCore (h : PrintOracleHooks) (ctx : PrintCtx) (ab : Acti
             | _ =>
               clauses := clauses ++ [s!"Activate only if {toOracleStr cond { ctx with capitalize := false }}."]
       if let some n := ab.turnLimit? then
-        if !ab.isBoast && ab.tag? != some .forecast then
+        if !ab.isBoast && !(ab.tag? == some .forecast && n == 1) then
           if n == 1 then clauses := clauses ++ ["Activate only once each turn."]
           else clauses := clauses ++ [s!"Activate no more than {englishNumber n} times each turn."]
       if let some n := ab.lifetimeLimit? then

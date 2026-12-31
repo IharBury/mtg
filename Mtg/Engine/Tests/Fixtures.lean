@@ -97,6 +97,7 @@ import Mtg.Engine.Tests.PredefinedTokens
 import Mtg.Engine.Tests.Heal
 import Mtg.Engine.Tests.Exert
 import Mtg.Engine.Tests.Escape
+import Mtg.Engine.Tests.Forecast
 
 /-!
 # Engine Test Fixtures

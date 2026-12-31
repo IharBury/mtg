@@ -709,6 +709,25 @@ private def durationActiveCoreAt (g : Game) (d : EffectDuration) (evIdx : Nat) :
     g.playerIsMonarchAt p evIdx
   | .whileInZone oid z =>
     (g.objectZoneAndPhasedOutAt? oid evIdx).any (fun (z', _) => z' == z)
+  | .untilLeaveHandOrNonUpkeep oid =>
+    let bound := min evIdx g.events.size
+    let inUpkeep : Bool := Id.run do
+      for h : rev in [0:bound] do
+        have hrev : rev < bound := h.upper
+        let i := bound - 1 - rev
+        have hi : i < bound := by omega
+        let e := g.events[i]'(Nat.lt_of_lt_of_le hi (Nat.min_le_right _ _))
+        match e.change with
+        | .rules (.turn (.stepBegan st _)) => return st == .upkeep
+        | .rules (.turn (.phaseBegan ph)) =>
+          if ph != .beginning then return false
+        | _ => pure ()
+      return g.step == .upkeep
+    inUpkeep &&
+      (g.objectZoneAndPhasedOutAt? oid evIdx).any fun (z', _) =>
+        match z' with
+        | .hand _ => true
+        | _ => false
   | .untilPlaneswalkAwayFromPlane createdIdx =>
     let bound := min evIdx g.events.size
     let start := min createdIdx bound
@@ -859,6 +878,25 @@ across `[startIdx, endIdx)` in `g.events`. -/
             return false
         | .engine (.materializeObject obj _ _) =>
           if obj.id == oid && obj.zone != z then
+            return false
+        | _ => pure ()
+      return true
+  | .untilLeaveHandOrNonUpkeep oid =>
+    Id.run do
+      for h : i in [start : stop] do
+        match (g.events[i]'(Nat.lt_of_lt_of_le h.upper (Nat.min_le_right _ _))).change with
+        | .rules (.turn (.stepBegan st _)) =>
+          if st != .upkeep then return false
+        | .rules (.turn (.phaseBegan ph)) =>
+          if ph != .beginning then return false
+        | .rules (.zone (.ceasedToExist eo)) =>
+          if eo.id == some oid then return false
+        | .rules (.zone (.moved before after _ toZone ..)) =>
+          if before.id == some oid &&
+              !(after.id == some oid && match toZone with | .hand _ => true | _ => false) then
+            return false
+        | .engine (.materializeObject obj _ _) =>
+          if obj.id == oid && obj.zone != .hand obj.owner then
             return false
         | _ => pure ()
       return true
