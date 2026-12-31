@@ -1043,24 +1043,24 @@ open Mtg.Engine.OracleNorm
     (sl : LowerSlice) (st : EffectLoopState) : Option EffectLoopState := Id.run do
   let idx := st.idx
   let sLow := sl.low
-  -- `"If that spell is countered this way, exile it instead of putting it into its owner's graveyard."` (`Syncopate`)
+  -- `"If that spell is countered this way, exile it instead of putting it into its owner's graveyard."` (`Syncopate`, `No More Lies`)
   if sLow == "if that spell is countered this way, exile it instead of putting it into its owner's graveyard" ||
       sLow == "if that spell is countered this way, exile it instead" then
     match prev with
-    | .unlessPays w c (.stack (.counterStack obj _ fc bf? ia af th we)) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true fc bf? ia af th we))) (by omega), idx := idx + 1 }
-    | .stack (.counterStack obj _ fc bf? ia af th we) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th we)) (by omega), idx := idx + 1 }
+    | .unlessPays w c (.stack (.counterStack obj _ fc bf? ia af th we _)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj true fc bf? ia af th we false))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj _ fc bf? ia af th we _) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th we false)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"If that spell is countered this way, put it into its owner's hand instead[ of into that player's graveyard]."` (`Remand`)
   if sLow == "if that spell is countered this way, put it into its owner's hand instead of into that player's graveyard" ||
       sLow == "if that spell is countered this way, put it into its owner's hand instead" then
     match prev with
-    | .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af _ we)) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af true we))) (by omega), idx := idx + 1 }
-    | .stack (.counterStack obj ex fc bf? ia af _ we) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj ex fc bf? ia af true we)) (by omega), idx := idx + 1 }
+    | .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af _ we ep)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack obj ex fc bf? ia af true we ep))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack obj ex fc bf? ia af _ we ep) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj ex fc bf? ia af true we ep)) (by omega), idx := idx + 1 }
     | _ => pure ()
 
   -- `"If that creature/it would leave the battlefield, exile it instead of putting it anywhere else."` (`Isareth the Awakener`, `Whip of Erebos`)
@@ -1327,20 +1327,23 @@ open Mtg.Engine.OracleNorm
         return some { st with steps := steps.set (steps.size - 1) (v?, .optional w c (.stack (.copyStackObject o n ct cp? co nl (some em) fe? aa gks ft rad addT)) noI mt) (by omega), idx := idx + 1 }
       | _ => pure ()
 
-  -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`, `Transcendent Dragon`) modifiers
-  if sl.startsWithLow "if that spell is countered this way, exile it" ||
-      sl.startsWithLow "if a permanent spell is countered this way, exile it" then
+  -- Counter-exile / counter-free-cast / counter-to-battlefield (`Desertion`, `Transcendent Dragon`, `Thranduil's Decree`) modifiers
+  let isExileAny := sl.startsWithLow "if that spell is countered this way, exile it"
+  let isExilePerm := sl.startsWithLow "if a permanent spell is countered this way, exile it"
+  if isExileAny || isExilePerm then
     let castFreeAny := sLow.contains "then you may cast it without paying its mana cost"
     match prev with
-    | .stack (.counterStack o _ fc bf? ia af th we) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc bf? ia (af || castFreeAny) th we)) (by omega), idx := idx + 1 }
+    | .unlessPays w c (.stack (.counterStack o _ fc bf? ia af th we _)) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .unlessPays w c (.stack (.counterStack o true fc bf? ia (af || castFreeAny) th we isExilePerm))) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o _ fc bf? ia af th we _) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o true fc bf? ia (af || castFreeAny) th we isExilePerm)) (by omega), idx := idx + 1 }
     | _ => pure ()
   if sLow == "if it's a permanent card, you may cast it without paying its mana cost" ||
       sLow == "if it is a permanent card, you may cast it without paying its mana cost" ||
       sLow == "you may cast that card without paying its mana cost for as long as it remains exiled" then
     match prev with
-    | .stack (.counterStack o ex _ bf? ia af th we) =>
-      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true bf? ia af th we)) (by omega), idx := idx + 1 }
+    | .stack (.counterStack o ex _ bf? ia af th we ep) =>
+      return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex true bf? ia af th we ep)) (by omega), idx := idx + 1 }
     | _ => pure ()
   if let some ifRest := sl.dropPrefixLow? "if " then
     if let some (predPart, tailPart) := splitFirstUnquotedCI? ifRest " spell is countered this way, put " then
@@ -1348,8 +1351,8 @@ open Mtg.Engine.OracleNorm
         let pClean := ((dropPrefixCI? predPart "an ").orElse fun _ => dropPrefixCI? predPart "a ") |>.getD predPart
         if let some np := parseNounPhrase pClean then
           match prev with
-          | .stack (.counterStack o ex fc none ia af th we) =>
-            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred) ia af th we)) (by omega), idx := idx + 1 }
+          | .stack (.counterStack o ex fc none ia af th we ep) =>
+            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack o ex fc (some np.filter.pred) ia af th we ep)) (by omega), idx := idx + 1 }
           | _ => pure ()
 
   -- Mysterio / The Watcher on the Road: `"Exile those tokens when this permanent leaves the battlefield."`
@@ -1497,8 +1500,8 @@ def tryFoldPostStepModifier? (qp : QuotedAbilityParsers) (opts : EffectParseOpts
       if let some nextSent := sents[idx + 1]? then
         if lower (cleanClause nextSent) == "you may cast that card without paying its mana cost for as long as it remains exiled" then
           match prev with
-          | .stack (.counterStack obj _ fc bf? ia af th _) =>
-            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th true)) (by omega), idx := idx + 2 }
+          | .stack (.counterStack obj _ fc bf? ia af th _ _) =>
+            return some { st with steps := steps.set (steps.size - 1) (v?, .stack (.counterStack obj true fc bf? ia af th true false)) (by omega), idx := idx + 2 }
           | _ => pure ()
     if let some st' := tryFoldInlinePostStepB? qp steps hsteps v? prev sl st then return some st'
 

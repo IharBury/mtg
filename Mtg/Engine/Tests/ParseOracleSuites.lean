@@ -1394,6 +1394,9 @@ private def roundTripsOracleCard (raw : String) : Bool :=
 -- Unseen compositional combinations & semantic regressions.
 #guard roundTripsOracleCard "Aether Tutor\n{2}{U}\nSorcery\nSearch your library for an instant or sorcery card, reveal it, put it into your hand, then shuffle."
 #guard roundTripsOracleCard "Tidecaller's Decree\n{3}{U}{U}\nInstant\nCounter target spell. If a permanent spell is countered this way, exile it instead of putting it into its owner's graveyard. You may cast that card without paying its mana cost for as long as it remains exiled."
+#guard roundTripsOracleCard "No More Lies\n{W}{U}\nInstant\nCounter target spell unless its controller pays {3}. If that spell is countered this way, exile it instead of putting it into its owner's graveyard."
+#guard roundTripsOracleCard "Syncopate\n{X}{U}\nInstant\nCounter target spell unless its controller pays {X}. If that spell is countered this way, exile it instead of putting it into its owner's graveyard."
+#guard roundTripsOracleCard "Force of Negation\n{1}{U}{U}\nInstant\nIf it's not your turn, you may exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target noncreature spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard."
 #guard roundTripsOracleCard "Emblem Architect\n{2}{W}{W}\nLegendary Planeswalker — Elspeth\n4\n[+1]: Create a 1/1 white Soldier creature token.\n[-2]: Exile target tapped creature.\n[-6]: You get an emblem with \"Creatures you control get +2/+2 and have flying.\""
 #guard roundTripsOracleCard "Gilded Hoarder\n{3}{R}\nCreature — Dragon\n4/4\nFlying\nWhenever you cast a spell, if mana from a Treasure was spent to cast it, draw a card and lose 1 life."
 #guard roundTripsOracleCard "Graveyard Siphon\n{2}{B}\nCreature — Warlock\n2/3\n{1}, Sacrifice another creature: Draw cards equal to the sacrificed creature's power, then discard a card."
@@ -1422,10 +1425,22 @@ open Mtg.Engine
 open OracleNorm
 
 -- Semantic AST checks on tricky Stage 4/5 bindings:
--- 1. `Thranduil's Decree` folds `ifPermanentMayCastFree := true` onto `StackOp.counterStack`.
+-- 1. `Thranduil's Decree` folds `ifPermanentMayCastFree := true` and `exilePermanentOnly := true` onto `StackOp.counterStack`.
 #guard match Catalog.thranduilsDecree.spellEffect with
-  | some e => e.body == .stack (.counterStack (.target 0) true true)
+  | some e => e.body == .stack (.counterStack (.target 0) true true none false false false false true)
   | none => false
+-- 1b. Unconditional counter-exile spells set `exileInstead := true` with `exilePermanentOnly := false`.
+#guard match parseOracleCard "No More Lies\n{W}{U}\nInstant\nCounter target spell unless its controller pays {3}. If that spell is countered this way, exile it instead of putting it into its owner's graveyard." with
+  | .ok c => match c.spellEffect with
+    | some e => e.body == .unlessPays (.controllerOf (.target 0)) (CostSpec.ofGeneric 3)
+        (.stack (.counterStack (.target 0) true false none false false false false false))
+    | none => false
+  | .error _ => false
+#guard match parseOracleCard "Dissipate\n{1}{U}{U}\nInstant\nCounter target spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard." with
+  | .ok c => match c.spellEffect with
+    | some e => e.body == .stack (.counterStack (.target 0) true false none false false false false false)
+    | none => false
+  | .error _ => false
 -- 2. `Smaug, Wicked Worm` folds `manaSpent? := some .fromTreasure` onto `TriggerPattern.castSpell`.
 #guard Catalog.smaugWickedWorm.triggeredAbilities.any fun ab =>
   match ab.pattern with

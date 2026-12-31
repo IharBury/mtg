@@ -1260,7 +1260,7 @@ theorem foldStackOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : StackOp) :
     R acc (f.foldStackOp acc op) := by
   cases op with
-  | counterStack o _ _ matchPred? _ _ _ _ =>
+  | counterStack o _ _ matchPred? _ _ _ _ _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ matchPred?)
   | chooseNewTargets o _ ft? =>

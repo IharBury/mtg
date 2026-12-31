@@ -923,6 +923,7 @@ inductive InterpCont where
   /-- Remaining spells in a pause-safe multi-spell `.counterStack` (`ifMatchingToBattlefield? = some pred`) loop. -/
   | afterCounterStackMatchingLoop (remainingIds : Array ObjectId)
       (exileInstead ifPermCastFree : Bool) (pred : ObjectPred) (cause : EventCause)
+      (exilePermanentOnly : Bool := false)
   /-- Remaining players in a multi-player APNAP pause-safe `.conjure` loop. -/
   | afterConjureLoop (remainingPids : Array PlayerId) (cards : Array CardDef)
       (dest : DestZoneSpec) (tapped : Bool) (extraCounters : CounterBag)

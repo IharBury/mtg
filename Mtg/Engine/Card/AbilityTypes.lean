@@ -2159,6 +2159,7 @@ inductive StackOp where
       (ifAnySpellMayCastFree : Bool := false)
       (toHandInstead : Bool := false)
       (whileExiledMayCastFree : Bool := false)
+      (exilePermanentOnly : Bool := false)
   | copyStackObject (objs : ObjectExpr) (copies : ValueExpr := .const 1)
       (mayChooseNewTargets : Bool := true)
       (copier? : Option PlayerExpr := none)
