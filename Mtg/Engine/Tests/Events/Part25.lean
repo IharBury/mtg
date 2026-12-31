@@ -1505,8 +1505,9 @@ private def fSrcId := (gFight0.permanentsOf p0).find? (·.name == bigBear.name) 
   let gDmg0 := addPermanent g0 healPwDef p0 p0
   let hpwId := (gDmg0.permanentsOf p0).find? (·.name == healPwDef.name) |>.get!.id
   let gDmg1 :=
-    (gDmg0.recordPutCounters hpwId .shield 1 (byPlayer := some p0) (cause := some testCause)).recordPutCounters
-      hpwId .loyalty 3 (byPlayer := some p0) (cause := some testCause)
+    ((gDmg0.recordPutCounters hpwId .shield 1 (byPlayer := some p0) (cause := some testCause)).recordPutCounters
+      hpwId .loyalty 3 (byPlayer := some p0) (cause := some testCause)).record
+      (GameEvent.damageMarked gDmg0.turnNumber hpwId 1 (cause := testCause))
   let gDmgHit :=
     gDmg1.markDamageOn (gDmg1.object! hpwId) 2 "takes 2 unpreventable"
       (unpreventable := true) (cause := some testCause)

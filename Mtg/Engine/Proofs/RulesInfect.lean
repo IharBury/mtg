@@ -324,22 +324,6 @@ private theorem findObject?_getD_idem_inf (g : Game) (o : GameObject) :
     have hid : cur.id = o.id := g.findObject?_get_id o.id cur h
     simp [hid, h]
 
-private theorem anyReplacement_eq_false_of_no_heal_inf (ab : StaticAbility)
-    (p : Option Condition → StaticReplacementSpec → Bool)
-    (hp : ∀ cond? sp, sp ≠ .healOtherDamageWhenDealt .self → p cond? sp = false)
-    (hnoHeal : ∀ cond? spec, ab = .replacement cond? spec →
-      StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten) :
-    ab.anyReplacement p = false := by
-  unfold StaticAbility.anyReplacement
-  cases ab with
-  | replacement cond? spec =>
-    apply array_any_eq_false_of_forall_inf
-    intro sp hsp
-    by_cases heq : sp = .healOtherDamageWhenDealt .self
-    · subst heq; exact absurd hsp (hnoHeal cond? spec rfl)
-    · exact hp cond? sp heq
-  | _ => rfl
-
 /-- CR 702.90c / 120.3c / 120.3h: When the damaged permanent `o` is NOT a creature (for example, a
 noncreature planeswalker or a battle), `Game.applyMarkedDamage` behaves identically with
 `infect = true` and `infect = false`—infect never places `-1 / -1` counters on noncreature
@@ -354,8 +338,7 @@ private theorem damageExcessInf_eq (g : Game) (o : GameObject) (srcEvent : Event
 
 theorem applyMarkedDamage_nonCreature_independent_of_infect (g : Game) (o : GameObject)
     (srcEvent : EventObject) (amt : Nat) (combat : Bool) (dmgCause : EventCause) (msg : String)
-    (hnoHeal : ∀ ab ∈ g.staticAbilities o, ∀ cond? spec,
-      ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
+    (hnoHeal : g.hasHealOtherDamageWhenDealt o = false)
     (hfind : g.findObject? o.id = some o)
     (hnonCr :
       (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -365,11 +348,7 @@ theorem applyMarkedDamage_nonCreature_independent_of_infect (g : Game) (o : Game
   unfold applyMarkedDamage
   by_cases hpos : amt > 0
   · simp only [hpos, ↓reduceIte]
-    rw [array_any_eq_false_of_forall_inf (g.staticAbilities o) _ (fun ab hab =>
-      anyReplacement_eq_false_of_no_heal_inf ab _
-        (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
-        (hnoHeal ab hab))]
-    simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+    simp only [hnoHeal, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
     rw [damageExcessInf_eq, hnonCr]
     simp only [Bool.false_eq_true, ↓reduceIte]
   · simp [hpos]
@@ -382,8 +361,7 @@ its owner when controllerless per CR 108.4a) WITHOUT recording `GameEvent.damage
 theorem applyMarkedDamage_infect_creature_eq (g : Game) (o : GameObject) (srcEvent : EventObject)
     (amt : Nat) (combat : Bool) (dmgCause : EventCause)
     (hpos : amt > 0)
-    (hnoHeal : ∀ ab ∈ g.staticAbilities o, ∀ cond? spec,
-      ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
+    (hnoHeal : g.hasHealOtherDamageWhenDealt o = false)
     (hfind : g.findObject? o.id = some o)
     (hcr :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -406,11 +384,7 @@ theorem applyMarkedDamage_infect_creature_eq (g : Game) (o : GameObject) (srcEve
   unfold applyMarkedDamage
   have hmsg : ("" : String).isEmpty = true := rfl
   simp only [hmsg, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hpos]
-  rw [array_any_eq_false_of_forall_inf (g.staticAbilities o) _ (fun ab hab =>
-    anyReplacement_eq_false_of_no_heal_inf ab _
-      (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
-      (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  simp only [hnoHeal, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
   rw [damageExcessInf_eq]
   simp only [hcr, ↓reduceIte]
   cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -433,8 +407,7 @@ theorem applyMarkedDamage_infect_creature_otherZone_owner_eq (g : Game) (o : Gam
     (hnoCtrl : srcEvent.controller = none)
     (hsid : srcEvent.id = some sid)
     (hpos : amt > 0)
-    (hnoHeal : ∀ ab ∈ g.staticAbilities o, ∀ cond? spec,
-      ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
+    (hnoHeal : g.hasHealOtherDamageWhenDealt o = false)
     (hfind : g.findObject? o.id = some o)
     (hcr :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -467,8 +440,7 @@ theorem applyMarkedDamage_infect_creature_otherZone_owner_eq (g : Game) (o : Gam
 theorem applyMarkedDamage_nonInfect_creature_eq (g : Game) (o : GameObject) (srcEvent : EventObject)
     (amt : Nat) (combat : Bool) (dmgCause : EventCause)
     (hpos : amt > 0)
-    (hnoHeal : ∀ ab ∈ g.staticAbilities o, ∀ cond? spec,
-      ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
+    (hnoHeal : g.hasHealOtherDamageWhenDealt o = false)
     (hfind : g.findObject? o.id = some o)
     (hcr :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -488,11 +460,7 @@ theorem applyMarkedDamage_nonInfect_creature_eq (g : Game) (o : GameObject) (src
   unfold applyMarkedDamage
   have hmsg : ("" : String).isEmpty = true := rfl
   simp only [hmsg, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hpos]
-  rw [array_any_eq_false_of_forall_inf (g.staticAbilities o) _ (fun ab hab =>
-    anyReplacement_eq_false_of_no_heal_inf ab _
-      (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
-      (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  simp only [hnoHeal, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
   rw [damageExcessInf_eq]
   simp only [hcr, ↓reduceIte]
   cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -512,8 +480,7 @@ animated planeswalker), infect damage BOTH calls `recordPutCounters ... .minusOn
 theorem applyMarkedDamage_infect_creature_planeswalker_removes_loyalty (g : Game) (o : GameObject)
     (srcEvent : EventObject) (amt : Nat) (combat : Bool) (dmgCause : EventCause)
     (hpos : amt > 0)
-    (hnoHeal : ∀ ab ∈ g.staticAbilities o, ∀ cond? spec,
-      ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
+    (hnoHeal : g.hasHealOtherDamageWhenDealt o = false)
     (hfind : g.findObject? o.id = some o)
     (hcr :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -563,11 +530,7 @@ theorem applyMarkedDamage_infect_creature_planeswalker_removes_loyalty (g : Game
   unfold applyMarkedDamage
   have hmsg : ("" : String).isEmpty = true := rfl
   simp only [hmsg, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hpos]
-  rw [array_any_eq_false_of_forall_inf (g.staticAbilities o) _ (fun ab hab =>
-    anyReplacement_eq_false_of_no_heal_inf ab _
-      (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
-      (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  simp only [hnoHeal, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
   rw [damageExcessInf_eq]
   simp only [hcr, ↓reduceIte, hf2, hcurBf, hcurPw, hnoKeepOne, Bool.and_false, Bool.false_eq_true, Bool.and_self, hloyPos]
   cases hf3 : (((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -587,8 +550,7 @@ damage) AND removes `min amt defense` defense counters when `min amt defense > 0
 theorem applyMarkedDamage_infect_creature_battle_removes_defense (g : Game) (o : GameObject)
     (srcEvent : EventObject) (amt : Nat) (combat : Bool) (dmgCause : EventCause)
     (hpos : amt > 0)
-    (hnoHeal : ∀ ab ∈ g.staticAbilities o, ∀ cond? spec,
-      ab = .replacement cond? spec → StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
+    (hnoHeal : g.hasHealOtherDamageWhenDealt o = false)
     (hfind : g.findObject? o.id = some o)
     (hcr :
       let g1 := g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat (cause := dmgCause)
@@ -629,11 +591,7 @@ theorem applyMarkedDamage_infect_creature_battle_removes_defense (g : Game) (o :
   unfold applyMarkedDamage
   have hmsg : ("" : String).isEmpty = true := rfl
   simp only [hmsg, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hpos]
-  rw [array_any_eq_false_of_forall_inf (g.staticAbilities o) _ (fun ab hab =>
-    anyReplacement_eq_false_of_no_heal_inf ab _
-      (fun cond? sp hne => by cases sp with | healOtherDamageWhenDealt sc => (cases sc with | self => exact absurd rfl hne | _ => rfl) | _ => rfl)
-      (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  simp only [hnoHeal, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
   rw [damageExcessInf_eq]
   simp only [hcr, ↓reduceIte, hf2, hcurBf, hnotPw, Bool.and_false, Bool.false_eq_true]
   simp only [hcurBattle, Bool.and_self, hdefPos, ↓reduceIte]

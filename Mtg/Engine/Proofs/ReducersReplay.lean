@@ -722,6 +722,10 @@ private theorem applyDamageEvent_preserves (g : Game) (e : DamageEvent) :
     split
     · exact PreservesStateInv.of_setObjectAt ..
     · exact PreservesStateInv.refl acc
+  | markedRemoved _ _ =>
+    unfold applyDamageEvent; dsimp only; split
+    · exact PreservesStateInv.of_setObjectAt ..
+    · exact PreservesStateInv.refl g
 
 private theorem applyLifeEvent_preserves (g : Game) (e : LifeEvent) :
     PreservesStateInv g (g.applyLifeEvent e) := by

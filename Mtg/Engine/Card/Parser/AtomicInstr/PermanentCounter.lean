@@ -701,6 +701,17 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
   if let some objStr := dropSuffixCI? rest " from combat" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.removeFromCombat obj), true, { ctx1 with lastSubject? := some obj })
+  -- CR 701.69a: `"remove all damage [already dealt to | marked on | from | on] <obj>"`
+  -- or `"remove <amt> damage [already dealt to | marked on | from | on] <obj>"`
+  for pfx in #["all damage already dealt to ", "all damage marked on ", "all damage from ", "all damage on "] do
+    if let some objStr := dropPrefixCI? rest pfx then
+      if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+        return some (.permanent (.healDamage obj none false), true, { ctx1 with lastSubject? := some obj })
+  for sep in #[" damage already dealt to ", " damage marked on ", " damage from ", " damage on "] do
+    if let some (amtStr, objStr) := splitFirstUnquotedCI? rest sep then
+      if let some amt := parseValueWithCtx ctx amtStr then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          return some (.permanent (.healDamage obj (some amt) false), true, { ctx1 with lastSubject? := some obj })
   if let some (ctrPart, fromPart0) := splitFirstUnquotedCI? rest " from " then
     if let some poolStr := dropPrefixCI? fromPart0 "among " then
       if let some (poolObj, ctx1) := parseObjWithCtx ctx poolStr then
@@ -1066,6 +1077,20 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
         return some (.permanent (.detain obj), false, ctx1)
     return none
+  | "heal" =>
+    -- CR 701.69a: `"heal all damage [already dealt to | marked on | on | from] <obj>"`
+    -- or `"heal <amt> damage [already dealt to | marked on | on | from] <obj>"`
+    if let some rest := sl.dropPrefixLow? "heal " then
+      for pfx in #["all damage already dealt to ", "all damage marked on ", "all damage on ", "all damage from "] do
+        if let some objStr := dropPrefixCI? rest pfx then
+          if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+            return some (.permanent (.healDamage obj none false), true, { ctx1 with lastSubject? := some obj })
+      for sep in #[" damage already dealt to ", " damage marked on ", " damage on ", " damage from "] do
+        if let some (amtStr, objStr) := splitFirstUnquotedCI? rest sep then
+          if let some amt := parseValueWithCtx ctx amtStr then
+            if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+              return some (.permanent (.healDamage obj (some amt) false), true, { ctx1 with lastSubject? := some obj })
+    return none
   | "unlock" | "lock" =>
     let modeAndObj? : Option (DoorChangeMode × String) :=
       (sl.dropPrefixLow? "lock or unlock a door of ").map (.lockOrUnlock, ·)
@@ -1153,7 +1178,7 @@ def parsePermCounterLead? (qp : QuotedAbilityParsers) (hooks : AtomicInstrHooks)
   | "conjure" => parseConjureLead? ctx sl
   | "remove" => parseRemoveLead? ctx sl
   | "tap" | "untap" | "attach" | "unattach" => parseTapUntapAttachLead? ctx sl lead
-  | "indicate" | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" =>
+  | "indicate" | "distribute" | "double" | "assimilate" | "transform" | "convert" | "turn" | "goad" | "harness" | "suspect" | "note" | "monstrosity" | "regenerate" | "detain" | "unlock" | "lock" | "heal" =>
     parseSimplePermLead? ctx sl lead
   | _ => none
 
@@ -1288,6 +1313,20 @@ def parseSubjectPermOp? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) 
   if let some objStr := sl.dropSuffixLow? " becomes your ring-bearer" then
     if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
       return some (.permanent (.setDesignation obj .ringBearer true), false, ctx1)
+  -- CR 701.69a: Passive `"is healed"` phrasing (permanent's controller removes marked damage):
+  -- `"[all] damage [already dealt to | marked on | on] <obj> is healed"`
+  -- or `"<amt> damage [already dealt to | marked on | on] <obj> is healed"`
+  if let some head := sl.dropSuffixLow? " is healed" then
+    for pfx in #["all damage already dealt to ", "all damage marked on ", "all damage on ",
+        "damage already dealt to ", "damage marked on "] do
+      if let some objStr := dropPrefixCI? head pfx then
+        if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+          return some (.permanent (.healDamage obj none true), true, { ctx1 with lastSubject? := some obj })
+    for sep in #[" damage already dealt to ", " damage marked on ", " damage on "] do
+      if let some (amtStr, objStr) := splitFirstUnquotedCI? head sep then
+        if let some amt := parseValueWithCtx ctx amtStr then
+          if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+            return some (.permanent (.healDamage obj (some amt) true), true, { ctx1 with lastSubject? := some obj })
   return none
 
 end Mtg.Engine.Parser

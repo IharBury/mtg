@@ -954,7 +954,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | indicate o | writeTypeToBuddyList o | swapEquipmentWithHand o | swapAuraWithHand o
   | changeRoomDoor o _ | revealAndMayTurnFaceUp o _ | moveAuraToAnotherSameController o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
-  | spellEntersWithCounters o _ cnt? =>
+  | spellEntersWithCounters o _ cnt? | healDamage o cnt? _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ cnt?)
   | becomeBlockedBy a b | hostAtRealm a b =>

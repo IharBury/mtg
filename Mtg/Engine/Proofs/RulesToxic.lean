@@ -1166,30 +1166,6 @@ theorem dealCombatStepToCreature_routes_to_markDamageOn_toxic (g : Game)
   simp only [hsrc, hsrcBf, ht, htBf, Option.filter, ↓reduceIte, hchoice, hnoRedirP]
   split <;> rfl
 
-private theorem array_any_eq_false_of_forall_tox {α : Type} (xs : Array α) (p : α → Bool)
-    (h : ∀ x ∈ xs, p x = false) : xs.any p = false := by
-  rw [← Array.any_toList]
-  exact Bool.eq_false_iff.mpr fun h1 => by
-    rcases List.any_eq_true.mp h1 with ⟨x, hx, hpx⟩
-    rw [h x (Array.mem_toList_iff.mp hx)] at hpx
-    cases hpx
-
-private theorem anyReplacement_eq_false_of_no_heal_tox (ab : StaticAbility)
-    (p : Option Condition → StaticReplacementSpec → Bool)
-    (hp : ∀ cond? sp, sp ≠ .healOtherDamageWhenDealt .self → p cond? sp = false)
-    (hnoHeal : ∀ cond? spec, ab = .replacement cond? spec →
-      StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten) :
-    ab.anyReplacement p = false := by
-  unfold StaticAbility.anyReplacement
-  cases ab with
-  | replacement cond? spec =>
-    apply array_any_eq_false_of_forall_tox
-    intro sp hsp
-    by_cases heq : sp = .healOtherDamageWhenDealt .self
-    · subst heq; exact absurd hsp (hnoHeal cond? spec rfl)
-    · exact hp cond? sp heq
-  | _ => rfl
-
 private def damageExcessTox (g : Game) (o : GameObject) (srcEvent : EventObject)
     (amt : Nat) (deathtouch : Bool := false) : Nat :=
   g.computeDamageExcess o srcEvent amt deathtouch
@@ -1203,9 +1179,7 @@ no heal-other replacement, not a planeswalker or battle) records ONLY `GameEvent
 theorem applyMarkedDamage_creature_no_toxic_poison (g : Game) (o : GameObject)
     (srcEvent : EventObject) (amt : Nat) (combat : Bool) (dmgCause : EventCause) (msg : String)
     (hpos : amt > 0)
-    (hnoHeal : ∀ ab ∈ g.staticAbilities o, ∀ cond? spec,
-      ab = .replacement cond? spec →
-        StaticReplacementSpec.healOtherDamageWhenDealt .self ∉ spec.flatten)
+    (hnoHeal : g.hasHealOtherDamageWhenDealt o = false)
     (hfind : g.findObject? o.id = some o)
     (hisCrea : (g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat
       (cause := dmgCause) (excess := damageExcessTox g o srcEvent amt))).isCreature o = true)
@@ -1227,14 +1201,7 @@ theorem applyMarkedDamage_creature_no_toxic_poison (g : Game) (o : GameObject)
   intro g1 g2
   unfold applyMarkedDamage
   simp only [hpos, decide_true, Bool.true_and, ↓reduceIte]
-  rw [array_any_eq_false_of_forall_tox (g.staticAbilities o) _ (fun ab hab =>
-    anyReplacement_eq_false_of_no_heal_tox ab _
-      (fun cond? sp hne => by
-        cases sp with
-        | healOtherDamageWhenDealt sc => cases sc with | self => exact absurd rfl hne | _ => rfl
-        | _ => rfl)
-      (hnoHeal ab hab))]
-  simp only [Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
+  simp only [hnoHeal, Bool.and_false, Bool.false_eq_true, ↓reduceIte, hfind, Option.getD_some]
   rw [damageExcessTox_eq]
   simp only [hisCrea, ↓reduceIte]
   cases hf2 : ((g.record (GameEvent.damaged g.turnNumber srcEvent (g.snapshot o) amt combat

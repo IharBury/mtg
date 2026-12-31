@@ -1521,6 +1521,12 @@ inductive PermanentOp where
   /-- CR 303.4 / 701.3: Attach `aura` (which must be attached to a permanent) to another legal
   permanent controlled by the current enchanted permanent's controller (Simic Guildmage). -/
   | moveAuraToAnotherSameController (aura : ObjectExpr)
+  /-- CR 701.69a: Heal marked damage already dealt to matching battlefield permanent(s).
+  When `amount? = none`, removes all marked damage (e.g., `"All damage already dealt to target
+  creature is healed"` or `"Heal all damage marked on target creature"`); when `amount? = some v`,
+  removes up to `v` marked damage (clamped at `0`). When `passive = true`, attributes removal to
+  each permanent's controller (`"is healed"`, CR 701.69a). -/
+  | healDamage (objs : ObjectExpr) (amount? : Option ValueExpr := none) (passive : Bool := false)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary`. -/

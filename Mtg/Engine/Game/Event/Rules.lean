@@ -96,9 +96,12 @@ inductive DamageEvent where
   | dealt (packets : Array DamagePacket)
   /-- Result of damage to a creature (CR 120.3e): damage marked on `object`. -/
   | marked (object : ObjectId) (amount : Nat)
-  /-- Result of cleanup (CR 514.2 / 703.4p) or regeneration (CR 701.19a): clears
-  marked damage on `objects`. -/
+  /-- Result of cleanup (CR 514.2 / 703.4p), regeneration (CR 701.19a), healing
+  (CR 701.69a), or umbra armor (CR 702.89a): clears all marked damage on `objects`. -/
   | markedCleared (objects : Array ObjectId)
+  /-- Result of healing a specific amount of damage already dealt to a permanent
+  (CR 701.69a): removes up to `amount` marked damage from `object` (clamping at `0`). -/
+  | markedRemoved (object : ObjectId) (amount : Nat)
   /-- Damage that was prevented (CR 615.1 / 615.6). -/
   | prevented (source : EventObject) (recipient : DamageRecipient) (amount : Nat)
 deriving Inhabited, BEq

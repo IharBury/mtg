@@ -2097,8 +2097,13 @@ private def parseStaticRuleSubject? (subjStr cardName : String) : Option StaticS
       return some #[StaticAbility.noncombatDamagePlusSourcePower]
     else if bLow.contains "plus 1" then
       return some #[StaticAbility.noncombatDamagePlusOne]
-  if bLow.contains "all other damage already dealt to it is healed" then
-    return some #[StaticAbility.healOtherDamageWhenDealt]
+  if bLow.contains "all other damage already dealt to it is healed" ||
+      bLow.contains "all other damage already dealt to them is healed" then
+    if let some afterTo := (b1Sl.splitFirstLow? "would be dealt to ").map Prod.snd then
+      if let some (subjRaw, _) := splitFirstUnquotedCI? afterTo ", instead" then
+        if let some subj := parseStaticRuleSubject? subjRaw cardName then
+          return some #[.replacement cond? (.healOtherDamageWhenDealt subj)]
+    return some #[.replacement cond? (.healOtherDamageWhenDealt .self)]
   if b1Sl.startsWithLow "as " then
     if let some (_, chTail) := splitFirstCI? b1Sl.orig " enters, choose " then
       if let some (c1Raw, c2Raw) := splitFirstCI? (stripTrailingPeriod chTail) " or " then

@@ -987,10 +987,9 @@ private def printReplTokPred (ctx : PrintCtx) (p : ObjectPred) : String :=
       fin s!"if damage would be dealt to {fromS}, it's dealt to {toS} instead"
   | .modifyDamage sc noncombat rec mult add minAmt? combatOnly =>
     printReplModifyDamage ctx isStatic sc noncombat rec mult add minAmt? combatOnly
-  | .healOtherDamageWhenDealt _ =>
-    if isStatic then
-      "If damage would be dealt to this creature, instead that damage is dealt, but all other damage already dealt to it is healed."
-    else "prevent damage and gain that much life"
+  | .healOtherDamageWhenDealt subj =>
+    let subjS := if subj == .self then ctx.selfRef else printReplSubject ctx targets anaphor0 subj
+    fin s!"if damage would be dealt to {subjS}, instead that damage is dealt, but all other damage already dealt to it is healed"
   | .preventCombatDamageToPlayerDrawHalf _ =>
     fin s!"if {ctx.selfRef} would deal combat damage to a player, prevent that damage. {capitalizeAscii ctx.selfRef}'s controller and that player each draw half that many cards, rounded down"
   | .preventCombatDamageToCreatureShuffle subj =>
@@ -1842,6 +1841,20 @@ private def printPermanentOp (ctx : PrintCtx) (targets : TargetSpec)
     applyCap ctx s!"remove all counters from {tgtS}"
   | .moveAuraToAnotherSameController aura =>
     applyCap ctx s!"attach {printObjRef ctx targets aura anaphor0} to another permanent with the same controller"
+  | .healDamage objs amount? passive =>
+    let subj := printObjRef ctx targets objs anaphor0
+    match amount? with
+    | none =>
+      if passive then
+        applyCap ctx s!"all damage already dealt to {subj} is healed"
+      else
+        applyCap ctx s!"heal all damage already dealt to {subj}"
+    | some amt =>
+      let amtS := printVal ctx amt
+      if passive then
+        applyCap ctx s!"{amtS} damage already dealt to {subj} is healed"
+      else
+        applyCap ctx s!"heal {amtS} damage already dealt to {subj}"
   | .removeCountersFromTarget slot kind? cnt =>
     let tgtS := printSlotRef targets slot "target permanent or opponent"
     let whatS := match kind?, cnt with

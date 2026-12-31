@@ -1014,6 +1014,8 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
   | .removeAllCountersFromTarget slot => .removeAllCountersFromTarget slot
   | .removeCountersFromTarget slot k? cnt => .removeCountersFromTarget slot k? (tr.mapExprCountRange cnt)
   | .moveAuraToAnotherSameController o => .moveAuraToAnotherSameController (tr.expr.mapObjectExpr o)
+  | .healDamage o amt? passive =>
+    .healDamage (tr.expr.mapObjectExpr o) (amt?.map tr.expr.mapValueExpr) passive
 
 def mapInspectSource (tr : AstTransform) : InspectSource → InspectSource
   | .topCards w c rev => .topCards (tr.expr.mapPlayerExpr w) (tr.expr.mapValueExpr c) rev
