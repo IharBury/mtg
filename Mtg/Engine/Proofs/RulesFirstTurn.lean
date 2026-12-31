@@ -10,7 +10,7 @@ import Mtg.Engine.Proofs.RulesCoreActions
 Non-precompiled Tier-B kernel-checked formal proof suite covering every clause
 of **CR 103.8** (6 November 2026 Comprehensive Rules) and its runtime
 interactions with CR 103.1, CR 103.5, CR 500.7–500.8, CR 500.11, CR 504,
-CR 614.10, CR 727.1, CR 800.7, CR 810.1, CR 810.6, and CR 810.11:
+CR 614.10, CR 728.1, CR 800.7, CR 810.1, CR 810.6, and CR 810.11:
 
 > **103.8.** The starting player takes their first turn.
 > **103.8a** In a two-player game, the player who plays first skips the draw
@@ -24,7 +24,7 @@ The suite is organized into six sections:
 
 1. **CR 103.8 — Starting Player, Pregame Preservation & First-Turn Entry
    (`State/Core.lean`, `Layers/ProposalCheckpoint.lean`, `Start.lean`,
-   `Mulligans.lean`, CR 103.8 / 103.1 / 103.5 / 727.1)**:
+   `Mulligans.lean`, CR 103.8 / 103.1 / 103.5 / 728.1)**:
    - `Game.empty_firstTurn_fields`,
      `Game.applyEngineChange_startingPlayer_firstTurn`,
      `Game.applyChange_startingPlayer_firstTurn`,
@@ -36,7 +36,8 @@ The suite is organized into six sections:
      `Game.continueOpeningBeginWith_empty_departed_startingPlayer_transfers`,
      `Game.finishOpeningHandsWith_no_candidates_starts_firstTurn`,
      `Game.beginMulliganRoundWith_all_kept_starts_firstTurn`,
-     `Game.continuePostRestartEnterWith_done_starts_firstTurn`.
+     `Game.continuePostRestartEnterWith_done_starts_firstTurn`,
+     `Game.stepTurnMachineWith_beginTurnAfterStartExpiry_firstTurn`.
 
 2. **CR 103.8a — Two-Player First-Turn Draw Skip Exact Characterization &
    Turn Transitions (`Timing.lean`, `Layers/ApplyChange.lean`, CR 103.8a /
@@ -53,13 +54,15 @@ The suite is organized into six sections:
 
 3. **CR 103.8b — Two-Headed Giant & CR 810.11 N-Headed Giant Starting-Team
    First-Turn Draw Skip (`State/Core.lean`, `Timing.lean`,
-   `Layers/ApplyChange.lean`, CR 103.8b / 727.1 / 810.1 / 810.6 / 810.11)**:
+   `Layers/ApplyChange.lean`, CR 103.8b / 728.1 / 810.1 / 810.6 / 810.11)**:
    - `Game.IsTwoHeadedGiant`,
      `Game.IsTwoHeadedGiant.players_size`,
      `Game.IsTwoHeadedGiant.teamMembers_eq`,
      `Game.IsTwoHeadedGiant.teamMembers_size`,
      `Game.IsTwoHeadedGiant.areTeammates_iff`,
      `Game.IsTwoHeadedGiant.teamReps_eq`,
+     `Game.skipsFirstDraw_equal_two_teams_starting_firstSeat`,
+     `Game.skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn`,
      `Game.skipsFirstDraw_2hg_starting_firstSeat`,
      `Game.skipsFirstDraw_2hg_starting_secondSeat_of_shared_firstTurn`,
      `Game.skipsFirstDraw_2hg_starting_secondSeat_after_restart`,
@@ -71,6 +74,7 @@ The suite is organized into six sections:
      `Game.applyTurnBeganEvent_2hg_nonShared_clears_isFirstTurn`,
      `Game.IsThreeHeadedGiant`,
      `Game.skipsFirstDraw_3hg_starting_firstSeat`,
+     `Game.skipsFirstDraw_3hg_starting_secondSeat_of_shared_firstTurn`,
      `Game.skipsFirstDraw_3hg_starting_teammate_firstTurn`,
      `Game.skipsFirstDraw_3hg_opposing_team_false`.
 
@@ -102,13 +106,15 @@ The suite is organized into six sections:
      `Game.stepTurnMachineWith_beginStepBody_draw_skipsFirstDraw_team`,
      `Game.stepTurnMachineWith_beginStepBody_draw_not_skipped_draws`,
      `Game.stepTrampolineOnceWith_beginStepAfterPhaseBegan_draw_skipsFirstDraw`,
-     `Game.stepTrampolineOnceWith_beginStepBody_draw_skipsFirstDraw_solo`.
+     `Game.stepTrampolineOnceWith_beginStepBody_draw_skipsFirstDraw_solo`,
+     `Game.stepTrampolineOnceWith_beginStepBody_draw_skipsFirstDraw_team`.
 
 6. **Concrete End-to-End Non-Vacuity Witnesses (CR 103.8, 103.8a, 103.8b,
-   103.8c, CR 727.1)**:
+   103.8c, CR 728.1)**:
    - `Game.concrete_cr103_8_firstTurn_entry_witness`,
      `Game.concrete_cr103_8a_twoPlayer_skips_first_draw_witness`,
      `Game.concrete_cr103_8b_twoHeadedGiant_witness`,
+     `Game.concrete_cr103_8b_threeHeadedGiant_witness`,
      `Game.concrete_cr103_8c_multiplayer_no_skip_witness`.
 -/
 
@@ -359,7 +365,7 @@ theorem applyChange_startingPlayer_firstTurn (g : Game) (sp : PlayerId)
   rw [applyChange_proj_ft firstTurnFields (fun _ _ _ _ _ _ => rfl)]
   rfl
 
-/-- CR 103.8 / 727.1: Restarting the game via `applyRestartGame` sets
+/-- CR 103.8 / 728.1: Restarting the game via `applyRestartGame` sets
 `startingPlayer` and `activePlayer` to the resolved living starting player,
 resets `turnNumber := 1`, `step := .untap`, `isFirstTurn := true`, and
 `inExtraBeginningPhase := false`. -/
@@ -808,7 +814,7 @@ theorem beginMulliganRoundWith_all_kept_starts_firstTurn (g : Game) (drain : Tra
   unfold beginMulliganRoundWith
   simp [hover, hnone]
 
-/-- CR 103.8 / 727.1: When post-restart battlefield entry completes
+/-- CR 103.8 / 728.1: When post-restart battlefield entry completes
 (`entries = #[]`, `entered = #[]`, unpaused), `continuePostRestartEnterWith`
 logs `"<startingPlayer> takes the first turn"` and starts Turn 1 via
 `beginTurnWith`. -/
@@ -1428,7 +1434,7 @@ theorem IsTwoHeadedGiant.teamReps_eq {g : Game} (h : g.IsTwoHeadedGiant) :
     List.nil_append, List.cons_append, a1, a2, a3]
 
 /-- Pure specification of the event-journal fold in `skipsFirstDraw` for the
-starting team's non-starting teammate seat (CR 103.8b / 727.1). -/
+starting team's non-starting teammate seat (CR 103.8b / 728.1). -/
 def firstTurnTeammateFold (g : Game) (sp : PlayerId) (evs : List GameEvent)
     (init : Bool × Array PlayerId := (true, #[])) : Bool × Array PlayerId :=
   evs.foldl (fun (ok, seen) ev =>
@@ -1615,7 +1621,7 @@ theorem skipsFirstDraw_2hg_starting_secondSeat_of_shared_firstTurn (g : Game)
     Bool.false_eq_true, ↓reduceIte, hbeq, hmate, hfold]
   rfl
 
-/-- CR 103.8b / 727.1: In a restarted Two-Headed Giant game (`EngineChange.restartGame`),
+/-- CR 103.8b / 728.1: In a restarted Two-Headed Giant game (`EngineChange.restartGame`),
 the starting team's second seat also skips the draw step of the restarted game's
 shared first turn (ignoring pre-restart `turnBegan` events). -/
 theorem skipsFirstDraw_2hg_starting_secondSeat_after_restart (g : Game)
@@ -1966,6 +1972,124 @@ private theorem IsThreeHeadedGiant.teamReps_eq {g : Game} (h : g.IsThreeHeadedGi
     Array.any_empty, Bool.false_eq_true, ↓reduceIte, array_push_toArray_ft,
     List.nil_append, List.cons_append, a1, a2, a3, a4, a5]
 
+private theorem firstTurnTeammateFold_distinct_teammate_turns (g : Game) (sp : PlayerId)
+    (segs : List (PlayerId × Nat × EventCause × Option BatchId × List GameEvent))
+    (seen : Array PlayerId)
+    (hmates : ∀ s ∈ segs, g.areTeammates sp s.1 = true)
+    (hnodup : (segs.map (·.1)).Nodup)
+    (hdisj : ∀ s ∈ segs, s.1 ∉ seen.toList)
+    (hnb : ∀ s ∈ segs, ∀ ev ∈ s.2.2.2.2, isNonTurnBoundaryEvent ev) :
+    firstTurnTeammateFold g sp
+      (segs.flatMap (fun s =>
+        [.rules s.2.1 (.turn (.turnBegan s.1 false)) s.2.2.1 s.2.2.2.1] ++ s.2.2.2.2))
+      (true, seen) =
+    (true, seen ++ (segs.map (·.1)).toArray) := by
+  induction segs generalizing seen with
+  | nil =>
+    simp [firstTurnTeammateFold]
+  | cons s rest ih =>
+    rcases s with ⟨q, t, cause, b?, post⟩
+    simp only [List.flatMap_cons, List.map_cons, List.nodup_cons] at hnodup ⊢
+    have hqMate : g.areTeammates sp q = true := hmates (q, t, cause, b?, post) (by simp)
+    have hqNotMem : q ∉ seen.toList := hdisj (q, t, cause, b?, post) (by simp)
+    have hqNotCont : seen.contains q = false := by
+      apply Bool.eq_false_iff.mpr
+      intro hc
+      exact hqNotMem ((array_contains_playerId_iff_ft seen q).mp hc)
+    have hstep : firstTurnTeammateFold g sp
+        [.rules t (.turn (.turnBegan q false)) cause b?] (true, seen) =
+        (true, seen.push q) := by
+      unfold firstTurnTeammateFold
+      simp only [List.foldl_cons, List.foldl_nil, GameEvent.change,
+        Bool.not_false, Bool.true_and, hqMate, hqNotCont, ↓reduceIte]
+    rw [List.append_assoc, firstTurnTeammateFold_append, hstep,
+        firstTurnTeammateFold_append,
+        firstTurnTeammateFold_noop_of_nonBoundary g sp post (hnb (q, t, cause, b?, post) (by simp))]
+    have hrec := ih (seen.push q)
+      (fun s' hs' => hmates s' (by simp [hs']))
+      hnodup.2
+      (fun s' hs' hmem => by
+        rw [Array.toList_push] at hmem
+        simp only [List.mem_append, List.mem_singleton] at hmem
+        rcases hmem with h1 | h2
+        · exact hdisj s' (by simp [hs']) h1
+        · exact hnodup.1 (h2 ▸ List.mem_map_of_mem hs'))
+      (fun s' hs' => hnb s' (by simp [hs']))
+    rw [hrec]
+    congr 1
+    apply Array.toList_inj.mp
+    simp [Array.toList_append]
+
+/-- CR 103.8b / 810.11: In any two-team N-Headed Giant game with equally sized
+teams (`teamReps = #[r0, r1]` and `(teamMembers r0).size = (teamMembers r1).size`),
+the starting team's first seat skips the draw step of their first turn. -/
+theorem skipsFirstDraw_equal_two_teams_starting_firstSeat (g : Game)
+    (r0 r1 : PlayerId)
+    (hnoExtra : g.inExtraBeginningPhase = false)
+    (hreps : g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
+      if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
+      else reps.push pl.id) #[] = #[r0, r1])
+    (heqSz : (g.teamMembers r0).size = (g.teamMembers r1).size)
+    (hact : g.activePlayer = g.startingPlayer)
+    (hfirst : g.isFirstTurn = true) :
+    g.skipsFirstDraw = true := by
+  rw [skipsFirstDraw_of_two_reps_ft g r0 r1 hnoExtra hreps, heqSz]
+  simp [hact, hfirst]
+
+/-- CR 103.8b / 810.11 / 728.1: In any two-team N-Headed Giant game with
+equally sized teams (`teamReps = #[r0, r1]` and `(teamMembers r0).size = (teamMembers r1).size`),
+every non-starting member of the starting team (`activePlayer ≠ startingPlayer`,
+`areTeammates startingPlayer activePlayer = true`) skips their first draw step
+after any `.startingPlayer` or `.restartGame` reset followed by a non-empty
+duplicate-free sequence of regular (`extra = false`) starting-team teammate
+`turnBegan` events interleaved with arbitrary non-turn-boundary events
+(`isNonTurnBoundaryEvent`). -/
+theorem skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn (g : Game)
+    (r0 r1 : PlayerId)
+    (hnoExtra : g.inExtraBeginningPhase = false)
+    (hreps : g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
+      if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
+      else reps.push pl.id) #[] = #[r0, r1])
+    (heqSz : (g.teamMembers r0).size = (g.teamMembers r1).size)
+    (hne : g.activePlayer ≠ g.startingPlayer)
+    (hmate : g.areTeammates g.startingPlayer g.activePlayer = true)
+    (pre mid : List GameEvent) (resetEv : GameEvent)
+    (segs : List (PlayerId × Nat × EventCause × Option BatchId × List GameEvent))
+    (hreset : (∃ v, resetEv.change = .engine (.startingPlayer v)) ∨
+      (∃ v keep, resetEv.change = .engine (.restartGame v keep)))
+    (hmid : ∀ ev ∈ mid, isNonTurnBoundaryEvent ev)
+    (hsegsNe : segs ≠ [])
+    (hmates : ∀ s ∈ segs, g.areTeammates g.startingPlayer s.1 = true)
+    (hnodup : (segs.map (·.1)).Nodup)
+    (hnb : ∀ s ∈ segs, ∀ ev ∈ s.2.2.2.2, isNonTurnBoundaryEvent ev)
+    (hevs : g.events.toList =
+      pre ++ [resetEv] ++ mid ++
+        segs.flatMap (fun s =>
+          [.rules s.2.1 (.turn (.turnBegan s.1 false)) s.2.2.1 s.2.2.2.1] ++ s.2.2.2.2)) :
+    g.skipsFirstDraw = true := by
+  have hbeq : (g.activePlayer == g.startingPlayer) = false := beq_false_of_ne hne
+  have hresetFold : ∀ init, firstTurnTeammateFold g g.startingPlayer [resetEv] init = (true, #[]) := by
+    intro init
+    unfold firstTurnTeammateFold
+    simp only [List.foldl_cons, List.foldl_nil]
+    rcases hreset with ⟨v, hch⟩ | ⟨v, keep, hch⟩ <;> simp [hch]
+  have hfold : firstTurnTeammateFold g g.startingPlayer g.events.toList (true, #[]) =
+      (true, (segs.map (·.1)).toArray) := by
+    rw [hevs]
+    simp only [firstTurnTeammateFold_append, hresetFold]
+    rw [firstTurnTeammateFold_noop_of_nonBoundary g g.startingPlayer mid hmid]
+    have hf := firstTurnTeammateFold_distinct_teammate_turns g g.startingPlayer segs #[]
+      hmates hnodup (fun _ _ h => by cases h) hnb
+    simpa using hf
+  have hneEmp : ((segs.map (·.1)).toArray).isEmpty = false := by
+    cases segs with
+    | nil => exact absurd rfl hsegsNe
+    | cons s rest => rfl
+  rw [skipsFirstDraw_of_two_reps_ft g r0 r1 hnoExtra hreps, heqSz]
+  simp only [bne_self_eq_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+    hbeq, hmate, hfold, hneEmp]
+  rfl
+
 /-- CR 103.8b / 810.11: In Three-Headed Giant (two equally sized teams of 3),
 the starting team's first seat skips the first draw step. -/
 theorem skipsFirstDraw_3hg_starting_firstSeat (g : Game)
@@ -1975,23 +2099,58 @@ theorem skipsFirstDraw_3hg_starting_firstSeat (g : Game)
     (hfirst : g.isFirstTurn = true) :
     g.skipsFirstDraw = true := by
   rcases h3hg.teamMembers_0_3 with ⟨htm0, htm3⟩
-  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨3⟩ hnoExtra h3hg.teamReps_eq]
-  rw [h3hg.size_eq, htm0, htm3]
-  simp [hact, hfirst]
+  exact skipsFirstDraw_equal_two_teams_starting_firstSeat g ⟨0⟩ ⟨3⟩ hnoExtra
+    h3hg.teamReps_eq (by rw [htm0, htm3]; rfl) hact hfirst
+
+/-- CR 103.8b / 810.11: In Three-Headed Giant, the starting team's second seat
+(`⟨1⟩`) skips the draw step of the starting team's shared first turn across
+arbitrary intervening non-turn-boundary events (`isNonTurnBoundaryEvent`). -/
+theorem skipsFirstDraw_3hg_starting_secondSeat_of_shared_firstTurn (g : Game)
+    (h3hg : g.IsThreeHeadedGiant)
+    (hnoExtra : g.inExtraBeginningPhase = false)
+    (hsp : g.startingPlayer = ⟨0⟩)
+    (hact : g.activePlayer = ⟨1⟩)
+    (pre mid post : List GameEvent) (t0 t1 : Nat) (v : PlayerId)
+    (b0? b1? : Option BatchId) (c1 : EventCause)
+    (hevs : g.events.toList =
+      pre ++ [.engine t0 (.startingPlayer v) b0?] ++ mid ++
+        [.rules t1 (.turn (.turnBegan ⟨1⟩ false)) c1 b1?] ++ post)
+    (hmid : ∀ ev ∈ mid, isNonTurnBoundaryEvent ev)
+    (hpost : ∀ ev ∈ post, isNonTurnBoundaryEvent ev) :
+    g.skipsFirstDraw = true := by
+  rcases h3hg.teamMembers_0_3 with ⟨htm0, htm3⟩
+  have hsz := h3hg.size_eq
+  have hany : g.players.any (·.teammate.isSome) = true := by
+    rw [Array.any_eq_true]; exact ⟨0, by omega, by simp [h3hg.tm0]⟩
+  have h01 : g.areTeammates ⟨0⟩ ⟨1⟩ = true := by unfold areTeammates; simp [hany, htm0]
+  exact skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn g ⟨0⟩ ⟨3⟩ hnoExtra
+    h3hg.teamReps_eq (by rw [htm0, htm3]; rfl)
+    (by rw [hsp, hact]; decide) (by rw [hsp, hact]; exact h01)
+    pre mid (.engine t0 (.startingPlayer v) b0?) [(⟨1⟩, t1, c1, b1?, post)]
+    (Or.inl ⟨v, rfl⟩) hmid (by simp)
+    (by intro s hs; simp only [List.mem_singleton] at hs; subst hs; rw [hsp]; exact h01)
+    (by simp)
+    (by intro s hs; simp only [List.mem_singleton] at hs; subst hs; exact hpost)
+    (by simpa [List.append_assoc] using hevs)
 
 /-- CR 103.8b / 810.11: In Three-Headed Giant, the starting team's third seat
 (`⟨2⟩`, after `⟨1⟩` and `⟨2⟩` both entered shared Turn 1) also skips the draw
-step of the starting team's first turn. -/
+step of the starting team's first turn across arbitrary intervening
+non-turn-boundary events (`isNonTurnBoundaryEvent`). -/
 theorem skipsFirstDraw_3hg_starting_teammate_firstTurn (g : Game)
     (h3hg : g.IsThreeHeadedGiant)
     (hnoExtra : g.inExtraBeginningPhase = false)
     (hsp : g.startingPlayer = ⟨0⟩)
     (hact : g.activePlayer = ⟨2⟩)
-    (t0 t1 t2 : Nat) (b0? b1? b2? : Option BatchId) (c1 c2 : EventCause)
+    (pre mid1 mid2 post : List GameEvent) (t0 t1 t2 : Nat) (v : PlayerId)
+    (b0? b1? b2? : Option BatchId) (c1 c2 : EventCause)
     (hevs : g.events.toList =
-      [.engine t0 (.startingPlayer ⟨0⟩) b0?,
-       .rules t1 (.turn (.turnBegan ⟨1⟩ false)) c1 b1?,
-       .rules t2 (.turn (.turnBegan ⟨2⟩ false)) c2 b2?]) :
+      pre ++ [.engine t0 (.startingPlayer v) b0?] ++ mid1 ++
+        [.rules t1 (.turn (.turnBegan ⟨1⟩ false)) c1 b1?] ++ mid2 ++
+        [.rules t2 (.turn (.turnBegan ⟨2⟩ false)) c2 b2?] ++ post)
+    (hmid1 : ∀ ev ∈ mid1, isNonTurnBoundaryEvent ev)
+    (hmid2 : ∀ ev ∈ mid2, isNonTurnBoundaryEvent ev)
+    (hpost : ∀ ev ∈ post, isNonTurnBoundaryEvent ev) :
     g.skipsFirstDraw = true := by
   rcases h3hg.teamMembers_0_3 with ⟨htm0, htm3⟩
   have hsz := h3hg.size_eq
@@ -1999,19 +2158,26 @@ theorem skipsFirstDraw_3hg_starting_teammate_firstTurn (g : Game)
     rw [Array.any_eq_true]; exact ⟨0, by omega, by simp [h3hg.tm0]⟩
   have h01 : g.areTeammates ⟨0⟩ ⟨1⟩ = true := by unfold areTeammates; simp [hany, htm0]
   have h02 : g.areTeammates ⟨0⟩ ⟨2⟩ = true := by unfold areTeammates; simp [hany, htm0]
-  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨3⟩ hnoExtra h3hg.teamReps_eq]
-  rw [hsz, htm0, htm3, hsp, hact]
-  simp only [show (6 : Nat) > 2 by decide, decide_true,
-    show (#[⟨0⟩, ⟨1⟩, ⟨2⟩] : Array PlayerId).size = 3 from rfl,
-    show (#[⟨3⟩, ⟨4⟩, ⟨5⟩] : Array PlayerId).size = 3 from rfl,
-    bne_self_eq_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-    show (PlayerId.mk 2 == PlayerId.mk 0) = false by decide, h02]
-  unfold firstTurnTeammateFold
-  rw [hevs]
-  simp only [List.foldl_cons, List.foldl_nil, GameEvent.change,
-    Bool.not_false, Bool.true_and, h01, h02, Array.contains_empty, ↓reduceIte,
-    array_push_toArray_ft, List.nil_append, List.cons_append, array_contains_playerId_toArray_eq]
-  decide
+  exact skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn g ⟨0⟩ ⟨3⟩ hnoExtra
+    h3hg.teamReps_eq (by rw [htm0, htm3]; rfl)
+    (by rw [hsp, hact]; decide) (by rw [hsp, hact]; exact h02)
+    pre mid1 (.engine t0 (.startingPlayer v) b0?)
+    [(⟨1⟩, t1, c1, b1?, mid2), (⟨2⟩, t2, c2, b2?, post)]
+    (Or.inl ⟨v, rfl⟩) hmid1 (by simp)
+    (by
+      intro s hs
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl <;> rw [hsp]
+      · exact h01
+      · exact h02)
+    (by simp)
+    (by
+      intro s hs
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+      rcases hs with rfl | rfl
+      · exact hmid2
+      · exact hpost)
+    (by simpa [List.append_assoc] using hevs)
 
 /-- CR 103.8b / 810.11: In Three-Headed Giant, no player on the opposing team
 skips their first draw step. -/
@@ -3069,7 +3235,7 @@ theorem stepTrampolineOnceWith_beginStepBody_draw_skipsFirstDraw_team
     drain (hpt.1.trans hover) (hpt.2.2.2.2.1.trans hsk) hteamPop
   simp only [hstep, and_self]
 
-/-! ## Section 6: Concrete End-to-End Non-Vacuity Witnesses (CR 103.8, 103.8a, 103.8b, 103.8c, 727.1) -/
+/-! ## Section 6: Concrete End-to-End Non-Vacuity Witnesses (CR 103.8, 103.8a, 103.8b, 103.8c, 728.1) -/
 
 private def cr103_8_player (i : Nat) (nm : String) (tm : Option PlayerId := none)
     (kept : Bool := true) : Player :=
@@ -3432,7 +3598,7 @@ private def cr103_8_2hg_gBExtra : Game :=
     GameEvent.turnBegan 2 ⟨0⟩ (extra := true),
     GameEvent.turnBegan 2 ⟨1⟩ (extra := true)]
 
-/-- Concrete non-vacuity witness for CR 103.8b (and CR 727.1 restart):
+/-- Concrete non-vacuity witness for CR 103.8b (and CR 728.1 restart):
 - Team 0 Seat 1 (`Alice`) on Turn 1: `skipsFirstDraw = true`, `.beginStepBody .draw`
   logs `"Alice skips their first draw step (CR 103.8b / 810.6)"` and advances to
   `.beginStepCont .precombatMain`.
@@ -3513,6 +3679,89 @@ theorem concrete_cr103_8b_twoHeadedGiant_witness :
       2 ⟨0⟩ (.gameRule .stepAdvance) none rfl (by
         intro ev hev; simp only [List.mem_singleton] at hev
         subst hev; exact ⟨fun _ h => (by cases h), fun _ _ h => (by cases h)⟩)⟩
+
+private def cr103_8_3hgGame (active : PlayerId := ⟨0⟩) (first : Bool := true)
+    (evs : Array GameEvent := #[]) : Game :=
+  { players := #[
+      cr103_8_player 0 "P0" (some ⟨1⟩),
+      cr103_8_player 1 "P1" (some ⟨2⟩),
+      cr103_8_player 2 "P2" (some ⟨0⟩),
+      cr103_8_player 3 "P3" (some ⟨4⟩),
+      cr103_8_player 4 "P4" (some ⟨5⟩),
+      cr103_8_player 5 "P5" (some ⟨3⟩)]
+    activePlayer := active
+    startingPlayer := ⟨0⟩
+    priority := active
+    step := .upkeep
+    turnNumber := if first then 1 else 2
+    isFirstTurn := first
+    events := evs }
+
+private theorem cr103_8_3hg_valid (active : PlayerId) (first : Bool) (evs : Array GameEvent) :
+    (cr103_8_3hgGame active first evs).IsThreeHeadedGiant :=
+  { size_eq := rfl
+    aligned := fun i hi => by
+      change i < 6 at hi
+      match i with | 0 => rfl | 1 => rfl | 2 => rfl | 3 => rfl | 4 => rfl | 5 => rfl
+    tm0 := rfl, tm1 := rfl, tm2 := rfl, tm3 := rfl, tm4 := rfl, tm5 := rfl }
+
+private def cr103_8_3hg_g0 : Game :=
+  cr103_8_3hgGame ⟨0⟩ true #[GameEvent.engine 1 (.startingPlayer ⟨0⟩)]
+
+private def cr103_8_3hg_g1 : Game :=
+  cr103_8_3hgGame ⟨1⟩ true #[
+    GameEvent.engine 1 (.startingPlayer ⟨0⟩),
+    GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none,
+    GameEvent.turnBegan 1 ⟨1⟩ (extra := false),
+    GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
+
+private def cr103_8_3hg_g2 : Game :=
+  cr103_8_3hgGame ⟨2⟩ true #[
+    GameEvent.engine 1 (.startingPlayer ⟨0⟩),
+    GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none,
+    GameEvent.turnBegan 1 ⟨1⟩ (extra := false),
+    GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none,
+    GameEvent.turnBegan 1 ⟨2⟩ (extra := false),
+    GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
+
+private def cr103_8_3hg_g3 : Game :=
+  cr103_8_3hgGame ⟨3⟩ false #[
+    GameEvent.engine 1 (.startingPlayer ⟨0⟩),
+    GameEvent.turnBegan 1 ⟨1⟩ (extra := false),
+    GameEvent.turnBegan 1 ⟨2⟩ (extra := false),
+    GameEvent.turnBegan 2 ⟨3⟩ (extra := false)]
+
+/-- Concrete non-vacuity witness for CR 103.8b / 810.11 Three-Headed Giant:
+all three seats on the starting team (`P0`, `P1`, `P2`, with realistic
+intervening `stepBegan` non-boundary events) skip their first draw step, while
+opposing-team seat `P3` does not. -/
+theorem concrete_cr103_8b_threeHeadedGiant_witness :
+    cr103_8_3hg_g0.skipsFirstDraw = true ∧
+    cr103_8_3hg_g1.skipsFirstDraw = true ∧
+    cr103_8_3hg_g2.skipsFirstDraw = true ∧
+    cr103_8_3hg_g3.skipsFirstDraw = false := by
+  have hnbStep : isNonTurnBoundaryEvent
+      (GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none) :=
+    ⟨fun _ h => (by cases h), fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩
+  exact ⟨
+    skipsFirstDraw_3hg_starting_firstSeat cr103_8_3hg_g0 (cr103_8_3hg_valid _ _ _) rfl rfl rfl,
+    skipsFirstDraw_3hg_starting_secondSeat_of_shared_firstTurn cr103_8_3hg_g1
+      (cr103_8_3hg_valid _ _ _) rfl rfl rfl
+      [] [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
+      [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
+      1 1 ⟨0⟩ none none (.gameRule .stepAdvance) rfl
+      (by intro ev hev; simp only [List.mem_singleton] at hev; subst hev; exact hnbStep)
+      (by intro ev hev; simp only [List.mem_singleton] at hev; subst hev; exact hnbStep),
+    skipsFirstDraw_3hg_starting_teammate_firstTurn cr103_8_3hg_g2
+      (cr103_8_3hg_valid _ _ _) rfl rfl rfl
+      [] [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
+      [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
+      [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
+      1 1 1 ⟨0⟩ none none none (.gameRule .stepAdvance) (.gameRule .stepAdvance) rfl
+      (by intro ev hev; simp only [List.mem_singleton] at hev; subst hev; exact hnbStep)
+      (by intro ev hev; simp only [List.mem_singleton] at hev; subst hev; exact hnbStep)
+      (by intro ev hev; simp only [List.mem_singleton] at hev; subst hev; exact hnbStep),
+    skipsFirstDraw_3hg_opposing_team_false cr103_8_3hg_g3 (cr103_8_3hg_valid _ _ _) rfl (Or.inl rfl)⟩
 
 /-- Concrete non-vacuity witness for CR 103.8c:
 - 3-player Free-for-All (`Alice`, `Bob`, `Carol`): `skipsFirstDraw = false`,
