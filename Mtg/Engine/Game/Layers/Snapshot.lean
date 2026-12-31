@@ -143,6 +143,8 @@ def snapshot (g : Game) (o : GameObject) : EventObject :=
     classLevel := o.status.classLevel
     echoUnpaid := o.status.echoUnpaid
     bestowed := o.status.bestowed
+    escaped := o.status.escaped
+    escapeReplacementApplied := o.status.escapeReplacementApplied
     warpedTurn := o.status.warpedTurn
     modified :=
       o.isOnBattlefield &&

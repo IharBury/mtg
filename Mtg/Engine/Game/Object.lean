@@ -542,6 +542,8 @@ inductive ReplacementEffectKind where
   | entersWithBloodthirstCounters        -- 702.54a–c / 616.1e / 614.1c / 614.12
   | entersWithRavenousCounters           -- 702.156a / 107.3m / 616.1e / 614.1c / 614.12
   | entersWithPlusOneCounters            -- 616.1e / 614.1c / 614.12
+  | escapesWithCounters (idx : Nat := 0) -- 702.138c / 616.1e / 614.1c
+  | entersWithChosenCounter (instIdx : Nat := 0) (kind : CounterKind) (isEscape : Bool := false) -- 702.138c / 616.1e / 614.1c (Tizerus Charger)
   | entersWithXPlusOne                   -- 616.1e / 614.1c / 614.12
   | entersWithIndestructibleCounter      -- 616.1e / 614.1c / 614.12
   | entersWithShield                     -- 616.1e / 614.1c / 614.12
@@ -900,6 +902,8 @@ structure EventObject where
   classLevel      : Nat                  := 1
   echoUnpaid      : Bool                 := false
   bestowed        : Bool                 := false
+  escaped         : Bool                 := false
+  escapeReplacementApplied : Bool        := false
   warpedTurn      : Option Nat           := none
   modified        : Bool                 := false
   goaded                : Bool                 := false

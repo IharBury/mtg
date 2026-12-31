@@ -876,8 +876,15 @@ def escapeCostPayable (g : Game) (p : PlayerId) (checkId : ObjectId) (rawFace : 
   let hasSacOrDiscAdditional :=
     rawFace.additionalCosts.any fun ac =>
       ac.cost.items.any fun | .sacrifice .. | .discard .. => true | _ => false
+  let nonDeferredCs : CostSpec :=
+    if !hasSacOrDiscAdditional then cs
+    else
+      { cs with
+        items := cs.items.filter fun
+          | .exile _ zs .. => !zs.zones.contains .graveyard
+          | _ => true }
   g.canPayLife p cs.payLife &&
-    (hasSacOrDiscAdditional || g.canPayStaticAltCostNonMana p checkId cs (exileGySource := true))
+    g.canPayStaticAltCostNonMana p checkId nonDeferredCs (exileGySource := true)
 
 /-- All legal non-beam-me-up graveyard cast permissions for `p` casting `o` as `rawFace`
 (CR 601.2b / 118.9a / SPG ruling 1998): static graveyard permission (`.normalStatic`),

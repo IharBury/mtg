@@ -851,6 +851,7 @@ private def describeReplacementChoice (g : Game) (choices : Array ReplacementId)
   | .entersWithSagaLoreChoice n => s!"chapter {n}"
   | .riotPlusOneCounter _ => "+1/+1 counter"
   | .riotHaste _ => "haste"
+  | .entersWithChosenCounter _ kind _ => s!"{kind.oracleName} counter"
   | .asEntersChooseProtector prot => g.playerName prot
   | .asEntersChoosePlayer chosenP => g.playerName chosenP
   | .entersTappedAndAttacking (some tgt) =>
@@ -1039,6 +1040,8 @@ for shock-land life payment, `choose <id>`, `name <...>`, or 1-based `mode <n>`)
         some <| s!"{who} chooses a starting chapter for {subject} (read ahead):\n{replacementModeLines g choices}"
       else if choices.any (fun c => match c.kind with | .riotPlusOneCounter _ | .riotHaste _ => true | _ => false) then
         some <| s!"{who} chooses a riot option for {subject}:\n{replacementModeLines g choices}"
+      else if choices.any (fun c => match c.kind with | .entersWithChosenCounter .. => true | _ => false) then
+        some <| s!"{who} chooses a counter for {subject}:\n{replacementModeLines g choices}"
       else if choices.any (fun c => match c.kind with | .asEntersChooseProtector _ => true | _ => false) then
         some <| s!"{who} chooses a protector for {subject}:\n{replacementModeLines g choices}"
       else if choices.any (fun c => match c.kind with | .asEntersChoosePlayer _ => true | _ => false) then
@@ -1777,6 +1780,8 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     s!" [read ahead: choose starting chapter: {String.intercalate ", " opts} ({who})]"
   else if choices.any (fun c => match c.kind with | .riotPlusOneCounter _ | .riotHaste _ => true | _ => false) then
     s!" [choose riot option ({modeRange}, {who})]"
+  else if choices.any (fun c => match c.kind with | .entersWithChosenCounter .. => true | _ => false) then
+    s!" [choose a counter as it enters ({modeRange}, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChooseProtector _ => true | _ => false) then
     s!" [choose a protector as it enters ({modeRange}, {who})]"
   else if choices.any (fun c => match c.kind with | .asEntersChoosePlayer _ => true | _ => false) then

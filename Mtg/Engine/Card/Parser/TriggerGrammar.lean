@@ -887,6 +887,9 @@ private partial def parseAtomicTriggerEvent? (clause : String) (cardName : Strin
       sl.low == "this spell card is put into a graveyard during its resolution" ||
       sl.low == "this spell card is put into a graveyard after resolving" then
     return some (.thisSpellResolvedToGraveyard, .perOccurrence, .unlimited, #[.stack])
+  if sl.low == "it enters this way" || sl.low == "this creature enters this way" ||
+      sl.low == "this permanent enters this way" then
+    return some (.entersViaEscapeReplacement, .perOccurrence, .unlimited, #[.battlefield])
 
   if sl.low == "one or more of your opponents are attacked" || sl.low == "one or more opponents are attacked" then
     return some (.attacks (.hasType .creature) (.playerOrPlaneswalker .opponent), .oncePerBatch, .unlimited, #[.battlefield])

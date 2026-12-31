@@ -1660,27 +1660,28 @@ def playableEscapeCosts (g : Game) (p : PlayerId) (o : GameObject) (face : CardD
     else face
   for kw in kwFace.keywords do
     if let .escape cs := kw then
-      if !cs.mana.symbols.isEmpty && !out.contains cs then
+      if !cs.items.isEmpty && !out.contains cs then
         out := out.push cs
   if !face.manaCost.symbols.isEmpty then
-    for src in g.battlefield do
+    for src in g.battlefieldAndEmblems do
       let srcCtrl := (g.controllerOf src).getD src.owner
-      let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
-      for ab in g.staticAbilities src do
-        match ab with
-        | .ruleModifying cond? rm =>
-          if cond?.all (EvalExpr.evalCondition g env) then
-            for r in rm.flatten do
-              match r with
-              | .play (.grantEscape who cardPred extraCost) =>
-                if EvalExpr.matchesPlayerFilter g env who p &&
-                    EvalExpr.evalObjectPred g env (.live o) cardPred then
-                  let escCs : CostSpec :=
-                    { items := #[.mana face.manaCost] ++ extraCost.items }
-                  if !out.contains escCs then
-                    out := out.push escCs
-              | _ => pure ()
-        | _ => pure ()
+      if g.stillInGame srcCtrl then
+        let env : EvalEnv := { controller := srcCtrl, sourceId := some src.id }
+        for ab in g.staticAbilities src do
+          match ab with
+          | .ruleModifying cond? rm =>
+            if cond?.all (EvalExpr.evalCondition g env) then
+              for r in rm.flatten do
+                match r with
+                | .play (.grantEscape who cardPred extraCost) =>
+                  if EvalExpr.matchesPlayerFilter g env who p &&
+                      EvalExpr.evalObjectPred g env (.live o) cardPred then
+                    let escCs : CostSpec :=
+                      { items := #[.mana face.manaCost] ++ extraCost.items }
+                    if !out.contains escCs then
+                      out := out.push escCs
+                | _ => pure ()
+          | _ => pure ()
   return out
 
 /-- All flashback costs granted to `o` (`face`) in `p`'s graveyard by active

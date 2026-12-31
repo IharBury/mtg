@@ -307,17 +307,30 @@ def phyrexianLifePaidCount (events : Array GameEvent) (spell : ObjectId) : Nat :
       else acc
     | _ => acc) 0
 
-/-- `spell` was proposed or announced for its escape cost (CR 702.138a). -/
-def castForEscape (events : Array GameEvent) (spell : ObjectId) : Bool :=
-  let sid := stackSpellIdOf events spell
-  let root := rootCopiedSpellId events spell
-  events.any fun e =>
-    match e.change with
-    | .rules (.cast (.proposed obj _ _ (.alternative "escape"))) =>
-      obj == sid || obj == spell || obj == root
-    | .rules (.cast (.announced obj _ _ costs)) =>
-      (obj == sid || obj == spell || obj == root) && costs.contains .escape
-    | _ => false
+/-- `spell` (or the spell that became permanent `spell` as it resolved, CR 400.7d)
+escaped: it was cast from a graveyard with an escape ability (CR 702.138b).
+Uncast copies of a spell on the stack (and tokens they become per CR 707.10f)
+were not cast from a graveyard, so they did not escape (CR 702.138b / 707.10). -/
+def castForEscape (events : Array GameEvent) (spell : ObjectId)
+    (isCopy : Bool := false) : Bool :=
+  if isCopy || isUncastStackCopy events spell then false
+  else
+    let sid := stackSpellIdOf events spell
+    let fromGy := events.any fun e =>
+      match e.change with
+      | .rules (.cast (.proposed obj _ (.graveyard _) _)) =>
+        obj == sid || obj == spell
+      | .rules (.zone (.moved _ after (.graveyard _) .stack .cast ..)) =>
+        after.id == some sid || after.id == some spell
+      | _ => false
+    let withEscape := events.any fun e =>
+      match e.change with
+      | .rules (.cast (.proposed obj _ (.graveyard _) (.alternative "escape"))) =>
+        obj == sid || obj == spell
+      | .rules (.cast (.announced obj _ _ costs)) =>
+        (obj == sid || obj == spell) && costs.contains .escape
+      | _ => false
+    fromGy && withEscape
 
 /-- `spell` was proposed or announced for its mayhem cost (CR 702.187b). -/
 def castForMayhem (events : Array GameEvent) (spell : ObjectId) : Bool :=

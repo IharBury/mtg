@@ -838,6 +838,17 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
       | some n => k.countersPhrase n
       | none => s!"{printVal ctx v} {k.oracleName} counters"
     s!"This creature escapes with {cnt} on it."
+  | some (.castPred (.escapePaid .this)), .entersWithChosenCounter opts =>
+    let parts := opts.toList.map fun (k, v) =>
+      match printCountInt v with
+      | some n => k.countersPhrase n
+      | none => s!"{printVal ctx v} {k.oracleName} counters"
+    s!"This creature escapes with your choice of {orJoin parts} on it."
+  | some (.not (.castPred (.escapePaid .this))), .entersWithCounters .self k v false =>
+    let cnt := match printCountInt v with
+      | some n => k.countersPhrase n
+      | none => s!"{printVal ctx v} {k.oracleName} counters"
+    s!"This creature enters with {cnt} on it unless it escaped."
   | some (.castPred (.wasKicked .this)), .entersWithCounters .self k v false =>
     let cnt := match printCountInt v with
       | some n => k.countersPhrase n
@@ -1195,6 +1206,32 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
 
 def renderContinuousRegularCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? : Option Condition)
     (sc : ObjectFilter) (mod : ContinuousModification) : String :=
+  -- CR 702.138d: `"[This permanent] escapes with [ability]"` (`If this permanent escaped, it has [ability].`)
+  if cond? == some (.castPred (.escapePaid .this)) && sc == StaticAbility.scopeSelf then
+    match mod with
+    | .grantKeywords ks false =>
+      if !ks.isEmpty then
+        s!"{capitalizeAscii ctx.selfRef} escapes with {renderKeywordsAndWards ks}."
+      else s!"{capitalizeAscii ctx.selfRef} escapes with no abilities."
+    | .grantActivated #[ab] =>
+      let q := printActivatedAbilityCore h ctx ab
+      let qDot := if q.endsWith "." then q else q ++ "."
+      s!"{capitalizeAscii ctx.selfRef} escapes with \"{qDot.replace "\"" "'"}\"."
+    | .grantTriggered #[tr] =>
+      let q := printTriggeredAbilityCore h tr
+      let qDot := if q.endsWith "." then q else q ++ "."
+      s!"{capitalizeAscii ctx.selfRef} escapes with \"{qDot.replace "\"" "'"}\"."
+    | .grantStatic #[sa] =>
+      let q := h.printStaticAbility ctx sa
+      let qDot := if q.endsWith "." then q else q ++ "."
+      s!"{capitalizeAscii ctx.selfRef} escapes with \"{qDot.replace "\"" "'"}\"."
+    | _ =>
+      let flat := mod.flatten
+      let parts := flat.toList.foldl (fun acc m =>
+        let (c, _) := renderContinuousModItem h ctx false "gets" "has" "is" "loses" false none m
+        acc ++ c) []
+      s!"As long as this creature escaped, {ctx.selfRef} {String.intercalate " and " parts}."
+  else
   let flat := mod.flatten
   if cond?.isNone && flat == #[.addAllCreatureTypes] &&
       sc.zones.zones.contains .battlefield && sc.zones.zones.contains .stack &&

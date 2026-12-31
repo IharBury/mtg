@@ -525,6 +525,8 @@ private theorem id_mapStaticReplacementSpecLeaf (sr : StaticReplacementSpec) :
     array_map_id_of id_mapKeywordAbility,
     array_map_id_of (f := fun (x : Int × Int × KeywordAbility) => (x.1, x.2.1, ({} : AstTransform).mapKeywordAbility x.2.2))
       (fun ⟨_, _, _⟩ => by simp [id_mapKeywordAbility]),
+    array_map_id_of (f := fun (x : CounterKind × ValueExpr) => (x.1, x.2))
+      (fun ⟨_, _⟩ => rfl),
     option_map_id_of (f := fun (x : CounterKind × ValueExpr × Bool) => (x.1, x.2.1, x.2.2))
       (fun ⟨_, _, _⟩ => rfl)]
 

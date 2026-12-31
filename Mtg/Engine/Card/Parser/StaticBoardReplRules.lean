@@ -2115,9 +2115,62 @@ private def parseIfReplacementStatic? (sl : LowerSlice) : Option (Array StaticAb
                 | _ => ok := false
               if ok then
                 return some #[.replacement (some cond) (.all specs)]
-  if let some (head, afterEsc) := sl.splitFirstLow? " escapes with " false then
+  -- CR 702.138c: `"[This permanent] enters with [counters] on it. It escapes with [counters] on it instead."`
+  -- (e.g. Polukranos, Unchained)
+  if let some (enterPart, escSent0) := (sl.splitFirstLow? ". it escapes with " false).orElse
+      (fun _ => sl.splitFirstLow? ". this creature escapes with " false |>.orElse
+        (fun _ => sl.splitFirstLow? ". this permanent escapes with " false)) then
+    if let some (eHead, eRest) := splitFirstCI? enterPart " enters with " then
+      if isSelfObjectPhrase eHead then
+        let eTrim := ((dropSuffixCI? eRest " on it").orElse
+          (fun _ => (dropSuffixCI? eRest " on him").orElse
+            (fun _ => dropSuffixCI? eRest " on her"))).getD eRest
+        let escNoInstead := (dropSuffixCI? (cleanClause escSent0) " instead").getD (cleanClause escSent0)
+        let escTrim := ((dropSuffixCI? escNoInstead " on it").orElse
+          (fun _ => (dropSuffixCI? escNoInstead " on him").orElse
+            (fun _ => dropSuffixCI? escNoInstead " on her"))).getD escNoInstead
+        match parseFlexCounterCount? eTrim, parseFlexCounterCount? escTrim with
+        | some (v1, some k1), some (v2, some k2) =>
+          return some #[
+            .replacement (some (.not (.castPred (.escapePaid .this)))) (.entersWithCounters .self k1 v1 false),
+            .replacement (some (.castPred (.escapePaid .this))) (.entersWithCounters .self k2 v2 false)
+          ]
+        | _, _ => pure ()
+  if let some (head, afterEsc0) := sl.splitFirstLow? " escapes with " false then
     if isSelfObjectPhrase head then
-      let trimmed := (dropSuffixCI? afterEsc " on it").getD afterEsc
+      let afterEsc := (dropSuffixCI? (cleanClause afterEsc0) " instead").getD (cleanClause afterEsc0)
+      let trimmed := ((dropSuffixCI? afterEsc " on it").orElse
+        (fun _ => (dropSuffixCI? afterEsc " on him").orElse
+          (fun _ => dropSuffixCI? afterEsc " on her"))).getD afterEsc
+      -- CR 702.138c: `"your choice of a +1/+1 counter or a flying counter"` (Tizerus Charger)
+      if let some choiceRest := dropPrefixCI? trimmed "your choice of " then
+        let rawParts : Array String :=
+          let p0 := splitTopLevelList choiceRest
+          if p0.size ≥ 2 then p0
+          else
+            match splitFirstCI? choiceRest " or " with
+            | some (a, b) => #[a, b]
+            | none => #[]
+        if rawParts.size ≥ 2 then
+          let mut opts : Array (CounterKind × ValueExpr) := #[]
+          let mut ok := true
+          for seg0 in rawParts do
+            let seg := (dropPrefixCI? (cleanClause seg0) "or ").getD (cleanClause seg0)
+            match parseFlexCounterCount? seg with
+            | some (v, some k) => opts := opts.push (k, v)
+            | _ => ok := false
+          if ok && opts.size ≥ 2 then
+            return some #[.replacement (some (.castPred (.escapePaid .this))) (.entersWithChosenCounter opts)]
+      if let some numRest := dropPrefixCI? trimmed "a number of " then
+        if let some (ctrHead, valStr) := splitFirstCI? numRest " equal to " then
+          let ctrCore := (dropSuffixCI? ctrHead " on it").getD ctrHead
+          let kindCore := ((dropSuffixCI? ctrCore " counters").orElse fun _ => dropSuffixCI? ctrCore " counter") |>.getD ctrCore
+          let kWords := (splitWordsRaw kindCore).toList.map lower
+          match CounterKind.ofPrefix kWords, parseValueExpr valStr with
+          | some (kind, consumed), some v =>
+            if consumed == kWords.length then
+              return some #[.replacement (some (.castPred (.escapePaid .this))) (.entersWithCounters .self kind v false)]
+          | _, _ => pure ()
       if let some (cntVal, some kind) := parseFlexCounterCount? trimmed then
         return some #[.replacement (some (.castPred (.escapePaid .this))) (.entersWithCounters .self kind cntVal false)]
   if let some (head, afterTappedWith) := sl.splitFirstLow? " enters tapped with " false then

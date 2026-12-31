@@ -309,6 +309,8 @@ inductive ReplacementKind where
   | saveFromDestroyRemoveCounters (object : ObjectId) (kind : CounterKind)
   /-- CR 616.1e / 614.1c / 614.12: Intrinsic enters-with-counters replacement on `object`. -/
   | entersWithCountersSelf (object : ObjectId) (kind : CounterKind) (amount : Nat)
+  /-- CR 702.138c / 616.1e / 614.1c: Controller chooses one of several counter options as `object` enters/escapes (e.g. Tizerus Charger). -/
+  | entersWithChosenCounter (object : ObjectId) (instIdx : Nat) (kind : CounterKind) (amount : Nat) (isEscape : Bool := false)
   /-- CR 616.1b: Modifies under whose control `object` enters the battlefield. -/
   | entersUnderControl (object : Option ObjectId) (newController : PlayerId)
   /-- CR 616.1c / 707.5: Makes `object` enter the battlefield as a copy of `template`. -/

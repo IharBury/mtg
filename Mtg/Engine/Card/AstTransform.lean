@@ -466,6 +466,7 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
   | .fullyUnlockRoom who => .fullyUnlockRoom (tr.expr.mapPlayerFilter who)
   | .setSchemeInMotion ts noo => .setSchemeInMotion ts noo
   | .hauntedCreatureDies => .hauntedCreatureDies
+  | .entersViaEscapeReplacement => .entersViaEscapeReplacement
   | .planeswalkToThis => .planeswalkToThis
   | .planeswalkAwayFromThis => .planeswalkAwayFromThis
   | .planeswalk => .planeswalk
@@ -1334,6 +1335,8 @@ def mapStaticReplacementSpecLeaf (tr : AstTransform) : StaticReplacementSpec →
   | .asTurnedFaceUpWithCounters k cnt alsoEnt =>
     .asTurnedFaceUpWithCounters k (tr.expr.mapValueExpr cnt) alsoEnt
   | .entersWithKeywords kws => .entersWithKeywords (kws.map tr.mapKeywordAbility)
+  | .entersWithChosenCounter opts =>
+    .entersWithChosenCounter (opts.map fun (k, cnt) => (k, tr.expr.mapValueExpr cnt))
   | .asEntersChoosePtAndKeyword opts =>
     .asEntersChoosePtAndKeyword (opts.map fun (p, t, kw) => (p, t, tr.mapKeywordAbility kw))
   | .saveFromDestroyRemoveCounters sc k =>

@@ -423,6 +423,83 @@ private def markAssimilateLinked (i : Instruction) : Instruction :=
                              triggeredAbilities := c.triggeredAbilities ++ trs }, spellParas)
       | _, _ => pure ()
 
+  -- 9d. CR 702.138c–d Escape static/replacement abilities and linked `"When it enters this way, ..."`
+  -- triggers (e.g. *Chainweb Aracnir*, *Pharika's Spawn*, *Polukranos, Unchained*, *Tizerus Charger*,
+  -- and CR 702.138d `"[This permanent] escapes with [ability]"` / `"If this permanent escaped, it has [ability]"`).
+  if !isSpell then
+    let selfNoun := if c.isCreature then "this creature" else "this permanent"
+    let normBody := replaceCardNameOutsideQuotes body c.name selfNoun
+    let parseEscapeAbilityMod (rawAb : String) : Option StaticAbility := Id.run do
+      let s0 := rawAb.trimAscii.copy
+      let s1 := if s0.endsWith "." then (s0.dropEnd 1).copy.trimAscii.copy else s0
+      let isQuoted := s1.startsWith "\"" && s1.endsWith "\"" && s1.length ≥ 2
+      let inner :=
+        if isQuoted then ((s1.drop 1).copy.dropEnd 1).copy.trimAscii.copy
+        else s1
+      if inner.isEmpty then return none
+      let escCond : Condition := .castPred (.escapePaid .this)
+      if !isQuoted && !hasTopLevelColon inner && !inner.contains '"' then
+        if let some kws := parseKeywordList? inner then
+          if !kws.isEmpty then
+            return some (.continuous (some escCond) StaticAbility.scopeSelf (.grantKeywords kws))
+      let innerForColon := replaceCardNameOutsideQuotes inner c.name selfNoun
+      if hasTopLevelColon innerForColon then
+        if let some ab := parseActivatedAbilityComp inner c.name c.isCreature then
+          return some (.continuous (some escCond) StaticAbility.scopeSelf (.grantActivated #[ab]))
+      let iLow := pLower inner
+      if iLow.startsWith "when " || iLow.startsWith "whenever " || iLow.startsWith "at " then
+        if let some trs := parseTriggeredAbilityComp inner c.name c.isCreature then
+          return some (.continuous (some escCond) StaticAbility.scopeSelf (.grantTriggered trs))
+      if !hasTopLevelColon inner && !inner.contains '"' then
+        if let some kws := parseKeywordLine inner then
+          if !kws.isEmpty then
+            return some (.continuous (some escCond) StaticAbility.scopeSelf (.grantKeywords kws))
+      if let some sas := parseStaticAbilityComp inner c.name then
+        return some (.continuous (some escCond) StaticAbility.scopeSelf (.grantStatic sas))
+      return none
+    let parseEscapeStaticChunk (chunk : String) : Option (Array StaticAbility) := Id.run do
+      if let some sas := parseStaticAbilityComp chunk c.name then
+        return some sas
+      let normChunk := replaceCardNameOutsideQuotes chunk c.name selfNoun
+      -- Explicit CR 702.138c expanded phrasing: `"If [this permanent] escaped, it enters with ..."`
+      if let some afterIf := pDropPrefixCI? normChunk "if " then
+        if let some (subj, rest) := pSplitFirstCI? afterIf " escaped, it enters with " then
+          if isSelfObjectPhrase subj then
+            if let some sas := parseStaticAbilityComp (s!"{selfNoun} escapes with {rest}") c.name then
+              return some sas
+        -- Explicit CR 702.138d expanded phrasing: `"If [this permanent] escaped, it has [ability]."`
+        if let some (subj, rest) := pSplitFirstCI? afterIf " escaped, it has " then
+          if isSelfObjectPhrase subj then
+            if let some sa := parseEscapeAbilityMod rest then
+              return some #[sa]
+      -- Combined CR 702.138c + 702.138d: `"[this permanent] escapes with [counters] on it and [with] [ability]"`
+      if let some (head, afterEsc) := pSplitFirstCI? normChunk " escapes with " then
+        if isSelfObjectPhrase head then
+          if let some (ctrPart, abPart0) := pSplitFirstCI? afterEsc " on it and " then
+            let abPart := (pDropPrefixCI? abPart0 "with ").getD abPart0
+            match parseStaticAbilityComp (s!"{selfNoun} escapes with {ctrPart} on it.") c.name,
+                  parseEscapeAbilityMod abPart with
+            | some ctrSas, some abSa => return some (ctrSas.push abSa)
+            | _, _ => pure ()
+          -- Pure CR 702.138d: `"[this permanent] escapes with [ability]"`
+          if let some abSa := parseEscapeAbilityMod afterEsc then
+            return some #[abSa]
+      return none
+    let splitEntersThisWay? : Option (String × String) :=
+      (pSplitFirstCI? normBody ". when it enters this way, ").orElse fun _ =>
+        (pSplitFirstCI? normBody ". when this creature enters this way, ").orElse fun _ =>
+          pSplitFirstCI? normBody ". when this permanent enters this way, "
+    if let some (escChunk, trigRest) := splitEntersThisWay? then
+      match parseEscapeStaticChunk escChunk,
+            parseTriggeredAbilityComp ("When it enters this way, " ++ trigRest) c.name c.isCreature with
+      | some sas, some trs =>
+        return .ok ({ c with staticAbilities := c.staticAbilities ++ sas,
+                             triggeredAbilities := c.triggeredAbilities ++ trs }, spellParas)
+      | _, _ => pure ()
+    if (pLower normBody).contains " escapes with " || (pLower normBody).contains " escaped, it " then
+      if let some sas := parseEscapeStaticChunk body then
+        return .ok ({ c with staticAbilities := c.staticAbilities ++ sas }, spellParas)
+
   -- 10. Permanent non-activated/non-triggered paragraph -> Static ability
   -- (Plane cards may also carry standalone one-shot `{CHAOS}` effects.)
   match parseStaticAbilityComp pre c.name with

@@ -1176,6 +1176,11 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
     targetZone == .battlefield && old.zone == .stack && !faceDown && printed.isRoomCard &&
       !GameEvent.isUncastStackCopy g.events old.id && GameEvent.wasCast g.events old.id
   let stackRoomRightDoor := isStackRoomEnter && old.printed.name != printed.name
+  -- CR 702.138b / 707.10: A permanent escaped iff the spell that became it as it resolved
+  -- was cast from a graveyard with an escape ability (uncast stack copies did not escape).
+  let isEscapedEnter :=
+    targetZone == .battlefield && old.zone == .stack && verb != some .counter &&
+      GameEvent.castForEscape g.events old.id (isCopy := old.isCopy)
   let baseStatus : Status :=
     if targetZone == .battlefield then
       { faceDown := faceDown
@@ -1189,6 +1194,7 @@ def instantOrSorceryStackGoesToGraveyard (old : GameObject)
         prepared := prepared
         transformed := castBackFace
         bestowed := old.status.bestowed && attachedTo.isSome
+        escaped := isEscapedEnter
         leftDoorUnlocked := isStackRoomEnter && !stackRoomRightDoor
         rightDoorUnlocked := isStackRoomEnter && stackRoomRightDoor
         craftedWith := craftedWithIds }

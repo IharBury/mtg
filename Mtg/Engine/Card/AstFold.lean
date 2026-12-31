@@ -380,6 +380,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
     let acc := f.expr.foldPlayerFilter acc payer
     if f.sc acc then acc else f.expr.foldPlayerFilter acc srcCtrl
   | .enchantedZoneCardMove | .unlockThisDoor | .setSchemeInMotion _ _ | .hauntedCreatureDies
+  | .entersViaEscapeReplacement
   | .planeswalkToThis | .planeswalkAwayFromThis | .planeswalk | .chaosEnsues | .encounterThis => acc
   | .rollPlanarDie who _ => f.expr.foldPlayerFilter acc who
   | .fullyUnlockRoom who => f.expr.foldPlayerFilter acc who
@@ -1238,6 +1239,8 @@ def foldStaticReplacementSpecLeaf {α : Type} (f : AstFold α) (acc : α) : Stat
   | .entersWithCounters subj _ cnt _ =>
     let acc := f.foldStaticSubject acc subj
     if f.sc acc then acc else f.expr.foldValueExpr acc cnt
+  | .entersWithChosenCounter opts =>
+    f.foldArray (fun a (_, cnt) => f.expr.foldValueExpr a cnt) acc opts
   | .entersWithKeywords kws => f.foldArray f.foldKeywordAbility acc kws
   | .asEntersChoosePtAndKeyword opts =>
     f.foldArray (fun a (_, _, kw) => f.foldKeywordAbility a kw) acc opts

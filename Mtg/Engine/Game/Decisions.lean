@@ -1479,6 +1479,9 @@ private def validateAmplifyReveal (g : Game) (chooser : PlayerId)
     g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (riot)"
   | .riotHaste _ =>
     g.logMsg s!"{g.playerName chooser} chooses haste (riot)"
+  | .entersWithChosenCounter _ kind isEsc =>
+    let suffix := if isEsc then " (escape)" else ""
+    g.logMsg s!"{g.playerName chooser} chooses {kind.countersPhrase 1}{suffix}"
   | .unleashPlusOneCounter _ =>
     g.logMsg s!"{g.playerName chooser} chooses a +1/+1 counter (unleash)"
   | .unleashDecline _ =>

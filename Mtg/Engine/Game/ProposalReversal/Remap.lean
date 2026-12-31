@@ -212,6 +212,7 @@ def remapProposalRepKind (ro : ObjectId → ObjectId) : ReplacementKind → Repl
     .entersTappedAndAttacking (oid.map ro) (tgt?.map (remapProposalAttackTarget ro))
   | .saveFromDestroyRemoveCounters oid k => .saveFromDestroyRemoveCounters (ro oid) k
   | .entersWithCountersSelf oid k a => .entersWithCountersSelf (ro oid) k a
+  | .entersWithChosenCounter oid instIdx k a isEsc => .entersWithChosenCounter (ro oid) instIdx k a isEsc
   | .entersUnderControl oid c => .entersUnderControl (oid.map ro) c
   | .entersAsCopy oid t => .entersAsCopy (oid.map ro) (remapProposalCardDef ro t)
   | .entersAsCopyCreatureUntilEot oid tid => .entersAsCopyCreatureUntilEot (ro oid) (ro tid)

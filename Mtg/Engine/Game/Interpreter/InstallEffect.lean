@@ -173,10 +173,12 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
       s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantEscapeEqualManaCost extraCost =>
     let mc := (g.copiableValues o).manaCost
-    let items := (if mc.symbols.isEmpty then #[] else #[CostItem.mana mc]) ++ extraCost.items
-    let kw := KeywordAbility.escape { items }
-    (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
-      s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
+    if mc.symbols.isEmpty then g
+    else
+      let items := #[CostItem.mana mc] ++ extraCost.items
+      let kw := KeywordAbility.escape { items }
+      (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
+        s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantKeywords ks keepSourceAura =>
     let tr := resolveFromStepTransform env
     let ks := ks.foldl (fun acc k =>

@@ -94,6 +94,9 @@ inductive StaticReplacementSpec where
   | entersTappedAndAttacking (scope : ObjectFilter)
   | entersWithCounters (subject : StaticSubject := .self) (kind : CounterKind)
       (count : ValueExpr) (additional : Bool := false)
+  /-- CR 614.1c / 702.138c: This permanent enters (or escapes) with controller's choice of one
+  of `options` `(kind, count)` counters (e.g. Tizerus Charger). -/
+  | entersWithChosenCounter (options : Array (CounterKind × ValueExpr))
   /-- CR 614.1c / 611.2a: Permanents matching `scope` enter as `subtypes` (and `addTypes`, with
   base P/T `basePT?`, e.g. Displaced Dinosaurs 7/7 Dinosaur creature) in addition to their other
   types indefinitely, optionally bundled with entering counters as a single replacement effect

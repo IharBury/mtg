@@ -497,6 +497,10 @@ inductive TriggerPattern where
   | setSchemeInMotion (thisScheme : Bool := true) (nonOngoingOnly : Bool := false)
   /-- CR 702.55c: The creature haunted by this exiled card dies. -/
   | hauntedCreatureDies
+  /-- CR 702.138c / 603.11: This permanent enters the battlefield after its linked
+  `"[This permanent] escapes with [counters]"` replacement effect was applied
+  (even if that replacement effect had no effect). -/
+  | entersViaEscapeReplacement
   /-- CR 701.31 / 901.11: When a player planeswalks to this plane. -/
   | planeswalkToThis
   /-- CR 701.31 / 901.14: When a player planeswalks away from this plane (e.g. Inys Haen). -/
@@ -633,6 +637,7 @@ def defaultWord : TriggerPattern → TriggerWord
   | .unlockThisDoor
   | .setSchemeInMotion true _
   | .hauntedCreatureDies
+  | .entersViaEscapeReplacement
   | .planeswalkToThis
   | .planeswalkAwayFromThis
   | .planeswalk
@@ -786,6 +791,7 @@ def label : TriggerPattern → String
   | .fullyUnlockRoom _ => "eerie trigger"
   | .setSchemeInMotion _ _ => "scheme trigger"
   | .hauntedCreatureDies => "haunt trigger"
+  | .entersViaEscapeReplacement => "escape-enters trigger"
   | .planeswalkToThis => "planeswalk-to trigger"
   | .planeswalkAwayFromThis => "planeswalk-away trigger"
   | .planeswalk => "planeswalk trigger"
