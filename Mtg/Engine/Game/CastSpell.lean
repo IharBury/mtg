@@ -50,6 +50,7 @@ private structure CastSpellPermResolution where
   discardCardPred? : Option ObjectPred := none
   altCost : Bool
   mustCastFaceDown : Bool := false
+  mustCastConverted : Bool := false
 
 @[noinline] private def validateCastSpellSpecialCosts (g : Game) (p : PlayerId)
     (card : GameObject) (rawFace kwFace : CardDef)
@@ -188,28 +189,57 @@ private structure GyCastPermCheck where
     fromGraveyard && !asAdventure && !asOmen &&
       sneakCost.isNone && chosenBeamMeUpCost.isNone &&
       kwFace.morphCost?.isSome && g.canCastMorphFaceDown p card
+  let mtmteBackFace? := g.transformedBackFaceCardDef? card
+  let mtmteGyStaticOk :=
+    fromGraveyard && !asAdventure && !asOmen &&
+      sneakCost.isNone && chosenBeamMeUpCost.isNone &&
+      kwFace.moreThanMeetsTheEyeCost?.isSome && mtmteBackFace?.isSome &&
+      g.canCastMoreThanMeetsTheEye p card
   let gyOpts : Array GyCastOption :=
-    if fdGyStaticOk then
-      let fdProbe := g.morphFaceDownProbe card
-      let hasExplicitFdGyPerm :=
+    let gyOpts1 :=
+      if fdGyStaticOk then
+        let fdProbe := g.morphFaceDownProbe card
+        let hasExplicitFdGyPerm :=
+          (g.allPlayPermissionsFor p card).any fun pm =>
+            pm.fromGraveyard && pm.isCleanAlt && !pm.asAdventureOnly &&
+              g.playPermMatchesFace card pm (some fdFace)
+        let hasNonOneShotFd :=
+          hasExplicitGyPerm || hasExplicitFdGyPerm ||
+            g.controlsNonOneShotStaticPlayFromZone p fdProbe .graveyard ||
+            (g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).isSome
+        let o1 := if hasNonOneShotFd && !gyOpts0.contains .normalStatic then gyOpts0.push .normalStatic else gyOpts0
+        let hasOneShotOpt := o1.any fun | .oneShotStatic .. => true | _ => false
+        match g.activeGyOneShotGrant? p fdProbe with
+        | some (eid, ck?, sub?) => if !hasOneShotOpt then o1.push (.oneShotStatic eid ck? sub?) else o1
+        | none => o1
+      else gyOpts0
+    match mtmteGyStaticOk, mtmteBackFace? with
+    | true, some backFace =>
+      let backProbe : GameObject :=
+        { card with printed := backFace, status := { card.status with transformed := true } }
+      let hasExplicitBackGyPerm :=
         (g.allPlayPermissionsFor p card).any fun pm =>
           pm.fromGraveyard && pm.isCleanAlt && !pm.asAdventureOnly &&
-            g.playPermMatchesFace card pm (some fdFace)
-      let hasNonOneShotFd :=
-        hasExplicitGyPerm || hasExplicitFdGyPerm ||
-          g.controlsNonOneShotStaticPlayFromZone p fdProbe .graveyard ||
-          (g.staticPlayFromZoneExtraCost? p fdProbe .graveyard).isSome
-      let o1 := if hasNonOneShotFd && !gyOpts0.contains .normalStatic then gyOpts0.push .normalStatic else gyOpts0
+            g.playPermMatchesFace card pm (some backFace)
+      let hasNonOneShotBack :=
+        hasExplicitGyPerm || hasExplicitBackGyPerm ||
+          g.controlsNonOneShotStaticPlayFromZone p backProbe .graveyard ||
+          (g.staticPlayFromZoneExtraCost? p backProbe .graveyard).isSome
+      let o1 := if hasNonOneShotBack && !gyOpts1.contains .normalStatic then gyOpts1.push .normalStatic else gyOpts1
       let hasOneShotOpt := o1.any fun | .oneShotStatic .. => true | _ => false
-      match g.activeGyOneShotGrant? p fdProbe with
+      match g.activeGyOneShotGrant? p backProbe with
       | some (eid, ck?, sub?) => if !hasOneShotOpt then o1.push (.oneShotStatic eid ck? sub?) else o1
       | none => o1
-    else gyOpts0
+    | _, _ => gyOpts1
   let frontGyBlocked :=
     fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone &&
       gyOpts0.isEmpty && !gyOpts.isEmpty
   let effCheckGyObj :=
-    if fdGyStaticOk && !hasNonOneShotStaticGy then g.morphFaceDownProbe card else checkGyObj
+    if fdGyStaticOk && !hasNonOneShotStaticGy then g.morphFaceDownProbe card
+    else match mtmteGyStaticOk && !hasNonOneShotStaticGy, mtmteBackFace? with
+      | true, some backFace =>
+        { card with printed := backFace, status := { card.status with transformed := true } }
+      | _, _ => checkGyObj
   if fromGraveyard && sneakCost.isSome && !hasStaticGy && !hasStaticGySneak && !hasJumpStartGy then
     throw "You can't apply more than one alternative cost to a spell (CR 118.9a)"
   if fromGraveyard && chosenBeamMeUpCost.isNone && sneakCost.isNone && gyOpts.isEmpty then
@@ -368,6 +398,21 @@ private structure GyCastPermCheck where
     !asAdventure && !asOmen && sneakCost.isNone && chosenBeamMeUpCost.isNone &&
       !gy.isFlashbackCast && !gy.isHarmonizeCast && !gy.isEscapeCast && !gy.isMayhemCast && morphPermOk &&
       kwFace.morphCost?.isSome && g.canCastMorphFaceDown p card
+  let mtmteBackFace? := g.transformedBackFaceCardDef? card
+  let mtmteCleanPerms : Array PlayPermission :=
+    match mtmteBackFace? with
+    | some bf =>
+      allPerms.filter fun (pm : PlayPermission) =>
+        pm.isCleanAlt && !pm.asAdventureOnly && g.playPermMatchesFace card pm (some bf)
+    | none => #[]
+  let mtmtePermOk :=
+    allPerms.isEmpty || !mtmteCleanPerms.isEmpty || g.mayCastExiledBySource p card
+  let mtmteCandidateOk :=
+    !asAdventure && !asOmen && !card.status.transformed &&
+      sneakCost.isNone && chosenBeamMeUpCost.isNone &&
+      !gy.isFlashbackCast && !gy.isHarmonizeCast && !gy.isEscapeCast && !gy.isMayhemCast &&
+      mtmtePermOk && kwFace.moreThanMeetsTheEyeCost?.isSome && mtmteBackFace?.isSome &&
+      g.canCastMoreThanMeetsTheEye p card
   let frontExileBlocked : Bool :=
     card.zone == .exile && origPerm.isNone &&
       !g.hasSelfStaticPlayFromZone p card rawFace .exile
@@ -392,7 +437,22 @@ private structure GyCastPermCheck where
   let useMorphPerm : Bool :=
     morphCandidateOk && frontInvalid &&
       (origPerm.isNone || (origPerm.bind (·.prepareSource)).isSome || morphPerm?.isSome)
-  let origPerm := if useMorphPerm then morphPerm? else origPerm
+  let mtmtePerm? : Option PlayPermission :=
+    if !useMorphPerm && mtmteCandidateOk && frontInvalid then
+      mtmteBackFace?.bind fun bf =>
+        g.selectPlayPermission? p card {
+          face? := some bf
+          cleanOnly := true
+          timingMode := .requireLegal
+        }
+    else none
+  let useMtmtePerm : Bool :=
+    !useMorphPerm && mtmteCandidateOk && frontInvalid &&
+      (origPerm.isNone || (origPerm.bind (·.prepareSource)).isSome || mtmtePerm?.isSome)
+  let origPerm :=
+    if useMorphPerm then morphPerm?
+    else if useMtmtePerm then mtmtePerm?
+    else origPerm
   let altCost :=
     sneakCost.isSome || chosenBeamMeUpCost.isSome || gy.isFlashbackCast || gy.isHarmonizeCast ||
       gy.isEscapeCast || gy.isMayhemCast ||
@@ -400,6 +460,8 @@ private structure GyCastPermCheck where
       origPerm.any (fun pm => pm.withoutManaCost || pm.payLifeEqualManaValue || pm.foretellCost?.isSome || pm.waterbendManaValue || pm.altCost?.isSome)
   let hasMorphChoice :=
     morphCandidateOk && (origPerm.bind (·.prepareSource)).isNone
+  let hasMtmteChoice :=
+    mtmteCandidateOk && (origPerm.bind (·.prepareSource)).isNone
   if card.zone == .exile && origPerm.isNone &&
       !g.hasSelfStaticPlayFromZone p card rawFace .exile then
     throw "You may not play that card from exile"
@@ -409,13 +471,21 @@ private structure GyCastPermCheck where
       !g.controlsStaticPlayFromZone p { card with printed := rawFace } .library &&
       (!hasMorphChoice ||
         !(g.controlsCastCreaturesFromTop p ||
-          g.controlsStaticPlayFromZone p (g.morphFaceDownProbe card) .library)) then
+          g.controlsStaticPlayFromZone p (g.morphFaceDownProbe card) .library)) &&
+      (!hasMtmteChoice ||
+        !(mtmteBackFace?.any fun bf =>
+          (bf.isCreature && g.controlsCastCreaturesFromTop p) ||
+            g.controlsStaticPlayFromZone p { card with printed := bf, status := { card.status with transformed := true } } .library)) then
     throw "You may not play that card from your library"
   let mustCastFaceDown : Bool :=
-    hasMorphChoice &&
+    hasMorphChoice && !hasMtmteChoice &&
       (frontZoneBlocked ||
         (useMorphPerm && origPerm.any (fun pm => !g.playPermMatchesFace card pm (some rawFace))))
-  if !hasMorphChoice then
+  let mustCastConverted : Bool :=
+    hasMtmteChoice && !hasMorphChoice &&
+      (frontZoneBlocked ||
+        (useMtmtePerm && origPerm.any (fun pm => !g.playPermMatchesFace card pm (some rawFace))))
+  if !hasMorphChoice && !hasMtmteChoice then
     let valFace :=
       if gy.singleDisturbSpec?.isSome then (g.transformedBackFaceCardDef? card).getD rawFace
       else rawFace
@@ -478,7 +548,7 @@ private structure GyCastPermCheck where
     muldrothaSlot? := gy.muldrothaSlot?,
     muldrothaSlotAnnounced := gy.muldrothaSlotAnnounced,
     muldrothaCandidates := gy.muldrothaCandidates,
-    needsFlashbackDiscard, discardCardPred?, altCost, mustCastFaceDown
+    needsFlashbackDiscard, discardCardPred?, altCost, mustCastFaceDown, mustCastConverted
   }
 
 def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := false)
@@ -712,6 +782,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     staticGrantHaste
     grantCreatureHasteAndEndStepSacrifice := effOrigPerm.any (·.grantCreatureHasteAndEndStepSacrifice)
     mustCastFaceDown := res.mustCastFaceDown
+    mustCastConverted := res.mustCastConverted
     maxCastManaValue? := permMaxMv?
     muldrothaSlot? := res.muldrothaSlot?
     muldrothaSlotAnnounced := res.muldrothaSlotAnnounced
@@ -918,8 +989,20 @@ def announceX (g : Game) (p : PlayerId) (x : Nat) : Except String Game := do
     if prop.removePlusOneX then
       let some src := prop.sourceId.bind g.findObject?
         | throw "The source left the battlefield"
+      if prop.activation.any (·.cost.removeOneOrMorePlusOne) && x == 0 then
+        throw s!"You must remove at least one +1/+1 counter from {g.name src}"
       if src.status.plusOnePlusOne < x then
         throw s!"{g.name src} doesn't have {x} +1/+1 counters to remove"
+    if let some pred := prop.activation.bind (·.cost.removeOneOrMoreFilterPlusOne?) then
+      if x == 0 then
+        throw "You must remove at least one +1/+1 counter"
+      let env : EvalEnv := { controller := p, sourceId := prop.sourceId }
+      let totalRemovable := (g.permanentsOf p).foldl (fun acc perm =>
+        if EvalExpr.evalObjectPred g env (.live perm) pred && !g.cantRemoveCounterFrom perm .plusOnePlusOne then
+          acc + perm.status.plusOnePlusOne
+        else acc) 0
+      if totalRemovable < x then
+        throw s!"You don't have {x} removable +1/+1 counters among matching permanents"
     let cost :=
       match prop.kind, prop.activation, prop.sourceId.bind g.findObject? with
       | .activatedAbility, some ab, src =>

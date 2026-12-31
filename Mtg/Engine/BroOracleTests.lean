@@ -67,7 +67,7 @@ earlier sets). Full BRO catalog-to-ruling card-name coverage and
 namespace Mtg.Engine.BroRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16395
+#guard uniqueOracleRulingCount == 16438
 #guard uniqueBroOracleRulingCount == 225
 #guard uniqueBroOracleRulings.all (fun r => (broRuling r.id).id == r.id)
 #guard uniqueBroOracleRulings.all (fun r => r.sets.any (· == "bro"))

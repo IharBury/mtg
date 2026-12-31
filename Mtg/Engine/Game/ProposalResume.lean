@@ -2175,12 +2175,16 @@ private def ProposalStage.rank : ProposalStage → Nat
   let face := g.baseCard spell
   let kwFace := { face with keywords := g.proposedSpellKeywords prop spell }
   let entryChoicePending : Bool :=
-    r == 0 &&
+    (r == 0 &&
       (g.proposalCanChooseMorph prop ||
         (!prop.gyCastAnnounced && !prop.gyCastOptions.isEmpty) ||
         (!prop.sneakCostAnnounced && prop.sneakCostOptions.size > 1) ||
         (!prop.flashbackCostAnnounced && GameEvent.castWithFlashback g.events prop.spellId) ||
-        (!prop.harmonizeCostAnnounced && GameEvent.castWithHarmonize g.events prop.spellId))
+        (!prop.harmonizeCostAnnounced && GameEvent.castWithHarmonize g.events prop.spellId))) ||
+    (r ≤ 1 &&
+      (g.proposalCanChooseMoreThanMeetsTheEye prop ||
+        (prop.chosenAltCast == some .moreThanMeetsTheEye && prop.altCostSpec?.isNone &&
+          !prop.moreThanMeetsTheEyeCostOptions.isEmpty)))
   -- CR 107.3b: Once entry-time alternative cost choices are settled, if the spell's printed
   -- mana cost contains `{X}` and it is being cast while paying neither its mana cost nor an
   -- alternative cost that includes `{X}`, lock `X = 0` immediately (no `.chooseX` prompt,
@@ -2221,6 +2225,13 @@ private def ProposalStage.rank : ProposalStage → Nat
       else g.playableHarmonizeCosts prop.original face (g.hasHarmonizePermission spell || prop.hadHarmonizePerm)
     openP (.resolutionChoice p (.chooseOption (.harmonizeCost harmOpts)))
       s!"{pName} must choose a harmonize cost (CR 702.180a)"
+  else if r ≤ 1 && g.proposalCanChooseMoreThanMeetsTheEye prop then
+    openP (.chooseAlternativeCast p .moreThanMeetsTheEye)
+      s!"{pName} may cast the spell converted for its More Than Meets the Eye cost (CR 702.162a / 601.2b)"
+  else if r ≤ 1 && prop.chosenAltCast == some .moreThanMeetsTheEye &&
+      prop.altCostSpec?.isNone && !prop.moreThanMeetsTheEyeCostOptions.isEmpty then
+    openP (.resolutionChoice p (.chooseOption (.moreThanMeetsTheEyeCost prop.moreThanMeetsTheEyeCostOptions)))
+      s!"{pName} must choose a More Than Meets the Eye cost (CR 702.162a / 601.2b)"
   else if r ≤ 1 && !g.proposalCanChooseAltCostSpec prop &&
       !(prop.chosenAltCast == some .costSpec && prop.altCostSpec?.isNone && !prop.staticAltCostOptions.isEmpty) &&
       (prop.cost.containsX ||
@@ -2863,7 +2874,9 @@ def advanceProposalWindowWith (g : Game) (drain : TrampolineDrain) (stage : Prop
         | .removeCounters (.count .chosenX) _ _ _ _ | .removeCounters (.countDistinctNames .chosenX) _ _ _ _ => true
         | .exile (.totalManaValueExact v _) _ _ _ => v.usesChosenX
         | _ => false
-      let needsX := prop.loyaltyX || prop.removePlusOneX || prop.cost.containsX || costHasX
+      let needsX := prop.loyaltyX || prop.removePlusOneX ||
+        prop.activation.any (·.cost.removeOneOrMoreFilterPlusOne?.isSome) ||
+        prop.cost.containsX || costHasX
       let needsMode := prop.activation.any (·.isModal)
       let needsTarget :=
         match prop.activation with
@@ -3054,6 +3067,8 @@ structure SpellProposalSpec where
   resolutionIgnoreTiming : Bool := true
   allowFaceDown : Bool := true
   mustCastFaceDown : Bool := false
+  allowConverted : Bool := true
+  mustCastConverted : Bool := false
   freeCopiesBudget? : Option Nat := none
   resolutionOnlyExplicitPerm : Bool := false
   grantHasteWhileControlled : Bool := false
@@ -3352,6 +3367,8 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       resolutionIgnoreTiming := spec.resolutionIgnoreTiming
       allowFaceDown := spec.allowFaceDown
       mustCastFaceDown := spec.mustCastFaceDown
+      allowConverted := spec.allowConverted
+      mustCastConverted := spec.mustCastConverted
       freeCopiesBudget? := spec.freeCopiesBudget?
       resolutionOnlyExplicitPerm := spec.resolutionOnlyExplicitPerm
       grantHasteWhileControlled := spec.grantHasteWhileControlled
@@ -3451,6 +3468,26 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       !g.spellNameForbidden "" &&
       (g.spellCastRuleForbiddenError? p o (morphCharacteristicFace kwFace.disguiseCost?.isSome)).isNone &&
       morphTimingOk
+  let canMtmte :=
+    !asBackFace && !castTransformed && !asAdventure && !asOmen && !asSplitRight && !forcedPerm &&
+      kwFace.moreThanMeetsTheEyeCost?.isSome &&
+      match g.transformedBackFaceCardDef? o with
+      | none => false
+      | some backFace =>
+        let mtmteTimingOk :=
+          !g.castSpellsOnlyAsSorcery p &&
+            (ignoreTiming ||
+              (if hasZonePerms then
+                cleanPerms.any (fun pm => pm.ignoreTiming || g.timingAllowsCast p backFace (ignorePending := true) (card? := some o))
+               else
+                g.timingAllowsCast p backFace (ignorePending := true) (card? := some o)))
+        g.canPlayConvertedFromOrigin p o backFace (resolutionCast := !onlyExplicitPerm) &&
+          !g.spellNameForbidden backFace.name &&
+          (g.spellCastRuleForbiddenError? p o backFace).isNone &&
+          (g.castRestrictionError? p o.id backFace).isNone &&
+          (g.mandatorySacrificeError? p o.id backFace).isNone &&
+          (spellMoreThanMeetsTheEyeCosts kwFace).any (fun cs => g.canPayStaticAltCostNonMana p o.id cs) &&
+          mtmteTimingOk
   let frontTimingOk :=
     !g.castSpellsOnlyAsSorcery p &&
       (ignoreTiming || rawPerm.any (·.ignoreTiming) ||
@@ -3472,20 +3509,20 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
     throw "Opponents can't cast spells during that player's turn"
   if mustCastFaceDown && !canMorph then
     throw s!"{rawFace.name} can only be cast face down this way"
-  if !mustCastFaceDown then
+  if !mustCastFaceDown && !canMtmte then
     if let some err := g.spellCastRuleForbiddenError? p o rawFace then
       throw err
   if payLifeUnpayable then
     throw s!"{g.playerName p} can't pay {g.faceManaValue o (some rawFace)} life to cast {rawFace.name} (CR 119.4)"
-  if faceIsLand && !canMorph then
+  if faceIsLand && !canMorph && !canMtmte then
     throw s!"{rawFace.name} can't be cast"
-  if !canMorph && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
+  if !canMorph && !canMtmte && maxManaValue?.any (fun mx => g.actualCastManaValue o rawFace > mx) then
     throw s!"{rawFace.name}'s mana value exceeds {maxManaValue?.getD 0} (CR 701.57a)"
-  if !canMorph && g.spellNameForbidden rawFace.name then
+  if !canMorph && !canMtmte && g.spellNameForbidden rawFace.name then
     throw s!"Spells named {rawFace.name} can't be cast"
-  if !canMorph && !g.graveyardCastThresholdMet p o.id rawFace then
+  if !canMorph && !canMtmte && !g.graveyardCastThresholdMet p o.id rawFace then
     throw s!"{rawFace.name} cannot be cast right now"
-  if !(if frontLegalExceptTiming && !mustCastFaceDown then frontTimingOk || canMorph else canMorph) then
+  if !(if frontLegalExceptTiming && !mustCastFaceDown then frontTimingOk || canMorph || canMtmte else canMorph || canMtmte) then
     throw s!"{rawFace.name} cannot be cast now (timing)"
   return (o, rawFace, rawPerm)
 

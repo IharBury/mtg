@@ -4264,14 +4264,14 @@ private theorem applyStackObjectEvent_copied_core_ct (g : Game) (original : Obje
       fresh.id = newId → (g.putObject fresh).objects = g.objects.push fresh := by
     intro fresh hid
     exact putObject_objects_of_fresh_ct g fresh hcntEq (by rw [hid]; exact hfresh)
-  have hstatusFd : ∀ (cond : Prop) [Decidable cond] (cb : Array (CounterKind × Nat)),
-      (if cond then ({ faceDown := false, faceDownWard := false, counters := cb } : Status)
-        else { faceDown := false, faceDownWard := false }).faceDown = false :=
-    fun _ _ _ => by split <;> rfl
-  have hstatusBest : ∀ (cond : Prop) [Decidable cond] (cb : Array (CounterKind × Nat)),
-      (if cond then ({ faceDown := false, faceDownWard := false, counters := cb } : Status)
-        else { faceDown := false, faceDownWard := false }).bestowed = false :=
-    fun _ _ _ => by split <;> rfl
+  have hstatusFd : ∀ (cond : Prop) [Decidable cond] (tr : Bool) (cb : Array (CounterKind × Nat)),
+      (if cond then ({ faceDown := false, faceDownWard := false, transformed := tr, counters := cb } : Status)
+        else { faceDown := false, faceDownWard := false, transformed := tr }).faceDown = false :=
+    fun _ _ _ _ => by split <;> rfl
+  have hstatusBest : ∀ (cond : Prop) [Decidable cond] (tr : Bool) (cb : Array (CounterKind × Nat)),
+      (if cond then ({ faceDown := false, faceDownWard := false, transformed := tr, counters := cb } : Status)
+        else { faceDown := false, faceDownWard := false, transformed := tr }).bestowed = false :=
+    fun _ _ _ _ => by split <;> rfl
   dsimp only [g', newId]
   unfold applyStackObjectEvent
   simp only [hfd, hnoOrigFd, Bool.or_self, Bool.false_eq_true, ↓reduceIte, hcop, Option.orElse_some]
@@ -4279,8 +4279,8 @@ private theorem applyStackObjectEvent_copied_core_ct (g : Game) (original : Obje
     hputObj _ (by split <;> rfl),
     (putObject_activeEffects_batch_ct g _).1,
     by split <;> rfl, by split <;> rfl,
-    by split <;> exact hstatusFd _ _,
-    by split <;> exact hstatusBest _ _,
+    by split <;> exact hstatusFd _ _ _,
+    by split <;> exact hstatusBest _ _ _,
     by split <;> rfl, by split <;> rfl, by split <;> rfl, ?_, ?_⟩
   · exact isDiscardableCard_copy_false _ (by split <;> rfl)
   · exact EvalExpr.viewIsCard_live_copy_false _ _ (by split <;> rfl)

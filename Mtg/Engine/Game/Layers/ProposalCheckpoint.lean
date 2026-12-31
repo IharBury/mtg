@@ -651,6 +651,7 @@ private def findLastProposalScopeIdx (tasks : Array TaskFrame) (i : Nat)
     pendingExtraSteps := #[]
     pendingAfterPhaseStack := #[]
     inUpkeepOnlyBeginningPhase := false
+    inCombatExtraBeginningPhase := false
     turnOrderReversed := false
     restartEventIdx := evIdx?.getD g.events.size
     postRestartEnter := keepExiled

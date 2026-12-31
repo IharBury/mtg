@@ -672,28 +672,17 @@ private theorem applyTurnBeganEvent_players_size (g : Game) (priorLimit : Nat)
 private theorem applyPhaseBeganEvent_players_size (g : Game) (phase : Phase) :
     (applyPhaseBeganEvent g phase).players.size = g.players.size := by
   unfold applyPhaseBeganEvent
-  split
-  · rfl
-  · split
-    · rfl
-    · split
-      · extract_lets stackPopCombat
-        split
-        · rfl
-        · split
-          · rfl
-          · split <;> rfl
-      · split <;> rfl
+  repeat (first | rfl | dsimp only | split)
 
 private theorem applyTurnStepPhaseEvent_players_size (g : Game) (e : TurnEvent) :
     (applyTurnStepPhaseEvent g e).players.size = g.players.size := by
   unfold applyTurnStepPhaseEvent
-  split <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> rfl
+  split <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> rfl
 
 private theorem applyTurnExtraAndDayNightEvent_players_size (g : Game) (e : TurnEvent) :
     (applyTurnExtraAndDayNightEvent g e).players.size = g.players.size := by
   unfold applyTurnExtraAndDayNightEvent
-  split <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> rfl
+  split <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> (try split) <;> rfl
 
 theorem applyTurnEvent_players_size (g : Game) (e : TurnEvent) :
     (g.applyTurnEvent e).players.size = g.players.size := by
@@ -2440,6 +2429,7 @@ the draw step of their first turn (outside an extra beginning phase). -/
 theorem skipsFirstDraw_two_player_solo_firstTurn (g : Game)
     (halign : PlayerSeatsAligned g.players) (hsolo : ∀ pl ∈ g.players, pl.teammate = none)
     (h2 : g.players.size = 2) (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hact : g.activePlayer = g.startingPlayer) (hfirst : g.isFirstTurn = true) :
     g.skipsFirstDraw = true := by
   have htc : (g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
@@ -2447,7 +2437,7 @@ theorem skipsFirstDraw_two_player_solo_firstTurn (g : Game)
       else reps.push pl.id) #[]).size = 2 := by
     rw [solo_teamCount_eq_players_size g halign hsolo, h2]
   unfold skipsFirstDraw
-  simp only [hnoExtra, Bool.false_eq_true, ↓reduceIte]
+  simp only [hnoExtra, hnoCombatExtra, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   rw [dite_eq_left htc]
   simp only [h2, Nat.lt_irrefl, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     hact, hfirst, beq_self_eq_true]
@@ -2463,11 +2453,13 @@ theorem skipsFirstDraw_two_player_solo_nonStarting (g : Game)
       else reps.push pl.id) #[]).size = 2 := by
     rw [solo_teamCount_eq_players_size g halign hsolo, h2]
   unfold skipsFirstDraw
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     rw [dite_eq_left htc]
     have hbeq : (g.activePlayer == g.startingPlayer) = false := beq_false_of_ne hne
     simp [h2, hbeq, areTeammates_false_of_solo g hsolo]
+  · rfl
+  · rfl
   · rfl
 
 /-- CR 100.1b / 103.8c / 800.7: In any solo multiplayer game (`players.size > 2`
@@ -2482,9 +2474,11 @@ theorem skipsFirstDraw_multiplayer_solo_false (g : Game)
     rw [solo_teamCount_eq_players_size g halign hsolo]
     omega
   unfold skipsFirstDraw
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     rw [dite_eq_right hne]
+  · rfl
+  · rfl
   · rfl
 
 private theorem list_filter_ne_idx_length {xs : List Player} (hnd : (xs.map Player.id).Nodup)

@@ -811,7 +811,8 @@ targets are encoded directly in `ab.effect.targets`. -/
 def abilityCanChooseTarget (g : Game) (p : PlayerId) (ab : ActivatedAbility)
     (sourceId : Option ObjectId := none) : Bool :=
   let hasOwnX :=
-    ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne ||
+    ab.cost.mana.containsX || ab.cost.removeAnyNumberPlusOne || ab.cost.removeOneOrMorePlusOne ||
+      ab.cost.removeOneOrMoreFilterPlusOne?.isSome ||
       ab.cost.loyaltySymbols.any (fun | .plusX | .minusX => true | _ => false) ||
       ab.cost.items.any (fun
         | .tapObjects (.count .chosenX) _ | .tapObjects (.countDistinctNames .chosenX) _

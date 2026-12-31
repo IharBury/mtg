@@ -1527,9 +1527,10 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_upkeepOnlyBeginning_enters_end
       else g1.chainTask (.driver (.turnStep (.beginStepCont .end))) := by
   have hns1 : ((none : Option ExtraAfterPhaseKind) == some .combat) = false := rfl
   have hns2 : ((none : Option ExtraAfterPhaseKind) == some .upkeepOnlyBeginning) = false := rfl
+  have hns3 : ((none : Option ExtraAfterPhaseKind) == some .fullBeginning) = false := rfl
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
-    hstep, hinUpk, hstk, step_beq_eq_decide, hns1, hns2, hnoMain, hpmEnded]
+    hstep, hinUpk, hstk, step_beq_eq_decide, hns1, hns2, hns3, hnoMain, hpmEnded]
   simp only [reduceCtorEq, decide_false, decide_true, Bool.false_or,
     Bool.and_false, beq_self_eq_true, Bool.and_self, ↓reduceIte]
 
@@ -1542,6 +1543,7 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_enters_end
     (hover : g.over = false)
     (hstep : g.step = .draw)
     (hinBeg : g.inExtraBeginningPhase = true)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hnoMoreBeg : (g.recordPhaseEnded .beginning).pendingExtraBeginningPhases = 0)
     (hextra : g.pendingExtraSteps = #[])
     (hnoCombat : g.nextStepIsExtraCombat = false) :
@@ -1551,9 +1553,9 @@ theorem stepTurnMachineWith_advanceAfterStepEnded_extraBeginningDraw_enters_end
       else g1.chainTask (.driver (.turnStep (.beginStepCont .end))) := by
   unfold stepTurnMachineWith
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hextra, Array.back?_empty,
-    hstep, hinBeg, step_beq_eq_decide, hnoCombat, Step.phase, hnoMoreBeg]
+    hstep, hinBeg, hnoCombatBeg, step_beq_eq_decide, hnoCombat, Step.phase, hnoMoreBeg]
   simp only [reduceCtorEq, decide_false, decide_true, Bool.false_and, Bool.false_or,
-    Bool.and_self, Nat.lt_irrefl, ↓reduceIte]
+    Bool.and_false, Bool.and_self, Nat.lt_irrefl, ↓reduceIte]
 
 /-- CR 500.8 / 500.11 / 512.1: Completing an additional beginning phase whose
 draw step is skipped (`inExtraBeginningPhase = true`, `(g0.skipsFirstDraw ||

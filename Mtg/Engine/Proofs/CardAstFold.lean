@@ -215,7 +215,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
   | echo c | encore c | bestow c | foretell c | cumulativeUpkeep c | outlast c | warp c
   | blitz c | ninjutsu c | commanderNinjutsu c | dash c | spectacle c | reinforce _ c
   | transfigure c | transmute c | eternalize c | embalm c
-  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c | reconfigure c | plot c | recover c | fortify c | auraSwap c | mutate c =>
+  | madness c | disturb c | splice _ c | freerunning c | surge c | prowl c | levelUp c | scavenge c | reconfigure c | plot c | recover c | fortify c | auraSwap c | mutate c | moreThanMeetsTheEye c =>
     exact foldCostSpec_rel h _ c
   | emerge c q? =>
     apply step_if h.expr.trans _ (foldCostSpec_rel h _ c)
@@ -1098,7 +1098,7 @@ theorem foldResolutionChoiceKind_rel {α : Type} {f : AstFold α} {R : α → α
     (h : f.Preserves R) (acc : α) (k : ResolutionChoiceKind) :
     R acc (f.foldResolutionChoiceKind acc k) := by
   cases k with
-  | keyword ks r? =>
+  | keyword ks r? _ =>
     exact h.expr.trans _ _ _
       (f.expr.foldArray_rel R h.expr.refl h.expr.trans _ (foldKeywordAbility_rel h) acc ks)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ r?)

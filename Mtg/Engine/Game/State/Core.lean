@@ -20,10 +20,11 @@ structure QueuedMainExtraCombat where
   untapAllControlled : Bool := false
 deriving DecidableEq, Inhabited, BEq
 
-/-- One extra phase queued after the current phase in LIFO order (CR 500.8, e.g. Obeka + extra combat). -/
+/-- One extra phase queued after the current phase in LIFO order (CR 500.8, e.g. Obeka, Cyclonus + extra combat). -/
 inductive ExtraAfterPhaseKind where
   | combat
   | upkeepOnlyBeginning
+  | fullBeginning
 deriving DecidableEq, Inhabited, BEq
 
 /-- Core game state shared between `Game` and `ProposalCheckpoint` so
@@ -149,6 +150,9 @@ structure CoreGameState where
   /-- True while executing an upkeep-only additional beginning phase (CR 500.8, Obeka),
   so its upkeep step ends the beginning phase directly without entering a draw step. -/
   inUpkeepOnlyBeginningPhase : Bool := false
+  /-- True while executing a full additional beginning phase added after combat (CR 500.8, Cyclonus),
+  so its draw step returns to the next stacked after-combat phase or postcombat main (not precombat main). -/
+  inCombatExtraBeginningPhase : Bool := false
   /-- True when turn order has been reversed (CR 901 / Temple of Atropos). -/
   turnOrderReversed : Bool := false
   /-- Event-log index where the current restarted game began (CR 727.1, Karn Liberated);

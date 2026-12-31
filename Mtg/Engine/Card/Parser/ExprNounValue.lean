@@ -856,6 +856,10 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
       low == "mana value that damage or less" ||
       low == "mana value that much or less" then
     some (.stat .manaValue .le .eventAmount)
+  else if low == "mana value equal to the damage dealt" ||
+      low == "mana value equal to that damage" ||
+      low == "mana value equal to that amount" then
+    some (.stat .manaValue .eq .eventAmount)
   else if low == "lesser mana value" || low == "lesser mana value than that spell" ||
       low == "mana value less than that spell's mana value" then
     some (.stat .manaValue .lt (.objectStat .manaValue .triggerSubject))

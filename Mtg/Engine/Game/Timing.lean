@@ -23,7 +23,7 @@ starting player or starting team skips the draw step of their first turn.
 All other multiplayer games (3+ solo players, 3+ teams, or unequal teams)
 do not skip that draw (CR 103.8c). -/
 def skipsFirstDraw (g : Game) : Bool :=
-  if g.inExtraBeginningPhase then false
+  if g.inExtraBeginningPhase || g.inCombatExtraBeginningPhase then false
   else
   let teamReps := g.players.foldl (fun (reps : Array PlayerId) pl =>
     if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
@@ -130,7 +130,7 @@ def _root_.Mtg.Engine.ActivatedAbility.needsBattlefieldSource (ab : ActivatedAbi
     ab.cost.removeStoryCounter || ab.cost.removeIndestructibleCounter ||
     ab.cost.removesCounterFromSelf .charge ||
     !ab.cost.otherSelfCounterRemovals.isEmpty ||
-    ab.cost.removeAnyNumberPlusOne || ab.cost.putSelfCounterOnSource?.isSome ||
+    ab.cost.removeAnyNumberPlusOne || ab.cost.removeOneOrMorePlusOne || ab.cost.putSelfCounterOnSource?.isSome ||
     ab.cost.exileSourceFromBattlefield || ab.cost.crewPower?.isSome ||
     ab.cost.exileManaSymbols?.isSome
 

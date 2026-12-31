@@ -691,11 +691,15 @@ partial def parseContinuousModAtom? (qp : QuotedAbilityParsers) (ctx : Discourse
           .modifyTypes { mode := .set, types := #[.creature] },
           .setBasePT (some (.counterCount (some k) .candidate)) (some (.counterCount (some k) .candidate))
         ], ctx)
-  -- `"becomes an artifact creature with power and toughness each equal to its mana value"` (`Karn, the Great Creator`)
+  -- `"becomes/is an artifact creature with power and toughness each equal to its mana value"` (`Karn, the Great Creator`, `March of the Machines`)
   if sl.low == "becomes an artifact creature with power and toughness each equal to its mana value" ||
+      sl.low == "is an artifact creature with power and toughness each equal to its mana value" ||
       sl.low == "becomes an artifact creature with base power and toughness equal to its mana value" ||
+      sl.low == "is an artifact creature with base power and toughness equal to its mana value" ||
       sl.low == "becomes an artifact creature and has base power and toughness equal to its mana value" ||
-      sl.low == "becomes artifact creature in addition to its other types and has base power and toughness its mana value/its mana value" then
+      sl.low == "is an artifact creature and has base power and toughness equal to its mana value" ||
+      sl.low == "becomes artifact creature in addition to its other types and has base power and toughness its mana value/its mana value" ||
+      sl.low == "is artifact creature in addition to its other types and has base power and toughness its mana value/its mana value" then
     return some (.all #[
       .modifyTypes { mode := .add, types := #[.artifact, .creature] },
       .setBasePT (some (.objectStat .manaValue .candidate)) (some (.objectStat .manaValue .candidate))

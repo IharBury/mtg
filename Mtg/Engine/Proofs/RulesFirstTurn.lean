@@ -44,6 +44,8 @@ The suite is organized into six sections:
    500.7 / 500.8)**:
    - `Game.skipsFirstDraw_false_of_inExtraBeginningPhase`,
      `Game.skipsFirstDraw_implies_not_inExtraBeginningPhase`,
+     `Game.skipsFirstDraw_false_of_inCombatExtraBeginningPhase`,
+     `Game.skipsFirstDraw_implies_not_inCombatExtraBeginningPhase`,
      `Game.skipsFirstDraw_two_player_solo_iff`,
      `Game.skipsFirstDraw_two_player_solo_second_turn_false`,
      `Game.applyTurnBeganEvent_solo_clears_isFirstTurn`,
@@ -234,6 +236,7 @@ private structure FirstTurnFields where
   turnNumber : Nat
   isFirstTurn : Bool
   inExtraBeginningPhase : Bool
+  inCombatExtraBeginningPhase : Bool
   players : Array Player
 
 private def firstTurnFields (g : Game) : FirstTurnFields :=
@@ -242,6 +245,7 @@ private def firstTurnFields (g : Game) : FirstTurnFields :=
     turnNumber := g.turnNumber
     isFirstTurn := g.isFirstTurn
     inExtraBeginningPhase := g.inExtraBeginningPhase
+    inCombatExtraBeginningPhase := g.inCombatExtraBeginningPhase
     players := g.players }
 
 /-- Every post-processing pass in `Game.applyChange` mutates `Game` exclusively
@@ -850,6 +854,25 @@ theorem skipsFirstDraw_implies_not_inExtraBeginningPhase (g : Game)
     have hf := skipsFirstDraw_false_of_inExtraBeginningPhase g hex
     exact absurd (hf.symm.trans hsk) (by decide)
 
+/-- CR 103.8 / 500.8: Inside a post-combat additional beginning phase
+(`inCombatExtraBeginningPhase = true`), `skipsFirstDraw` is unconditionally `false`. -/
+theorem skipsFirstDraw_false_of_inCombatExtraBeginningPhase (g : Game)
+    (hextra : g.inCombatExtraBeginningPhase = true) :
+    g.skipsFirstDraw = false := by
+  unfold skipsFirstDraw
+  simp [hextra]
+
+/-- Contrapositive: whenever `g.skipsFirstDraw = true`, the game is NOT in a
+post-combat additional beginning phase (`g.inCombatExtraBeginningPhase = false`). -/
+theorem skipsFirstDraw_implies_not_inCombatExtraBeginningPhase (g : Game)
+    (hsk : g.skipsFirstDraw = true) :
+    g.inCombatExtraBeginningPhase = false := by
+  cases hex : g.inCombatExtraBeginningPhase with
+  | false => rfl
+  | true =>
+    have hf := skipsFirstDraw_false_of_inCombatExtraBeginningPhase g hex
+    exact absurd (hf.symm.trans hsk) (by decide)
+
 private theorem areTeammates_false_of_solo_ft (g : Game)
     (hsolo : ∀ pl ∈ g.players, pl.teammate = none) (a b : PlayerId) :
     g.areTeammates a b = false := by
@@ -931,6 +954,7 @@ theorem skipsFirstDraw_two_player_solo_iff (g : Game)
     (h2 : g.players.size = 2) :
     g.skipsFirstDraw = true ↔
       g.inExtraBeginningPhase = false ∧
+      g.inCombatExtraBeginningPhase = false ∧
       g.activePlayer = g.startingPlayer ∧
       g.isFirstTurn = true := by
   have htc : (g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
@@ -938,16 +962,17 @@ theorem skipsFirstDraw_two_player_solo_iff (g : Game)
       else reps.push pl.id) #[]).size = 2 := by
     rw [solo_teamReps_size_ft g halign hsolo, h2]
   unfold skipsFirstDraw
-  cases hex : g.inExtraBeginningPhase with
-  | true => simp
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
+  cases hex : g.inExtraBeginningPhase <;> cases hcex : g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     rw [dite_eq_left htc]
     simp only [h2, Nat.lt_irrefl, decide_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
     by_cases hact : g.activePlayer = g.startingPlayer
     · simp [hact]
     · have hbeq : (g.activePlayer == g.startingPlayer) = false := beq_false_of_ne hact
       simp [hact, hbeq, areTeammates_false_of_solo_ft g hsolo]
+  · simp
+  · simp
+  · simp
 
 /-- CR 103.8a: In a two-player solo game, once `isFirstTurn = false` (e.g., on
 the starting player's second turn or an extra turn), `skipsFirstDraw = false`. -/
@@ -959,7 +984,7 @@ theorem skipsFirstDraw_two_player_solo_second_turn_false (g : Game)
   apply Bool.eq_false_iff.mpr
   intro htrue
   have h := (skipsFirstDraw_two_player_solo_iff g halign hsolo h2).mp htrue
-  exact Bool.noConfusion (hnf.symm.trans h.2.2)
+  exact Bool.noConfusion (hnf.symm.trans h.2.2.2)
 
 /-- CR 103.8a: In any solo game (`∀ pl ∈ g.players, pl.teammate = none`),
 applying `applyTurnBeganEvent` (for the opponent's first turn, any later
@@ -1535,6 +1560,7 @@ private theorem firstTurnTeammateFold_false_sticky (g : Game) (sp : PlayerId)
 
 private theorem skipsFirstDraw_of_two_reps_ft (g : Game) (r0 r1 : PlayerId)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hreps : g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
       if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
       else reps.push pl.id) #[] = #[r0, r1]) :
@@ -1557,7 +1583,7 @@ private theorem skipsFirstDraw_of_two_reps_ft (g : Game) (r0 r1 : PlayerId)
       if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
       else reps.push pl.id) #[])[1]'(by omega) = r1 := by simp only [hreps]; rfl
   unfold skipsFirstDraw
-  simp only [hnoExtra, Bool.false_eq_true, ↓reduceIte]
+  simp only [hnoExtra, hnoCombatExtra, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
   rw [dite_eq_left h2, hr0, hr1]
   simp only [← Array.foldl_toList, firstTurnTeammateFold]
   rfl
@@ -1568,10 +1594,11 @@ beginning phase) skips the draw step of their first turn. -/
 theorem skipsFirstDraw_2hg_starting_firstSeat (g : Game)
     (h2hg : g.IsTwoHeadedGiant)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hact : g.activePlayer = g.startingPlayer)
     (hfirst : g.isFirstTurn = true) :
     g.skipsFirstDraw = true := by
-  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hnoExtra h2hg.teamReps_eq]
+  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hnoExtra hnoCombatExtra h2hg.teamReps_eq]
   rw [h2hg.size_eq, h2hg.teamMembers_size ⟨0⟩ (by decide), h2hg.teamMembers_size ⟨2⟩ (by decide)]
   simp [hact, hfirst]
 
@@ -1583,6 +1610,7 @@ regular (`extra = false`) shared sub-turn. -/
 theorem skipsFirstDraw_2hg_starting_secondSeat_of_shared_firstTurn (g : Game)
     (h2hg : g.IsTwoHeadedGiant)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hsp : g.startingPlayer.idx < 4)
     (hmate : g.areTeammates g.startingPlayer g.activePlayer = true)
     (pre mid post : List GameEvent) (t0 t1 : Nat) (v : PlayerId) (b0? : Option BatchId)
@@ -1615,7 +1643,7 @@ theorem skipsFirstDraw_2hg_starting_secondSeat_of_shared_firstTurn (g : Game)
       rfl
     rw [hstep]
     exact firstTurnTeammateFold_noop_of_nonBoundary g g.startingPlayer post hpost _
-  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hnoExtra h2hg.teamReps_eq]
+  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hnoExtra hnoCombatExtra h2hg.teamReps_eq]
   rw [h2hg.size_eq, h2hg.teamMembers_size ⟨0⟩ (by decide), h2hg.teamMembers_size ⟨2⟩ (by decide)]
   simp only [show (4 : Nat) > 2 by decide, decide_true, bne_self_eq_false, Bool.and_false,
     Bool.false_eq_true, ↓reduceIte, hbeq, hmate, hfold]
@@ -1627,6 +1655,7 @@ shared first turn (ignoring pre-restart `turnBegan` events). -/
 theorem skipsFirstDraw_2hg_starting_secondSeat_after_restart (g : Game)
     (h2hg : g.IsTwoHeadedGiant)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hsp : g.startingPlayer.idx < 4)
     (hmate : g.areTeammates g.startingPlayer g.activePlayer = true)
     (pre mid post : List GameEvent) (t0 t1 : Nat) (v : PlayerId)
@@ -1660,7 +1689,7 @@ theorem skipsFirstDraw_2hg_starting_secondSeat_after_restart (g : Game)
       rfl
     rw [hstep]
     exact firstTurnTeammateFold_noop_of_nonBoundary g g.startingPlayer post hpost _
-  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hnoExtra h2hg.teamReps_eq]
+  rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hnoExtra hnoCombatExtra h2hg.teamReps_eq]
   rw [h2hg.size_eq, h2hg.teamMembers_size ⟨0⟩ (by decide), h2hg.teamMembers_size ⟨2⟩ (by decide)]
   simp only [show (4 : Nat) > 2 by decide, decide_true, bne_self_eq_false, Bool.and_false,
     Bool.false_eq_true, ↓reduceIte, hbeq, hmate, hfold]
@@ -1674,13 +1703,15 @@ theorem skipsFirstDraw_2hg_opposing_team_false (g : Game)
     g.skipsFirstDraw = false := by
   have hbeq : (g.activePlayer == g.startingPlayer) = false := beq_false_of_ne hne
   unfold skipsFirstDraw
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     split
     · split
       · rfl
       · simp [hbeq, hnotMate]
     · rfl
+  · rfl
+  · rfl
   · rfl
 
 /-- CR 103.8b / 810.6: On any subsequent turn (or extra turn) of the starting
@@ -1689,13 +1720,15 @@ theorem skipsFirstDraw_2hg_starting_firstSeat_laterTurn_false (g : Game)
     (hact : g.activePlayer = g.startingPlayer) (hnf : g.isFirstTurn = false) :
     g.skipsFirstDraw = false := by
   unfold skipsFirstDraw
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     split
     · split
       · rfl
       · simp [hact, hnf]
     · rfl
+  · rfl
+  · rfl
   · rfl
 
 /-- CR 103.8b / 500.7: Once an extra turn (`extra = true`) begins without a
@@ -1722,8 +1755,8 @@ theorem skipsFirstDraw_2hg_starting_secondSeat_extraTurn_false (g : Game)
     rw [hstep]
     exact firstTurnTeammateFold_false_sticky g g.startingPlayer post hnoReset _
   unfold skipsFirstDraw
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     split
     · split
       · rfl
@@ -1735,6 +1768,8 @@ theorem skipsFirstDraw_2hg_starting_secondSeat_extraTurn_false (g : Game)
           simp [hfoldFalse]
         · rfl
     · rfl
+  · rfl
+  · rfl
   · rfl
 
 /-- CR 103.8b / 810.6: Once an opposing-team turn (or non-teammate `turnBegan`,
@@ -1763,8 +1798,8 @@ theorem skipsFirstDraw_2hg_starting_secondSeat_after_opponent_turn_false (g : Ga
     rw [hstep]
     exact firstTurnTeammateFold_false_sticky g g.startingPlayer post hnoReset _
   unfold skipsFirstDraw
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     split
     · split
       · rfl
@@ -1776,6 +1811,8 @@ theorem skipsFirstDraw_2hg_starting_secondSeat_after_opponent_turn_false (g : Ga
           simp [hfoldFalse]
         · rfl
     · rfl
+  · rfl
+  · rfl
   · rfl
 
 /-- CR 103.8b / 805.4: When the starting team's second seat `mate` enters the
@@ -2026,6 +2063,7 @@ the starting team's first seat skips the draw step of their first turn. -/
 theorem skipsFirstDraw_equal_two_teams_starting_firstSeat (g : Game)
     (r0 r1 : PlayerId)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hreps : g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
       if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
       else reps.push pl.id) #[] = #[r0, r1])
@@ -2033,7 +2071,7 @@ theorem skipsFirstDraw_equal_two_teams_starting_firstSeat (g : Game)
     (hact : g.activePlayer = g.startingPlayer)
     (hfirst : g.isFirstTurn = true) :
     g.skipsFirstDraw = true := by
-  rw [skipsFirstDraw_of_two_reps_ft g r0 r1 hnoExtra hreps, heqSz]
+  rw [skipsFirstDraw_of_two_reps_ft g r0 r1 hnoExtra hnoCombatExtra hreps, heqSz]
   simp [hact, hfirst]
 
 /-- CR 103.8b / 810.11 / 728.1: In any two-team N-Headed Giant game with
@@ -2047,6 +2085,7 @@ duplicate-free sequence of regular (`extra = false`) starting-team teammate
 theorem skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn (g : Game)
     (r0 r1 : PlayerId)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hreps : g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
       if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
       else reps.push pl.id) #[] = #[r0, r1])
@@ -2085,7 +2124,7 @@ theorem skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn (g : Game)
     cases segs with
     | nil => exact absurd rfl hsegsNe
     | cons s rest => rfl
-  rw [skipsFirstDraw_of_two_reps_ft g r0 r1 hnoExtra hreps, heqSz]
+  rw [skipsFirstDraw_of_two_reps_ft g r0 r1 hnoExtra hnoCombatExtra hreps, heqSz]
   simp only [bne_self_eq_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
     hbeq, hmate, hfold, hneEmp]
   rfl
@@ -2095,11 +2134,12 @@ the starting team's first seat skips the first draw step. -/
 theorem skipsFirstDraw_3hg_starting_firstSeat (g : Game)
     (h3hg : g.IsThreeHeadedGiant)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hact : g.activePlayer = g.startingPlayer)
     (hfirst : g.isFirstTurn = true) :
     g.skipsFirstDraw = true := by
   rcases h3hg.teamMembers_0_3 with ⟨htm0, htm3⟩
-  exact skipsFirstDraw_equal_two_teams_starting_firstSeat g ⟨0⟩ ⟨3⟩ hnoExtra
+  exact skipsFirstDraw_equal_two_teams_starting_firstSeat g ⟨0⟩ ⟨3⟩ hnoExtra hnoCombatExtra
     h3hg.teamReps_eq (by rw [htm0, htm3]; rfl) hact hfirst
 
 /-- CR 103.8b / 810.11: In Three-Headed Giant, the starting team's second seat
@@ -2108,6 +2148,7 @@ arbitrary intervening non-turn-boundary events (`isNonTurnBoundaryEvent`). -/
 theorem skipsFirstDraw_3hg_starting_secondSeat_of_shared_firstTurn (g : Game)
     (h3hg : g.IsThreeHeadedGiant)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hsp : g.startingPlayer = ⟨0⟩)
     (hact : g.activePlayer = ⟨1⟩)
     (pre mid post : List GameEvent) (t0 t1 : Nat) (v : PlayerId)
@@ -2123,7 +2164,7 @@ theorem skipsFirstDraw_3hg_starting_secondSeat_of_shared_firstTurn (g : Game)
   have hany : g.players.any (·.teammate.isSome) = true := by
     rw [Array.any_eq_true]; exact ⟨0, by omega, by simp [h3hg.tm0]⟩
   have h01 : g.areTeammates ⟨0⟩ ⟨1⟩ = true := by unfold areTeammates; simp [hany, htm0]
-  exact skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn g ⟨0⟩ ⟨3⟩ hnoExtra
+  exact skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn g ⟨0⟩ ⟨3⟩ hnoExtra hnoCombatExtra
     h3hg.teamReps_eq (by rw [htm0, htm3]; rfl)
     (by rw [hsp, hact]; decide) (by rw [hsp, hact]; exact h01)
     pre mid (.engine t0 (.startingPlayer v) b0?) [(⟨1⟩, t1, c1, b1?, post)]
@@ -2140,6 +2181,7 @@ non-turn-boundary events (`isNonTurnBoundaryEvent`). -/
 theorem skipsFirstDraw_3hg_starting_teammate_firstTurn (g : Game)
     (h3hg : g.IsThreeHeadedGiant)
     (hnoExtra : g.inExtraBeginningPhase = false)
+    (hnoCombatExtra : g.inCombatExtraBeginningPhase = false)
     (hsp : g.startingPlayer = ⟨0⟩)
     (hact : g.activePlayer = ⟨2⟩)
     (pre mid1 mid2 post : List GameEvent) (t0 t1 t2 : Nat) (v : PlayerId)
@@ -2158,7 +2200,7 @@ theorem skipsFirstDraw_3hg_starting_teammate_firstTurn (g : Game)
     rw [Array.any_eq_true]; exact ⟨0, by omega, by simp [h3hg.tm0]⟩
   have h01 : g.areTeammates ⟨0⟩ ⟨1⟩ = true := by unfold areTeammates; simp [hany, htm0]
   have h02 : g.areTeammates ⟨0⟩ ⟨2⟩ = true := by unfold areTeammates; simp [hany, htm0]
-  exact skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn g ⟨0⟩ ⟨3⟩ hnoExtra
+  exact skipsFirstDraw_equal_two_teams_starting_teammate_firstTurn g ⟨0⟩ ⟨3⟩ hnoExtra hnoCombatExtra
     h3hg.teamReps_eq (by rw [htm0, htm3]; rfl)
     (by rw [hsp, hact]; decide) (by rw [hsp, hact]; exact h02)
     pre mid1 (.engine t0 (.startingPlayer v) b0?)
@@ -2204,8 +2246,9 @@ theorem skipsFirstDraw_implies_teamCount_two (g : Game)
       if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
       else reps.push pl.id) #[]).size = 2 := by
   have hnoExtra := skipsFirstDraw_implies_not_inExtraBeginningPhase g hsk
+  have hnoCombatExtra := skipsFirstDraw_implies_not_inCombatExtraBeginningPhase g hsk
   unfold skipsFirstDraw at hsk
-  simp only [hnoExtra, Bool.false_eq_true, ↓reduceIte] at hsk
+  simp only [hnoExtra, hnoCombatExtra, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hsk
   by_cases h2 : (g.players.foldl (fun (reps : Array PlayerId) (pl : Player) =>
       if reps.any (fun r => r == pl.id || g.areTeammates r pl.id) then reps
       else reps.push pl.id) #[]).size = 2
@@ -2225,9 +2268,10 @@ theorem skipsFirstDraw_implies_equal_team_sizes (g : Game)
     have h2 : reps.size = 2 := skipsFirstDraw_implies_teamCount_two g hsk
     (g.teamMembers (reps[0]'(by omega))).size = (g.teamMembers (reps[1]'(by omega))).size := by
   have hnoExtra := skipsFirstDraw_implies_not_inExtraBeginningPhase g hsk
+  have hnoCombatExtra := skipsFirstDraw_implies_not_inCombatExtraBeginningPhase g hsk
   have h2 := skipsFirstDraw_implies_teamCount_two g hsk
   unfold skipsFirstDraw at hsk
-  simp only [hnoExtra, Bool.false_eq_true, ↓reduceIte] at hsk
+  simp only [hnoExtra, hnoCombatExtra, Bool.or_self, Bool.false_eq_true, ↓reduceIte] at hsk
   rw [dite_eq_left h2] at hsk
   dsimp only at hsk ⊢
   by_cases heq :
@@ -2269,9 +2313,11 @@ theorem skipsFirstDraw_false_of_teamCount_ne_two (g : Game)
       else reps.push pl.id) #[]).size ≠ 2) :
     g.skipsFirstDraw = false := by
   unfold skipsFirstDraw
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     rw [dite_eq_right hne]
+  · rfl
+  · rfl
   · rfl
 
 /-- CR 103.8c / 800.7: In any aligned solo multiplayer game (`players.size ≥ 3`,
@@ -2539,11 +2585,14 @@ theorem skipsFirstDraw_unequal_2v1_false (g : Game) (h : g.IsUnequalTwoTeam2v1) 
   cases hex : g.inExtraBeginningPhase with
   | true => exact skipsFirstDraw_false_of_inExtraBeginningPhase g hex
   | false =>
-    rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hex hreps, hsz, htm0, htm2]
-    simp only [show (3 : Nat) > 2 by decide, decide_true, Bool.true_and,
-      show (#[⟨0⟩, ⟨1⟩] : Array PlayerId).size = 2 from rfl,
-      show (#[⟨2⟩] : Array PlayerId).size = 1 from rfl,
-      show ((2 : Nat) != 1) = true by decide, ↓reduceIte]
+    cases hcex : g.inCombatExtraBeginningPhase with
+    | true => exact skipsFirstDraw_false_of_inCombatExtraBeginningPhase g hcex
+    | false =>
+      rw [skipsFirstDraw_of_two_reps_ft g ⟨0⟩ ⟨2⟩ hex hcex hreps, hsz, htm0, htm2]
+      simp only [show (3 : Nat) > 2 by decide, decide_true, Bool.true_and,
+        show (#[⟨0⟩, ⟨1⟩] : Array PlayerId).size = 2 from rfl,
+        show (#[⟨2⟩] : Array PlayerId).size = 1 from rfl,
+        show ((2 : Nat) != 1) = true by decide, ↓reduceIte]
 
 /-- Degenerate 1-team two-player configuration (`⟨0⟩ ↔ ⟨1⟩`) has `teamCount = 1 ≠ 2`,
 so `skipsFirstDraw = false`. -/
@@ -2688,6 +2737,8 @@ private theorem change_preserves_skipsFirstDraw_of_nonBoundary (g : Game) (c : E
     change_pregame_firstTurnFields g c hc
   have hin : (g.change c).inExtraBeginningPhase = g.inExtraBeginningPhase :=
     congrArg FirstTurnFields.inExtraBeginningPhase hft
+  have hcin : (g.change c).inCombatExtraBeginningPhase = g.inCombatExtraBeginningPhase :=
+    congrArg FirstTurnFields.inCombatExtraBeginningPhase hft
   have hpl : (g.change c).players = g.players :=
     congrArg FirstTurnFields.players hft
   have hsp : (g.change c).startingPlayer = g.startingPlayer :=
@@ -2714,9 +2765,9 @@ private theorem change_preserves_skipsFirstDraw_of_nonBoundary (g : Game) (c : E
     rw [hevs, Array.toList_push, firstTurnTeammateFold_append]
     cases c <;> simp [isFirstTurnPreservingPregameChange] at hc <;> rfl
   unfold skipsFirstDraw
-  simp only [hin, hpl, hsp, hap, hftb, hare, htm, ← Array.foldl_toList]
-  cases g.inExtraBeginningPhase
-  · simp only [Bool.false_eq_true, ↓reduceIte]
+  simp only [hin, hcin, hpl, hsp, hap, hftb, hare, htm, ← Array.foldl_toList]
+  cases g.inExtraBeginningPhase <;> cases g.inCombatExtraBeginningPhase
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     split
     · split
       · rfl
@@ -2726,6 +2777,8 @@ private theorem change_preserves_skipsFirstDraw_of_nonBoundary (g : Game) (c : E
           · exact congrArg (fun p : Bool × Array PlayerId => p.1 && !p.2.isEmpty) hfoldEq
           · rfl
     · rfl
+  · rfl
+  · rfl
   · rfl
 
 /-- CR 103.8: Appending a log message via `Game.logMsg` preserves
@@ -3480,9 +3533,9 @@ theorem concrete_cr103_8a_twoPlayer_skips_first_draw_witness :
   have halign1D : PlayerSeatsAligned gT1Draw.players := cr103_8_twoPlayer_aligned ⟨0⟩ ⟨0⟩ true false .draw
   have hsolo1D : ∀ pl ∈ gT1Draw.players, pl.teammate = none := cr103_8_twoPlayer_solo ⟨0⟩ ⟨0⟩ true false .draw
   have hsk1 : gT1.skipsFirstDraw = true :=
-    (skipsFirstDraw_two_player_solo_iff gT1 halign1 hsolo1 rfl).mpr ⟨rfl, rfl, rfl⟩
+    (skipsFirstDraw_two_player_solo_iff gT1 halign1 hsolo1 rfl).mpr ⟨rfl, rfl, rfl, rfl⟩
   have hsk1Draw : gT1Draw.skipsFirstDraw = true :=
-    (skipsFirstDraw_two_player_solo_iff gT1Draw halign1D hsolo1D rfl).mpr ⟨rfl, rfl, rfl⟩
+    (skipsFirstDraw_two_player_solo_iff gT1Draw halign1D hsolo1D rfl).mpr ⟨rfl, rfl, rfl, rfl⟩
   have hsoloTm : (gT1.teamMembers gT1.activePlayer).size ≤ 1 := by
     change ((cr103_8_twoPlayerGame ⟨0⟩ ⟨0⟩ true false .upkeep).teamMembers ⟨0⟩).size ≤ 1
     unfold teamMembers
@@ -3635,16 +3688,16 @@ theorem concrete_cr103_8b_twoHeadedGiant_witness :
   have h2C2 : cr103_8_2hg_gC2.IsTwoHeadedGiant := cr103_8_2hg_valid ⟨2⟩ ⟨0⟩ false _
   have h2D2 : cr103_8_2hg_gD2.IsTwoHeadedGiant := cr103_8_2hg_valid ⟨3⟩ ⟨0⟩ false _
   have h2B3 : cr103_8_2hg_gB3.IsTwoHeadedGiant := cr103_8_2hg_valid ⟨1⟩ ⟨0⟩ false _
-  have hskA1 : cr103_8_2hg_gA1.skipsFirstDraw = true := skipsFirstDraw_2hg_starting_firstSeat cr103_8_2hg_gA1 h2A1 rfl rfl rfl
+  have hskA1 : cr103_8_2hg_gA1.skipsFirstDraw = true := skipsFirstDraw_2hg_starting_firstSeat cr103_8_2hg_gA1 h2A1 rfl rfl rfl rfl
   have hmateB1 : cr103_8_2hg_gB1.areTeammates cr103_8_2hg_gB1.startingPlayer cr103_8_2hg_gB1.activePlayer = true :=
     (h2B1.areTeammates_iff ⟨0⟩ ⟨1⟩ (by decide)).mpr (Or.inl ⟨rfl, rfl⟩)
   have hskB1 : cr103_8_2hg_gB1.skipsFirstDraw = true :=
-    skipsFirstDraw_2hg_starting_secondSeat_of_shared_firstTurn cr103_8_2hg_gB1 h2B1 rfl (by decide) hmateB1
+    skipsFirstDraw_2hg_starting_secondSeat_of_shared_firstTurn cr103_8_2hg_gB1 h2B1 rfl rfl (by decide) hmateB1
       [] [] [] 1 1 ⟨0⟩ none (.gameRule .stepAdvance) none rfl (by simp) (by simp)
   have hmateBR : cr103_8_2hg_gBRestart.areTeammates cr103_8_2hg_gBRestart.startingPlayer cr103_8_2hg_gBRestart.activePlayer = true :=
     (h2BR.areTeammates_iff ⟨0⟩ ⟨1⟩ (by decide)).mpr (Or.inl ⟨rfl, rfl⟩)
   have hskBR : cr103_8_2hg_gBRestart.skipsFirstDraw = true :=
-    skipsFirstDraw_2hg_starting_secondSeat_after_restart cr103_8_2hg_gBRestart h2BR rfl (by decide) hmateBR
+    skipsFirstDraw_2hg_starting_secondSeat_after_restart cr103_8_2hg_gBRestart h2BR rfl rfl (by decide) hmateBR
       [GameEvent.engine 1 (.startingPlayer ⟨0⟩), GameEvent.turnBegan 2 ⟨2⟩ (extra := false)] [] []
       2 1 ⟨0⟩ #[] none (.gameRule .stepAdvance) none rfl (by simp) (by simp)
   have hnotC2 : cr103_8_2hg_gC2.areTeammates cr103_8_2hg_gC2.startingPlayer cr103_8_2hg_gC2.activePlayer = false := by
@@ -3744,16 +3797,16 @@ theorem concrete_cr103_8b_threeHeadedGiant_witness :
       (GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none) :=
     ⟨fun _ h => (by cases h), fun _ _ h => (by cases h), fun _ _ h => (by cases h)⟩
   exact ⟨
-    skipsFirstDraw_3hg_starting_firstSeat cr103_8_3hg_g0 (cr103_8_3hg_valid _ _ _) rfl rfl rfl,
+    skipsFirstDraw_3hg_starting_firstSeat cr103_8_3hg_g0 (cr103_8_3hg_valid _ _ _) rfl rfl rfl rfl,
     skipsFirstDraw_3hg_starting_secondSeat_of_shared_firstTurn cr103_8_3hg_g1
-      (cr103_8_3hg_valid _ _ _) rfl rfl rfl
+      (cr103_8_3hg_valid _ _ _) rfl rfl rfl rfl
       [] [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
       [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
       1 1 ⟨0⟩ none none (.gameRule .stepAdvance) rfl
       (by intro ev hev; simp only [List.mem_singleton] at hev; subst hev; exact hnbStep)
       (by intro ev hev; simp only [List.mem_singleton] at hev; subst hev; exact hnbStep),
     skipsFirstDraw_3hg_starting_teammate_firstTurn cr103_8_3hg_g2
-      (cr103_8_3hg_valid _ _ _) rfl rfl rfl
+      (cr103_8_3hg_valid _ _ _) rfl rfl rfl rfl
       [] [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
       [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]
       [GameEvent.rules 1 (.turn (.stepBegan .upkeep)) (.gameRule .stepAdvance) none]

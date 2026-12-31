@@ -1319,6 +1319,9 @@ theorem resolveLiveObjects_battleCryAffected_eq (g : Game) (ctx : InterpCtx) (si
     resolveLiveObjects g (interpEnv g ctx) KeywordAbility.battleCryAffectedExpr =
       g.battleCryAffectedCreatures sid := by
   unfold resolveLiveObjects EvalExpr.evalObjects KeywordAbility.battleCryAffectedExpr
+  have hex : ZoneSetSpec.battlefield.zones.contains .exile = false := by
+    simp [ZoneSetSpec.battlefield]; decide
+  simp only [hex, Bool.false_eq_true, ↓reduceIte]
   rw [EvalExpr.evalObjectsWith_battleCry_affected_sourceId EvalExpr.fullOps g (interpEnv g ctx) sid
     (by simp [interpEnv, EvalEnv.ofInterpCtx])
     (by simp [interpEnv, EvalEnv.ofInterpCtx, hlki])

@@ -779,8 +779,33 @@ theorem canCastMorphFaceDown_false_of_global_cast_lock (g : Game) (p : PlayerId)
   · cases hfd : isFaceDownExiled o <;>
       simp [cantCastCardFromZone, unmaskExiledForPlay, hfd, h]
 
+/-- CR 702.8a / 601.3 / 702.162a / 702.61a: Global casting prohibitions that stop instants also
+reject converted More Than Meets the Eye casting in `Game.canCastMoreThanMeetsTheEye` regardless of flash. -/
+theorem canCastMoreThanMeetsTheEye_false_of_global_cast_lock (g : Game) (p : PlayerId) (o : GameObject)
+    (hlock : g.splitSecondOnStack = true ∨
+      g.combatLocksNonManaAbilities = true ∨
+      g.opponentsCantCastOnActiveTurn p = true ∨
+      g.cantCastSpellsThisTurn p = true ∨
+      g.cantCastFromZoneByRule p o.zone.kind = true) :
+    g.canCastMoreThanMeetsTheEye p o = false := by
+  unfold canCastMoreThanMeetsTheEye
+  dsimp only
+  cases (g.playBaseCard o).otherFace with
+  | none => rfl
+  | some _ =>
+    dsimp only
+    split
+    · rfl
+    · rcases hlock with h | h | h | h | h
+      · simp [h]
+      · simp [h]
+      · simp [h]
+      · simp [h]
+      · cases hfd : isFaceDownExiled o <;>
+          simp [cantCastCardFromZone, unmaskExiledForPlay, hfd, h]
+
 /-- CR 702.8a / 601.3 / 702.61a: Global casting prohibitions that stop instants reject
-`Game.canCast` (both front-face and Morph face-down) regardless of flash. -/
+`Game.canCast` (front-face, Morph face-down, and More Than Meets the Eye) regardless of flash. -/
 theorem canCast_false_of_global_cast_lock (g : Game) (p : PlayerId) (o : GameObject)
     (hlock : g.splitSecondOnStack = true ∨
       g.combatLocksNonManaAbilities = true ∨
@@ -790,7 +815,8 @@ theorem canCast_false_of_global_cast_lock (g : Game) (p : PlayerId) (o : GameObj
     g.canCast p o = false := by
   unfold canCast
   rw [canCastFrontFace_false_of_global_cast_lock g p o hlock,
-    canCastMorphFaceDown_false_of_global_cast_lock g p o hlock]
+    canCastMorphFaceDown_false_of_global_cast_lock g p o hlock,
+    canCastMoreThanMeetsTheEye_false_of_global_cast_lock g p o hlock]
   rfl
 
 /-- CR 702.8a / 601.3 / 702.61a / 716.3: Global casting prohibitions that stop instants also

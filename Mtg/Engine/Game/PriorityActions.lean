@@ -1378,6 +1378,17 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                 (explicitAltCost := true) (useImplicitPermissions := false)).reduceGeneric targetRed
             g.canPaySpellCostWithConvokeImprovise p morphObj morphSpellFace cost
               (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
+        let mtmteOk :=
+          g.canCastMoreThanMeetsTheEyeWith p o fun backObj altFace cs perm? =>
+            let targetRed := g.maxSpellTargetGenericReduction p backObj altFace
+            let cost :=
+              (g.playManaCost backObj altFace
+                (origPerm := perm?) (flashback := some false)
+                (explicitAltCost := true) (useImplicitPermissions := false)).reduceGeneric targetRed
+            let extraLife := (perm?.bind (·.extraCost?) |>.map (·.payLife)).getD 0
+            g.canPayLife p (cs.payLife + extraLife) &&
+              g.canPaySpellCostWithConvokeImprovise p backObj altFace cost
+                (fromHand := o.zone == .hand p) (castFromZone := some o.zone.kind)
         let impendingOk :=
           g.canCastImpendingWith p o fun casterObj impFace perm? =>
             let targetRed := g.maxSpellTargetGenericReduction p o impFace
@@ -1668,7 +1679,7 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                     (offeringReduction? := some sacMc)).reduceGeneric targetRed
                 canPayManaOrPhyrexian g o rawFace cost
                   (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || offeringOk || overloadOk || cleaveOk || webSlingingOk || bestowOk || mutateOk || optSacOk)
+        frontOk || sneakOk || beamMeUpOk || morphOk || mtmteOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || offeringOk || overloadOk || cleaveOk || webSlingingOk || bestowOk || mutateOk || optSacOk)
       if canCast then true
       else
         let subfaceFreerunningOk (o faceObj : GameObject) (face : CardDef)

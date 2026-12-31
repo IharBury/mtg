@@ -217,6 +217,22 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           (sents[st.idx + 1]?.any fun nxt =>
             let nl := lower nxt
             nl.contains "that much" && !nl.contains "this way")
+      let bindMayCastForIfCast : Bool :=
+        !bindable &&
+          (match instr with
+            | .stack (.mayCastOrPlay _ perm) => perm.castNow || perm.copyAndCast
+            | _ => false) &&
+          (sents[st.idx + 1]?.any fun nxt =>
+            let nl := lower (cleanClause nxt)
+            nl.startsWith "if you cast a spell this way" ||
+              nl.startsWith "if you cast it this way" ||
+              nl.startsWith "if you play a card this way" ||
+              nl.startsWith "if you do,")
+      let bindContinuousForTotalPower : Bool :=
+        !bindable &&
+          (match instr with | .installEffect (.applyContinuous ..) => true | _ => false) &&
+          (sents[st.idx + 1]?.any fun nxt =>
+            (lower (cleanClause nxt)).contains "total power")
       let (v?, ctx2a) :=
         if preserveExileVar then
           let subj' :=
@@ -225,7 +241,8 @@ partial def parseCompositionalEffect (qp : QuotedAbilityParsers) (raw : String)
           (none, { ctx1b with lastSubject? := subj' })
         else if preservePutOnStepVar || preserveMillStepVar || preserveEventAmount then
           (none, ctx1b)
-        else if bindable || bindFirstOfThenDraw then let (v, c) := ctx1b.allocVar; (some v, c)
+        else if bindable || bindFirstOfThenDraw || bindMayCastForIfCast || bindContinuousForTotalPower then
+          let (v, c) := ctx1b.allocVar; (some v, c)
         else (none, ctx1b)
       let ctx2 :=
         match v?, instr with

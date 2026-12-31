@@ -384,8 +384,79 @@ theorem canCastMorphFaceDown_of_untap {g : Game} (p : PlayerId) (o : GameObject)
   rw [hbranch]
   simp
 
+/-- CR 502.4 / 702.162a: Without an active `ignoreTiming` resolution-cast permission on `o`,
+`Game.canCastMoreThanMeetsTheEye` is `false` during the untap step. -/
+theorem canCastMoreThanMeetsTheEye_of_untap {g : Game} (p : PlayerId) (o : GameObject)
+    (hstep : g.step = .untap)
+    (hnoIgn : ∀ perm ∈ g.playPermissionsFor p o, perm.ignoreTiming = false) :
+    g.canCastMoreThanMeetsTheEye p o = false := by
+  unfold canCastMoreThanMeetsTheEye
+  dsimp only
+  cases hof : (g.playBaseCard o).otherFace with
+  | none => rfl
+  | some back =>
+    dsimp only
+    split
+    · rfl
+    · let evalO := unmaskExiledForPlay o
+      let bc := g.playBaseCard o
+      let backFace : CardDef :=
+        { back with
+          isToken := bc.isToken
+          otherFace := some { bc with isToken := bc.isToken, otherFace := none } }
+      let perms := g.playPermissionsFor p o
+      let cleanPerms :=
+        perms.filter fun pm =>
+          pm.isCleanAlt && !pm.asAdventureOnly && g.playPermMatchesFace o pm (some backFace)
+      have htim : g.timingAllowsCast p backFace none false (some o) true = false :=
+        timingAllowsCast_of_untap p backFace none false (some o) hstep
+      have hbranch :
+          (if perms.isEmpty then
+            g.timingAllowsCast p backFace (card? := some o) &&
+              (o.zone != .exile ||
+                (g.exiledBySourceExtraCost? p o).all fun ec =>
+                  g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec))
+           else
+            cleanPerms.any (fun pm =>
+              pm.extraCost?.all (fun ec =>
+                g.canPayLife p ec.payLife &&
+                  g.costPicksPayable p (some o.id) (costPicksOfCostSpec ec)
+                    (exileGraveyardSource := o.zone == .graveyard p)) &&
+                ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
+                  g.timingAllowsCast p backFace (card? := some o))) ||
+              (g.mayCastExiledBySource p o &&
+                (g.exiledBySourceExtraCost? p o).all (fun ec =>
+                  g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+                g.timingAllowsCast p backFace (card? := some o))) = false := by
+        split
+        · rw [htim]; rfl
+        · have hany :
+              cleanPerms.any (fun pm =>
+                pm.extraCost?.all (fun ec =>
+                  g.canPayLife p ec.payLife &&
+                    g.costPicksPayable p (some o.id) (costPicksOfCostSpec ec)
+                      (exileGraveyardSource := o.zone == .graveyard p)) &&
+                  ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
+                    g.timingAllowsCast p backFace (card? := some o))) = false := by
+            rw [Bool.eq_false_iff]
+            intro htrue
+            rw [Array.any_eq_true] at htrue
+            rcases htrue with ⟨i, hi, hbody⟩
+            have hmemFilt : cleanPerms[i]'hi ∈ cleanPerms :=
+              Array.getElem_mem hi
+            have hmemPerms : cleanPerms[i]'hi ∈ perms :=
+              (Array.mem_filter.mp hmemFilt).1
+            have hign := hnoIgn _ hmemPerms
+            rw [hign, htim] at hbody
+            simp at hbody
+          rw [hany, htim]
+          simp
+      dsimp only [evalO, bc, backFace, perms, cleanPerms] at hbranch
+      rw [hbranch]
+      simp
+
 /-- CR 502.4: Without active `ignoreTiming` resolution-cast permissions, `Game.canCast`
-(both front-face and face-down Morph/Disguise casting) is `false` during the untap step. -/
+(front-face, face-down Morph/Disguise, and More Than Meets the Eye casting) is `false` during the untap step. -/
 theorem canCast_of_untap {g : Game} (p : PlayerId) (o : GameObject)
     (hstep : g.step = .untap)
     (hnoIgnFront :
@@ -397,7 +468,8 @@ theorem canCast_of_untap {g : Game} (p : PlayerId) (o : GameObject)
     g.canCast p o = false := by
   unfold canCast
   rw [canCastFrontFace_of_untap p o hstep hnoIgnFront,
-      canCastMorphFaceDown_of_untap p o hstep hnoIgnMorph]
+      canCastMorphFaceDown_of_untap p o hstep hnoIgnMorph,
+      canCastMoreThanMeetsTheEye_of_untap p o hstep hnoIgnMorph]
   rfl
 
 /-- CR 502.4 / 605.3a: No player can activate a mana ability during the untap step
@@ -1137,20 +1209,7 @@ theorem applyTurnEvent_phaseBegan_preserves_stack_waiting_tasks (g : Game) (ph :
     unfold applyTurnEvent
     dsimp only
     unfold applyPhaseBeganEvent
-    split
-    · rfl
-    · split
-      · rfl
-      · split
-        · extract_lets stackPopCombat
-          split
-          · rfl
-          · split
-            · rfl
-            · split
-              · rfl
-              · rfl
-        · split <;> rfl
+    repeat (first | rfl | dsimp only | split)
   exact ⟨untapCoreFields_stack h, untapCoreFields_waitingTriggers h,
          untapCoreFields_tasks h, untapCoreFields_step h,
          untapCoreFields_pending h, untapCoreFields_priority h⟩
@@ -2488,6 +2547,7 @@ theorem stepTurnMachineWith_extraBeginning_after_draw_chains_untap_then_upkeep
     (hnoExtraStep : g.pendingExtraSteps.back? = none)
     (hnoExtraCombat : g.nextStepIsExtraCombat = false)
     (hextra : g.inExtraBeginningPhase = true)
+    (hnoCombatBeg : g.inCombatExtraBeginningPhase = false)
     (hpost :
       let g1 := g.recordPhaseEnded .beginning
       g1.over = false ∧ 0 < g1.pendingExtraBeginningPhases) :
@@ -2499,7 +2559,7 @@ theorem stepTurnMachineWith_extraBeginning_after_draw_chains_untap_then_upkeep
   unfold stepTurnMachineWith
   dsimp only at hpost ⊢
   simp only [hover, Bool.false_eq_true, ↓reduceIte, hnoExtraStep, hstep, hnoExtraCombat, hextra,
-    Step.phase, hpost.1, hpost.2]
+    hnoCombatBeg, Step.phase, hpost.1, hpost.2]
   rfl
 
 /-- CR 502.4: Stage 1 of the untap step (`.beginStep .untap`) clears proposal

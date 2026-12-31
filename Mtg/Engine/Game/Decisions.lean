@@ -67,8 +67,9 @@ def announceAlternativeCast (g : Game) (p : PlayerId) (pay : Bool) : Except Stri
        | .prowl, true => s!"{g.playerName p} casts the spell for its prowl cost"
        | .emerge, true => s!"{g.playerName p} casts the spell for its emerge cost"
        | .disturb, true => s!"{g.playerName p} casts the spell for its disturb cost"
+       | .moreThanMeetsTheEye, true => s!"{g.playerName p} casts the spell converted for its More Than Meets the Eye cost"
        | _, false => s!"{g.playerName p} pays the printed cost")
-    if choice == .morph && !pay then
+    if (choice == .morph && !pay) || choice == .moreThanMeetsTheEye then
       return g.advanceProposalWindow .afterMorph
     else
       return g.advanceProposalWindow .afterAdditionalCost
