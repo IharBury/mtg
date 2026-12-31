@@ -548,7 +548,7 @@ private def countSacrificedWith (st : Game) (env : EvalEnv)
     return n
   Int.ofNat count
 
-private def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
+def countTurnEventsWith (st : Game) (kind : TurnEventCountKind)
     (pids : Array PlayerId) (anyPlayer : Bool)
     (matchesPred : Nat → EventObject → Bool) : Int :=
   let (lo, hi) := st.turnEventRange st.turnNumber
@@ -1654,8 +1654,12 @@ private def targetsContainPlayerIds (tgts : Array Target) (pids : Array PlayerId
       let (lo, hi) := st.turnEventRange st.turnNumber
       GameEvent.anyTurnRange st.events st.turnNumber (fun e =>
         match e.change with
-        | .rules (.zone (.moved _ after .battlefield (.graveyard _) ..)) =>
-          after.id == some oid
+        | .rules (.zone (.moved before after .battlefield (.graveyard _) ..)) =>
+          -- CR 702.26b: a phased-out permanent is treated as though it does not exist,
+          -- so moving it out of the battlefield does not count as dying / being put into
+          -- a graveyard from the battlefield (CR 700.4), whereas both halves of a melded
+          -- permanent (CR 713.8) were put into the graveyard from the battlefield.
+          !before.phasedOut && after.id == some oid
         | _ => false) lo hi
   | .putIntoGraveyardFromAnywhereThisTurn =>
     match v.id? with
@@ -3573,7 +3577,8 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
             evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki before) pred {} fuel)
       | .countTurnEvents kind who pred =>
         let pids : Array PlayerId :=
-          if who.pred == .any then
+          match who.pred with
+          | .any =>
             st.players.filterMap fun pl =>
               let relOk :=
                 match who.relation with
@@ -3583,10 +3588,14 @@ def evalValueFuel (ops : CharacteristicOps) (g : Game) (env : EvalEnv)
                 | .yourTeam => pl.id == env.controller || st.areTeammates env.controller pl.id
                 | .anyPlayer => true
               if relOk then some pl.id else none
-          else evalPlayerFilterFuel ops g env who fuel
+          | _ => evalPlayerFilterFuel ops g env who fuel
         if pids.isEmpty then 0
         else
-          countTurnEventsWith st kind pids (who == .any) (fun i snap =>
+          let anyPlayer : Bool :=
+            match who with
+            | ⟨.anyPlayer, .any⟩ => true
+            | _ => false
+          countTurnEventsWith st kind pids anyPlayer (fun i snap =>
             evalObjectPredFuel ops g { env with eventIdx? := some i } (.lki snap) pred {} fuel)
       | .unlockedDoorCount who =>
         let ps := evalPlayerFilterFuel ops g env who fuel
