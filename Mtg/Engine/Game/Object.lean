@@ -38,6 +38,8 @@ structure StepOutcome where
   moved; `some 2` for a split melded permanent per CR 713.8e; `none` when an override does not
   specify a card count so merging preserves the summarized count). -/
   movedCardsCount? : Option Nat := none
+  /-- Count of cards revealed in this step (e.g. Audacious Reshapers). -/
+  revealedCount : Nat := 0
   createdCount : Nat := 0
   damageDealt : Nat := 0
   excessDamage : Nat := 0

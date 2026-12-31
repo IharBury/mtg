@@ -268,6 +268,9 @@ def requiredAttackPlayers (g : Game) (o : GameObject) : Array (Array PlayerId) :
     | .gameRule (.mustAttackPlayer oid tgtP) d =>
       if oid == o.id && g.durationActive d then
         reqs := reqs.push #[tgtP]
+    | .gameRule (.mustAttackPlayerScope ctrl scope tgtP) d =>
+      if g.durationActive d && g.stillInGame tgtP && g.evalStaticPredFull o ctrl o scope.pred then
+        reqs := reqs.push #[tgtP]
     | _ => pure ()
   let checkRule (src : GameObject) (srcCtrl : PlayerId) (env : EvalEnv)
       (cond? : Option Condition) (outerScope? : Option ObjectFilter)

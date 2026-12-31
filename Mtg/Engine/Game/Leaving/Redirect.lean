@@ -406,7 +406,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
             candidates := liveIds
             autoResolveOnSingle := autoSingle }))
         else (g, pending)
-  | .chooseEscalateDiscard _ | .chooseEmergeSacrifice _ _ =>
+  | .chooseEscalateDiscard _ | .chooseEmergeSacrifice _ _ | .chooseOfferingSacrifice _ _ true =>
     if q == p || abortedProp then
       (clearPendingAndLocal g clearProp, .none)
     else
@@ -416,6 +416,19 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         let g := g.withFreshScope fun g =>
           (clearPendingLocal g).chainWork (.finishPostStep
             (.reverseProposalAfterLeave q (some s!"{g.playerName q} can no longer pay the spell cost")))
+        (g, .none)
+      else if liveIds != spec.candidates then
+        (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
+      else (g, pending)
+  | .chooseOfferingSacrifice _ _ false =>
+    if q == p || abortedProp then
+      (clearPendingAndLocal g clearProp, .none)
+    else
+      let liveIds := g.liveObjectCandidates q spec
+      if liveIds.isEmpty then
+        let g := g.withFreshScope fun g =>
+          (clearPendingLocal g).changes #[.proposal (.offeringAnnounced true)]
+            |>.chainWork (.finishPostStep .advanceProposalAfterOffering)
         (g, .none)
       else if liveIds != spec.candidates then
         (g, .resolutionChoice q (.chooseObjects { spec with candidates := liveIds }))
@@ -892,7 +905,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         action := .metaCrisisChooseSecond firstId liveTail liveChosen cause }))
     else (g, pending)
   | .eachPlayerChooseExile controller filter maxPerPlayer tail chosen cause
-      destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? =>
+      destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? phaseOutUnchosen =>
     let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
     let liveChosen := chosen.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
     if controller == p || !g.stillInGame controller then
@@ -901,7 +914,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       let g := if clearProp.isEmpty then g else g.changes clearProp
       let g := g.withFreshScope fun g =>
         (clearPendingLocal g).stepEachPlayerChooseExile controller filter maxPerPlayer
-          liveTail liveChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+          liveTail liveChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? phaseOutUnchosen
       (g, g.pending)
     else
       let liveCands := spec.candidates.filter fun cid => (g.findObject? cid).any (·.isOnBattlefield)
@@ -910,7 +923,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
         let g := if clearProp.isEmpty then g else g.changes clearProp
         let g := g.withFreshScope fun g =>
           (clearPendingLocal g).stepEachPlayerChooseExile controller filter maxPerPlayer
-            liveTail nextChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+            liveTail nextChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? phaseOutUnchosen
         (g, g.pending)
       else if liveCands != spec.candidates || liveTail != tail || liveChosen != chosen then
         let need := min maxPerPlayer liveCands.size
@@ -920,9 +933,9 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
           spec with
           candidates := liveCands
           policy
-          defaultPick := .first (if exactCount then need else min 1 need)
+          defaultPick := .first (if exactCount || phaseOutUnchosen then need else min 1 need)
           action := .eachPlayerChooseExile controller filter maxPerPlayer
-            liveTail liveChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? }))
+            liveTail liveChosen cause destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? phaseOutUnchosen }))
       else (g, pending)
   | .eachExilesCardOrPermanent tail cardPred permPred chosenIds cause =>
     let liveTail := tail.filter fun pl => pl != p && g.stillInGame pl
@@ -1169,7 +1182,7 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       (g, .resolutionChoice q (.chooseObjects { spec with action := .openingBeginExileHand liveCards }))
     else (g, pending)
   | .chooseAdditionalSacrifice .. | .chooseCasualtySacrifice ..
-  | .chooseEscalateTap .. | .chooseEscalateDiscard .. | .chooseEmergeSacrifice ..
+  | .chooseEscalateTap .. | .chooseEscalateDiscard .. | .chooseEmergeSacrifice .. | .chooseOfferingSacrifice ..
   | .chooseSpellCostObject .. | .choosePreUnattach ..
   | .extrapolatePick .. | .discardFromRevealedHand ..
   | .discardChain .. | .createTokenCopy .. =>

@@ -580,6 +580,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
   let flashExtraCost? := g.spellFlashExtraCost? p evalCard rawFace
   let flashAltOnly? := g.spellFlashAltCostOnly? p evalCard rawFace
   let flashSacrificeAtCleanup := g.spellFlashSacrificeAtNextCleanup p evalCard rawFace
+  let offeringRequiredForFlash := g.spellRequiresOfferingForFlash p evalCard rawFace
   let fromTop :=
     card.zone == .library p && ((g.findPlayer? p).bind (·.library.back?)) == some id
   let libGrant? :=
@@ -687,6 +688,7 @@ def castSpell (g : Game) (p : PlayerId) (id : ObjectId) (asAdventure : Bool := f
     harmonizeCostSpec? := res.harmSpec?
     flashExtraCost?
     flashSacrificeAtCleanup
+    offeringRequiredForFlash
     chosenAltCast
     altCostAnnounced
     altCostSpec?

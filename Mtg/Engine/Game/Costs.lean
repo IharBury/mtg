@@ -350,7 +350,8 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     (explicitAltCost : Bool := false)
     (useImplicitPermissions : Bool := true)
     (harmonize : Option Bool := none)
-    (extraGenericReduction : Nat := 0) : ManaCost :=
+    (extraGenericReduction : Nat := 0)
+    (offeringReduction? : Option ManaCost := none) : ManaCost :=
   let effPerm :=
     origPerm <|>
       (if !useImplicitPermissions then none
@@ -459,10 +460,14 @@ def playManaCost (g : Game) (card : GameObject) (face : CardDef)
     | some x => withIncrease.substituteX x
   let afterColOnly := mods.coloredOnlyManaReds.foldl (fun acc r => acc.reduceColoredOnly r) withX
   let afterManaReds := mods.manaReds.foldl (fun acc r => acc.reduceByCost r) afterColOnly
+  let afterOffering :=
+    match offeringReduction? with
+    | some omc => afterManaReds.reduceByCost omc
+    | none => afterManaReds
   -- Preserve generic `{n}` vs non-generic pips (CR 106.6 / 107.4h / 609.4b);
   -- any-type spending is enforced via `ManaSpend.spendAsAnyType` so `.cantPayGeneric` mana can pay
   -- `{U}`/`{C}` pips without paying `{1}` and `{S}`/`{L}` still require snow/legendary sources.
-  let cost := afterManaReds.reduceGeneric totalRed
+  let cost := afterOffering.reduceGeneric totalRed
   let hasPlayableAlt := usedAltCost || freeRG || omnipresent || freeSelf
   if face.manaCost.symbols.isEmpty && !hasPlayableAlt then
     ManaCost.empty

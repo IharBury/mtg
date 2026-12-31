@@ -1136,6 +1136,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
   let mut packTacticsMinPow? : Option Int := none
   let mut withoutDying := false
   let mut nonManaOnly := false
+  let mut sacrificedPermOnly := false
   let mut afterComma1 := afterComma
   if let some rest1 := dropPrefixCI? afterComma1 "if it's the first time that creature has become tapped this turn, " then
     firstTimeTap := true
@@ -1170,6 +1171,9 @@ private def canPrintManaSpent : ManaSpentPred → Bool
         afterComma1 := rest2
   else if let some rest1 := dropPrefixCI? afterComma1 "if it isn't a mana ability, " then
     nonManaOnly := true
+    afterComma1 := rest1
+  else if let some rest1 := dropPrefixCI? afterComma1 "if one or more permanents were sacrificed to activate it, " then
+    sacrificedPermOnly := true
     afterComma1 := rest1
   else if let some rest1 := dropPrefixCI? afterComma1 "if any of that damage was dealt by " then
     if let some (byStr, rest2) := splitFirstCI? rest1 ", " then
@@ -1276,13 +1280,19 @@ private def canPrintManaSpent : ManaSpentPred → Bool
       match loyaltyMin? with
       | some n =>
         match p2 with
-        | .activateAbility act src (.loyalty _) hx po fz tg => .activateAbility act src (.loyalty n) hx po fz tg
+        | .activateAbility act src (.loyalty _) hx po fz tg os sp => .activateAbility act src (.loyalty n) hx po fz tg os sp
         | other => other
       | none => p2
     let p3 :=
       if nonManaOnly then
         match p3 with
-        | .activateAbility act src .any hx po fz tg => .activateAbility act src .nonMana hx po fz tg
+        | .activateAbility act src .any hx po fz tg os sp => .activateAbility act src .nonMana hx po fz tg os sp
+        | other => other
+      else p3
+    let p3 :=
+      if sacrificedPermOnly then
+        match p3 with
+        | .activateAbility act src k hx po fz tg os _ => .activateAbility act src k hx po fz tg os true
         | other => other
       else p3
     let p3 :=
@@ -1302,7 +1312,7 @@ private def canPrintManaSpent : ManaSpentPred → Bool
     if hasXCostBoth then
       let rec setHasX : TriggerPattern → TriggerPattern
         | .castSpell c sp fz ms pr nth t mc dt _ nfz ost rt no otf => .castSpell c sp fz ms pr nth t mc dt true nfz ost rt no otf
-        | .activateAbility a s k _ po fz tg => .activateAbility a s k true po fz tg
+        | .activateAbility a s k _ po fz tg os sp => .activateAbility a s k true po fz tg os sp
         | .or a b => .or (setHasX a) (setHasX b)
         | other => other
       setHasX p3

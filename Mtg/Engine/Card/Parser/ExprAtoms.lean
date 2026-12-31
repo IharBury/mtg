@@ -1079,11 +1079,18 @@ def scanNounTokens (toks : Array String) (idx0 : Nat) (otherBeforeTarget : Bool)
             match toks[idx + 1]?.map (fun t => lower (stripTrailingComma t)) with
             | some "card" => some "card"
             | some "cards" => some "cards"
+            | some "spell" => some "spell"
+            | some "spells" => some "spells"
             | _ => none
           else none) then
-        if nextW == "cards" then sawPluralHead := true
+        if nextW == "cards" || nextW == "spells" then sawPluralHead := true
         preds := preds.push (.isKind .permanentCard)
-        sawCardHead := true; sawAnyNounOrMod := true; idx := idx + 2
+        if nextW == "spell" || nextW == "spells" then
+          preds := preds.push (.isKind .spell)
+          sawSpellHead := true
+        else
+          sawCardHead := true
+        sawAnyNounOrMod := true; idx := idx + 2
       else if tok == "permanent" || tok == "permanents" || tok == "source" || tok == "sources" then
         if tok == "permanents" || tok == "sources" then sawPluralHead := true
         sawAnyNounOrMod := true; idx := idx + 1

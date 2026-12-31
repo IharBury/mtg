@@ -700,6 +700,12 @@ private def thisWaySuffixes : Array String := #[
       else if (isSecond || otherDistinct) && idx > 0 then
         { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
       else ctx1
+    let ctx2 :=
+      match slot.domain with
+      | .object { zones := #[.graveyard], owner := .matching { relation := .opponent, pred := .any } } _ =>
+        if ctx2.lastPlayer?.isNone then { ctx2 with lastPlayer? := some (.ownerOf (.target idx)) }
+        else ctx2
+      | _ => ctx2
     let expr : ObjectExpr :=
       if idx > 0 then .target idx
       else match slot.count with
@@ -1026,9 +1032,14 @@ def parseRecipientWithCtx (ctx : DiscourseCtx) (raw : String) :
   if l == "any target" then
     let (idx, ctx') := ctx.pushTargetSlot { domain := .anyTarget }
     return some (.targetSlot idx, ctx')
-  if l == "any other target" then
-    let (idx, ctx') := ctx.pushTargetSlot { domain := .anyTarget (.otherThan .this) }
-    return some (.targetSlot idx, ctx')
+  if l == "any other target" || l == "another target" then
+    if ctx.slots.size > 0 then
+      let (idx, ctx1) := ctx.pushTargetSlot { domain := .anyTarget .any }
+      let ctx' := { ctx1 with crossConstraints := ctx1.crossConstraints.push { slots := #[idx - 1, idx], relation := .distinct } }
+      return some (.targetSlot idx, ctx')
+    else
+      let (idx, ctx') := ctx.pushTargetSlot { domain := .anyTarget (.otherThan .this) }
+      return some (.targetSlot idx, ctx')
   if l == "each creature and each player" then
     return some (.both (.inZones .battlefield (.hasType .creature)) .eachPlayer, ctx)
   if l == "each creature and each opponent" then

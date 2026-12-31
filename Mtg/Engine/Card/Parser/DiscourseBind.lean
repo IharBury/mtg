@@ -402,6 +402,8 @@ def resolveStepMetric? (ctx : DiscourseCtx) (phrase : String) : Option ValueExpr
   | some v =>
     if l == "the number of cards that changed zones this way" then
       some (.stepMetric .movedCardsCount v)
+    else if l == "the number of cards revealed this way" then
+      some (.stepMetric .revealedCardsCount v)
     else if l == "the number of cards exiled from their hand this way" ||
         l == "card exiled from their hand this way" || l == "cards exiled from their hand this way" ||
         l == "for each card exiled from their hand this way" then

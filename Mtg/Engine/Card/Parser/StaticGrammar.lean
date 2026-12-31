@@ -93,6 +93,22 @@ open Mtg.Engine.OracleNorm
       if let some pred := pred? then
         return some #[.continuous cond? { zones := .yourGraveyard, pred } .grantEncoreEqualManaValue]
 
+  -- Plural graveyard encore-equal-mana-cost grant (`"Artifact creature cards in your graveyard have encore. Its/Their encore cost is equal to its/their mana cost."`, `Wire Surgeons`)
+  if let some (cardPart, afterEnc) := bSl.splitFirstLow? " in your graveyard have encore" false then
+    let afLow := lower (cleanClause afterEnc)
+    if afLow.contains "encore cost is equal to its mana cost" || afLow.contains "encore cost is equal to their mana cost" then
+      let cBody := (dropPrefixCI? cardPart "each ").getD cardPart
+      let cLow := lower (cleanClause cBody)
+      let pred? : Option ObjectPred :=
+        if cLow == "card" || cLow == "cards" then some .anyObject
+        else (parseNounPhrase cBody).map fun np =>
+          match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+      if let some pred := pred? then
+        return some #[.continuous cond? { zones := .yourGraveyard, pred } .grantEncoreEqualManaCost]
+
   -- Hand warp grant (`"Artifact cards and red creature cards in your hand have warp {2}{R}"`, `Tannuk, Steadfast Second`)
   if let some (cardPart, warpCostStr0) := (bSl.splitFirstLow? " in your hand have warp " false).orElse
       (fun _ => (bSl.splitFirstLow? " in your hand has warp " false).orElse
@@ -942,6 +958,20 @@ open Mtg.Engine.OracleNorm
             | other => other
         if let some cardPred := cardPred? then
           return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } .grantEncoreEqualManaValue]
+    -- Graveyard encore-equal-mana-cost grant (`"Each artifact creature card in your graveyard has encore. Its encore cost is equal to its mana cost."`, `Wire Surgeons`)
+    if let some (cardPart, afterEnc) := splitFirstCI? restEach " in your graveyard has encore" then
+      let afLow := lower (cleanClause afterEnc)
+      if afLow.contains "encore cost is equal to its mana cost" || afLow.contains "encore cost is equal to their mana cost" then
+        let cardPred? : Option ObjectPred :=
+          let cLow := lower (cleanClause cardPart)
+          if cLow == "card" then some .anyObject
+          else (parseNounPhrase cardPart).map fun np =>
+            match np.filter.pred with
+            | .isKind .card => .anyObject
+            | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+            | other => other
+        if let some cardPred := cardPred? then
+          return some #[.continuous cond? { zones := .yourGraveyard, pred := cardPred } .grantEncoreEqualManaCost]
     if let some (subjStr, kwStr) := splitFirstCI? restEach " has " then
       if !kwStr.contains '"' then
         let (subjCore0, grantFromZone?) : String × Option ZoneKind :=
@@ -2879,6 +2909,14 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
                   .all (cm1Items ++ contExtras)
               return some (#[.continuous c1 scope mergedCm] ++ ruleExtras)
           | _ => pure ()
+  -- `Rootpath Purifier`: `"Lands you control and land cards in your library are basic."`
+  if let some (lhsScope, rhsRest) := normSl.splitFirstLow? " and " then
+    if let some (rhsScope, supStr) := splitFirstCI? rhsRest " are " then
+      if let some sup := Supertype.ofOracle? (cleanClause supStr) then
+        if let (some sc1, some sc2) := (parseStaticScope? lhsScope cardName, parseStaticScope? rhsScope cardName) then
+          let mod : ContinuousModification := .modifyTypes { mode := .add, supertypes := #[sup] }
+          return some #[.continuous none sc1 mod, .continuous none sc2 mod]
+
   -- `Secret Arcade // Dusty Parlor`: `"<scope1> and permanent spells you control are <type> in addition to their other types"`
   if let some (lhsScope, rhsRest) := normSl.splitFirstLow? " and permanent spells you control are " then
     if let some tyStr0 := dropSuffixCI? rhsRest " in addition to their other types" then

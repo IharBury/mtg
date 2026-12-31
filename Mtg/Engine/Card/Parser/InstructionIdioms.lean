@@ -207,14 +207,18 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                 }
 
   -- 2a0a0c. Single-slot target introducer (`Swallowed by Leviathan`: `"Choose target spell."`,
-  -- `Ghost of Ramirez DePietro`: `"Choose up to one target card in a graveyard ..."`).
+  -- `Ghost of Ramirez DePietro`: `"Choose up to one target card in a graveyard ..."`,
+  -- `Wreck Hunter`: `"Choose target player."`).
   if let some tgtStr := sl.dropPrefixLow? "choose " then
     let tgtLow := lower tgtStr
     if (tgtLow.startsWith "target " || tgtLow.startsWith "up to one target card in a graveyard") &&
         !tgtLow.contains " and " && idx + 1 < sents.size then
       if let some slot := parseTargetSlot tgtStr then
         let (slotIdx, ctx1) := ctx.pushTargetSlot slot
-        return some { st with ctx := { ctx1 with lastSubject? := some (.target slotIdx) }, idx := idx + 1 }
+        let ctx2 := match slot.domain with
+          | .player _ => { ctx1 with lastPlayer? := some (.target slotIdx) }
+          | _ => { ctx1 with lastSubject? := some (.target slotIdx) }
+        return some { st with ctx := ctx2, idx := idx + 1 }
 
   -- 2a0a0c0a. `Portal Manipulator`: `"Choose target player and any number of target attacking creatures their opponents control. Those creatures are now attacking that player."`
   if sLow.startsWith "choose target player and any number of target attacking creatures " then
@@ -1454,6 +1458,20 @@ multi-sentence mana production, and Emergent Ultimatum. -/
               let predRaw := String.intercalate " " (ws.extract 1 ws.size).toList
               if let some np := parseNounPhrase predRaw then
                 return some { ctx, steps := steps.push (none, .player (.eachPlayerChoosesThenExile np.filter.pred maxC)), idx := idx + 2 }
+      -- `Disciple of Caelus Nin`: `"Starting with you, each player chooses up to five permanents they control. All permanents other than this creature that weren't chosen this way phase out."`
+      if s1Low == "all permanents other than this creature that weren't chosen this way phase out" ||
+          s1Low == "all permanents other than this permanent that weren't chosen this way phase out" then
+        if let some pickPart := dropSuffixCI? restY " they control" then
+          let ws := splitWordsRaw pickPart
+          if hws : ws.size >= 2 then
+            if let some maxC := parseNatWord? ws[0] then
+              let predRaw := String.intercalate " " (ws.extract 1 ws.size).toList
+              let pred? : Option ObjectPred :=
+                let pl := lower (cleanClause predRaw)
+                if pl == "permanent" || pl == "permanents" then some .anyObject
+                else (parseNounPhrase predRaw).map (·.filter.pred)
+              if let some pred := pred? then
+                return some { ctx, steps := steps.push (none, .player (.eachPlayerChoosesThenExile pred maxC false false true false false true)), idx := idx + 2 }
 
   -- 2a6e. `The Last Agni Kai`: fight tracking excess damage dealt to the second creature
   if sLow.contains " fights " then
@@ -2634,8 +2652,8 @@ private def reflPassiveSuffixes : Array String := #[
         | q => q
       let pat :=
         match ctx.lastActionVar?, pat0 with
-        | some v, .activateAbility w pr ak po fz tr sr os =>
-          .activateAbility w (rebindSub v pr) ak po fz tr sr os
+        | some v, .activateAbility w pr ak po fz tr sr os sp =>
+          .activateAbility w (rebindSub v pr) ak po fz tr sr os sp
         | _, _ => pat0
       let bodySents : Array String := #[hdr.effectText] ++ (sents.extract (idx + 1) sents.size).map cleanClause
       let bodyJoined := String.intercalate ". " bodySents.toList
@@ -11499,6 +11517,30 @@ cards and their canonical `PrintOracle` round-trip forms. -/
           steps := steps.push (none, drawI) |>.push (none, donateI)
           idx := idx + 2
         }
+
+  -- 5a. `The Brothers' War` Chapter II: `"Choose two target players. Until your next turn, each creature they control attacks the other chosen player each combat if able."`
+  if sLow == "choose two target players" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "until your next turn, each creature they control attacks the other chosen player each combat if able" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .any, count := .exact 2 }
+        let aff : ObjectExpr := .inZones .battlefield (.all #[.hasType .creature, .controlledBy (.ofExpr (.target tIdx))])
+        let instr : Instruction := .installEffect (.applyContinuous (.untilNextTurnOf .you) aff
+          (.applyRule (.combat (.attacksEachCombatIfAble .self (some .otherChosenPlayer)))))
+        return some { ctx := { ctx1 with lastPlayer? := some (.target tIdx) }, steps := steps.push (none, instr), idx := idx + 2 }
+
+  -- 5a2. `March of Progress`: `"Choose target <permanent>. For each creature chosen this way, create a token that's a copy of it."`
+  if let some tgtPhrase := sl.dropPrefixLow? "choose " then
+    if (lower tgtPhrase).contains "target " then
+      if h1 : idx + 1 < sents.size then
+        let s1 := cleanClause sents[idx + 1]
+        let s1Low := lower s1
+        if s1Low == "for each creature chosen this way, create a token that's a copy of it" ||
+            s1Low == "for each permanent chosen this way, create a token that's a copy of it" then
+          if let some slot := parseTargetSlot tgtPhrase then
+            let (tIdx, ctx1) := ctx.pushTargetSlot slot
+            let instr : Instruction := .create (.tokens .you (.const 1) (.copyOf (.target tIdx) #[]) { copyEachSource := true })
+            return some { ctx := { ctx1 with lastSubject? := some (.target tIdx) }, steps := steps.push (none, instr), idx := idx + 2 }
 
   -- 5. `Mishra's Command` (mode 1): `"Choose target player. They may discard up to X cards. Then they draw a card for each card discarded this way."`
   if sLow == "choose target player" then

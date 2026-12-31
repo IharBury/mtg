@@ -1278,6 +1278,8 @@ structure EnterMods where
   delayedAction? : Option DelayedTokenAction := none
   /-- When true and creating a `.copyOf`, prompt controller to choose one object from the evaluated copy sources (e.g. Twilight Diviner). -/
   chooseOneCopySource : Bool := false
+  /-- When true and creating a `.copyOf`, create `count` token copies of *each* object in the evaluated copy sources simultaneously (e.g. March of Progress overloaded). -/
+  copyEachSource : Bool := false
   /-- True when the token is created by resolving an Embalm ability (CR 702.128a; Vizier of Many Faces). -/
   isEmbalmed : Bool := false
   /-- Token enters the battlefield blocking the attacking creature evaluated from `blocking?`
@@ -1830,7 +1832,7 @@ inductive PlayerOp where
   | eachPlayerChoosesThenExile (filter : ObjectPred) (maxPerPlayer : Nat := 1)
       (destroyInstead : Bool := false) (startingWithNextOpponent : Bool := false)
       (ownControlOnly : Bool := false) (exactCount : Bool := false)
-      (untilSourceLeaves : Bool := false)
+      (untilSourceLeaves : Bool := false) (phaseOutUnchosen : Bool := false)
   /-- Choose a card matching `filter` from `source`'s linked exile and store it as `source`'s
   `linkedObjects` (replacing any prior choice, e.g. Koh, the Face Stealer). -/
   | chooseLinkedObject (source : ObjectExpr) (filter : ObjectPred)

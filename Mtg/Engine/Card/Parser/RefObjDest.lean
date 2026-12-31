@@ -134,6 +134,8 @@ private inductive DestModPeelResult where
     return some (b, { mods with enterTransformed := true }, ctx)
   else if let some b := sl.dropSuffixLow? " face up or face down" then
     return some (b, { mods with mayEnterFaceDown := true }, ctx)
+  else if let some b := sl.dropSuffixLow? " face down and look at it" then
+    return some (b, { mods with enterFaceDown := true, controllerMayLookAt := true }, ctx)
   else if let some b := sl.dropSuffixLow? " face down" then
     return some (b, { mods with enterFaceDown := true }, ctx)
   else if let some b := sl.dropSuffixLow? " goaded" then

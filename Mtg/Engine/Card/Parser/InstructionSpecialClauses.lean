@@ -512,8 +512,8 @@ def parseDelayedTriggerClause?
           | .damageDealt src r c n b q e =>
             if boundSubj?.isNone then .damageDealt (rebindPatVar v src) r c n b q e
             else pat0
-          | .activateAbility w pr ak po fz tr sr os =>
-            .activateAbility w (rebindPatVar v pr) ak po fz tr sr os
+          | .activateAbility w pr ak po fz tr sr os sp =>
+            .activateAbility w (rebindPatVar v pr) ak po fz tr sr os sp
           | other => other
         | none => pat0
       let isObjEventPat : Bool :=

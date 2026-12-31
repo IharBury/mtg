@@ -208,6 +208,9 @@ inductive PostStep where
   `g.draw` paused on CR 616.1 draw replacement or CR 702.94a Miracle reveal. -/
   | continueDrawUpTo (maxCards : Nat) (remaining : Array PlayerId)
       (cause : EventCause) (prompt : String)
+  /-- Resume CR 601.2b proposal announcement after an Offering sacrifice paused on a CR 616.1
+  replacement choice (CR 702.48b). -/
+  | advanceProposalAfterOffering
 deriving Inhabited, BEq
 
 /-- Stage of `StateBasedActions.finishSbaSweep` across `Pending.chooseReplacement` pauses. -/

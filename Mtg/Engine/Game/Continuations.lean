@@ -488,6 +488,17 @@ namespace Game
         g.beginResolutionChoice nextP
           (.chooseOption (.drawUpTo maxCards (livingRem.extract 1 livingRem.size) cause prompt))
       | none => g
+  | .advanceProposalAfterOffering =>
+    let g :=
+      match g.proposedSpell with
+      | some prop =>
+        match g.findObject? prop.spellId with
+        | some sp =>
+          let (_, newCost) := prop.effectiveFaceAndCost g sp
+          g.changeProposal (.cost newCost)
+        | none => g
+      | none => g
+    g.advanceProposalWindowWith drain .afterAdditionalCost
   | _ => g
 
 /-- Execute a deferred `PostStep` continuation after a CR 616.1

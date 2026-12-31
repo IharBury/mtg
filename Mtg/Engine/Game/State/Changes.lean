@@ -87,6 +87,7 @@ def applyChange (o : GameObject) (c : ObjectChange) : GameObject :=
   | .faceDownCyberman v => { o with status := { o.status with faceDownCyberman := v } }
   | .phasedOutUntilSourceLeaves src? => { o with status := { o.status with phasedOutUntilSourceLeaves := src? } }
   | .phasedOutUntilPlaneswalk v => { o with status := { o.status with phasedOutUntilPlaneswalk := v } }
+  | .phasedOutPermanently v => { o with status := { o.status with phasedOutPermanently := v } }
   | .addChosenName name =>
     let names :=
       if o.status.chosenNames.contains name then o.status.chosenNames
@@ -219,6 +220,10 @@ namespace ProposedSpell
   | .bargained v => { p with bargained := v }
   | .bargainAnnounced v => { p with bargainAnnounced := v }
   | .bargainSacrificeId v => { p with bargainSacrificeId := v }
+  | .offeringAnnounced v => { p with offeringAnnounced := v }
+  | .offeringPaid v => { p with offeringPaid := v }
+  | .offeringManaReduction v => { p with offeringManaReduction? := v }
+  | .offeringRequiredForFlash v => { p with offeringRequiredForFlash := v }
   | .timesConspire n => { p with timesConspire := n }
   | .conspireAnnounced v => { p with conspireAnnounced := v }
   | .conspirePendingIdx n => { p with conspirePendingIdx := n }
@@ -246,7 +251,8 @@ namespace ProposedSpell
 @[noinline] private def applyChangeExtraCosts (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   match c with
   | .timesReplicate _ | .replicateAnnounced _ | .timesCasualty _ | .casualtyAnnounced _
-  | .casualtyPendingIdx _ | .casualtySacrificeIds _ | .bargained _ | .bargainAnnounced _ | .bargainSacrificeId _ | .timesConspire _
+  | .casualtyPendingIdx _ | .casualtySacrificeIds _ | .bargained _ | .bargainAnnounced _ | .bargainSacrificeId _
+  | .offeringAnnounced _ | .offeringPaid _ | .offeringManaReduction _ | .offeringRequiredForFlash _ | .timesConspire _
   | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _ =>
     applyChangeExtraCostsA p c
   | _ => applyChangeExtraCostsB p c
@@ -455,6 +461,7 @@ def applyChange (p : ProposedSpell) (c : ProposalChange) : ProposedSpell :=
   | .squadAnnounced _ | .timesReplicate _ | .replicateAnnounced _
   | .timesCasualty _ | .casualtyAnnounced _ | .casualtyPendingIdx _ | .casualtySacrificeIds _
   | .bargained _ | .bargainAnnounced _ | .bargainSacrificeId _
+  | .offeringAnnounced _ | .offeringPaid _ | .offeringManaReduction _ | .offeringRequiredForFlash _
   | .timesConspire _ | .conspireAnnounced _ | .conspirePendingIdx _ | .conspireTapIds _
   | .needsBlight _ | .optionalBlightAnnounced _
   | .needsBeholdCount _ | .needsBeholdExile _ | .needsBeholdChosen _

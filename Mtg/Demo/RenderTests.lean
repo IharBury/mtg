@@ -16,6 +16,7 @@ import Mtg.Engine.Catalog.SpecialGuests
 import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.TheBrothersWar
+import Mtg.Engine.Catalog.TheBrothersWarCommander
 import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Tests.RealityFractureFixtures
 import Mtg.Engine.Tests.RulingFixtures
@@ -3404,6 +3405,42 @@ def freeCloudAfterDeath : Game :=
   oppLog0 == oppLog1 &&
     oppSnap0 == oppSnap1 &&
     !rawOrd0.any (fun s => mentions s "Mishra, Claimed by Gix" || mentions s "Phyrexian Dragon Engine")
+
+-- Regression 14 (BRC Kayla's Music Box face-down exile privacy, CR 406.3 / ruling 16366):
+-- After activating Kayla's Music Box's first ability, the exiled card's name is visible
+-- to the player who exiled it in their `snapshot` and `zoneBlock`, hidden from opponents
+-- across `snapshot`, `zoneBlock`, `newLog`, and raw `g.log`, and REMAINS hidden from an
+-- opponent even if that opponent later takes control of Kayla's Music Box.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let secretCard : CardDef := fromOracle ["MusicBoxSecret", "{1}", "Artifact"]
+  let g0 := withWhiteMana (addToLibraryTop (addPermanent afterDraw kaylasMusicBox p0 p0) secretCard p0) p0 2
+  let baseLog := g0.log.size
+  let kmb := namedPermanent g0 "Kayla's Music Box"
+  let g1 := Idle.settle (mustApply (mustApply g0 p0 (.activate kmb.id 0)) p0 .pay) 20
+  let snapSelf1 := snapshot g1 (some p0)
+  let snapOpp1 := snapshot g1 (some p1)
+  let exSelf1 := zoneBlock g1 .exile (some p0)
+  let exOpp1 := zoneBlock g1 .exile (some p1)
+  let oppLog1 := newLog g1 baseLog (some p1)
+  let rawLog1 := g1.log.extract baseLog g1.log.size
+  -- Opponent takes control of Kayla's Music Box (ruling 16366)
+  let kmb1 := namedPermanent g1 "Kayla's Music Box"
+  let gCtrl := g1.createEffect (.layered (.objects #[kmb1.id]) (.control p1) .untilEndOfTurn)
+  let snapSelf2 := snapshot gCtrl (some p0)
+  let snapOpp2 := snapshot gCtrl (some p1)
+  let exOpp2 := zoneBlock gCtrl .exile (some p1)
+  mentions snapSelf1 "MusicBoxSecret" &&
+    mentions exSelf1 "MusicBoxSecret" &&
+    !mentions snapOpp1 "MusicBoxSecret" &&
+    !mentions exOpp1 "MusicBoxSecret" &&
+    !oppLog1.any (mentions · "MusicBoxSecret") &&
+    !rawLog1.any (mentions · "MusicBoxSecret") &&
+    gCtrl.controlledBy (namedPermanent gCtrl "Kayla's Music Box") p1 &&
+    mentions snapSelf2 "MusicBoxSecret" &&
+    !mentions snapOpp2 "MusicBoxSecret" &&
+    !mentions exOpp2 "MusicBoxSecret"
 
 end Mtg.Demo.RenderTestsB
 end

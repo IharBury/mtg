@@ -2211,7 +2211,7 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               eventIdx := eIdx, cause := some copyObj, causeController := some ctrl,
               groupPlayer? := some ctrl, groupSourceId? := some copyObj.id }
       | _ => pure ()
-    | .activateAbility activator sourcePred kind hasXInManaCost permanentOnly fromZone? targets? onlySingleTarget =>
+    | .activateAbility activator sourcePred kind hasXInManaCost permanentOnly fromZone? targets? onlySingleTarget sacrificedPermanent =>
       match e.change with
       | .rules (.cast (.abilityActivated abilityId sourceSnap ctrl actKind)) =>
         let fromZoneOk := match fromZone? with
@@ -2277,6 +2277,14 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
               match actKind with
               | .nonMana _ _ _ _ _ _ hx => hx
               | .mana .. => false
+          let sacOk :=
+            !sacrificedPermanent ||
+              post.events.any fun ev =>
+                match ev.cause?.map EventCause.unreplaced, ev.change with
+                | some (.costPayment .sacrifice _ (some forObj)),
+                  .rules (.zone (.moved _ _ .battlefield _ .sacrifice ..)) =>
+                  forObj == abilityId
+                | _, _ => false
           let abTgts : Array Target :=
             if targets?.isSome || onlySingleTarget then
               ((post.stackEntry? abilityId).map (·.targets)).orElse
@@ -2286,9 +2294,9 @@ def extractTargetingInfo (pre : GameSnapshot) (post : Game) (e : GameEvent) :
             (!onlySingleTarget || abTgts.size == 1) &&
               targets?.all fun rf =>
                 abTgts.any (targetMatchesRecipient post src srcCtrl · rf matchCtx?)
-          if kindOk && hasXOk && tgtOk && post.evalTriggerPred src srcCtrl actSrc sourcePred (matchCtx? := matchCtx?) then
+          if kindOk && hasXOk && sacOk && tgtOk && post.evalTriggerPred src srcCtrl actSrc sourcePred (matchCtx? := matchCtx?) then
             let causeObj :=
-              if hasXInManaCost || kind == .exhaustNonMana || preferSpellCause || targets?.isSome then
+              if hasXInManaCost || kind == .exhaustNonMana || preferSpellCause || targets?.isSome || sacrificedPermanent then
                 (post.findObject? abilityId).getD actSrc
               else actSrc
             hits := hits.push {

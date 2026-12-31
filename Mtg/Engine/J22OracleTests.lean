@@ -56,7 +56,7 @@ Live `Game` checks in `Part2` exercise official J22 rulings across:
 namespace Mtg.Engine.J22RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16309
+#guard uniqueOracleRulingCount == 16395
 #guard uniqueJ22OracleRulingCount == 996
 #guard uniqueJ22OracleRulings.all (fun r => (j22Ruling r.id).id == r.id)
 #guard uniqueJ22OracleRulings.all (fun r => r.sets.any (· == "j22"))

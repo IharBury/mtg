@@ -1646,7 +1646,29 @@ def hasGameStatePriorityAction (g : Game) (p : PlayerId) : Bool :=
                         (extraGenericReduction := g.objectManaValue sac)).reduceGeneric targetRed
                     canPayManaOrPhyrexian g o altFace cost
                       (o.zone == .hand p) (some o.zone.kind)
-        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || overloadOk || cleaveOk || webSlingingOk || bestowOk || mutateOk || optSacOk)
+        let offeringOk :=
+          g.canCastFrontFace p o &&
+            let offSpellObj : GameObject :=
+              { casterObj with
+                zone := .stack
+                controller := some p
+                printed := rawFace
+                status := { casterObj.status with faceDown := (rawFace.name == "") } }
+            let stackGranted :=
+              g.staticSpellKeywordGrants p offSpellObj ++ g.matchingNextSpellKeywords p offSpellObj
+            let quals :=
+              KeywordAbility.offeringQualities (KeywordAbility.merge kwFace.keywords stackGranted)
+            quals.any fun qual =>
+              let sacCands := g.eligibleOfferingSacrifices p o.id qual
+              let targetRed := g.maxSpellTargetGenericReduction p o rawFace
+              sacCands.any fun sac =>
+                let sacMc := (g.copiableValues sac).manaCost
+                let cost :=
+                  (g.playManaCost casterObj rawFace
+                    (offeringReduction? := some sacMc)).reduceGeneric targetRed
+                canPayManaOrPhyrexian g o rawFace cost
+                  (o.zone == .hand p) (some o.zone.kind)
+        frontOk || sneakOk || beamMeUpOk || morphOk || impendingOk || altCostSpecOk || evokeOk || warpOk || blitzOk || dashOk || spectacleOk || freerunningOk || surgeOk || prowlOk || emergeOk || offeringOk || overloadOk || cleaveOk || webSlingingOk || bestowOk || mutateOk || optSacOk)
       if canCast then true
       else
         let subfaceFreerunningOk (o faceObj : GameObject) (face : CardDef)

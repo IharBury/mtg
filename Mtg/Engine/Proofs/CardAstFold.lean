@@ -222,7 +222,7 @@ theorem foldKeywordAbility_rel {α : Type} {f : AstFold α} {R : α → α → P
     exact f.expr.foldOption_rel R h.expr.refl f.expr.foldObjectPred (ExprFold.foldObjectPred_rel h.expr) _ q?
   | playtest kw => exact foldPlaytestParamKeyword_rel h _ kw
   | protection q => exact foldProtectionQuality_rel h _ q
-  | landwalk pred | champion pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
+  | landwalk pred | champion pred | offering pred => exact ExprFold.foldObjectPred_rel h.expr _ pred
   | firebendingX amt | mobilizeX amt | annihilatorX amt => exact ExprFold.foldValueExpr_rel h.expr _ amt
   | affinity flt => exact ExprFold.foldObjectFilter_rel h.expr _ flt
   | equip pred c =>
@@ -353,7 +353,7 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
   | createTokens who p | sacrifice who p | discard who p _
   | copySpell who p | playLand who p _ _ =>
     exact step_if h.expr.trans (ExprFold.foldPlayerFilter_rel h.expr acc who) (ExprFold.foldObjectPred_rel h.expr _ p)
-  | activateAbility who p _ _ _ _ tgt? _ =>
+  | activateAbility who p _ _ _ _ tgt? _ _ =>
     have h1 := step_sc h (ExprFold.foldPlayerFilter_rel h.expr acc who) (ExprFold.foldObjectPred_rel h.expr _ p)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldRecipientFilter_rel h.expr) _ tgt?)
   | drawCard who _ _ | playerAction who _ _ | bend who _ | getPlayerCounters who _ | rollDie who _ | rollPlanarDie who _ =>
@@ -1141,7 +1141,7 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | airbend o => exact ExprFold.foldObjectExpr_rel h.expr acc o
   | chooseSubsetTotalPowerThenSacrificeRest _ => exact h.expr.refl acc
   | choosePartyThenSacrificeRest who => exact ExprFold.foldPlayerExpr_rel h.expr acc who
-  | eachPlayerChoosesThenExile flt _ _ _ => exact ExprFold.foldObjectPred_rel h.expr acc flt
+  | eachPlayerChoosesThenExile flt _ _ _ _ _ _ _ => exact ExprFold.foldObjectPred_rel h.expr acc flt
   | willOfTheCouncilExile flt _ _ _ zones dest? =>
     have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc flt) (ExprFold.foldZoneSetSpec_rel h.expr _ zones)
     exact h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (foldDestZoneSpec_rel h) _ dest?)

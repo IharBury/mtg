@@ -215,6 +215,8 @@ inductive StepMetric where
   | movedCount
   /-- Number of physical cards that changed zones in the step (CR 713.8e: 2 for a split melded permanent). -/
   | movedCardsCount
+  /-- Number of cards revealed during the step (e.g. Audacious Reshapers). -/
+  | revealedCardsCount
   /-- Number of cards moved from a hand in the step (e.g. Deadly Cover-Up). -/
   | movedFromHandCount
   /-- Number of cards put into a graveyard in the step (e.g. Intrude on the Mind). -/
@@ -1161,6 +1163,7 @@ inductive ParamKeywordTag where
   | embalm
   | madness
   | emerge
+  | offering
   | disturb
   | splice
   | freerunning
@@ -1247,6 +1250,7 @@ def oracleName : ParamKeywordTag → String
   | .embalm => "embalm"
   | .madness => "madness"
   | .emerge => "emerge"
+  | .offering => "offering"
   | .disturb => "disturb"
   | .splice => "splice"
   | .freerunning => "freerunning"
@@ -1331,6 +1335,7 @@ def ofOracle? (raw : String) : Option ParamKeywordTag :=
   | "embalm" => some .embalm
   | "madness" => some .madness
   | "emerge" => some .emerge
+  | "offering" => some .offering
   | "disturb" => some .disturb
   | "splice" => some .splice
   | "freerunning" => some .freerunning

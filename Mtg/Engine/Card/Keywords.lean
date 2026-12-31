@@ -407,6 +407,10 @@ inductive KeywordAbility where
   `Emerge from [quality] [cost]` (CR 702.119b, `fromQuality? = some quality`: sacrifice a
   `[quality]` permanent), reducing generic mana by the sacrificed permanent's mana value. -/
   | emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none)
+  /-- `[Quality] offering` (CR 702.48a): You may cast this card any time you could cast an instant
+  by sacrificing a `[quality]` permanent and paying the difference in mana costs between this and
+  the sacrificed permanent (mana cost includes color). -/
+  | offering (quality : ObjectPred)
   /-- Disturb `[cost]` (CR 702.146a): You may cast this card transformed from your graveyard by
   paying `[cost]` rather than its mana cost. -/
   | disturb (cost : CostSpec)
@@ -651,6 +655,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .embalm _, .param .embalm => true
   | .madness _, .param .madness => true
   | .emerge _ _, .param .emerge => true
+  | .offering _, .param .offering => true
   | .disturb _, .param .disturb => true
   | .splice _ _, .param .splice => true
   | .freerunning _, .param .freerunning => true
@@ -800,6 +805,7 @@ def displayOrder : KeywordAbility → Nat
   | .mutate _ => 183
   | .craft _ _ _ _ => 184
   | .auraSwap _ => 185
+  | .offering _ => 186
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -914,6 +920,14 @@ def emergeCosts (ks : Array KeywordAbility) : Array CostSpec :=
 /-- True when `ks` contains any Emerge keyword ability (CR 702.119a–b). -/
 def hasEmerge (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .emerge _ _ => true | _ => false
+
+/-- All `[Quality] offering` predicates in `ks` (CR 702.48a). -/
+def offeringQualities (ks : Array KeywordAbility) : Array ObjectPred :=
+  ks.filterMap fun | .offering q => some q | _ => none
+
+/-- True when `ks` contains any Offering keyword ability (CR 702.48a). -/
+def hasOffering (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .offering _ => true | _ => false
 
 /-- All disturb `CostSpec`s in `ks` (CR 702.146a). -/
 def disturbCosts (ks : Array KeywordAbility) : Array CostSpec :=
@@ -1371,6 +1385,7 @@ def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : Keywor
   .emerge cost fromQuality?
 def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=
   .emerge cost (some quality)
+def offering (quality : ObjectPred) : KeywordAbility := .offering quality
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

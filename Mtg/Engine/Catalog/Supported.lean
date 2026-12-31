@@ -82,6 +82,7 @@ import Mtg.Engine.Catalog.DominariaRemastered
 import Mtg.Engine.Catalog.Jumpstart2022
 import Mtg.Engine.Catalog.TheBrothersWar
 import Mtg.Engine.Catalog.TheBrothersWarRetroArtifacts
+import Mtg.Engine.Catalog.TheBrothersWarCommander
 
 /-!
 # Supported catalog
@@ -182,5 +183,6 @@ open Catalog
     ++ Catalog.jumpstart2022Cards
     ++ Catalog.theBrothersWarCards
     ++ Catalog.theBrothersWarRetroArtifactsCards
+    ++ Catalog.theBrothersWarCommanderCards
 
 end Mtg.Engine

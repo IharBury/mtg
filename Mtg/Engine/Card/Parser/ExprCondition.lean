@@ -483,10 +483,17 @@ private def parseStaticModeCondition? (recCond : String → Option Condition) (s
         else return some (.exists (.filter (.stepObjects stepVar) pred))
   if let some putRest := (slI.dropPrefixLow? "you put ").orElse
       (fun _ => (slI.dropPrefixLow? "you returned ").orElse (fun _ => slI.dropPrefixLow? "returned ")) then
+    if let some whatStr := (dropSuffixCI? putRest " into your hand this way").orElse
+        (fun _ => dropSuffixCI? putRest " to your hand this way") then
+      if let some np := parseNounPhrase whatStr then
+        let pred := match np.filter.pred with
+          | .isKind .card => .anyObject
+          | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+          | other => other
+        if pred == .anyObject then return some (.stepSucceeded stepVar)
+        else return some (.exists (.inZones .yourHand (.all #[.sameAs (.stepVar stepVar), pred])))
     if let some whatStr := (dropSuffixCI? putRest " into your graveyard this way").orElse
-        (fun _ => (dropSuffixCI? putRest " into your hand this way").orElse
-          (fun _ => (dropSuffixCI? putRest " to your hand this way").orElse
-            (fun _ => dropSuffixCI? putRest " onto the battlefield this way"))) then
+        (fun _ => dropSuffixCI? putRest " onto the battlefield this way") then
       if let some np := parseNounPhrase whatStr then
         let pred := match np.filter.pred with
           | .isKind .card => .anyObject

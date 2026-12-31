@@ -360,6 +360,8 @@ inductive ObjectExpr where
   | costPaidObjects
   /-- Cards specifically discarded as a cost for this spell/ability (excluding other cost payments like escape exiles). -/
   | costPaidDiscards
+  /-- Cards specifically exiled as a cost for this spell/ability (excluding other cost payments like sacrifices, e.g. Tawnos, Solemn Survivor). -/
+  | costPaidExiled
   | convokedByThis
   | candidate
   | spellsCastThisTurn (who : PlayerFilter) (beforeTriggerSubject : Bool := false)

@@ -76,6 +76,9 @@ structure Status where
   /-- CR 702.26 / Unyaro: Remains phased out until any player planeswalks (does not phase in
   during controller's untap step). -/
   phasedOutUntilPlaneswalk : Bool := false
+  /-- CR 702.26 / Disciple of Caelus Nin: Remains phased out indefinitely because its
+  "until [event]" phase-in was prevented by a "permanents can't phase in" effect. -/
+  phasedOutPermanently : Bool := false
   /-- The Mind Stone (or similar) has been harnessed. -/
   harnessed : Bool := false
   /-- This permanent is currently showing its back face (MSH modal DFC). -/

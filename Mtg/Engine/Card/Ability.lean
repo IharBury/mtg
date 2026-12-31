@@ -633,6 +633,9 @@ inductive ContinuousModification where
   /-- CR 702.141a / 613.1f: Affected card(s) in graveyard have encore `{X}`, where `X` is their
   mana value (Graywater's Fixer). -/
   | grantEncoreEqualManaValue
+  /-- CR 702.141a / 613.1f: Affected card(s) in graveyard have encore, with encore cost equal to
+  their mana cost (Wire Surgeons). -/
+  | grantEncoreEqualManaCost
   /-- CR 702.138a / 613.1f: Affected card(s) in graveyard gain escape, with escape cost equal to
   their mana cost plus `extraCost` (Desdemona, Freedom's Edge). -/
   | grantEscapeEqualManaCost (extraCost : CostSpec)

@@ -128,7 +128,10 @@ private structure InspectSourceParse where
     if let some (rev, rLook) := lookOrRev? then
       if let some (cntPart, libPart) := (pSplitFirstCI? rLook " cards from the top of ").orElse
           (fun _ => pSplitFirstCI? rLook " card from the top of ") then
-        if let some cnt := (parseCountVal? cntPart).orElse (fun _ => parseValueExpr cntPart) then
+        let cnt? : Option ValueExpr :=
+          if pLower (pClean cntPart) == "that many" then some .eventAmount
+          else (parseCountVal? cntPart).orElse (fun _ => parseValueExpr cntPart)
+        if let some cnt := cnt? then
           let whoRaw := (pDropSuffixCI? libPart " library").getD libPart
           if let some (who, c1) := parsePossessivePlayerWithCtx ctx whoRaw then
             return some { source := .topCards who cnt rev, ctx := { c1 with lastPlayer? := some who } }
@@ -146,7 +149,7 @@ private structure InspectSourceParse where
     | some a => (a, true)
     | none => (r00, false)
   if exFaceDown then
-    inlineMoveAll? := some (.exile, { enterFaceDown := true })
+    inlineMoveAll? := some (.exile, { enterFaceDown := true, controllerMayLookAt := !rev })
   let (r01b, backAnyOrder) :=
     match pDropSuffixCI? r01 ", then put them back in any order" with
     | some a => (a, true)
@@ -657,6 +660,7 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
       (pSplitFirstCI? r " from among them").orElse fun _ =>
       (pSplitFirstCI? r " from among the milled cards").orElse fun _ =>
       (pSplitFirstCI? r " from among those cards").orElse fun _ =>
+      (pSplitFirstCI? r " revealed this way").orElse fun _ =>
       (pSplitFirstCI? r " of those cards").orElse fun _ =>
       pSplitFirstCI? r " of them"
     if let some (whatPart0, destPart0) := fromSplit? then
@@ -664,7 +668,10 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
       let mut destPart := destPart0.trimAscii.copy
       let mut gc? : Option GroupTargetConstraint := none
       if let some (wPre, mvRest) := pSplitLastCI? whatPart " with total mana value " then
-        if let some vStr := pDropSuffixCI? mvRest " or less" then
+        let vStr? :=
+          (pDropSuffixCI? mvRest " or less").orElse fun _ =>
+          pDropPrefixCI? mvRest "less than or equal to "
+        if let some vStr := vStr? then
           if let some v := parseValueExpr vStr then
             gc? := some (.totalManaValueAtMost v)
             whatPart := wPre
@@ -1150,9 +1157,12 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
       | none =>
         match pDropPrefixCI? s0 "you may " with
         | some s0NoMay =>
-          match parseInspectRevealUntilSource? ctx s0NoMay with
+          match parseInspectTopCardsSource? ctx s0NoMay with
           | some sp => (some sp, true)
-          | none => (parseInspectMillSource? ctx sents idx s0 l0, false)
+          | none =>
+            match parseInspectRevealUntilSource? ctx s0NoMay with
+            | some sp => (some sp, true)
+            | none => (parseInspectMillSource? ctx sents idx s0 l0, false)
         | none => (parseInspectMillSource? ctx sents idx s0 l0, false)
   let some sp := srcParse? | return none
 
@@ -1420,6 +1430,8 @@ def parseInspectLibrarySeq? (ctx : DiscourseCtx) (sents : Array String) (idx : N
     match src, action, restPlace with
     | .millCards _ _, .none, .leaveInPlace =>
       if !loseLifeMv then return none
+    | .topCards _ _ _, .none, .leaveInPlace =>
+      if isMayReveal && !loseLifeMv then return none
     | _, _, _ => pure ()
     let baseI := Instruction.player (.inspectLibrary { source := src, chooser, action, rest := restPlace })
     let (resI, ctxOut) := wrapLoseMv (wrapOpt baseI) ctx1

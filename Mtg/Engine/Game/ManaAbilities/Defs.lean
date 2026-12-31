@@ -159,7 +159,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in ab.pattern.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType? chosenCol requireTap) _ _ =>
+              | .activateAbility who srcPred (.tappedForMana mType? chosenCol requireTap) _ _ _ _ _ _ =>
                 let effType? : Option ManaType :=
                   if chosenCol then trigSrc.status.chosenColor.map ManaType.colored
                   else mType?
@@ -175,7 +175,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
                   let mCol? := if chosenCol then trigSrc.status.chosenColor else none
                   out := emitEntry env (some trigSrc.id) ab.effect trigCtrl out mCol?
                   fired := true
-              | .activateAbility who srcPred .manaAbility _ _ =>
+              | .activateAbility who srcPred .manaAbility _ _ _ _ _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&
@@ -200,7 +200,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
           for (atomicPat, whenConds) in pat.flattenDisjuncts do
             if !fired then
               match atomicPat with
-              | .activateAbility who srcPred (.tappedForMana mType? chosenCol requireTap) _ _ =>
+              | .activateAbility who srcPred (.tappedForMana mType? chosenCol requireTap) _ _ _ _ _ _ =>
                 let srcChosenCol? := dt.source.bind (fun s => (g.findObject? s.id).bind (·.status.chosenColor) <|> s.status.chosenColor)
                 let effType? : Option ManaType :=
                   if chosenCol then srcChosenCol?.map ManaType.colored
@@ -217,7 +217,7 @@ def triggeredTapForManaEntries (g : Game) (p : PlayerId) (srcSnap : EventObject)
                   let mCol? := if chosenCol then srcChosenCol? else none
                   out := emitEntry env (dt.source.map (·.id)) eff p out mCol?
                   fired := true
-              | .activateAbility who srcPred .manaAbility _ _ =>
+              | .activateAbility who srcPred .manaAbility _ _ _ _ _ _ =>
                 if EvalExpr.matchesPlayerFilter g env who p &&
                     EvalExpr.evalObjectPred g env (.lki srcSnap) srcPred &&
                     whenConds.all (EvalExpr.evalCondition g env) &&

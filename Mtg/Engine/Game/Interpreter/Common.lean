@@ -190,6 +190,7 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         players := pushUniq out.players p
         objects := objs
         movedCount := out.movedCount + ids.size
+        revealedCount := out.revealedCount + ids.size
         succeeded := out.succeeded || !ids.isEmpty }, movedByPlayer)
     | .stackObject (.copied _ copy _) =>
       let objs :=
@@ -223,6 +224,7 @@ def mergeStepOutcomeResult (out : StepOutcome) (override? : Option StepOutcome) 
           | _, some n => some (max (out.movedCardsCount?.getD 0) n)
           | some m, none => some m
           | none, none => none
+        revealedCount := max out.revealedCount ov.revealedCount
         maxMovedPerPlayer := max out.maxMovedPerPlayer ov.maxMovedPerPlayer
         createdCount := max out.createdCount ov.createdCount
         damageDealt := max out.damageDealt ov.damageDealt

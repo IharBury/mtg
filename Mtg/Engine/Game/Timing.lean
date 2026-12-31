@@ -285,6 +285,36 @@ def manaCostLifeVariants (g : Game) (p : PlayerId) (cost : ManaCost) (maxLife : 
   let res := states.map fun (l, ss) => (l, ({ symbols := ss } : ManaCost))
   res.qsort fun a b => a.1 < b.1
 
+/-- Phased-in battlefield permanents controlled by `caster` that may be sacrificed to pay
+for `[Quality] offering` (CR 702.48a–b), excluding `spellId` and permanents that can't be
+sacrificed. -/
+def eligibleOfferingSacrifices (g : Game) (caster : PlayerId) (spellId : ObjectId)
+    (quality : ObjectPred) : Array GameObject :=
+  let env : EvalEnv := { controller := caster, sourceId := some spellId }
+  (g.permanentsOf caster).filter fun perm =>
+    perm.id != spellId && !g.cantSacrificeObject caster perm &&
+      EvalExpr.evalObjectPred g env (.live perm) quality
+
+/-- All `[Quality] offering` predicates active on `card` (`face`) when cast by `p`
+(CR 702.48a: printed or granted keywords in its origin zone or on the stack). -/
+def spellOfferingQualities (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef) :
+    Array ObjectPred :=
+  let actualFace : CardDef :=
+    match g.actualPrintedManaCost? card face with
+    | some mc => if mc == face.manaCost then face else { face with manaCost := mc }
+    | none => if face.name == "" then { face with manaCost := { symbols := #[] } } else face
+  let spellObj : GameObject :=
+    { card with
+      zone := .stack
+      controller := some p
+      printed := actualFace
+      status := { card.status with faceDown := (face.name == "") } }
+  let originFaceObj :=
+    { card with printed := actualFace, status := { card.status with faceDown := (face.name == "") } }
+  let kws := KeywordAbility.merge (g.currentKeywords spellObj) (g.currentKeywords originFaceObj)
+  let granted := g.staticSpellKeywordGrants p spellObj ++ g.matchingNextSpellKeywords p spellObj
+  KeywordAbility.offeringQualities (KeywordAbility.merge kws granted)
+
 /-- Timing check shared by beginning to cast a spell or an Adventure (CR 601.3),
 play-permission ranking (`requirePriority := false`), and CR 601.2b Morph/Impending
 vs. printed-face selection (`excludeStackId := some prop.spellId`). -/
@@ -433,12 +463,18 @@ def timingAllowsCast (g : Game) (p : PlayerId) (face : CardDef)
       (g.playPermissionsFor p card).any (·.asFlash) ||
         (g.exiledBySourcePlayPermission? p card).any (·.asFlash)
     | none => false
+  let hasOfferingFlash :=
+    match card? with
+    | some card =>
+      (g.spellOfferingQualities p card actualFace).any fun q =>
+        !(g.eligibleOfferingSacrifices p card.id q).isEmpty
+    | none => false
   let faceHasSorcerySpeed :=
     !faceTypes.contains .instant && !faceTypes.contains .land &&
       !KeywordAbility.hasFlash (g.currentKeywords spellObj) && !originHasFlash
   let forcedSorcery := g.castSpellsOnlyAsSorcery p
   prioOk &&
-  (if forcedSorcery || (faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash && !hasNextSpellFlash && !hasPermFlash) then
+  (if forcedSorcery || (faceHasSorcerySpeed && !hasSelfFlash && !hasPeerFlash && !hasNextSpellFlash && !hasPermFlash && !hasOfferingFlash) then
     sorceryOk else true)
 
 /-- When casting `face` (`card`) at instant speed requires paying an extra cost on a
@@ -620,6 +656,76 @@ def spellFlashAltCostOnly? (g : Game) (p : PlayerId) (card : GameObject) (face :
                 some (cs, if onceEachTurn then some o.id else none)
               else none
             | _ => none
+
+/-- True when casting `face` (`card`) at instant speed requires using `[Quality] offering`
+(CR 702.48a), because neither sorcery timing nor any other flash permission allows casting. -/
+def spellRequiresOfferingForFlash (g : Game) (p : PlayerId) (card : GameObject) (face : CardDef) :
+    Bool :=
+  let sorceryOk :=
+    !g.over && !(g.stack.any (·.objectId != card.id)) &&
+      g.step.isMainPhase && g.activePlayer == p
+  if sorceryOk || g.castSpellsOnlyAsSorcery p then false
+  else if (g.spellOfferingQualities p card face).isEmpty then false
+  else if (g.spellFlashExtraCost? p card face).isSome || (g.spellFlashAltCostOnly? p card face).isSome then false
+  else
+    let actualFace : CardDef :=
+      match g.actualPrintedManaCost? card face with
+      | some mc => if mc == face.manaCost then face else { face with manaCost := mc }
+      | none => if face.name == "" then { face with manaCost := { symbols := #[] } } else face
+    let spellObj : GameObject :=
+      { card with
+        zone := .stack
+        controller := some p
+        printed := actualFace
+        status := { card.status with faceDown := (face.name == "") } }
+    let (faceTypes, _, _) := g.faceCdaCharacteristics spellObj actualFace
+    let originFaceObj :=
+      { card with printed := actualFace, status := { card.status with faceDown := (face.name == "") } }
+    let faceHasSorcerySpeed :=
+      !faceTypes.contains .instant && !faceTypes.contains .land &&
+        !KeywordAbility.hasFlash (g.currentKeywords spellObj) &&
+        !KeywordAbility.hasFlash (g.currentKeywords originFaceObj)
+    if !faceHasSorcerySpeed then false
+    else
+      let selfEnv : EvalEnv := { controller := p, sourceId := some card.id }
+      let faceStatics := g.staticAbilities spellObj
+      let hasPlainSelfFlash :=
+        faceStatics.any fun ab =>
+          ab.anyRule fun cond? r =>
+            match r with
+            | .play (.castAsThoughFlash who spellPred true nth? false none _) =>
+              EvalExpr.matchesPlayerFilter g selfEnv who p &&
+                cond?.all (EvalExpr.evalCondition g selfEnv) &&
+                nth?.all (fun n => g.countMatchingSpellsCastThisTurn p selfEnv spellPred + 1 == n)
+            | _ => false
+      let spellView := EvalExpr.spellFaceView g card actualFace p (g.actualCastManaValue card face)
+      let hasPeerFlash :=
+        g.battlefieldAndEmblems.any fun o =>
+          let env : EvalEnv := { controller := (g.controllerOf o).getD o.owner, sourceId := some o.id }
+          (g.staticAbilities o).any fun ab =>
+            ab.anyRule fun cond? r =>
+              match r with
+              | .play (.castAsThoughFlash who spellPred false nth? false none _) =>
+                EvalExpr.matchesPlayerFilter g env who p &&
+                  cond?.all (EvalExpr.evalCondition g env) &&
+                  (match spellPred with
+                   | .anyObject => true
+                   | _ => EvalExpr.evalObjectPred g env spellView spellPred) &&
+                  nth?.all (fun n => g.countMatchingSpellsCastThisTurn p env spellPred + 1 == n)
+              | _ => false
+      let hasNextSpellFlash :=
+        g.activeEffects.any fun (_, eff) =>
+          match eff with
+          | .playerRule q (.nextSpellHasFlash spellPred) d =>
+            q == p && g.durationActive d &&
+              (match spellPred with
+               | .anyObject => true
+               | _ => EvalExpr.evalObjectPred g { controller := p } spellView spellPred)
+          | _ => false
+      let hasPermFlash :=
+        (g.playPermissionsFor p card).any (fun pm => pm.asFlash || pm.ignoreTiming) ||
+          (g.exiledBySourcePlayPermission? p card).any (fun pm => pm.asFlash || pm.ignoreTiming)
+      !hasPlainSelfFlash && !hasPeerFlash && !hasNextSpellFlash && !hasPermFlash
 
 /-- True when `perm` is a clean (non-alternative, non-prepare) play permission
 usable alongside Morph, Impending, Sneak, or Beam Me Up (CR 118.9a / 601.1a). -/

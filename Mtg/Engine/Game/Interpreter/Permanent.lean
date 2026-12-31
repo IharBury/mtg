@@ -170,6 +170,21 @@ def execCreateTokensLoop (g : Game) (env : EvalEnv) (ctx : InterpCtx)
                   cs := cs.push (.afterTokensEnter startIdx p mods cause)
                 cs := cs.push (.afterCreateTokensLoop #[p] remThis spec mods extraCounters copyEnv cause)
                 return (g, cs)
+          else if mods.copyEachSource then
+            match spec with
+            | .copyOf ref cmods =>
+              let envWithX := if ctx.chosenX > 0 then { copyEnv with chosenX := ctx.chosenX } else copyEnv
+              let cands := g.resolveCopyTokenCandidates ref cmods ctx.chosenX envWithX (controller := p)
+              let snapshots : Array CardDef := cands.foldl (fun acc (_, cd) =>
+                acc ++ Array.replicate n cd) #[]
+              g := g.change (.recentTokenIds #[])
+              if snapshots.isEmpty then
+                g := g.logMsg "no token is created (CR 111.5 / 111.12)"
+              else
+                g := g.copyNontokenCreaturesStep p snapshots (cause := some cause)
+            | _ =>
+              g := g.makeTokenSpecBatched p spec n ctx.chosenX extraCounters (some cause) copyEnv attachPl?
+                (if isAuraToken then attachHost? else none) (isEmbalmed := mods.isEmbalmed)
           else if mods.tapped then
             g := g.createKindTokens p spec n (tapped := true) (attacking := false)
               (cause := some cause) (copyEnv := copyEnv) (x := ctx.chosenX)
