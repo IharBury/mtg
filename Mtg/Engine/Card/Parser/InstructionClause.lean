@@ -246,6 +246,25 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
           if let some (.create (.tokens who cnt sp mods), bC, ctxC) := parseSub ctx bodyStr then
             let total := if cnt == .const 1 then mult else .binary .mul cnt mult
             return some (.create (.tokens who total sp mods), bC, ctxC)
+      if iterLow0.contains " spent to cast " then
+        if let some mult := parseValueExpr ("for each " ++ iterStr0) then
+          let bLow := lower (cleanClause bodyStr)
+          if bLow == "draw a card" || bLow == "you draw a card" then
+            return some (.player (.drawCards .you mult), true, ctx)
+          if bLow == "each opponent discards a card" then
+            let (v, ctx1) := ctx.allocLoopVar
+            let ch : MoveChoiceSpec := { chooser := .player (.stepPlayers v), count := .exact mult }
+            let discI := Instruction.moveZone (.inZones (.handOf (.stepPlayers v)) .anyObject) .graveyard .discard { choice? := some ch }
+            return some (.forEach (.eachPlayer .opponent) v discI, true, ctx1)
+          if bLow == "it gets +1/+0 and gains trample and haste until end of turn" ||
+              bLow == "this creature gets +1/+0 and gains trample and haste until end of turn" ||
+              bLow == "this permanent gets +1/+0 and gains trample and haste until end of turn" then
+            let buffI : Instruction :=
+              .installEffect (.applyContinuous .untilEndOfTurn .this
+                (.all #[.modifyPT mult (.const 0), .grantKeywords #[.simple .haste, .simple .trample]]))
+            return some (.ifCond (.cmp .ge mult (.const 1)) buffI .noop, false, ctx)
+          if let some (.permanent (.modifyCounters (.put pk (.const 1) ch?) obj c2), bC, ctxC) := parseSub ctx bodyStr then
+            return some (.permanent (.modifyCounters (.put pk mult ch?) obj c2), bC, ctxC)
       if let some (ctrStr, onStr) := splitFirstCI? iterStr0 " counter on " then
         let onLow := lower (cleanClause onStr)
         if onLow == "it" || onLow == "this" || onLow.startsWith "this " then
@@ -407,6 +426,9 @@ private def bindLoopPlayerInstr (v : VarId) (mayRestLow : String) (instr : Instr
             | .briselaVoiceOfNightmares => some (.all #[.hasType .creature, .named (.literal "Bruna, the Fading Light")])
             | .chitteringHost => some (.all #[.hasType .creature, .named (.literal "Midnight Scavengers")])
             | .hanweirTheWrithingTownship => some (.all #[.hasType .creature, .named (.literal "Hanweir Garrison")])
+            | .mishraLostToPhyrexia => some (.all #[.combatRole .attacking, .hasType .creature, .named (.literal "Phyrexian Dragon Engine")])
+            | .titaniaGaeaIncarnate => some (.all #[.hasType .land, .named (.literal "Argoth, Sanctum of Nature")])
+            | .urzaPlaneswalker => some (.all #[.hasType .artifact, .named (.literal "The Mightstone and Weakstone")])
           else if let some afterEx := dropPrefixCI? lhs "exile " then
             match splitFirstUnquotedCI? afterEx " and " with
             | some (a, b) =>

@@ -637,6 +637,27 @@ def parseMoveZone? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
       let whoRaw := (dropSuffixCI? libStr " library").getD libStr
       if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
         return some (.moveZone (.topOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+  if let some (cntStr, libStr) := (oSl.splitFirstLow? " cards from the bottom of ").orElse
+      (fun _ => oSl.splitFirstLow? " card from the bottom of ") then
+    let cLow := lower (cleanClause cntStr)
+    let cnt? : Option ValueExpr :=
+      if cLow == "that many" || cLow == "that much" || cLow == "that amount" then some .eventAmount
+      else parseValueWithCtx ctx cntStr
+    if let some cnt := cnt? then
+      let whoRaw := (dropSuffixCI? libStr " library").getD libStr
+      if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+        return some (.moveZone (.bottomOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
+  if let some restBot := oSl.dropPrefixLow? "the bottom " then
+    if let some (cntStr, libStr) := (splitFirstUnquotedCI? restBot " cards of ").orElse
+        (fun _ => splitFirstUnquotedCI? restBot " card of ") then
+      let cLow := lower (cleanClause cntStr)
+      let cnt? : Option ValueExpr :=
+        if cLow == "that many" || cLow == "that much" || cLow == "that amount" then some .eventAmount
+        else parseValueWithCtx ctx cntStr
+      if let some cnt := cnt? then
+        let whoRaw := (dropSuffixCI? libStr " library").getD libStr
+        if let some (who, ctx1) := parsePossessivePlayerWithCtx ctx whoRaw then
+          return some (.moveZone (.bottomOfLibrary who cnt) .exile .exile { enterFaceDown := faceDown, linkToSource := linkedSrc, enterCounters := exCounters }, true, ctx1)
   -- `"exile each opponent's graveyard"` / `"exile <who>'s graveyard"` (`Soul-Guide Lantern`)
   if let some whoRaw := oSl.dropSuffixLow? " graveyard" then
     if !whoRaw.contains " from " && !whoRaw.contains " in " then

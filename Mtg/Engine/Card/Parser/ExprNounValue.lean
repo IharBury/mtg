@@ -823,6 +823,8 @@ private partial def parseWithClauseAtom? (raw : String) : Option ObjectPred :=
     some (.stat .power .gt (.objectBaseStat .power .candidate))
   else if low == "toughness greater than its power" then
     some (.stat .toughness .gt (.objectStat .power .candidate))
+  else if low == "power equal to its toughness" then
+    some (.stat .power .eq (.objectStat .toughness .candidate))
   else if let some rest := sl.dropPrefixLow? "base power and toughness " then
     match rest.splitOn "/" with
     | [pStr, tStr] =>
@@ -1235,6 +1237,7 @@ partial def parseNounPhrase (raw : String) : Option ParsedNounPhrase := Id.run d
   if let some (lhs, rhs) :=
       (sl0.splitFirstLow? "basic land or " false).map (fun (pre, r) => (joinLhs pre "basic land", r))
       |>.orElse (fun _ => (sl0.splitFirstLow? "plains or nonland " false).map (fun (pre, r) => (joinLhs pre "Plains", "nonland " ++ r)))
+      |>.orElse (fun _ => (sl0.splitFirstLow? "plains or creature with " false).map (fun (pre, r) => (joinLhs pre "Plains", "creature with " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or basic " false).map (fun (pre, r) => (pre, "basic " ++ r)))
       |>.orElse (fun _ => (sl0.splitFirstLow? " or nonbasic " false).map (fun (pre, r) => (pre, "nonbasic " ++ r)))
       |>.orElse (fun _ =>

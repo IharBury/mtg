@@ -1,4 +1,5 @@
 import Mtg.Engine.Tests.AstBuilders
+import Mtg.Engine.Card.NamedCards
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.MarvelSuperHeroes
 import Mtg.Engine.Catalog.RealityFracture
@@ -78,6 +79,7 @@ import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Catalog.DominariaRemastered
 import Mtg.Engine.Catalog.Jumpstart2022
+import Mtg.Engine.Catalog.TheBrothersWar
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2645,5 +2647,63 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := masterOfTheWildHunt; c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := troveOfTemptation; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := yidaroWanderingMonster; c.hasSimpleKeyword .trample && c.hasSimpleKeyword .haste && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+
+/-! ### The Brothers' War (BRO) spot checks -/
+
+#guard #[
+  (arcaneProxy, "Arcane Proxy"),
+  (argothSanctumOfNature, "Argoth, Sanctum of Nature"),
+  (bladecoilSerpent, "Bladecoil Serpent"),
+  (clayChampion, "Clay Champion"),
+  (draconicDestiny, "Draconic Destiny"),
+  (dreamsOfSteelAndOil, "Dreams of Steel and Oil"),
+  (fatefulHandoff, "Fateful Handoff"),
+  (feldonRonomExcavator, "Feldon, Ronom Excavator"),
+  (hostileNegotiations, "Hostile Negotiations"),
+  (hulkingMetamorph, "Hulking Metamorph"),
+  (hurkylsFinalMeditation, "Hurkyl's Final Meditation"),
+  (hurkylMasterWizard, "Hurkyl, Master Wizard"),
+  (inTheTrenches, "In the Trenches"),
+  (liberatorUrzasBattlethopter, "Liberator, Urza's Battlethopter"),
+  (mechanizedWarfare, "Mechanized Warfare"),
+  (meticulousExcavation, "Meticulous Excavation"),
+  (mishraClaimedByGix, "Mishra, Claimed by Gix"),
+  (mishrasCommand, "Mishra's Command"),
+  (mishrasDomination, "Mishra's Domination"),
+  (overTheTop, "Over the Top"),
+  (phyrexianDragonEngine, "Phyrexian Dragon Engine"),
+  (phyrexianFleshgorger, "Phyrexian Fleshgorger"),
+  (queenKaylaBinKroog, "Queen Kayla bin-Kroog"),
+  (recommission, "Recommission"),
+  (rootwireAmalgam, "Rootwire Amalgam"),
+  (slagstoneRefinery, "Slagstone Refinery"),
+  (soulPartition, "Soul Partition"),
+  (steelExemplar, "Steel Exemplar"),
+  (surgeEngine, "Surge Engine"),
+  (symmetryMatrix, "Symmetry Matrix"),
+  (tawnosTheToymaker, "Tawnos, the Toymaker"),
+  (teferiTemporalPilgrim, "Teferi, Temporal Pilgrim"),
+  (theFallOfKroog, "The Fall of Kroog"),
+  (theMightstoneAndWeakstone, "The Mightstone and Weakstone"),
+  (theStoneBrain, "The Stone Brain"),
+  (theTemporalAnchor, "The Temporal Anchor"),
+  (titaniaVoiceOfGaea, "Titania, Voice of Gaea"),
+  (urzaLordProtector, "Urza, Lord Protector"),
+  (urzasSylex, "Urza's Sylex"),
+  (visionsOfPhyrexia, "Visions of Phyrexia"),
+  (woodcallerAutomaton, "Woodcaller Automaton")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := arcaneProxy; c.prototypeSpec?.isSome && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := hulkingMetamorph; c.prototypeSpec?.isSome && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := bladecoilSerpent; c.triggeredAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := clayChampion; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := mishraClaimedByGix; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := titaniaVoiceOfGaea; c.hasSimpleKeyword .reach && c.triggeredAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := urzaLordProtector; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := NamedMeldCard.mishraLostToPhyrexia.toCardDef; c.name == "Mishra, Lost to Phyrexia" && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := NamedMeldCard.titaniaGaeaIncarnate.toCardDef; c.name == "Titania, Gaea Incarnate" && c.triggeredAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := NamedMeldCard.urzaPlaneswalker.toCardDef; c.name == "Urza, Planeswalker" && c.isPlaneswalker && c.staticAbilities.size == 1 && c.activatedAbilities.size == 5 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

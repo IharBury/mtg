@@ -1216,6 +1216,10 @@ private def declineAndClearLocal (g : Game) (p q : PlayerId)
       else (g, pending)
     | .replaceDraw .. =>
       if q == p then (clearPendingAndLocal g clearProp, .none) else (g, pending)
+    | .meldLibraryOrder permId .. =>
+      if q == p then (clearPendingAndLocal g clearProp, .none)
+      else if !(g.findObject? permId).any (·.isOnBattlefield) then (clearPendingLocal g, .none)
+      else (g, pending)
   | .keyword objectId _ _ =>
     if q == p then declineAndClearLocal g p q clearProp (some p)
     else if !(g.findObject? objectId).any (·.isOnBattlefield) then

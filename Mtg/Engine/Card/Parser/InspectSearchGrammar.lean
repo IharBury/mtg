@@ -488,6 +488,19 @@ private def adjustInspectDest (byRevealer : Bool) (destRaw : String) (d : DestZo
   if let some destPart := pDropPrefixCI? s "for each card type, you may put a card of that type from among the revealed cards " then
     if let some (d, _, c2) := parseDestZoneWithMods? c destPart then
       return some (.takeOnePerCardType (adjustInspectDest byRevealer destPart d), c2)
+  -- `Hurkyl, Master Wizard`: `"For each card type among <objs>, you may put a card of that type from among the revealed cards <dest>"`
+  if let some amongRest := pDropPrefixCI? s "for each card type among " then
+    if let some (objsPart, destPart) := pSplitFirstCI? amongRest ", you may put a card of that type from among the revealed cards " then
+      let oLow := pLower (cleanClause objsPart)
+      let ofObjs? : Option ObjectExpr :=
+        if oLow == "noncreature spells you've cast this turn" ||
+            oLow == "noncreature spells you cast this turn" ||
+            oLow == "spells you've cast this turn matching noncreature permanent" ||
+            oLow == "spells you've cast this turn matching noncreature permanents" then
+          some (.filter (.spellsCastThisTurn .you) (.not (.hasType .creature)))
+        else (parseObjWithCtx c objsPart).map Prod.fst
+      if let (some ofObjs, some (d, _, c2)) := (ofObjs?, parseDestZoneWithMods? c destPart) then
+        return some (.takeOnePerCardType (adjustInspectDest byRevealer destPart d) (some ofObjs), c2)
   -- `"Put one of those cards <dest> for each opponent[ goaded]"`
   if let some r := pDropPrefixCI? s "put one of those cards " then
     if let some (dStr, tail) := pSplitFirstCI? r " for each opponent" then

@@ -1280,7 +1280,12 @@ def viewBlockingAnyIn (v : ObjectView) (atkIds : Array ObjectId) : Bool :=
     op.eval (Int.ofNat distinctTypes.size) (Int.ofNat n)
   | .named (.literal nm) => !nm.isEmpty && (viewNames st v).contains nm
   | .named .chosenOnSource =>
-    match (sourceViewWith? ops g env).bind viewChosenName? with
+    let chosen? :=
+      ((sourceViewWith? ops g env).bind viewChosenName?)
+        <|> ((st.resolvingAbility.orElse fun _ => st.resolvingSpell).bind fun sid =>
+          (st.findObject? sid).bind (·.status.chosenName))
+        <|> (env.stepEnv.reverse.findSome? fun (_, ov) => ov.chosenName?)
+    match chosen? with
     | some nm => !nm.isEmpty && (viewNames st v).contains nm
     | none => false
   | .named .anyChosenOnSource =>
@@ -2230,7 +2235,7 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
 @[noinline] private def evalManaSpentViews (ops : CharacteristicOps) (g st : Game) (env : EvalEnv)
     (views : Array ObjectView) (objsExpr : ObjectExpr) (distinctColors : Bool)
     (fromArtifactOnly : Bool := false) (fromSubtype? : Option SubtypeRef := none)
-    (fromCreatureOnly : Bool := false) : Int :=
+    (fromCreatureOnly : Bool := false) (ofColor? : Option ColorRef := none) : Int :=
   let oids0 := views.filterMap ObjectView.id?
   let oids : Array ObjectId :=
     if !oids0.isEmpty then oids0
@@ -2255,7 +2260,7 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
       oids.foldl (fun acc oid => acc ++ manaUnitsSpentOn st.events oid) #[]
   let units0b := if fromCreatureOnly then units0.filter (·.fromCreature) else units0
   let units1 := if fromArtifactOnly then units0b.filter (·.fromArtifact) else units0b
-  let units : Array ManaUnit :=
+  let units2 : Array ManaUnit :=
     match fromSubtype? with
     | none => units1
     | some (.literal sub) =>
@@ -2273,6 +2278,19 @@ private def evalManaSymbols (st : Game) (cols : ColorSet) (views : Array ObjectV
     | some (.anyFromStep sv) =>
       let subs := ((env.stepOutcome? sv).map (·.chosenSubtypes)).getD #[]
       units1.filter fun u => subs.any fun sub => u.sourceSubtypes.contains sub || (sub == CardSubtype.treasure && u.fromTreasure)
+  let units : Array ManaUnit :=
+    match ofColor? with
+    | none => units2
+    | some (.literal c) => units2.filter fun u => u.mana == .colored c
+    | some .chosenOnSource =>
+      match (sourceViewWith? ops g env).bind viewChosenColor? with
+      | some c => units2.filter fun u => u.mana == .colored c
+      | none => #[]
+    | some (.fromStep sv) =>
+      match (env.stepOutcome? sv).bind (·.chosenColor?) with
+      | some c => units2.filter fun u => u.mana == .colored c
+      | none => #[]
+    | some .commanderIdentity => units2
   if distinctColors then
     let cols := units.foldl (fun acc u =>
       match u.mana with
@@ -2368,7 +2386,7 @@ private def valueExprSingleObj? : ValueExpr → Option ObjectExpr
   | .cardTypeCount e | .permanentTypeCount e | .subtypeCount _ e | .noncreatureSubtypeCount e | .colorCountAmong e
   | .chosenColorsMatchingCount e
   | .distinctExactTwoColorPairs e
-  | .manaSymbols _ e _ | .manaSpent e _ _ _ _ | .castCount _ e | .spellChosenX e
+  | .manaSymbols _ e _ | .manaSpent e _ _ _ _ _ | .castCount _ e | .spellChosenX e
   | .targetCountOf e => some e
   | _ => none
 
@@ -2497,8 +2515,8 @@ private def objExprFiltersMovedLki : ObjectExpr → Bool
       | some c => ColorSet.singleton c
       | none => cols
     evalManaSymbols st effCols views
-  | .manaSpent objsExpr distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
-    evalManaSpentViews ops st st env views objsExpr distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly
+  | .manaSpent objsExpr distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly ofColor? =>
+    evalManaSpentViews ops st st env views objsExpr distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly ofColor?
   | .castCount kind objsExpr => evalCastCountViews st env views objsExpr kind
   | .spellChosenX _ =>
     match (views[0]? : Option ObjectView) with

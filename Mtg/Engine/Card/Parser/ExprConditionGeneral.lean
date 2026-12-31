@@ -297,6 +297,8 @@ private def generalExactCondMap : Std.HashMap String Condition :=
     ("another player doesn't control enchanted permanent", .not (.exists (.filter .attachedHost (.not (.controlledBy .you))))),
     ("you control enchanted creature", .exists (.filter .attachedHost (.controlledBy .you))),
     ("you control enchanted permanent", .exists (.filter .attachedHost (.controlledBy .you))),
+    ("you played a card from exile this turn", .turnHistory (.eventOccurredThisTurn .you (.playedCardFromZone .exile))),
+    ("you didn't play a card from exile this turn", .not (.turnHistory (.eventOccurredThisTurn .you (.playedCardFromZone .exile)))),
     ("a creature is attacking you", .exists (.inZones .battlefield (.all #[.hasType .creature, .combatRole (.attackingPlayer .you)]))),
     ("that player has another opponent who isn't being attacked",
       .cmp .ge (.playerMetric .one (.matching .anyPlayer (.all #[.not (.matchesExpr .you), .isOpponentOf .activePlayer, .not .beingAttacked]))) (.const 1)),
@@ -995,6 +997,12 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       (fun _ => sl.dropSuffixLow? " {e} were paid this way") then
     if let some (op, v) := parseCmpBound? pre then
       return some (.cmp op .eventAmount v)
+  if let some pre := (sl.dropSuffixLow? " colors of mana were spent to cast it").orElse
+      (fun _ => (sl.dropSuffixLow? " colors of mana were spent to cast this spell").orElse
+      (fun _ => (sl.dropSuffixLow? " colors of mana were spent to cast this permanent").orElse
+      (fun _ => sl.dropSuffixLow? " colors of mana were spent to cast this creature"))) then
+    if let some (op, v) := parseCmpBound? pre then
+      return some (.cmp op (.manaSpent .this true) v)
   if let some pre := sl.dropSuffixLow? " mana was spent to cast this spell" then
     if let some atLeastRest := dropPrefixCI? pre "at least " then
       let aws := splitWords atLeastRest
@@ -1159,6 +1167,15 @@ private def generalExactCondMap : Std.HashMap String Condition :=
   if let some rest := sl.dropPrefixLow? "you control a prime number of " then
     if let some np := parseNounPhrase s!"{rest} you control" then
       return some (.isPrime (.aggregate .count .one np.filter.toExpr))
+  if let some preAtkMeld := sl.dropSuffixLow? " are attacking, and you both own and control them" then
+    if let some (selfStr, partnerStr) := splitFirstCI? preAtkMeld " and " then
+      if isSelfObjectPhrase selfStr then
+        if let some np := parseNounPhrase partnerStr then
+          let partnerPred := ObjectPred.andAll (rankObjectPreds #[.combatRole .attacking, np.filter.pred, .ownedBy .you, .controlledBy .you])
+          return some (.all #[
+            Condition.thisMatches (ObjectPred.andAll (rankObjectPreds #[.combatRole .attacking, .ownedBy .you, .controlledBy .you])),
+            .exists (.inZones .battlefield partnerPred)
+          ])
   if let some rest := sl.dropPrefixLow? "you both own and control " then
     if let some (selfStr, partnerStr) := splitFirstCI? rest " and " then
       if isSelfObjectPhrase selfStr then
@@ -1235,6 +1252,13 @@ private def generalExactCondMap : Std.HashMap String Condition :=
       | some v, some np => return some (.cmp .le (.aggregate .count .one np.filter.toExpr) v)
       | _, _ => pure ()
     if let some (lhs, rhs) := splitFirstCI? rest " and " then
+      if let some (nounPre, firstNm) := splitFirstCI? lhs " named " then
+        let np1? := parseNounPhrase s!"{nounPre} named {firstNm} you control"
+        let np2? := parseNounPhrase s!"{nounPre} named {rhs} you control"
+        match np1?, np2? with
+        | some np1, some np2 =>
+          return some (.all #[.exists np1.filter.toExpr, .exists np2.filter.toExpr])
+        | _, _ => pure ()
       let lLow := lower lhs
       let rLow := lower rhs
       if (lLow.startsWith "a " || lLow.startsWith "an ") && (rLow.startsWith "a " || rLow.startsWith "an ") then
@@ -1442,6 +1466,10 @@ private def generalExactCondMap : Std.HashMap String Condition :=
           let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
           if let some obj := obj? then
             return some (.cmp .eq (.counterCount kind? obj) (.const 0))
+      if let some tag := KeywordTag.ofOracle? (cleanClause core) then
+        let obj? := if isSelfOrIt then some ObjectExpr.this else parseObjectExpr? objStr
+        if let some obj := obj? then
+          return some (.not (.exists (.filter obj (.hasKeyword tag))))
   return none
 
 @[noinline] private def parseGeneralPlayerAndCmpCond? (sl : LowerSlice) : Option Condition := Id.run do

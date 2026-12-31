@@ -458,6 +458,11 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     some (.playerAction who .randomAction, .perOccurrence, .unlimited, #[.battlefield])
   | "scry" | "scries" =>
     some (.playerAction who .scry, .perOccurrence, .unlimited, #[.battlefield])
+  | "choose to put one or more cards on the bottom of your library while scrying"
+  | "chooses to put one or more cards on the bottom of their library while scrying"
+  | "put one or more cards on the bottom of your library while scrying"
+  | "puts one or more cards on the bottom of their library while scrying" =>
+    some (.playerAction who .scryToBottom, .perOccurrence, .unlimited, #[.battlefield])
   | "surveil for the first time each turn" | "surveils for the first time each turn" =>
     some (.playerAction who .surveil false true, .perOccurrence, .unlimited, #[.battlefield])
   | "surveil" | "surveils" =>

@@ -236,6 +236,15 @@ def evalEventPatternOnTurnWith (ops : CharacteristicOps) (g : Game) (env : EvalE
             notFromZ?.all (fun z => fromZone.kind != z) &&
             evalObjectPredWith ops g { env with eventIdx? := some i } (.lki after) pred
         | _ => false
+    | .playedCardFromZone z =>
+      anyEventOnTurn fun _ e =>
+        match e.change with
+        | .rules (.cast (.spellCast eo q fromZone)) =>
+          pids.contains q && !eo.isCopy && fromZone.kind == z
+        | .rules (.zone (.moved _ after fromZone .battlefield .playLand actor? _ _)) =>
+          matchesOwnerOrCtrl (actor?.orElse fun _ => after.controller) &&
+            fromZone.kind == z
+        | _ => false
     | .drewCard minCount =>
       pids.any fun p => GameEvent.draws st.events targetTurn p lo hi ≥ minCount
     | .discardedCard pred =>

@@ -212,9 +212,16 @@ private def etbChoosableCardTypes : Array CardType :=
 private def etbChoosableBasicLandTypes : Array CardSubtype :=
   #[.plains, .island, .swamp, .mountain, .forest]
 
+private def valUsesManaSpent : ValueExpr → Bool
+  | .manaSpent .. => true
+  | .binary _ a b => valUsesManaSpent a || valUsesManaSpent b
+  | _ => false
+termination_by v => sizeOf v
+
 private def condUsesCastPred : Condition → Bool
   | .castPred _ => true
   | .forAll .this .wasCast => true
+  | .cmp _ a b => valUsesManaSpent a || valUsesManaSpent b
   | .not c => condUsesCastPred c
   | .all cs | .any cs => cs.attach.any (fun ⟨c, _⟩ => condUsesCastPred c)
   | _ => false
@@ -1299,16 +1306,20 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                   let (lo, hi) := g.turnEventRange g.turnNumber
                   let spellId := GameEvent.stackSpellIdOf g.events sid
                   GameEvent.spellsCastBefore g.events g.turnNumber (some spellId) lo hi
-              | .manaSpent .this distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
+              | .manaSpent .this distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly ofColor? =>
                 let sid := originStackId?.getD cur.id
                 let units0 : Array ManaUnit := EvalExpr.manaUnitsSpentOn g.events sid
                 let units1 : Array ManaUnit :=
                   if fromCreatureOnly then units0.filter (·.fromCreature) else units0
-                let units : Array ManaUnit :=
+                let units2 : Array ManaUnit :=
                   match fromSubtype? with
                   | some (.literal sub) => units1.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
                   | some _ => units1
                   | none => if fromArtifactOnly then units1.filter (·.fromArtifact) else units1
+                let units : Array ManaUnit :=
+                  match ofColor? with
+                  | some (.literal c) => units2.filter (fun (u : ManaUnit) => u.mana == .colored c)
+                  | _ => units2
                 if distinctColors then
                   (units.foldl (fun acc u =>
                     match u.mana with
@@ -1323,7 +1334,13 @@ Saga lore, sunburst) and CR 616.1c optional copy-as-enters candidates. -/
                 let sid := originStackId?.getD cur.id
                 let cEnv : EvalEnv := { controller := ctrl, sourceId := some sid }
                 (EvalExpr.evalValue g cEnv amtExpr).toNat
-              | _ => (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
+              | _ =>
+                if valUsesManaSpent amtExpr then
+                  let sid := originStackId?.getD cur.id
+                  let cEnv : EvalEnv := { controller := ctrl, sourceId := some sid }
+                  (EvalExpr.evalValue g cEnv amtExpr).toNat
+                else
+                  (board.evalStaticValFull curBf ctrl amtExpr preBfOk).toNat
             let rk :=
               match k with
               | .plusOnePlusOne => .entersWithPlusOneCounters
@@ -1653,16 +1670,20 @@ selection (CR 303.4f–g). -/
                   if applyHope && srcCtrl == ctrl && board.matchesStaticScopeFull src srcCtrl curBf sc then
                     let bonus : Nat :=
                       match amtExpr with
-                      | .manaSpent .candidate distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
+                      | .manaSpent .candidate distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly ofColor? =>
                         let sid := originStackId?.getD cur.id
                         let units0 : Array ManaUnit := EvalExpr.manaUnitsSpentOn g.events sid
                         let units1 : Array ManaUnit :=
                           if fromCreatureOnly then units0.filter (·.fromCreature) else units0
-                        let units : Array ManaUnit :=
+                        let units2 : Array ManaUnit :=
                           match fromSubtype? with
                           | some (.literal sub) => units1.filter (fun (u : ManaUnit) => u.sourceSubtypes.contains sub)
                           | some _ => units1
                           | none => if fromArtifactOnly then units1.filter (·.fromArtifact) else units1
+                        let units : Array ManaUnit :=
+                          match ofColor? with
+                          | some (.literal c) => units2.filter (fun (u : ManaUnit) => u.mana == .colored c)
+                          | _ => units2
                         if distinctColors then
                           (units.foldl (fun acc u =>
                             match u.mana with

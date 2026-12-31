@@ -1438,6 +1438,9 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     let ftS := if firstTimeEachTurn then " for the first time each turn" else ""
     let base := match act with
       | .scry => s!"{w} {pluralVerb who "scries" "scry"}"
+      | .scryToBottom =>
+        let poss := if who == PlayerFilter.you then "your" else "their"
+        s!"{w} {pluralVerb who "chooses" "choose"} to put one or more cards on the bottom of {poss} library while scrying"
       | .surveil => s!"{w} {pluralVerb who "surveils" "surveil"}"
       | .proliferate => s!"{w} {pluralVerb who "proliferates" "proliferate"}"
       | .timeTravel => s!"{w} {pluralVerb who "time travels" "time travel"}"

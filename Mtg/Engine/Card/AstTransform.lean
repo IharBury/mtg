@@ -969,7 +969,7 @@ def mapPermanentOp (tr : AstTransform) : PermanentOp → PermanentOp
       (ch?.map tr.mapMoveChoiceSpec)
   | .attach a b ch => .attach (tr.expr.mapObjectExpr a) (tr.expr.mapObjectExpr b) ch
   | .unattach o => .unattach (tr.expr.mapObjectExpr o)
-  | .meld p res => .meld (tr.expr.mapObjectPred p) res
+  | .meld p res tap atk => .meld (tr.expr.mapObjectPred p) res tap atk
   | .attachToPlayer a w r => .attachToPlayer (tr.expr.mapObjectExpr a) (tr.expr.mapPlayerExpr w) r
   | .transform o => .transform (tr.expr.mapObjectExpr o)
   | .turnFaceUp o ch? => .turnFaceUp (tr.expr.mapObjectExpr o) (ch?.map tr.mapMoveChoiceSpec)
@@ -1053,7 +1053,8 @@ def mapInspectAction (tr : AstTransform) : InspectAction → InspectAction
     .excludeOneThenCast (tr.expr.mapPlayerExpr ch) (tr.mapGrantPlayPermSpec perm)
   | .exileOnePerControlledColor perm =>
     .exileOnePerControlledColor (tr.mapGrantPlayPermSpec perm)
-  | .takeOnePerCardType dest => .takeOnePerCardType (tr.mapDestZoneSpec dest)
+  | .takeOnePerCardType dest onlyTypesOf? =>
+    .takeOnePerCardType (tr.mapDestZoneSpec dest) (onlyTypesOf?.map tr.expr.mapObjectExpr)
   | .takeOnePerExactColorPair dest => .takeOnePerExactColorPair (tr.mapDestZoneSpec dest)
   | .distributeEachOpponent dest mods =>
     .distributeEachOpponent (tr.mapDestZoneSpec dest) (tr.mapMoveMods mods)
@@ -1163,8 +1164,9 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
     .discardHandThenDrawDelta (tr.expr.mapPlayerFilter who) d
   | .mutualTopCardRevealLifeLoss who =>
     .mutualTopCardRevealLifeLoss (tr.expr.mapPlayerExpr who)
-  | .chooseUpToThenSacrificeRest flt maxKeep destInst =>
+  | .chooseUpToThenSacrificeRest flt maxKeep destInst destFlt? =>
     .chooseUpToThenSacrificeRest (tr.expr.mapObjectPred flt) maxKeep destInst
+      (destFlt?.map tr.expr.mapObjectPred)
   | .eachDiscardOrSacrifice players cardPred permPred =>
     .eachDiscardOrSacrifice (players.map tr.expr.mapPlayerExpr) (tr.expr.mapObjectPred cardPred)
       (tr.expr.mapObjectPred permPred)
@@ -1249,6 +1251,15 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .eachExileUntilNonlandAndCast who => .eachExileUntilNonlandAndCast (tr.expr.mapPlayerExpr who)
   | .rollPlanarDie => .rollPlanarDie
   | .planeswalkRevealPlanes cnt ke co => .planeswalkRevealPlanes cnt ke co
+  | .revealHandChooseAndGraveyardExile who hp gp =>
+    .revealHandChooseAndGraveyardExile (tr.expr.mapPlayerExpr who)
+      (tr.expr.mapObjectPred hp) (tr.expr.mapObjectPred gp)
+  | .twoFaceDownPilesTurnOneUp sz ch d1 d2 =>
+    .twoFaceDownPilesTurnOneUp sz (tr.expr.mapPlayerExpr ch)
+      (tr.mapDestZoneSpec d1) (tr.mapDestZoneSpec d2)
+  | .eachRevealCountPutRest cp pp rd =>
+    .eachRevealCountPutRest (tr.expr.mapObjectPred cp)
+      (tr.expr.mapObjectPred pp) (tr.mapDestZoneSpec rd)
 
 def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
   | .extraTurn w r? lae cnt =>
@@ -1267,11 +1278,11 @@ def mapTurnOp (tr : AstTransform) : TurnOp → TurnOp
 def mapStackOp (tr : AstTransform) : StackOp → StackOp
   | .counterStack o ex fc mp? incAb anyFc toHand whileEx =>
     .counterStack (tr.expr.mapObjectExpr o) ex fc (mp?.map tr.expr.mapObjectPred) incAb anyFc toHand whileEx
-  | .copyStackObject o n nt copier? chooseOne nonleg em? fOlt? aa grantKws fixedTgt? rad =>
+  | .copyStackObject o n nt copier? chooseOne nonleg em? fOlt? aa grantKws fixedTgt? rad addTys =>
     .copyStackObject (tr.expr.mapObjectExpr o) (tr.expr.mapValueExpr n) nt
       (copier?.map tr.expr.mapPlayerExpr) chooseOne nonleg (em?.map tr.mapEnterMods)
       (fOlt?.map tr.expr.mapObjectFilter) aa (grantKws.map tr.mapKeywordAbility)
-      (fixedTgt?.map tr.expr.mapObjectExpr) rad
+      (fixedTgt?.map tr.expr.mapObjectExpr) rad addTys
   | .chooseNewTargets o opt fixedTgt? =>
     .chooseNewTargets (tr.expr.mapObjectExpr o) opt (fixedTgt?.map tr.expr.mapObjectExpr)
   | .mayCastOrPlay o p => .mayCastOrPlay (tr.expr.mapObjectExpr o) (tr.mapGrantPlayPermSpec p)

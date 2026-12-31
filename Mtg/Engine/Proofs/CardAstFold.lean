@@ -928,7 +928,7 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | attach a b _ =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldObjectExpr_rel h.expr _ b)
   | unattach o => exact ExprFold.foldObjectExpr_rel h.expr acc o
-  | meld p _ => exact ExprFold.foldObjectPred_rel h.expr acc p
+  | meld p _ _ _ => exact ExprFold.foldObjectPred_rel h.expr acc p
   | attachToPlayer a w =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldPlayerExpr_rel h.expr _ w)
   | transform o | turnFaceDown o _ | setDesignation o _ _ | reselectAttackTarget o _
@@ -1024,7 +1024,10 @@ theorem foldInspectAction_rel {α : Type} {f : AstFold α} {R : α → α → Pr
   | excludeOneThenCast ch perm =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc ch) (foldGrantPlayPermSpec_rel h _ perm)
   | exileOnePerControlledColor perm => exact foldGrantPlayPermSpec_rel h acc perm
-  | takeOnePerCardType dest | takeOnePerExactColorPair dest => exact foldDestZoneSpec_rel h acc dest
+  | takeOnePerCardType dest onlyTypesOf? =>
+    exact h.expr.trans _ _ _ (foldDestZoneSpec_rel h acc dest)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ onlyTypesOf?)
+  | takeOnePerExactColorPair dest => exact foldDestZoneSpec_rel h acc dest
   | distributeEachOpponent dest mods =>
     exact step_if h.expr.trans (foldDestZoneSpec_rel h acc dest) (foldMoveMods_rel h _ mods)
   | moveAll dest mods flt =>
@@ -1151,7 +1154,9 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | choose w k =>
     exact step_if h.expr.trans (ExprFold.foldPlayerExpr_rel h.expr acc w) (foldResolutionChoiceKind_rel h _ k)
   | discardHandThenDrawDelta pf _ => exact ExprFold.foldPlayerFilter_rel h.expr acc pf
-  | chooseUpToThenSacrificeRest flt _ _ => exact ExprFold.foldObjectPred_rel h.expr acc flt
+  | chooseUpToThenSacrificeRest flt _ _ destFlt? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc flt)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectPred_rel h.expr) _ destFlt?)
   | exileAndCloakPile obj cnt _ =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc obj) (ExprFold.foldValueExpr_rel h.expr _ cnt)
   | eachDiscardOrSacrifice players cardPred permPred =>
@@ -1213,6 +1218,15 @@ theorem foldPlayerOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
   | eachPlayerCopiesLeftCreature _ | humanTimeLordMetaCrisis
   | eachPlayerChoosesCreatureType | joinForcesPayMana => exact h.expr.refl acc
   | eachExileUntilNonlandAndCast who => exact ExprFold.foldPlayerExpr_rel h.expr acc who
+  | revealHandChooseAndGraveyardExile who hp gp =>
+    have h1 := step_sc h (ExprFold.foldPlayerExpr_rel h.expr acc who) (ExprFold.foldObjectPred_rel h.expr _ hp)
+    exact step_if h.expr.trans h1 (ExprFold.foldObjectPred_rel h.expr _ gp)
+  | twoFaceDownPilesTurnOneUp _ ch d1 d2 =>
+    have h1 := step_sc h (ExprFold.foldPlayerExpr_rel h.expr acc ch) (foldDestZoneSpec_rel h _ d1)
+    exact step_if h.expr.trans h1 (foldDestZoneSpec_rel h _ d2)
+  | eachRevealCountPutRest cp pp rd =>
+    have h1 := step_sc h (ExprFold.foldObjectPred_rel h.expr acc cp) (ExprFold.foldObjectPred_rel h.expr _ pp)
+    exact step_if h.expr.trans h1 (foldDestZoneSpec_rel h _ rd)
 
 theorem foldTurnOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
     (h : f.Preserves R) (acc : α) (op : TurnOp) :
@@ -1245,7 +1259,7 @@ theorem foldStackOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop}
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldObjectExpr_rel h.expr) _ ft?)
   | demonstrateCopy o =>
     exact ExprFold.foldObjectExpr_rel h.expr acc o
-  | copyStackObject o c _ copier? _ _ em? fOlt? _ kws ft? =>
+  | copyStackObject o c _ copier? _ _ em? fOlt? _ kws ft? _ =>
     have h1 := step_sc h (ExprFold.foldObjectExpr_rel h.expr acc o) (ExprFold.foldValueExpr_rel h.expr _ c)
     have h2 := h.expr.trans _ _ _ h1 (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ copier?)
     have h3 := h.expr.trans _ _ _ h2 (f.expr.foldOption_rel R h.expr.refl _ (foldEnterMods_rel h) _ em?)

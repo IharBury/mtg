@@ -80,6 +80,7 @@ import Mtg.Engine.Catalog.PhyrexiaAllWillBeOne
 import Mtg.Engine.Catalog.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Catalog.DominariaRemastered
 import Mtg.Engine.Catalog.Jumpstart2022
+import Mtg.Engine.Catalog.TheBrothersWar
 
 /-!
 # Supported catalog
@@ -178,5 +179,6 @@ open Catalog
     ++ Catalog.phyrexiaAllWillBeOneCommanderCards
     ++ Catalog.dominariaRemasteredCards
     ++ Catalog.jumpstart2022Cards
+    ++ Catalog.theBrothersWarCards
 
 end Mtg.Engine

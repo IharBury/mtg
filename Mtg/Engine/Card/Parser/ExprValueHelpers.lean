@@ -482,6 +482,36 @@ def exactValueMap : Std.HashMap String ValueExpr :=
     if let some whoStr := dropSuffixCI? rest " this turn" then
       if let some who := parsePlayerExpr? whoStr then
         return some (.playerMetric .damageDealtThisTurn who)
+  -- Double-pip colored mana spent (`Clay Champion` / `Bladecoil Serpent`: `"for each {G}{G} spent to cast it"`).
+  if let some manaRest := sl.dropPrefixLow? "for each " then
+    if let some (symStr, objRaw) := splitFirstCI? manaRest " spent to cast " then
+      let col? : Option Color :=
+        match lower (cleanClause symStr) with
+        | "{w}{w}" => some .white
+        | "{u}{u}" => some .blue
+        | "{b}{b}" => some .black
+        | "{r}{r}" => some .red
+        | "{g}{g}" => some .green
+        | _ => none
+      if let some col := col? then
+        let oLow := lower (cleanClause objRaw)
+        let obj? : Option ObjectExpr :=
+          if oLow == "this spell" || oLow == "it" || oLow == "this permanent" || oLow == "this creature" then some .this
+          else if oLow == "that spell" || oLow == "that object" || oLow == "that creature" then some .triggerSubject
+          else parseObj objRaw
+        if let some obj := obj? then
+          return some (.binary .divFloor (.manaSpent obj false false none false (some (.literal col))) (.const 2))
+  -- Colored mana spent (`"the amount of <color> mana spent to cast <obj>"`, round-trip for `ofColor?`).
+  if let some rest := sl.dropPrefixLow? "the amount of " then
+    if let some (colStr, objRaw) := splitFirstCI? rest " mana spent to cast " then
+      if let some col := parseColorWord? (cleanClause colStr) then
+        let oLow := lower (cleanClause objRaw)
+        let obj? : Option ObjectExpr :=
+          if oLow == "this spell" || oLow == "it" || oLow == "this permanent" || oLow == "this creature" then some .this
+          else if oLow == "that spell" || oLow == "that object" || oLow == "that creature" then some .triggerSubject
+          else parseObj objRaw
+        if let some obj := obj? then
+          return some (.manaSpent obj false false none false (some (.literal col)))
   -- Mana from a subtype spent to cast a spell (`Cataclysmic Prospecting`: `"for each mana from a Desert spent to cast this spell"`).
   if let some manaRest := (sl.dropPrefixLow? "for each mana from ").orElse
       (fun _ => sl.dropPrefixLow? "the amount of mana from ") then

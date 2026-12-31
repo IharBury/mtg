@@ -685,7 +685,8 @@ private def ozCastTargetSpell (g : Game) (caster : PlayerId) (spell : CardDef) (
   let gM0 := gM0.changeObject meldObj.id (.meldCards (some (meldA, meldB)))
   let gM0 := gM0.createEffect (.layered (.objects #[meldObj.id]) (.control p1) .indefinite)
   let (gMHand, _) := gM0.move meldObj.id (.hand p1) none (verb := some .returnToHand)
-  let (gMLib, _) := gM0.move meldObj.id (.library p1) none (verb := some .put) (libraryPosition := some .top)
+  let (gMLibAsk, _) := gM0.move meldObj.id (.library p1) none (verb := some .put) (libraryPosition := some .top)
+  let gMLib := mustApply gMLibAsk p0 (.chooseMode 0)
   let meldOk :=
     ozInHand gMHand p0 "Meld Half A" && ozInHand gMHand p0 "Meld Half B" &&
     !ozInHand gMHand p1 "Meld Half A" && !ozInHand gMHand p1 "Meld Half B" &&

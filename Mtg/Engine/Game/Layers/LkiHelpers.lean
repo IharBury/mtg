@@ -991,6 +991,14 @@ def applyCopyModification (c : CardDef) (m : CopyModification)
         activatedAbilities := c.activatedAbilities ++ self.activatedAbilities
         triggeredAbilities := c.triggeredAbilities ++ self.triggeredAbilities
         staticAbilities := c.staticAbilities ++ keptStatics }
+  | .keepSelfPT =>
+    match selfCard? with
+    | none => c
+    | some self =>
+      { c with
+        power := self.power
+        toughness := self.toughness
+        staticAbilities := c.staticAbilities.filter (!StaticAbility.isPTDefiningCDA ·) }
   | .setStartingLoyalty n =>
     { c with loyalty := some (Int.ofNat n) }
 

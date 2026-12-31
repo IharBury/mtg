@@ -36,7 +36,7 @@ mechanic checks live in `Mtg.Engine.Tests.ThroughTheOmenpaths`.
 namespace Mtg.Engine.Om1RulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16108
+#guard uniqueOracleRulingCount == 16252
 #guard uniqueOm1OracleRulingCount == 119
 #guard uniqueOm1OracleRulings.all (fun r => (om1Ruling r.id).id == r.id)
 #guard uniqueOm1OracleRulings.all (fun r => r.sets.any (· == "om1"))
@@ -1046,7 +1046,7 @@ Live `Game` checks for OMB Oracle rulings live in `Mtg.Engine.OmbOracleTests2`
 namespace Mtg.Engine.OmbRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16108
+#guard uniqueOracleRulingCount == 16252
 #guard uniqueOmbOracleRulingCount == 118
 #guard uniqueOmbOracleRulings.all (fun r => (ombRuling r.id).id == r.id)
 #guard uniqueOmbOracleRulings.all (fun r => r.sets.any (· == "omb"))
@@ -1714,7 +1714,7 @@ Runtime gameplay checks for FIN rulings and mechanics live in
 namespace Mtg.Engine.FinRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16108
+#guard uniqueOracleRulingCount == 16252
 #guard uniqueFinOracleRulingCount == 392
 #guard uniqueFinOracleRulings.all (fun r => (finRuling r.id).id == r.id)
 #guard uniqueFinOracleRulings.all (fun r => r.sets.any (· == "fin"))
@@ -1903,7 +1903,8 @@ private def readyCreaturesFin2 (g : Game) : Game :=
   let gMeld := Idle.settle (mustApply (everyColor (passBoth (skipTo g0 .precombatMain 40)) ⟨0⟩ 6) ⟨0⟩ .accept) 40
   let rag := namedPermanent gMeld "Ragnarok, Divine Deliverance"
   let libBefore := (gMeld.player ⟨0⟩).library.size
-  let (gBot, _) := gMeld.move rag.id (.library ⟨0⟩) (libraryPosition := some .bottom)
+  let (gBotAsk, _) := gMeld.move rag.id (.library ⟨0⟩) (libraryPosition := some .bottom)
+  let gBot := mustApply gBotAsk ⟨0⟩ (.chooseMode 0)
   let libAfter := (gBot.player ⟨0⟩).library
   let bothInLib := libAfter.size == libBefore + 2 &&
     libAfter.any (fun id => (gBot.object! id).name == "Fang, Fearless l'Cie") &&

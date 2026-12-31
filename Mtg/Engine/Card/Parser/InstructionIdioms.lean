@@ -350,9 +350,20 @@ multi-sentence mana production, and Emergent Ultimatum. -/
             if let some n := n? then
               let nounStr := String.intercalate " " (ws.extract 1 ws.size).toList
               if let some np := parseNounPhrase nounStr then
+                let destF? : Option ObjectPred :=
+                  match dropPrefixCI? (cleanClause sents[idx + 1]) "destroy all other " with
+                  | some destNoun =>
+                    let dnLow := lower (cleanClause destNoun)
+                    if dnLow == "permanents" || dnLow == "permanent" then
+                      if np.filter.pred == .anyObject then none else some .anyObject
+                    else
+                      match parseNounPhrase destNoun with
+                      | some np2 => if np2.filter.pred == np.filter.pred then none else some np2.filter.pred
+                      | none => none
+                  | none => none
                 return some {
                   st with
-                  steps := steps.push (none, .player (.chooseUpToThenSacrificeRest np.filter.pred n true))
+                  steps := steps.push (none, .player (.chooseUpToThenSacrificeRest np.filter.pred n true destF?))
                   idx := idx + 2
                 }
 
@@ -1089,6 +1100,31 @@ multi-sentence mana production, and Emergent Ultimatum. -/
                 ctx := ctx3
                 steps := steps.push (some vEx, exI) |>.push (some vCh, chI) |>.push (none, playI)
                 idx := idx + 2
+              }
+
+  -- 2a0a1n1b. `Feldon, Ronom Excavator`: `"Exile that many cards from the top of your library. Choose one of them. Until the end of your next turn, you may play that card."`
+  if let some exAmtRest := sl.dropPrefixLow? "exile " then
+    if let some amtStr := (dropSuffixCI? exAmtRest " cards from the top of your library").orElse
+        (fun _ => dropSuffixCI? exAmtRest " card from the top of your library") then
+      let amt? : Option ValueExpr :=
+        let al := lower (cleanClause amtStr)
+        if al == "that many" || al == "that much" then some .eventAmount
+        else parseValueWithCtx ctx amtStr
+      if let some amt := amt? then
+        if h2 : idx + 2 < sents.size then
+          let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+          if s1Low == "choose one" || s1Low == "choose one of them" || s1Low == "choose a card exiled this way" then
+            let s2 := cleanClause sents[idx + 2]
+            let (vEx, ctx1) := ctx.allocVar
+            let (vCh, ctx2) := ctx1.allocVar
+            if let some (_, gpp, ctx3) := parseGrantPlayPermClause? ctx2 s2 then
+              let exI : Instruction := .moveZone (.topOfLibrary .you amt) .exile .exile {}
+              let chI : Instruction := .player (.chooseObjects .you (.stepObjects vEx) (.exact (.const 1)))
+              let playI : Instruction := .stack (.mayCastOrPlay (.stepObjects vCh) gpp)
+              return some {
+                ctx := ctx3
+                steps := steps.push (some vEx, exI) |>.push (some vCh, chI) |>.push (none, playI)
+                idx := idx + 3
               }
 
   -- 2a0a1n2. `Chandra, Flameshaper` (+2) / `Party Thrasher`: `"Exile the top N cards of your library[. Choose one. / , then choose one of them.] You may play that card ..."`
@@ -11362,12 +11398,312 @@ cards and their canonical `PrintOracle` round-trip forms. -/
 
   return none
 
+@[noinline] private def tryParseBroMultiSentenceIdiom? (_qp : QuotedAbilityParsers)
+    (_cardName : String) (sents : Array String) (sl : LowerSlice) (st : EffectLoopState) :
+    Option EffectLoopState := Id.run do
+  let ctx := st.ctx
+  let steps := st.steps
+  let idx := st.idx
+  let sLow := sl.low
+
+  -- 1. `Clay Champion` (ability 2): `"Choose up to two other target creatures you control. For each {W}{W} spent to cast this creature, put a +1/+1 counter on each of them."`
+  if sLow == "choose up to two other target creatures you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1 := lower (cleanClause sents[idx + 1])
+      if s1 == "for each {w}{w} spent to cast this creature, put a +1/+1 counter on each of them" ||
+          s1 == "for each {w}{w} spent to cast this permanent, put a +1/+1 counter on each of them" then
+        let (_, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.otherThan .this, .hasType .creature, .controlledBy .you])
+          count := .upTo 2
+        }
+        let mult : ValueExpr := .binary .divFloor (.manaSpent .this false false none false (some (.literal .white))) (.const 2)
+        let body : Instruction := .permanent (.modifyCounters (.put .plusOnePlusOne mult) .allTargets none)
+        return some { ctx := { ctx1 with lastSubject? := some .allTargets }, steps := steps.push (none, body), idx := idx + 2 }
+
+  -- 2. `Dreams of Steel and Oil`: `"<who> reveals their hand. You choose <handPred> card from it, then choose <gyPred> card from their graveyard. Exile the chosen cards."`
+  if let some whoStr := sl.dropSuffixLow? " reveals their hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1 := cleanClause (sents[idx + 1]'(by omega))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if s2Low == "exile the chosen cards" then
+        if let some afterYouCh := dropPrefixCI? s1 "you choose " then
+          if let some (hpRaw, gyTail) := splitFirstUnquotedCI? afterYouCh " from it, then choose " then
+            if let some gpRaw := dropSuffixCI? gyTail " from their graveyard" then
+              let stripCard (p : ObjectPred) : ObjectPred :=
+                match p with
+                | .all ps => ObjectPred.andAll (ps.filter (· != .isKind .card))
+                | other => other
+              match parsePlayerWithCtx ctx whoStr, parseNounPhrase hpRaw, parseNounPhrase gpRaw with
+              | some (who, ctx1), some hNp, some gNp =>
+                let body : Instruction := .player (.revealHandChooseAndGraveyardExile who (stripCard hNp.filter.pred) (stripCard gNp.filter.pred))
+                return some { ctx := { ctx1 with lastPlayer? := some who }, steps := steps.push (none, body), idx := idx + 3 }
+              | _, _, _ => pure ()
+
+  -- 3. `Hostile Negotiations`: `"Exile the top <N> cards of your library in a face-down pile, then exile the top <N> cards of your library in another face-down pile. Look at the cards in each pile, then turn a pile of your choice face up. <chooser> chooses one of those piles. Put that pile <d1> and the other <d2>."`
+  if let some pileRest := sl.dropPrefixLow? "exile the top " then
+    if let some (nStr, tailPile) := splitFirstUnquotedCI? pileRest " cards of your library in a face-down pile, then exile the top " then
+      if let some n2Str := dropSuffixCI? tailPile " cards of your library in another face-down pile" then
+        if h3 : idx + 3 < sents.size then
+          let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+          let s2 := cleanClause (sents[idx + 2]'(by omega))
+          let s3 := cleanClause sents[idx + 3]
+          if s1Low == "look at the cards in each pile, then turn a pile of your choice face up" then
+            if let some chStr := dropSuffixCI? s2 " chooses one of those piles" then
+              if let some putRest := dropPrefixCI? s3 "put that pile " then
+                if let some (d1Str, d2Str) := splitFirstUnquotedCI? putRest " and the other " then
+                  let chooser? : Option PlayerExpr :=
+                    let cl := lower (cleanClause chStr)
+                    if cl == "an opponent" then some .opponents
+                    else (parsePlayerWithCtx ctx chStr).map Prod.fst
+                  match parseNatWord? nStr, parseNatWord? n2Str, chooser?, parseDestZoneWithMods? ctx d1Str, parseDestZoneWithMods? ctx d2Str with
+                  | some n, some n2, some chooser, some (d1, _, _), some (d2, _, _) =>
+                    if n == n2 then
+                      let body : Instruction := .player (.twoFaceDownPilesTurnOneUp n chooser d1 d2)
+                      return some { ctx, steps := steps.push (none, body), idx := idx + 4 }
+                  | _, _, _, _, _ => pure ()
+
+  -- 4. `Fateful Handoff`: `"Draw cards equal to the mana value of target artifact or creature you control. An opponent gains control of that permanent."`
+  if sLow == "draw cards equal to the mana value of target artifact or creature you control" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "an opponent gains control of that permanent" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.any #[.hasType .artifact, .hasType .creature], .controlledBy .you])
+        }
+        let (vOpp, ctx2) := ctx1.allocVar
+        let drawI : Instruction := .player (.drawCards .you (.objectStat .manaValue (.target tIdx)))
+        let donateI : Instruction := .bind vOpp (.player (.choose .you .opponent))
+          (.installEffect (.applyContinuous .indefinite (.target tIdx) (.gainControl (.stepPlayers vOpp))))
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target tIdx) }
+          steps := steps.push (none, drawI) |>.push (none, donateI)
+          idx := idx + 2
+        }
+  -- Rendered round-trip form for `Fateful Handoff`:
+  -- `"Draw target artifact or creature you control's mana value cards. Choose an opponent; that player gains control of it."`
+  if sLow == "draw target artifact or creature you control's mana value cards" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "choose an opponent; that player gains control of it" ||
+          s1Low == "choose an opponent; that player gains control of that permanent" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot {
+          domain := .object .battlefield (.all #[.any #[.hasType .artifact, .hasType .creature], .controlledBy .you])
+        }
+        let (vOpp, ctx2) := ctx1.allocVar
+        let drawI : Instruction := .player (.drawCards .you (.objectStat .manaValue (.target tIdx)))
+        let donateI : Instruction := .bind vOpp (.player (.choose .you .opponent))
+          (.installEffect (.applyContinuous .indefinite (.target tIdx) (.gainControl (.stepPlayers vOpp))))
+        return some {
+          ctx := { ctx2 with lastSubject? := some (.target tIdx) }
+          steps := steps.push (none, drawI) |>.push (none, donateI)
+          idx := idx + 2
+        }
+
+  -- 5. `Mishra's Command` (mode 1): `"Choose target player. They may discard up to X cards. Then they draw a card for each card discarded this way."`
+  if sLow == "choose target player" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if s1Low == "they may discard up to x cards" &&
+          (s2Low == "then they draw a card for each card discarded this way" ||
+           s2Low == "they draw a card for each card discarded this way") then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .any }
+        let (vDisc, ctx2) := ctx1.allocVar
+        let who : PlayerExpr := .target tIdx
+        let discI : Instruction := .moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard
+          { choice? := some { chooser := .player who, count := .upTo .chosenX } }
+        let drawI : Instruction := .player (.drawCards who (.stepMetric .movedCount vDisc))
+        return some {
+          ctx := { ctx2 with lastPlayer? := some who }
+          steps := steps.push (none, .bind vDisc discI drawI)
+          idx := idx + 3
+        }
+  -- Rendered round-trip form for `Mishra's Command` (mode 1):
+  if sLow == "target player discards up to x cards" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "that player draws the number of cards moved this way cards" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .any }
+        let (vDisc, ctx2) := ctx1.allocVar
+        let who : PlayerExpr := .target tIdx
+        let discI : Instruction := .moveZone (.inZones (.handOf who) .anyObject) .graveyard .discard
+          { choice? := some { chooser := .player who, count := .upTo .chosenX } }
+        let drawI : Instruction := .player (.drawCards who (.stepMetric .movedCount vDisc))
+        return some {
+          ctx := { ctx2 with lastPlayer? := some who }
+          steps := steps.push (none, .bind vDisc discI drawI)
+          idx := idx + 2
+        }
+
+  -- 5b. `Mishra, Claimed by Gix`: `"If <self> and a creature named Phyrexian Dragon Engine are attacking, and you both own and control them, exile them, then meld them into Mishra, Lost to Phyrexia. It enters tapped and attacking."`
+  if let some ifRest := sl.dropPrefixLow? "if " then
+    if let some (condPart, meldPart) := splitFirstUnquotedCI? ifRest ", exile " then
+      if (lower condPart).endsWith " are attacking, and you both own and control them" then
+        if let some (exPart, meldName) := splitFirstUnquotedCI? meldPart ", then meld them into " then
+          match parseInstrCondition? condPart _cardName, NamedMeldCard.ofName? meldName with
+          | some cond, some meldCard =>
+            let partnerPred? : Option ObjectPred :=
+              if lower (cleanClause exPart) == "them" then
+                match meldCard with
+                | .mishraLostToPhyrexia => some (.all #[.combatRole .attacking, .hasType .creature, .named (.literal "Phyrexian Dragon Engine")])
+                | _ => none
+              else
+                match splitFirstUnquotedCI? exPart " and " with
+                | some (a, b) =>
+                  if DiscourseCtx.isSelfPhrase (replaceCardNameOutsideQuotes a _cardName "this permanent") then
+                    match parseNounPhrase b with
+                    | some np => some np.filter.pred
+                    | none => none
+                  else none
+                | none => none
+            if let some pp := partnerPred? then
+              let (tapped, attacking, extraCons) :=
+                if h1 : idx + 1 < sents.size then
+                  let s1Low := lower (cleanClause sents[idx + 1])
+                  if s1Low == "it enters tapped and attacking" then (true, true, 1)
+                  else if s1Low == "it enters tapped" then (true, false, 1)
+                  else if s1Low == "it enters attacking" then (false, true, 1)
+                  else (false, false, 0)
+                else (false, false, 0)
+              return some {
+                ctx
+                steps := steps.push (none, .ifCond cond (.permanent (.meld pp meldCard tapped attacking)) .noop)
+                idx := idx + 1 + extraCons
+              }
+          | _, _ => pure ()
+
+  -- 6. `Queen Kayla bin-Kroog`: `"Discard all the cards in your hand, then draw that many cards. You may choose an artifact or creature card with mana value 1 you discarded this way, then do the same for artifact or creature cards with mana values 2 and 3. Return those cards to the battlefield."`
+  if sLow == "discard all the cards in your hand, then draw that many cards" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if s1Low == "you may choose an artifact or creature card with mana value 1 you discarded this way, then do the same for artifact or creature cards with mana values 2 and 3" &&
+          s2Low == "return those cards to the battlefield" then
+        let (vDisc, ctx1) := ctx.allocVar
+        let discI : Instruction := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard {}
+        let drawI : Instruction := .player (.drawCards .you (.stepMetric .movedCount vDisc))
+        let retI : Instruction := .moveZone (.stepObjects vDisc) (.battlefield .controller) .put {
+          choice? := some {
+            chooser := .controller
+            count := .upTo (.const 3)
+            filter? := some (.any #[.hasType .artifact, .hasType .creature])
+            onePerManaValue := #[1, 2, 3]
+          }
+        }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .bind vDisc discI (.seq #[drawI, retI]))
+          idx := idx + 3
+        }
+  -- Rendered round-trip form for `Queen Kayla bin-Kroog`:
+  if sLow == "discard card in your hand" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if s1Low == "draw the number of cards moved this way cards" &&
+          s2Low.contains "up to one of each mana value 1, 2, 3" &&
+          s2Low.contains "onto the battlefield under your control" then
+        let (vDisc, ctx1) := ctx.allocVar
+        let discI : Instruction := .moveZone (.inZones .yourHand .anyObject) .graveyard .discard {}
+        let drawI : Instruction := .player (.drawCards .you (.stepMetric .movedCount vDisc))
+        let retI : Instruction := .moveZone (.stepObjects vDisc) (.battlefield .controller) .put {
+          choice? := some {
+            chooser := .controller
+            count := .upTo (.const 3)
+            filter? := some (.any #[.hasType .artifact, .hasType .creature])
+            onePerManaValue := #[1, 2, 3]
+          }
+        }
+        return some {
+          ctx := ctx1
+          steps := steps.push (none, .bind vDisc discI (.seq #[drawI, retI]))
+          idx := idx + 3
+        }
+
+  -- 7. `Teferi, Temporal Pilgrim` (-12): `"Target opponent chooses a permanent they control and returns it to its owner's hand. Then they shuffle each nonland permanent they control into its owner's library."`
+  if sLow == "target opponent chooses a permanent they control and returns it to its owner's hand" ||
+      sLow == "return target opponent chooses one from permanent target player controls to its owner's hand" then
+    if h1 : idx + 1 < sents.size then
+      let s1Low := lower (cleanClause sents[idx + 1])
+      if s1Low == "then they shuffle each nonland permanent they control into its owner's library" ||
+          s1Low == "put nonland permanents that player controls on top of its owner's library, then shuffle" then
+        let (tIdx, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let opp : PlayerExpr := .target tIdx
+        let retI : Instruction := .moveZone (.inZones .battlefield (.controlledBy (.ofExpr opp))) (.hand .owner) .returnToHand {
+          choice? := some { chooser := .player opp, count := .exact (.const 1) }
+        }
+        let shufI : Instruction := .moveZone
+          (.inZones .battlefield (.all #[.not (.hasType .land), .controlledBy (.ofExpr opp)]))
+          (.library .owner .top) .put { shuffleAfter := true }
+        return some {
+          ctx := { ctx1 with lastPlayer? := some opp }
+          steps := steps.push (none, retI) |>.push (none, shufI)
+          idx := idx + 2
+        }
+
+  -- 8. `The Fall of Kroog` rendered round-trip form (preserving target slot 0 = opponent, slot 1 = land they control):
+  if sLow == "destroy target land that player controls" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      if s1Low == "this permanent deals 3 damage to target opponent" &&
+          s2Low == "this permanent deals 1 damage to each creature that player controls" then
+        let (oppSlot, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let (landSlot, ctx2) := ctx1.pushTargetSlot {
+          domain := .object .battlefield (.all #[.hasType .land, .controlledBy .thatPlayer])
+        }
+        let destI : Instruction := .moveZone (.target landSlot) .graveyard .destroy {}
+        let dmg1 : Instruction := .damage (.deal .this (.players (.target oppSlot)) (.const 3) {})
+        let dmg2 : Instruction := .damage (.deal .this (.objects (.inZones .battlefield (.all #[.hasType .creature, .controlledBy .thatPlayer]))) (.const 1) {})
+        return some {
+          ctx := { ctx2 with lastPlayer? := some (.target oppSlot), lastSubject? := some (.target landSlot) }
+          steps := steps.push (none, destI) |>.push (none, dmg1) |>.push (none, dmg2)
+          idx := idx + 3
+        }
+
+  -- 9. `The Stone Brain`: `"Choose a card name. Search target opponent's graveyard, hand, and library for up to four cards with that name and exile them. That player shuffles, then draws a card for each card exiled from their hand this way."`
+  if sLow == "choose a card name" then
+    if h2 : idx + 2 < sents.size then
+      let s1Low := lower (cleanClause (sents[idx + 1]'(by omega)))
+      let s2Low := lower (cleanClause sents[idx + 2])
+      let isStoneBrainOrig :=
+        s1Low == "search target opponent's graveyard, hand, and library for up to four cards with that name and exile them" &&
+        s2Low == "that player shuffles, then draws a card for each card exiled from their hand this way"
+      let isStoneBrainRend :=
+        s1Low == "search target opponent's graveyard and/or hand and/or library for up to four cards with the chosen name, exile those cards, then shuffle" &&
+        s2Low == "that player draws the number of cards exiled from their hand this way cards"
+      if isStoneBrainOrig || isStoneBrainRend then
+        let (oppSlot, ctx1) := ctx.pushTargetSlot { domain := .player .opponent }
+        let (vSrch, ctx2) := ctx1.allocVar
+        let opp : PlayerExpr := .target oppSlot
+        let chNameI : Instruction := .player (.choose .you .cardName)
+        let srchI : Instruction := .player (.searchLibrary {
+          searcher := .you
+          zones := { zones := #[.graveyard, .hand, .library], owner := .ofPlayer opp }
+          filter := .named .chosenOnSource
+          count := .upTo (.const 4)
+          reveal := false
+          dest := .exile
+          mods := {}
+          shuffle := true
+          mandatoryLibrary := true
+        })
+        let drawI : Instruction := .player (.drawCards opp (.stepMetric .movedFromHandCount vSrch))
+        return some {
+          ctx := { ctx2 with lastPlayer? := some opp }
+          steps := steps.push (none, chNameI) |>.push (none, .bind vSrch srchI drawI)
+          idx := idx + 3
+        }
+
+  return none
+
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence
 reflexive/delayed triggers, and `instead choose` target alt-domains (Sections 2a0–2e). -/
 def tryParseMultiSentenceIdiom? (qp : QuotedAbilityParsers) (opts : EffectParseOpts)
     (recParse : String → EffectParseOpts → Option Effect)
     (sents : Array String) (sent : String) (sl : LowerSlice) (st : EffectLoopState) :
     Option EffectLoopState := Id.run do
+  if let some r := tryParseBroMultiSentenceIdiom? qp opts.cardName sents sl st then return some r
   if let some r := tryParseJ22MultiSentenceIdiom? qp opts.cardName sents sl st then return some r
   if let some r := tryParseOncMultiSentenceIdiom? opts.cardName sents sl st then return some r
   if let some r := tryParseOneMultiSentenceIdiom? opts.cardName sents sl st then return some r

@@ -2408,6 +2408,7 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
       let matchesAct (eCh : GameChange) (p : PlayerId) : Bool :=
         match act, eCh with
         | .scry, .rules (.player (.scried q _ _ _ asked)) => q == p && asked > 0
+        | .scryToBottom, .rules (.player (.scried q _ bottom _ _)) => q == p && !bottom.isEmpty
         | .surveil, .rules (.player (.surveilled q _ _ _ asked)) => q == p && asked > 0
         | .investigate, .rules (.player (.investigated q)) => q == p
         | .winClash, .rules (.player (.wonClash q)) => q == p
@@ -2446,6 +2447,11 @@ and ability-triggers-ability (CR 500 / 603.1 / 603.3b / 603.10f). -/
             hits := hits.push {
               eventIdx := eIdx, causeController := some p,
               lastKnownPower := some (Int.ofNat lookedAt), groupPlayer? := some p }
+        | .scryToBottom, .rules (.player (.scried p _ bottom _ _)) =>
+          if !bottom.isEmpty && post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
+            hits := hits.push {
+              eventIdx := eIdx, causeController := some p,
+              lastKnownPower := some (Int.ofNat bottom.size), groupPlayer? := some p }
         | .surveil, .rules (.player (.surveilled p _ _ _ _)) =>
           if post.matchTriggerPlayerFilter src srcCtrl who p (matchCtx? := matchCtx?) && firstTimeOk p then
             hits := hits.push { eventIdx := eIdx, causeController := some p, groupPlayer? := some p }

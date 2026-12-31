@@ -1165,7 +1165,19 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
           logMsg
         (g1, #[], 0, st1)
   if ifUnpaid == Instruction.counter .triggerSubject then
-    -- CR 702.21a: Ward trigger opens `Pending.payWard` against the targeting stack object.
+    -- CR 702.21a / BRO ruling 16202: Ward trigger opens `Pending.payWard` against the targeting
+    -- stack object, resolving dynamic life-payment amounts (e.g. Phyrexian Fleshgorger's power,
+    -- using LKI if it already left the battlefield) at the time the ward ability resolves.
+    let rec evalWardCostItem : Nat → CostItem → CostItem
+      | 0, ci => ci
+      | _ + 1, .payLife ve =>
+        match ve with
+        | .const _ => .payLife ve
+        | _ => .payLife (.const (max 0 (EvalExpr.evalValue g env ve)))
+      | fuel + 1, .or chs =>
+        .or (chs.map fun c => { c with items := c.items.map (evalWardCostItem fuel) })
+      | _ + 1, other => other
+    let effCost : CostSpec := { cost with items := cost.items.map (evalWardCostItem 4) }
     let abObj? := g.resolvingAbilityObject?
     let causeId? := abObj?.bind (·.triggerCauseId)
     let payer? :=
@@ -1178,19 +1190,19 @@ def stepInterpUnlessPays (g : Game) (ctx : InterpCtx) (queue : Array Instruction
         if o.zone == .stack then
           let who := g.playerName payer
           let costPhrase :=
-            match cost.soleGenericMana? with
+            match effCost.soleGenericMana? with
             | some n => s!"pay \{{n}}"
             | none =>
-              if cost == CostSpec.sacrificeLegendaryArtifactOrCreature then
+              if effCost == CostSpec.sacrificeLegendaryArtifactOrCreature then
                 "sacrifice a legendary artifact or creature"
               else
-                match cost.items.toList with
+                match effCost.items.toList with
                 | [.sacrifice (.count (.const n)) (.filter .anyObject)] =>
                   if n == 1 then "sacrifice a permanent" else s!"sacrifice {n} permanents"
                 | [.mana m] => s!"pay {m}"
-                | _ => cost.toInlinePhrase
+                | _ => effCost.toInlinePhrase
           let msg := s!"{who} may {costPhrase} or the spell is countered (ward)"
-          g := (g.change (.pending (.payWard payer spellId cost))).logMsg msg
+          g := (g.change (.pending (.payWard payer spellId effCost))).logMsg msg
       | none => pure ()
     | _, _ => pure ()
   else if ifUnpaid == Instruction.counter (.target 0) then

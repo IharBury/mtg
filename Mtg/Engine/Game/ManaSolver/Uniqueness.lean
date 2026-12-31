@@ -27,6 +27,7 @@ structure SpellManaOutcome where
   ancestryScry : Bool := false
   fromSources : Array ObjectId := #[]
   spentColors : Array Color := #[]
+  spentColorCounts : Array (Color × Nat) := #[]
   spentAmount : Nat := 0
   spentColorCount : Nat := 0
   explicitRiders : Array SpellRiderSpec := #[]
@@ -45,13 +46,15 @@ structure ManaSpentInterest where
   fromCreature : Bool := false
   fromSourceIds : Array ObjectId := #[]
   colors : Array Color := #[]
+  colorAmounts : Array Color := #[]
   anyAmount : Bool := false
   anyColorCount : Bool := false
   riders : Array SpellRiderSpec := #[]
 deriving BEq, Inhabited
 
 def ManaSpentInterest.isEmpty (i : ManaSpentInterest) : Bool :=
-  !i.fromTreasure && !i.fromSnow && !i.fromArtifact && !i.fromCreature && i.fromSourceIds.isEmpty && i.colors.isEmpty &&
+  !i.fromTreasure && !i.fromSnow && !i.fromArtifact && !i.fromCreature && i.fromSourceIds.isEmpty &&
+    i.colors.isEmpty && i.colorAmounts.isEmpty &&
     !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
 
 def ManaSpentInterest.pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α :=
@@ -64,6 +67,7 @@ def ManaSpentInterest.merge (a b : ManaSpentInterest) : ManaSpentInterest :=
     fromCreature := a.fromCreature || b.fromCreature
     fromSourceIds := b.fromSourceIds.foldl ManaSpentInterest.pushUnique a.fromSourceIds
     colors := b.colors.foldl ManaSpentInterest.pushUnique a.colors
+    colorAmounts := b.colorAmounts.foldl ManaSpentInterest.pushUnique a.colorAmounts
     anyAmount := a.anyAmount || b.anyAmount
     anyColorCount := a.anyColorCount || b.anyColorCount
     riders := b.riders.foldl ManaSpentInterest.pushUnique a.riders }
@@ -85,6 +89,7 @@ def ManaSpentInterest.mergeStatic (acc : ManaSpentInterest) (owner? : Option Obj
           else acc.fromSourceIds
         | none => acc.fromSourceIds
       colors := s.colors.foldl ManaSpentInterest.pushUnique acc.colors
+      colorAmounts := s.colorAmounts.foldl ManaSpentInterest.pushUnique acc.colorAmounts
       anyAmount := acc.anyAmount || s.anyAmount
       anyColorCount := acc.anyColorCount || s.anyColorCount
       riders := s.riders.foldl ManaSpentInterest.pushUnique acc.riders }
@@ -289,7 +294,7 @@ def desertManaMatters (g : Game) (prop? : Option ProposedSpell := none) : Bool :
         | some eff =>
           ({ expr := { shortCircuit := id
                        onValueExpr := fun v acc => acc || match v with
-                         | .manaSpent _ _ _ (some _) _ => true
+                         | .manaSpent _ _ _ (some _) _ _ => true
                          | _ => false } } : AstFold Bool).foldEffect false eff
 
 /-- Whether spending mana with a `.copySpellOrAbility` rider (e.g. *Sunken Palace*)
@@ -370,6 +375,9 @@ def spellManaOutcome (g : Game) (spend : ManaSpend)
       interest.fromSourceIds.filter (fun sid => spentUnits.any (·.source == some sid))
     spentColors :=
       interest.colors.filter (fun c => spentUnits.any (·.mana == .colored c))
+    spentColorCounts :=
+      interest.colorAmounts.map (fun c =>
+        (c, (spentUnits.filter (·.mana == .colored c)).size))
     spentAmount := if interest.anyAmount then spentUnits.size else 0
     spentColorCount := colorCount
     explicitRiders :=
@@ -470,6 +478,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
           interest.fromSourceIds.contains sid && !outcome0.fromSources.contains sid)) ||
         interest.colors.any (fun c =>
           !outcome0.spentColors.contains c && prodTypes.contains (.colored c)) ||
+        interest.colorAmounts.any (fun c => prodTypes.contains (.colored c)) ||
         (interest.anyColorCount &&
           prodTypes.any (fun | .colored _ => true | .colorless => false)) ||
         (interest.anyAmount && hasTwobrid && hasHybridOrTwobridDisplace) ||
@@ -490,6 +499,7 @@ def manaAbilityDefCanChangeOutcome (g : Game) (spend : ManaSpend)
            (outcome0.ancestryScry && !isAnc) ||
            outcome0.fromSources.any (fun sid => srcId? != some sid) ||
            outcome0.spentColors.any (fun c => prodTypes.any (· != .colored c)) ||
+           outcome0.spentColorCounts.any (fun (c, n) => n > 0 && prodTypes.any (· != .colored c)) ||
            (interest.anyColorCount && outcome0.spentColorCount > 0) ||
            (interest.anyAmount && hasTwobrid && (hasHybridOrTwobridDisplace || spendsPoolMana)) ||
            outcome0.explicitRiders.any (fun r =>
@@ -747,6 +757,9 @@ def canExtraPlainSourcesChangeOutcome (g : Game) (initPool : ManaPool)
         interest.colors.any (fun c =>
           if outcome0.spentColors.contains c then greedyPass (fun ch => !choiceHasColor ch c)
           else greedyPass (fun ch => choiceHasColor ch c)) ||
+        interest.colorAmounts.any (fun c =>
+          greedyPass (fun ch => choiceHasColor ch c) ||
+          greedyPass (fun ch => !choiceHasColor ch c)) ||
         (interest.anyColorCount &&
           (greedyPass choiceHasColored ||
            greedyPass (fun ch => ch.baseAdded.contains .colorless) ||

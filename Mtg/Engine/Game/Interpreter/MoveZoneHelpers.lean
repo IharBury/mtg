@@ -279,7 +279,7 @@ def finishExileMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
 optional shuffle and logging. -/
 def finishLibraryPlacement (g : Game) (env : EvalEnv) (o : GameObject)
     (whose : DestOwnerSpec) (pos : LibraryPosSpec) (verb : ZoneVerb)
-    (mods : MoveMods) (cause : EventCause) : Game :=
+    (mods : MoveMods) (cause : EventCause) (suppressShuffle : Bool := false) : Game :=
   let _ := whose
   let dstP := o.owner
   let oName := g.name o
@@ -288,15 +288,18 @@ def finishLibraryPlacement (g : Game) (env : EvalEnv) (o : GameObject)
       s!"{g.playerName dstP} puts {oName} on the bottom of their library in a random order"
       (cause := some cause)
   else
-    let lpos := EvalExpr.evalLibraryPos g env pos
+    let willShuffle := mods.shuffleAfter || verb == .shuffleIntoLibrary || pos == .shuffledIn
+    let lpos :=
+      if willShuffle then .shuffledIn
+      else EvalExpr.evalLibraryPos g env pos
     let (g, _) := g.move o.id (.library dstP) none (verb := some verb)
       (libraryPosition := some lpos) (cause := some cause)
-    if mods.shuffleAfter || verb == .shuffleIntoLibrary || lpos == .shuffledIn then
+    if willShuffle || lpos == .shuffledIn then
       let g :=
         if (g.followMovedToZone? o.id (· == .library dstP)).isSome then
           g.logMsg s!"{g.playerName dstP} shuffles {oName} into their library"
         else g
-      g.shuffleThen dstP .none
+      if suppressShuffle then g else g.shuffleThen dstP .none
     else if (g.followMovedToZone? o.id (· == .library dstP)).isSome then
       let side := match lpos with | .top => "top" | .bottom => "bottom" | _ => "library"
       g.logMsg s!"{g.playerName dstP} puts {oName} on the {side} of their library"
@@ -697,7 +700,11 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
     let n := (EvalExpr.evalValue g env ve).toNat
     if n > 0 then some (k, n) else none
   let condCounters : CounterBag := mods.enterCountersIf.filterMap fun (pred, k, ve) =>
-    if EvalExpr.evalObjectPred g env (.live o) pred then
+    -- CR 614.12: Evaluate entering-permanent predicates (e.g., Recommission + March of the
+    -- Machines) against the hypothetical battlefield permanent so continuous effects apply.
+    let curBf : GameObject :=
+      { o with zone := .battlefield, controller := some dstP, defaultController := some dstP }
+    if EvalExpr.evalObjectPred g env (.live curBf) pred then
       let n := (EvalExpr.evalValue g env ve).toNat
       if n > 0 then some (k, n) else none
     else none
@@ -825,7 +832,8 @@ def moveOneObjectToBattlefield (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o :
 def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
     (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
     (discardChooser? : Option PlayerId := none)
-    (coEnteringIds : Array ObjectId := #[]) :
+    (coEnteringIds : Array ObjectId := #[])
+    (suppressShuffle : Bool := false) :
     Game × Option InterpCont :=
   let oName := g.name o
   match dest, verb with
@@ -1004,11 +1012,12 @@ def moveOneObject (g : Game) (env : EvalEnv) (ctx : InterpCtx) (o : GameObject)
         s!"{g.playerName chooser} puts {oName} {topLabel} or on the bottom of its owner's library"
       (g, some (.afterLibraryTopBottom o.id whose pos verb { mods with choice? := none } cause))
     else
-      (finishLibraryPlacement g env o whose pos verb mods cause, none)
+      (finishLibraryPlacement g env o whose pos verb mods cause suppressShuffle, none)
 
 def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (ids : Array ObjectId) (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods)
-    (cause : EventCause) (discardChooser? : Option PlayerId := none) :
+    (cause : EventCause) (discardChooser? : Option PlayerId := none)
+    (suppressShuffle : Bool := false) :
     Game × Array InterpCont := Id.run do
   if ids.isEmpty then
     return (g, #[])
@@ -1021,13 +1030,13 @@ def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       | none => pure ()
       | some cur =>
         let (g1, cont?) := moveOneObject g env ctx cur dest verb mods cause discardChooser?
-          (coEnteringIds := ids.extract i ids.size)
+          (coEnteringIds := ids.extract i ids.size) (suppressShuffle := suppressShuffle)
         g := g1
         let rem := ids.extract (i + 1) ids.size
         if g.sbaPaused then
           let mut cs : Array InterpCont := #[]
           if !rem.isEmpty then
-            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser?)
+            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser? suppressShuffle)
           if let some cont := cont? then
             cs := cs.push cont
           if !cs.isEmpty then
@@ -1039,7 +1048,7 @@ def execMoveLoopStep (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         if openedPause || cont?.isSome then
           let mut cs : Array InterpCont := #[]
           if !rem.isEmpty then
-            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser?)
+            cs := cs.push (.afterMoveLoop rem dest verb mods cause discardChooser? suppressShuffle)
           if let some cont := cont? then
             cs := cs.push cont
           return (g, cs)
@@ -1139,9 +1148,13 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         permSpec.landsAllowed && eligiblePairs.any fun (o, fs) =>
           (fs.contains .front && g.isLand (Game.unmaskExiledForPlay o)) ||
           (fs.contains .backFace && (g.modalLandBackFaceCardDef? o).isSome)
+      let effExtraGeneric :=
+        if permSpec.extraGenericCostOpponentOnly &&
+            (beneficiary == env.controller || g.areTeammates env.controller beneficiary) then 0
+        else permSpec.extraGenericCost
       let hasPayMods :=
         permSpec.payLifeInsteadOfMana || permSpec.anyManaColor || permSpec.anyManaType ||
-          permSpec.extraGenericCost > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
+          effExtraGeneric > 0 || permSpec.grantCreatureHasteAndEndStepSacrifice
       let canUseLegacyExileUpTo :=
         permSpec.freeCast && castsAllowed > 1 && !ceaseCopiesOnFinish &&
           !permSpec.landsAllowed && !permSpec.exileOnResolveInstead &&
@@ -1211,7 +1224,7 @@ def offerResolutionCastOrPlay (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             landsAllowed := permSpec.landsAllowed
             payLifeInsteadOfMana := permSpec.payLifeInsteadOfMana
             anyMana := permSpec.anyManaColor || permSpec.anyManaType
-            extraGenericCost := permSpec.extraGenericCost
+            extraGenericCost := effExtraGeneric
             extraCostSpec? := permSpec.extraCost?
             altCostSpec? := permSpec.altCost?
             grantCreatureHasteAndEndStepSacrifice := permSpec.grantCreatureHasteAndEndStepSacrifice
@@ -1265,7 +1278,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             requireCondition? := reqCond?
             ignoreTiming := true
             landsAllowed := false
-            extraGenericCost := gp.extraGenericCost }) (cause := some cause)
+            extraGenericCost := resolvedPerm.extraGenericCost }) (cause := some cause)
           (g, cs.push (copyId, faces))
       | none => (g, cs)) (g, #[])
   let copies := copyPairs.map Prod.fst
@@ -1294,7 +1307,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
           payLifeInsteadOfMana := gp.payLifeInsteadOfMana
           anyMana := gp.anyManaColor || gp.anyManaType
-          extraGenericCost := gp.extraGenericCost
+          extraGenericCost := resolvedPerm.extraGenericCost
           grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice
           acceptSingle := singleFrontAllowed
           defaultTryCast := false
@@ -1318,7 +1331,7 @@ def finishCopyAndCastCopies (g : Game) (env : EvalEnv) (ctx : InterpCtx)
         bottomOfLibraryOnGraveyard := gp.bottomOfLibraryOnGraveyard
         payLifeInsteadOfMana := gp.payLifeInsteadOfMana
         anyMana := gp.anyManaColor || gp.anyManaType
-        extraGenericCost := gp.extraGenericCost
+        extraGenericCost := resolvedPerm.extraGenericCost
         grantCreatureHasteAndEndStepSacrifice := gp.grantCreatureHasteAndEndStepSacrifice })
       (if gp.freeCast then
         s!"{g.playerName beneficiary} may cast copies without paying their mana costs"
@@ -1441,6 +1454,59 @@ def stepOnePerTypeMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           })
           s!"{g.playerName chooser} may choose up to one {ct.oracleWord} card"
         return (g', #[.onObjectsChoice (.onePerTypeMove chooser allCands rest picked dest verb { mods with choice? := none } cause)])
+  if picked.isEmpty then
+    return (g, #[])
+  else if dest == .battlefield .controller && !moveModsHasExtraEnterMods mods then
+    let preBf := g.battlefield
+    let g1 := g.withBatch (some cause) fun g =>
+      g.enterBattlefieldBatch chooser picked (tapped := mods.tapped)
+        (entryLog := .playerPuts chooser) (cause := some cause)
+        (preBattlefield := some preBf) (pauseOnAnyPending := true)
+    return (g1, #[])
+  else
+    let (g1, cs) := g.withBatchReturn (some cause) fun g =>
+      execMoveLoopStep g env ctx picked dest verb { mods with choice? := none } cause
+    return (g1, cs)
+
+/-- Step through `onePerManaValue` selection for `Queen Kayla bin-Kroog` (Rulings 16127, 16146):
+for each mana value `mv` in `remMvs`, allow `chooser` to pick up to one matching card from
+`allCands` not yet in `picked` whose mana value equals `mv` (tracking cards even if a replacement
+effect exiled them instead of putting them in a graveyard), then move all chosen cards
+simultaneously to `dest` in a single batch. -/
+def stepOnePerManaValueMove (g : Game) (env : EvalEnv) (ctx : InterpCtx)
+    (chooser : PlayerId) (allCands : Array ObjectId) (remMvs : Array Nat)
+    (picked : Array ObjectId) (filter? : Option ObjectPred) (dest : DestZoneSpec)
+    (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause) : Game × Array InterpCont := Id.run do
+  if !g.stillInGame chooser then
+    return (g, #[])
+  for i in [0 : remMvs.size] do
+    if let some mv := remMvs[i]? then
+      let mvCands := allCands.filter fun oid =>
+        !picked.contains oid &&
+          (g.findObject? oid).any fun o =>
+            (match o.zone with | .hand _ | .graveyard _ => isDiscardableCard o | _ => true) &&
+              g.objectManaValue o == mv &&
+              filter?.all (fun p => EvalExpr.evalObjectPred g env (.live o) p)
+      if !mvCands.isEmpty then
+        let rest := remMvs.extract (i + 1) remMvs.size
+        let liveObjs := mvCands.filterMap g.findObject?
+        let lz? : Option ZoneKind :=
+          match liveObjs[0]? with
+          | none => none
+          | some o0 =>
+            let z0 := o0.zone.kind
+            if liveObjs.all (·.zone.kind == z0) then some z0 else none
+        let g' := g.beginResolutionChoice chooser
+          (.chooseObjects {
+            candidates := mvCands
+            prompt := s!"may choose up to one matching card with mana value {mv}, or decline"
+            policy := .range 0 1 true
+            defaultPick := .first 1
+            action := .resumeInterp
+            liveZone? := lz?
+          })
+          s!"{g.playerName chooser} may choose up to one matching card with mana value {mv}"
+        return (g', #[.onObjectsChoice (.onePerManaValueMove chooser allCands rest picked filter? dest verb { mods with choice? := none } cause)])
   if picked.isEmpty then
     return (g, #[])
   else if dest == .battlefield .controller && !moveModsHasExtraEnterMods mods then

@@ -1101,6 +1101,7 @@ structure StaticManaSpentInterest where
   fromCreature : Bool := false
   fromSource : Bool := false
   colors : Array Color := #[]
+  colorAmounts : Array Color := #[]
   anyAmount : Bool := false
   anyColorCount : Bool := false
   riders : Array SpellRiderSpec := #[]
@@ -1112,7 +1113,8 @@ private def pushUnique {α : Type} [BEq α] (xs : Array α) (x : α) : Array α 
   if xs.contains x then xs else xs.push x
 
 def isEmpty (i : StaticManaSpentInterest) : Bool :=
-  !i.fromTreasure && !i.fromSnow && !i.fromArtifact && !i.fromCreature && !i.fromSource && i.colors.isEmpty &&
+  !i.fromTreasure && !i.fromSnow && !i.fromArtifact && !i.fromCreature && !i.fromSource &&
+    i.colors.isEmpty && i.colorAmounts.isEmpty &&
     !i.anyAmount && !i.anyColorCount && i.riders.isEmpty
 
 def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
@@ -1125,6 +1127,7 @@ def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
       fromCreature := a.fromCreature || b.fromCreature
       fromSource := a.fromSource || b.fromSource
       colors := b.colors.foldl pushUnique a.colors
+      colorAmounts := b.colorAmounts.foldl pushUnique a.colorAmounts
       anyAmount := a.anyAmount || b.anyAmount
       anyColorCount := a.anyColorCount || b.anyColorCount
       riders := b.riders.foldl pushUnique a.riders }
@@ -1132,10 +1135,12 @@ def merge (a b : StaticManaSpentInterest) : StaticManaSpentInterest :=
 /-- Apply Layer-3 color-word `TextChange`s to observed mana colors (CR 612.1 / 613.1c). -/
 def applyTextChanges (tcs : Array TextChange) (i : StaticManaSpentInterest) :
     StaticManaSpentInterest :=
-  if tcs.isEmpty || i.colors.isEmpty then i
+  if tcs.isEmpty || (i.colors.isEmpty && i.colorAmounts.isEmpty) then i
   else
     { i with
       colors := i.colors.foldl (fun acc c =>
+        pushUnique acc (HasTextChange.applyTextChanges tcs c)) #[]
+      colorAmounts := i.colorAmounts.foldl (fun acc c =>
         pushUnique acc (HasTextChange.applyTextChanges tcs c)) #[] }
 
 end StaticManaSpentInterest
@@ -1164,20 +1169,24 @@ private def manaSpentPredStaticInterest : ManaSpentPred → StaticManaSpentInter
   | .byAnotherPlayer => {}
   | .manaTypes ts =>
     let cols := ts.filterMap fun | .colored c => some c | .colorless => none
-    { colors := cols, anyAmount := true }
+    { colors := cols, colorAmounts := cols, anyAmount := true }
 
 private def manaSpentFold : AstFold StaticManaSpentInterest := {
   expr := {
     onValueExpr := fun v acc =>
       match v with
-      | .manaSpent _ distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly =>
+      | .manaSpent _ distinctColors fromArtifactOnly fromSubtype? fromCreatureOnly ofColor? =>
         let m : StaticManaSpentInterest :=
-          if fromArtifactOnly then { fromArtifact := true }
-          else if fromCreatureOnly then { fromCreature := true, anyAmount := true }
-          else if fromSubtype? == some (.literal .treasure) then
-            { fromTreasure := true, anyAmount := true }
-          else if distinctColors then { anyColorCount := true }
-          else { anyAmount := true }
+          match ofColor? with
+          | some (.literal c) => { colors := #[c], colorAmounts := #[c], anyAmount := true }
+          | some _ => { anyColorCount := true, colorAmounts := Color.all.toArray, anyAmount := true }
+          | none =>
+            if fromArtifactOnly then { fromArtifact := true }
+            else if fromCreatureOnly then { fromCreature := true, anyAmount := true }
+            else if fromSubtype? == some (.literal .treasure) then
+              { fromTreasure := true, anyAmount := true }
+            else if distinctColors then { anyColorCount := true }
+            else { anyAmount := true }
         acc.merge m
       | _ => acc
     onManaSpentPred := fun mp acc => acc.merge (manaSpentPredStaticInterest mp)

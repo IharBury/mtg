@@ -356,6 +356,11 @@ private def rebindSharedTriggerTr : ExprTransform := {
         match parseValueExpr eqStr with
         | some v => (a, some (v, v), #[])
         | none => (core1a, none, #[])
+      else if let some eqStr0 := dropPrefixCI? b "equal to " then
+        let eqLow := lower (cleanClause eqStr0)
+        if eqLow == "this creature's power and toughness" || eqLow == "this permanent's power and toughness" then
+          (a, some (.objectStat .power .this, .objectStat .toughness .this), #[])
+        else (core1a, none, #[])
       else
         let (ptStr, trailingModStr?) :=
           match splitFirstUnquotedCI? b ", " with
@@ -377,7 +382,14 @@ private def rebindSharedTriggerTr : ExprTransform := {
               | none => (core1a, none, #[])
           | _, _ => (core1a, none, #[])
         | _ => (core1a, none, #[])
-    | none => (core1a, none, #[])
+    | none =>
+      match splitFirstUnquotedCI? core1a " and base power and toughness equal to " with
+      | some (a, eqStr0) =>
+        let eqLow := lower (cleanClause eqStr0)
+        if eqLow == "this creature's power and toughness" || eqLow == "this permanent's power and toughness" then
+          (a, some (.objectStat .power .this, .objectStat .toughness .this), #[])
+        else (core1a, none, #[])
+      | none => (core1a, none, #[])
   let (core2b, extraWithMods0) : String × Array ContinuousModification :=
     match splitFirstUnquotedCI? core2 " with " with
     | some (a, b) =>

@@ -69,6 +69,9 @@ inductive CopyModification where
   | removeManaCost
   /-- CR 707.9b: Override starting loyalty of the planeswalker token copy (Jace, Mirror Mage). -/
   | setStartingLoyalty (loyalty : Nat)
+  /-- CR 707.9b: Keep the entering permanent's own printed/prototyped power and toughness on the
+  copy (e.g. Hulking Metamorph: 7/7 normally, 3/3 if prototyped). -/
+  | keepSelfPT
 
 /-- Unified, parameterized token specification (CR 111 / 707.9; 4 constructors). -/
 inductive TokenSpec where

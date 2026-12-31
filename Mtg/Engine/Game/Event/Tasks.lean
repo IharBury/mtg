@@ -327,6 +327,8 @@ inductive WorkStep where
       (coEnteringIds : Array ObjectId := #[])
       (etbResume? : Option (EtbLoopState × Array ReplacementId) := none)
       (attachedToPlayer : Option PlayerId := none)
+      (meldCards? : Option (CardDef × CardDef) := none)
+      (meldLibOrder? : Option Bool := none)
   | moveSimultaneousToGraveyard (ids : Array ObjectId)
       (preBattlefield : Option (Array GameObject))
       (cause : Option EventCause)
@@ -659,8 +661,8 @@ deriving Inhabited, BEq
 
 /-- Replace the saved `etbResume?` state on a paused entering `WorkStep`. -/
 def WorkStep.withEtbResume (etbResume? : Option (EtbLoopState × Array ReplacementId)) : WorkStep → WorkStep
-  | .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co _ atp =>
-    .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co etbResume? atp
+  | .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co _ atp mc =>
+    .move id dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra libPos fst hop preBf isC ov adv ss att em c lki sk co etbResume? atp mc
   | .createToken ctrl card tapped atk atkTgt afb extra rec c cnt atp ath emb _ =>
     .createToken ctrl card tapped atk atkTgt afb extra rec c cnt atp ath emb etbResume?
   | .conjureCards owner cards dz ec tapped extra ath atp c _ =>
@@ -669,7 +671,7 @@ def WorkStep.withEtbResume (etbResume? : Option (EtbLoopState × Array Replaceme
 
 /-- Extract the saved `etbResume?` state from a paused entering `WorkStep`. -/
 def WorkStep.etbResume? : WorkStep → Option (EtbLoopState × Array ReplacementId)
-  | .move _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r _ => r
+  | .move _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ r _ _ => r
   | .createToken _ _ _ _ _ _ _ _ _ _ _ _ _ r => r
   | .conjureCards _ _ _ _ _ _ _ _ _ r => r
   | _ => none

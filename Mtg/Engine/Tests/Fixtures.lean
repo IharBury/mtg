@@ -62,6 +62,7 @@ import Mtg.Engine.Tests.PhyrexiaAllWillBeOne
 import Mtg.Engine.Tests.PhyrexiaAllWillBeOneCommander
 import Mtg.Engine.Tests.DominariaRemastered
 import Mtg.Engine.Tests.Jumpstart2022
+import Mtg.Engine.Tests.TheBrothersWar
 import Mtg.Engine.Tests.Scavenge
 import Mtg.Engine.Tests.Provoke
 import Mtg.Engine.Tests.Fateseal

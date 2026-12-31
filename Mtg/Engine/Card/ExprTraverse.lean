@@ -330,9 +330,10 @@ def foldValueExpr {α : Type} (f : ExprFold α) (acc : α) (ve : ValueExpr) : α
     | none =>
       match ve with
       | .playerMetric _ who => foldPlayerExpr f acc who
-      | .manaSpent o _ _ fs? _ =>
+      | .manaSpent o _ _ fs? _ oc? =>
         let acc := foldObjectExpr f acc o
-        if f.shortCircuit acc then acc else f.foldOption f.foldSubtypeRef acc fs?
+        let acc := if f.shortCircuit acc then acc else f.foldOption f.foldSubtypeRef acc fs?
+        if f.shortCircuit acc then acc else f.foldOption f.foldColorRef acc oc?
       | .maxPlayerMetric _ pf => foldPlayerFilter f acc pf
       | .maxControlled pf pred =>
         let acc := foldPlayerFilter f acc pf
@@ -384,7 +385,7 @@ def foldEventPattern {α : Type} (f : ExprFold α) (acc : α) : EventPattern →
   | .dealtDamage _ _ _ sp? _ => f.foldOption f.foldObjectPred acc sp?
   | .drewCard _ | .milledCard _ | .gainedLife _ | .lostLife _
   | .activatedLoyalty | .activatedExhaust | .beheld _ | .proliferated | .facedDilemma _ | .bent _
-  | .descended _ | .committedCrime | .searchedLibrary => acc
+  | .descended _ | .committedCrime | .searchedLibrary | .playedCardFromZone _ => acc
 
 def foldEventHistoryPred {α : Type} (f : ExprFold α) (acc : α) (hp : EventHistoryPred) : α :=
   let acc := f.onEventHistoryPred hp acc
@@ -724,8 +725,8 @@ def mapValueExpr (tr : ExprTransform) (ve : ValueExpr) : ValueExpr :=
     | none =>
       match ve with
       | .playerMetric m who => .playerMetric m (mapPlayerExpr tr who)
-      | .manaSpent o dc fa fs? fc =>
-        .manaSpent (mapObjectExpr tr o) dc fa (fs?.map tr.mapSubtypeRef) fc
+      | .manaSpent o dc fa fs? fc oc? =>
+        .manaSpent (mapObjectExpr tr o) dc fa (fs?.map tr.mapSubtypeRef) fc (oc?.map tr.mapColorRef)
       | .maxPlayerMetric m pf => .maxPlayerMetric m (mapPlayerFilter tr pf)
       | .maxControlled pf pred => .maxControlled (mapPlayerFilter tr pf) (mapObjectPred tr pred)
       | .ifCastPred p tv ev => .ifCastPred (mapCastContextPred tr p) (mapValueExpr tr tv) (mapValueExpr tr ev)
@@ -789,6 +790,7 @@ def mapEventPattern (tr : ExprTransform) : EventPattern → EventPattern
   | .searchedLibrary => .searchedLibrary
   | .permanentDealtDamage p => .permanentDealtDamage (tr.mapObjectPred p)
   | .permanentEnteredOrLeft p => .permanentEnteredOrLeft (tr.mapObjectPred p)
+  | .playedCardFromZone z => .playedCardFromZone z
 
 def mapEventHistoryPred (tr : ExprTransform) : EventHistoryPred → EventHistoryPred
   | .scriedThisTurn who => .scriedThisTurn (tr.mapPlayerFilter who)

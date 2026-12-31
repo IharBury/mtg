@@ -153,6 +153,8 @@ def deliverBoolChoice (g : Game) (ans : Bool) (times : Nat := 1) : Game :=
       some (.ext (.inspectAltDestChoice ch ow hits flt cnt d m ad am st2 r c rev (some ans) req))
     | .ext (.sinProdderStep sId sSnap own cid ops idx cs dmg? _) =>
       some (.ext (.sinProdderStep sId sSnap own cid ops idx cs dmg? (some ans)))
+    | .ext (.hostileNegotiationsTurnUp pA pB ch d1 d2 cs _) =>
+      some (.ext (.hostileNegotiationsTurnUp pA pB ch d1 d2 cs (some ans)))
     | _ => none
 
 /-- Deliver chosen object IDs to the topmost `TaskFrame.interp`. -/
@@ -377,10 +379,10 @@ private def deliverStepOutcomeInTasks (g : Game) (ov : StepOutcome) (appendObjec
         let pick := ov.chosenNumber.toNat
         let st' := { st with stack := st.stack.pop.push (.ext (.secretNumberMatchStep opp lo hi (some cPick) (some pick) cause)) }
         some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
-      | some (.ext (.chooseSplitPileChooser p1 p2 d1 d2 cause none)) =>
+      | some (.ext (.chooseSplitPileChooser p1 p2 d1 d2 cause none fd2)) =>
         match ov.players[0]? with
         | some opp =>
-          let st' := { st with stack := st.stack.pop.push (.ext (.chooseSplitPileChooser p1 p2 d1 d2 cause (some opp))) }
+          let st' := { st with stack := st.stack.pop.push (.ext (.chooseSplitPileChooser p1 p2 d1 d2 cause (some opp) fd2)) }
           some (g.change (.setTasks (g.tasks.set ti' (.interp st') (by omega))))
         | none =>
           match deliverBindCloseInStack st.stack ov appendObjects st.stack.size (Nat.le_refl _) with

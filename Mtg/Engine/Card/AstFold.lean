@@ -829,7 +829,7 @@ def foldPermanentOp {α : Type} (f : AstFold α) (acc : α) : PermanentOp → α
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldObjectExpr acc b
   | .unattach o => f.expr.foldObjectExpr acc o
-  | .meld p _ => f.expr.foldObjectPred acc p
+  | .meld p _ _ _ => f.expr.foldObjectPred acc p
   | .attachToPlayer a w _ =>
     let acc := f.expr.foldObjectExpr acc a
     if f.sc acc then acc else f.expr.foldPlayerExpr acc w
@@ -924,7 +924,10 @@ def foldInspectAction {α : Type} (f : AstFold α) (acc : α) : InspectAction �
     let acc := f.expr.foldPlayerExpr acc ch
     if f.sc acc then acc else f.foldGrantPlayPermSpec acc perm
   | .exileOnePerControlledColor perm => f.foldGrantPlayPermSpec acc perm
-  | .takeOnePerCardType dest | .takeOnePerExactColorPair dest => f.foldDestZoneSpec acc dest
+  | .takeOnePerCardType dest onlyTypesOf? =>
+    let acc := f.foldDestZoneSpec acc dest
+    f.foldOption f.expr.foldObjectExpr acc onlyTypesOf?
+  | .takeOnePerExactColorPair dest => f.foldDestZoneSpec acc dest
   | .distributeEachOpponent dest mods =>
     let acc := f.foldDestZoneSpec acc dest
     if f.sc acc then acc else f.foldMoveMods acc mods
@@ -1003,7 +1006,9 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
     if f.sc acc then acc else f.expr.foldObjectPred acc flt
   | .discardHandThenDrawDelta who _ => f.expr.foldPlayerFilter acc who
   | .mutualTopCardRevealLifeLoss who => f.expr.foldPlayerExpr acc who
-  | .chooseUpToThenSacrificeRest flt _ _ => f.expr.foldObjectPred acc flt
+  | .chooseUpToThenSacrificeRest flt _ _ destFlt? =>
+    let acc := f.expr.foldObjectPred acc flt
+    f.foldOption f.expr.foldObjectPred acc destFlt?
   | .eachDiscardOrSacrifice players cardPred permPred =>
     let acc := f.expr.foldArray f.expr.foldPlayerExpr acc players
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc cardPred
@@ -1124,6 +1129,18 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .eachPlayerChoosesCreatureType | .joinForcesPayMana
   | .rollPlanarDie | .planeswalkRevealPlanes .. => acc
   | .eachExileUntilNonlandAndCast who => f.expr.foldPlayerExpr acc who
+  | .revealHandChooseAndGraveyardExile who hp gp =>
+    let acc := f.expr.foldPlayerExpr acc who
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc hp
+    if f.sc acc then acc else f.expr.foldObjectPred acc gp
+  | .twoFaceDownPilesTurnOneUp _ ch d1 d2 =>
+    let acc := f.expr.foldPlayerExpr acc ch
+    let acc := if f.sc acc then acc else f.foldDestZoneSpec acc d1
+    if f.sc acc then acc else f.foldDestZoneSpec acc d2
+  | .eachRevealCountPutRest cp pp rd =>
+    let acc := f.expr.foldObjectPred acc cp
+    let acc := if f.sc acc then acc else f.expr.foldObjectPred acc pp
+    if f.sc acc then acc else f.foldDestZoneSpec acc rd
 
 def foldTurnOp {α : Type} (f : AstFold α) (acc : α) : TurnOp → α
   | .extraTurn w r? _ c =>
@@ -1149,7 +1166,7 @@ def foldStackOp {α : Type} (f : AstFold α) (acc : α) : StackOp → α
     let acc := f.expr.foldObjectExpr acc o
     f.foldOption f.expr.foldObjectExpr acc fixedTgt?
   | .demonstrateCopy o => f.expr.foldObjectExpr acc o
-  | .copyStackObject o c _ copier? _ _ em? fOlt? _ grantKws fixedTgt? _ =>
+  | .copyStackObject o c _ copier? _ _ em? fOlt? _ grantKws fixedTgt? _ _ =>
     let acc := f.expr.foldObjectExpr acc o
     let acc := if f.sc acc then acc else f.expr.foldValueExpr acc c
     let acc := f.foldOption f.expr.foldPlayerExpr acc copier?

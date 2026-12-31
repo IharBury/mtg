@@ -331,6 +331,13 @@ private def isTrivialHandCardPred (pred : ObjectPred) : Bool :=
     else
       stepOnePerTypeMove g env ctx chooser (cands.map (·.id)) ch.onePerType #[] dest verb
         { mods with choice? := none } cause
+  else if !ch.onePerManaValue.isEmpty && !ch.invertSelection then
+    let cands := cands.filter fun o =>
+      match o.zone with | .hand _ | .graveyard _ => isDiscardableCard o | _ => true
+    if cands.isEmpty then (g, #[])
+    else
+      stepOnePerManaValueMove g env ctx chooser (cands.map (·.id)) ch.onePerManaValue #[] ch.filter? dest verb
+        { mods with choice? := none } cause
   else if ch.onePerPlayer && ch.invertSelection && (verb == .destroy || verb == .sacrifice) then
     let allPool := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
     stepOnePerPlayerKeepDestroyRest g env ctx chooser g.apnapOrder (allPool.map (·.id)) #[] ch.filter? cause
@@ -726,6 +733,28 @@ def hasDirectMoveZoneTargets (g : Game) (env : EvalEnv) (ctx : InterpCtx)
             g := g.requestOrderInto oids (.library owner) msg (cause := some cause)
         return g
       (g', #[])
+    | .library whose pos false false =>
+      if mods.shuffleAfter || verb == .shuffleIntoLibrary || pos == .shuffledIn then
+        -- CR 701.20 / 400.3 / 101.4: move all objects to their owners' libraries together in
+        -- one batch, then shuffle each affected living owner's library once in APNAP order.
+        let owners : Array PlayerId :=
+          targets.foldl (fun acc o => if acc.contains o.owner then acc else acc.push o.owner)
+            (g.apnapPlayers.filter fun p => targets.any (·.owner == p))
+        let effDest : DestZoneSpec := .library whose .shuffledIn false false
+        let effMods : MoveMods := { mods with shuffleAfter := false }
+        let (g, (cs, paused)) := g.withBatchReturn (some cause) fun g =>
+          let (g, cs) := execMoveLoopStep g env ctx (targets.map (·.id)) effDest verb effMods cause
+            (suppressShuffle := true)
+          (g, (cs, g.sbaPaused))
+        let shufCont : Array InterpCont :=
+          if owners.isEmpty then #[] else #[.afterMultiPlayerBatch (.shufflePlayers owners)]
+        if paused || !cs.isEmpty then
+          (g, shufCont ++ cs)
+        else
+          (g, shufCont)
+      else
+        g.withBatchReturn (some cause) fun g =>
+          execMoveLoopStep g env ctx (targets.map (·.id)) dest verb mods cause
     | _ =>
       g.withBatchReturn (some cause) fun g =>
         execMoveLoopStep g env ctx (targets.map (·.id)) dest verb mods cause

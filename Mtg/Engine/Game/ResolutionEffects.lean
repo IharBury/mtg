@@ -65,7 +65,8 @@ costs (CR 707.10), returning the new copy's `ObjectId` (if created). The copy
 is not cast. -/
 def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
     (cause : Option EventCause := none) (nonlegendary : Bool := false)
-    (enterMods? : Option EnterMods := none) : Game × Option ObjectId :=
+    (enterMods? : Option EnterMods := none)
+    (addTypes : Array CardType := #[]) : Game × Option ObjectId :=
   let dispName := if src.status.faceDown then "face-down spell" else g.name src
   if !g.stillInGame controller then
     (g.logMsg s!"A copy of {dispName} is not created (CR 800.4d)", none)
@@ -74,15 +75,25 @@ def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
   else
     let copyId : ObjectId := ⟨g.nextObjectId⟩
     let baseSnap := g.snapshot src
-    let stripLeg (c : CardDef) : CardDef :=
-      { c with
-        supertypes := c.supertypes.filter (· != .legendary)
-        otherFace := c.otherFace.map fun f =>
-          { f with supertypes := f.supertypes.filter (· != .legendary) } }
+    let applyCopyMod (c : CardDef) : CardDef :=
+      let c1 :=
+        if nonlegendary then
+          { c with
+            supertypes := c.supertypes.filter (· != .legendary)
+            otherFace := c.otherFace.map fun f =>
+              { f with supertypes := f.supertypes.filter (· != .legendary) } }
+        else c
+      if addTypes.isEmpty then c1
+      else
+        let mergedTypes := addTypes.foldl (fun acc t => if acc.contains t then acc else acc.push t) c1.types
+        { c1 with types := mergedTypes }
+    let copySnapTypes :=
+      if addTypes.isEmpty then baseSnap.types
+      else addTypes.foldl (fun acc t => if acc.contains t then acc else acc.push t) baseSnap.types
     let copySnap : EventObject :=
       if src.status.faceDown then
         let masked := g.copiableValues src
-        let effMasked := if nonlegendary then stripLeg masked else masked
+        let effMasked := if nonlegendary || !addTypes.isEmpty then applyCopyMod masked else masked
         { baseSnap with
           id := some copyId
           name := ""
@@ -90,6 +101,7 @@ def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
           controller := some controller
           zone := .stack
           supertypes := if nonlegendary then baseSnap.supertypes.filter (· != .legendary) else baseSnap.supertypes
+          types := copySnapTypes
           isCopy := true
           isCommander := false
           printed := some effMasked
@@ -99,13 +111,14 @@ def copyStackSpellWithId (g : Game) (src : GameObject) (controller : PlayerId)
         }
       else
         let effCard? : Option CardDef :=
-          if nonlegendary then some (stripLeg (g.copiableValues src)) else none
+          if nonlegendary || !addTypes.isEmpty then some (applyCopyMod (g.copiableValues src)) else none
         { baseSnap with
           id := some copyId
           owner := controller
           controller := some controller
           zone := .stack
           supertypes := if nonlegendary then baseSnap.supertypes.filter (· != .legendary) else baseSnap.supertypes
+          types := copySnapTypes
           printed := effCard?.orElse (fun _ => baseSnap.printed)
           copiable := effCard?.orElse (fun _ => baseSnap.copiable)
           isCopy := true
@@ -536,7 +549,7 @@ def commitEnteringAttackItems (g : Game)
               let (item, atkTgt) := chosen[i]'h.upper
               match item with
               | .token .. => pure ()
-              | .card cardId enteringController effectController tapped returnedAsArtifact extraEntersWith mods logKind _ nightBack =>
+              | .card cardId enteringController effectController tapped returnedAsArtifact extraEntersWith mods logKind _ nightBack overridePrinted meldCards? =>
                 if let some o := g.findObject? cardId then
                   let (g', _) := g.putOntoBattlefield o.id enteringController (tapped := tapped)
                     (attacking := atkTgt.isSome) (attackingTarget := atkTgt)
@@ -546,8 +559,15 @@ def commitEnteringAttackItems (g : Game)
                     (enterMods := mods.toArray)
                     (preBattlefield := some preBf)
                     (cause := cause)
+                    (overridePrinted := overridePrinted)
+                    (meldCards? := meldCards?)
+                  let g' :=
+                    match meldCards?, overridePrinted with
+                    | some (srcCard, partnerCard), some meldedDef =>
+                      g'.logMsg s!"{srcCard.name} and {partnerCard.name} meld into {meldedDef.name}"
+                    | _, _ => g'
                   g := g'
-                  entries := entries.push (o.id, effectController, g.name o, mods, logKind)
+                  entries := entries.push (o.id, effectController, (overridePrinted.map (·.name)).getD (g.name o), mods, logKind)
                   if let .chooseReplacement .. := g.pending then
                     let rem := chosen.extract (i + 1) chosen.size
                     if !rem.isEmpty then

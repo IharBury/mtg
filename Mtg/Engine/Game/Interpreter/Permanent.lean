@@ -1457,7 +1457,8 @@ physical non-token, non-copy cards forming `res`'s meld pair, combine them into
 the melded permanent on the battlefield under their owner's control. Otherwise
 both remain in exile (CR 701.42b–c, Gatherer ruling 5631). -/
 def execMeldPair (g : Game) (controller : PlayerId) (src partner : GameObject)
-    (res : NamedMeldCard) (cause : EventCause) : Game :=
+    (res : NamedMeldCard) (cause : EventCause)
+    (tapped : Bool := false) (attacking : Bool := false) : Game :=
   let (nameA, nameB) := res.frontFaceNames
   let meldedDef := res.toCardDef
   g.withBatch (some cause) fun g =>
@@ -1476,15 +1477,25 @@ def execMeldPair (g : Game) (controller : PlayerId) (src partner : GameObject)
       if !isValidPair then g
       else
         let g := g.ceaseToExist exPartner.id (cause := some cause) (reconcileControl := false)
-        let (g, meldId) := g.move exSrc.id .battlefield (some controller)
-          (overridePrinted := some meldedDef) (cause := some cause)
-        match g.findObject? meldId with
-        | some melded =>
-          if melded.zone == .battlefield then
-            (g.changeObject meldId (.meldCards (some (srcCard, partnerCard)))).logMsg
-              s!"{srcCard.name} and {partnerCard.name} meld into {meldedDef.name}"
-          else g
-        | none => g
+        let atkOpts : Array AttackTarget :=
+          if attacking then g.legalEnteringAttackTargets controller else #[]
+        if attacking && atkOpts.size > 1 then
+          let item := EnteringAttackItem.card exSrc.id controller controller tapped false #[] []
+            .putOntoBattlefield atkOpts false (some meldedDef) (some (srcCard, partnerCard))
+          g.promptEnteringAttackItems #[item] (cause := some cause)
+        else
+          let (g, meldId) := g.move exSrc.id .battlefield (some controller)
+            (tapped := tapped) (attacking := attacking && !atkOpts.isEmpty)
+            (attackingTarget := atkOpts[0]?)
+            (overridePrinted := some meldedDef)
+            (meldCards? := some (srcCard, partnerCard))
+            (cause := some cause)
+          match g.findObject? meldId with
+          | some melded =>
+            if melded.zone == .battlefield then
+              g.logMsg s!"{srcCard.name} and {partnerCard.name} meld into {meldedDef.name}"
+            else g
+          | none => g
     | _, _ => g
 
 /-- Token specification for the N/N white Spirit creature token created by CR 701.63a Endure N. -/
@@ -1847,7 +1858,7 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
           (g.record (GameEvent.unattachedFromPlayer g.turnNumber (g.snapshot o) hostP (cause := cause)))
             |>.logMsg s!"{g.name o} becomes unattached"
         | none => g) g, #[])
-  | .meld partnerPred res =>
+  | .meld partnerPred res tapped attacking =>
     -- CR 701.42a–c / 713 / Gatherer ruling 5630: Find all permanents matching `partnerPred`
     -- owned and controlled by `ctx.controller`. When more than one qualifies, prompt the
     -- controller to select one before exiling either object.
@@ -1864,7 +1875,7 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
         if partners.isEmpty then (g, #[])
         else if partners.size == 1 then
           match partners[0]? with
-          | some partner => (execMeldPair g ctx.controller src partner res cause, #[])
+          | some partner => (execMeldPair g ctx.controller src partner res cause tapped attacking, #[])
           | none => (g, #[])
         else if !g.stillInGame ctx.controller then (g, #[])
         else
@@ -1884,7 +1895,7 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
               liveZone? := some .battlefield
             })
             s!"{g.playerName ctx.controller} chooses a permanent to exile and meld into {res.oracleName}",
-           #[.onObjectsChoice (.meldWithChosen src.id res cause)])
+           #[.onObjectsChoice (.meldWithChosen src.id res cause tapped attacking)])
   | .turnFaceUp objs none =>
     let live := (resolveLiveObjects g env objs).filter (fun o => o.isOnBattlefield && o.status.faceDown)
     (g.turnPermanentsFaceUp ctx.controller (live.map (·.id)) cause, #[])

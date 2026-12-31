@@ -11,6 +11,20 @@ import Mtg.Engine.Game.ResolutionChoices.Common
 namespace Mtg.Engine
 namespace Game
 
+private def patchMeldLibOrderTask (tasks : Array TaskFrame) (permId : ObjectId)
+    (aCloserToTop : Bool) : Array TaskFrame :=
+  let rec go (i : Nat) (hi : i ≤ tasks.size) : Array TaskFrame :=
+    match i with
+    | 0 => tasks
+    | i' + 1 =>
+      match tasks[i']'(by omega) with
+      | .work (.move mid dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra lpos fst ah preBf isC op adv ss att em c lki sk co etb attP mc none) =>
+        if mid == permId then
+          tasks.set i' (.work (.move mid dest ctrl verb actor fd tapped atk atkTgt tr retArt onlyFood extra lpos fst ah preBf isC op adv ss att em c lki sk co etb attP mc (some aCloserToTop))) (by omega)
+        else go i' (by omega)
+      | _ => go i' (by omega)
+  go tasks.size (Nat.le_refl _)
+
 @[noinline] private def answerChooseOptionMode (g : Game) (p : PlayerId)
     (target : ModeChoiceTarget) (available : Array Nat) (answer : ChoiceAnswer) :
     Except String Game := do
@@ -167,6 +181,22 @@ namespace Game
           (firstOfYourDrawStep? := some firstOfYourDrawStep) (cause := origCause)).finishResolutionChoice
       else throw "Choose land (mode 0) or nonland (mode 1)"
     | _ => throw "Choose land (mode 0), nonland (mode 1), or decline"
+  | .meldLibraryOrder permId cardAName cardBName =>
+    let aCloserToTop? : Option Bool :=
+      match answer with
+      | .mode 0 | .accept => some true
+      | .mode 1 | .decline => some false
+      | _ => none
+    match aCloserToTop? with
+    | none =>
+      throw s!"Choose 0 ({cardAName} closer to top) or 1 ({cardBName} closer to top)"
+    | some aCloserToTop =>
+      -- CR 401.4: The owner puts the cards into their library in their chosen relative order
+      -- without revealing that order to other players.
+      let g := g.logMsg s!"{g.playerName p} orders the melded cards in their library"
+      let nextTasks := patchMeldLibOrderTask g.tasks permId aCloserToTop
+      let g := if nextTasks != g.tasks then g.change (.setTasks nextTasks) else g
+      return g.finishResolutionChoice
 
 @[noinline] def answerChooseOptionBasic (g : Game) (p : PlayerId)
     (kind : OptionChoiceKind) (answer : ChoiceAnswer) : Except String Game := do

@@ -436,6 +436,7 @@ inductive InterpObjectsAction where
       (chosenPairs : Array (ObjectId × ObjectId)) (cause : EventCause)
   /-- CR 701.42 / Gatherer ruling 5630: Meld `srcId` with the single chosen partner permanent into `res`. -/
   | meldWithChosen (srcId : ObjectId) (res : NamedMeldCard) (cause : EventCause)
+      (tapped : Bool := false) (attacking : Bool := false)
   /-- Iterate `body` over each chosen object bound to `v` (e.g. Sylvan Library). -/
   | forEachChosenObjects (v : VarId) (body : Instruction)
   /-- Execute one sequential pick step (e.g. Expressive Iteration, Memories Returning) and advance to the next pick. -/
@@ -455,6 +456,16 @@ inductive InterpObjectsAction where
   | onePerTypeMove (chooser : PlayerId) (allCands : Array ObjectId)
       (remainingTypes : Array CardType) (picked : Array ObjectId)
       (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
+  /-- Queen Kayla bin-Kroog: choose up to one matching card of each mana value in `remainingMvs`
+  from `allCands`, then move all chosen cards simultaneously to `dest` in one batch. -/
+  | onePerManaValueMove (chooser : PlayerId) (allCands : Array ObjectId)
+      (remainingMvs : Array Nat) (picked : Array ObjectId) (filter? : Option ObjectPred)
+      (dest : DestZoneSpec) (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
+  /-- Dreams of Steel and Oil (Ruling 16166): after choosing a hand card from `victim`,
+  choose a matching card from `victim`'s graveyard and exile both simultaneously. -/
+  | dreamsHandThenGyExile (victim : PlayerId) (gyPred : ObjectPred) (cause : EventCause)
+  /-- Dreams of Steel and Oil: exile `handChosen` and the chosen graveyard card simultaneously. -/
+  | dreamsGyExile (handChosen : Array ObjectId) (cause : EventCause)
   /-- Plargg and Nassari: opponent chose 1 exiled card to exclude; offer casting from the rest. -/
   | excludeOneThenCast (controller : PlayerId) (allExiled : Array ObjectId)
       (castPerm : GrantPlayPermSpec) (cause : EventCause)
@@ -686,7 +697,17 @@ inductive InterpContExt where
   controller chooses which opponent chooses a pile. -/
   | chooseSplitPileChooser (pile1 pile2 : Array ObjectId)
       (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
-      (chosenOpp? : Option PlayerId := none)
+      (chosenOpp? : Option PlayerId := none) (faceDownPile2 : Bool := false)
+  /-- Hostile Negotiations (Ruling 16172): after exiling two face-down piles, controller picks
+  which pile to turn face up (`accept` = `pileA`, `decline` = `pileB`), then an opponent picks
+  between the face-up pile and the face-down pile. -/
+  | hostileNegotiationsTurnUp (pileA pileB : Array ObjectId) (chooserExpr : PlayerExpr)
+      (chosenDest otherDest : DestZoneSpec) (cause : EventCause)
+      (answer? : Option Bool := none)
+  /-- Over the Top: move remaining revealed non-matching cards to `restDest` after simultaneous
+  battlefield entry completes. -/
+  | overTheTopRest (restPairs : Array (PlayerId × ObjectId)) (restDest : DestZoneSpec)
+      (cause : EventCause)
   /-- Incinerator of the Guilty (Ruling 11656): optional `collect evidence X` (`X = 0..maxMv`,
   including `X = 0` which still emits `GameEvent.collectedEvidence`), then pick graveyard cards
   if `X > 0`, bind `ctx.chosenX`, and run `onYes` / `onNo`. -/
@@ -924,6 +945,7 @@ inductive InterpCont where
   | afterMoveLoop (remainingIds : Array ObjectId) (dest : DestZoneSpec)
       (verb : ZoneVerb) (mods : MoveMods) (cause : EventCause)
       (discardChooser? : Option PlayerId := none)
+      (suppressShuffle : Bool := false)
   /-- Remaining targets in a unified damage batch loop with optional slot
   re-legality checks, opponent-permanent filter, excess-damage tracking, and
   aggregated lifelink. -/

@@ -544,6 +544,8 @@ inductive EnteringAttackItem where
       (mods : List EnterMod)
       (logKind : EnteringAttackLog) (options : Array AttackTarget)
       (nightBack : Bool := false)
+      (overridePrinted : Option CardDef := none)
+      (meldCards? : Option (CardDef × CardDef) := none)
 deriving Inhabited, BEq
 
 namespace EnteringAttackItem
@@ -556,7 +558,7 @@ def controller : EnteringAttackItem → PlayerId
 /-- The legal attack targets to choose from (`options.size > 1` requires a player choice). -/
 def options : EnteringAttackItem → Array AttackTarget
   | .token _ _ _ opts => opts
-  | .card _ _ _ _ _ _ _ _ opts _ => opts
+  | .card _ _ _ _ _ _ _ _ opts _ _ _ => opts
 
 end EnteringAttackItem
 
@@ -581,6 +583,9 @@ structure BoolChoiceGuard where
   leaveDeclineMsg? : Option String := none
   declineLog? : Option String := none
   optionalOnceSource? : Option ObjectId := none
+  /-- Optional viewer-redacted prompt shown in `Demo.Render` to players who are not
+  authorized to see hidden card names in `prompt` (CR 406.3 / 724.4). -/
+  hiddenPrompt? : Option String := none
 deriving Inhabited, BEq
 
 /-- Selection validation rule for `ResolutionChoice.chooseObjects`. -/
@@ -728,7 +733,7 @@ inductive ObjectChoiceAction where
   (or destroyed when `destroyInstead` is true) simultaneously. -/
   | chooseUpToKeepThenSacrificeRest (filter : ObjectPred) (keepCount : Nat) (remaining : Array PlayerId)
       (chosen : Array (PlayerId × Array ObjectId)) (cause : EventCause)
-      (destroyInstead : Bool := false)
+      (destroyInstead : Bool := false) (destroyFilter? : Option ObjectPred := none)
   /-- Eumidian Wastewaker: each player in `remaining` in order chooses a matching card in hand to discard
   or a matching permanent they control to sacrifice, then all chosen actions happen simultaneously. -/
   | eachDiscardOrSacrifice (cardPred permPred : ObjectPred) (remaining : Array PlayerId)
@@ -962,6 +967,10 @@ inductive ModeChoiceTarget where
   | replaceDraw (optional : Bool) (applied : Array ReplacementId)
       (firstOfYourDrawStep : Bool) (origCause : Option EventCause := none)
       (replacedCause : Option EventCause := none)
+  /-- CR 713.8 / BRO ruling 16228: owner chooses the relative order of a melded permanent's
+  two front-face cards when put on the top, bottom, or offset of their library
+  (`0` = `cardAName` closer to top, `1` = `cardBName` closer to top). -/
+  | meldLibraryOrder (permId : ObjectId) (cardAName cardBName : String)
 deriving Inhabited, BEq
 
 /-- Human-readable mode-selection prompt for `ModeChoiceTarget.stackTrigger`. -/

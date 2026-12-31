@@ -2602,8 +2602,18 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
             .continuous cond? StaticAbility.scopeSelf cm
           ]
     for (sepLow, verbW) in #[(" have ", "have"), (" has ", "has"), (" gets ", "gets"), (" get ", "get"), (" is ", "is"), (" are ", "are"), (" loses ", "loses"), (" lose ", "lose")] do
-      if let some (scopeStr, modRest) := b1Sl.splitFirstLow? sepLow then
+      if let some (scopeStr, modRest0) := b1Sl.splitFirstLow? sepLow then
         if let some scope := parseStaticScope? scopeStr cardName then
+          -- Split trailing non-quoted sentence after closing quote (`Draconic Destiny`:
+          -- `Enchanted creature gets +1/+1 and has flying, haste, and "{1}: ...". It's a Dragon in addition to its other types.`)
+          let (modRest, trailingSent?) : String × Option String :=
+            match splitLastCI? modRest0 "\"" with
+            | some (preQ, afterQ) =>
+              let tail := cleanClause afterQ
+              if !tail.isEmpty && !tail.startsWith "and " && !tail.startsWith "or " && !tail.startsWith "," then
+                (preQ ++ "\"", some tail)
+              else (modRest0, none)
+            | none => (modRest0, none)
           let (modStr, ctxCardName) :=
             if scope != StaticAbility.scopeSelf && !cardName.isEmpty && modRest.contains '"' then
               let replaced :=
@@ -2616,7 +2626,22 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
               (replaced, "")
             else (modRest, cardName)
           if let some (cm, _) := parseContinuousMod? qp { cardName := ctxCardName } (verbW ++ " " ++ modStr) then
-            return some #[.continuous cond? scope cm]
+            match trailingSent? with
+            | none => return some #[.continuous cond? scope cm]
+            | some tSent =>
+              let scopePfx := scopeStr.trimAscii.copy ++ " "
+              let tExpanded :=
+                if let some r := dropPrefixCI? tSent "it's " then scopePfx ++ "is " ++ r
+                else if let some r := dropPrefixCI? tSent "they're " then scopePfx ++ "are " ++ r
+                else if let some r := dropPrefixCI? tSent "it " then scopePfx ++ r
+                else if let some r := dropPrefixCI? tSent "they " then scopePfx ++ r
+                else tSent
+              if let some extraSas := parseStaticAbilityWith qp tExpanded cardName then
+                if !extraSas.isEmpty then
+                  let extraWrapped := match cond? with
+                    | some c => extraSas.map (wrapLabelCond c)
+                    | none => extraSas
+                  return some (#[.continuous cond? scope cm] ++ extraWrapped)
 
   -- 2. Core unconditional rules (Enchant, cost modifiers, rules, ETB, scaling buffs)
   if let some sas := parseCoreStaticRules pre cardName then
@@ -2941,10 +2966,10 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
       let s1Low := lower s1
       let s2 :=
         let hostPrefix? : Option String :=
-          if s1Low.startsWith "equipped creature " then some "equipped creature "
-          else if s1Low.startsWith "enchanted creature " then some "enchanted creature "
-          else if s1Low.startsWith "enchanted permanent " then some "enchanted permanent "
-          else if s1Low.startsWith "fortified land " then some "fortified land "
+          if s1Low.startsWith "equipped creature " || s1Low.contains "equipped creature" then some "equipped creature "
+          else if s1Low.startsWith "enchanted creature " || s1Low.contains "enchanted creature" then some "enchanted creature "
+          else if s1Low.startsWith "enchanted permanent " || s1Low.contains "enchanted permanent" then some "enchanted permanent "
+          else if s1Low.startsWith "fortified land " || s1Low.contains "fortified land" then some "fortified land "
           else none
         match hostPrefix? with
         | some hp =>
@@ -3019,20 +3044,23 @@ partial def parseStaticAbilityWith (qp : QuotedAbilityParsers) (raw : String)
   if let some sas := parseExtendedReplacementStatic? qp cond? normSl b1Sl cardName then
     return some sas
 
-  -- 3f2. Conditional board/replacement statics (`"As long as <cond>, if a source you control would deal noncombat damage, ..."`)
+  -- 3f2. Conditional board/replacement/cost-modifier statics (`"As long as <cond>, ..."`, `"During turns other than yours, this spell costs {3} more to cast"`)
   if let some c := cond? then
+    let attachC : StaticAbility → StaticAbility
+      | .continuous none sc m => .continuous (some c) sc m
+      | .continuous (some c0) sc m => .continuous (Condition.andAll #[c, c0]) sc m
+      | .ruleModifying none r => .ruleModifying (some c) r
+      | .ruleModifying (some c0) r => .ruleModifying (Condition.andAll #[c, c0]) r
+      | .costModifier none t m => .costModifier (some c) t m
+      | .costModifier (some c0) t m => .costModifier (Condition.andAll #[c, c0]) t m
+      | .replacement none s => .replacement (some c) s
+      | .replacement (some c0) s => .replacement (Condition.andAll #[c, c0]) s
+      | other => other
     if let some sas := parseStaticBoardReplRules body1 b1Sl cardName then
       if !sas.isEmpty then
-        let attachC : StaticAbility → StaticAbility
-          | .continuous none sc m => .continuous (some c) sc m
-          | .continuous (some c0) sc m => .continuous (Condition.andAll #[c, c0]) sc m
-          | .ruleModifying none r => .ruleModifying (some c) r
-          | .ruleModifying (some c0) r => .ruleModifying (Condition.andAll #[c, c0]) r
-          | .costModifier none t m => .costModifier (some c) t m
-          | .costModifier (some c0) t m => .costModifier (Condition.andAll #[c, c0]) t m
-          | .replacement none s => .replacement (some c) s
-          | .replacement (some c0) s => .replacement (Condition.andAll #[c, c0]) s
-          | other => other
+        return some (sas.map attachC)
+    if let some (some sas) := parseStaticPlayCostRules body1 b1Sl b1Sl cardName then
+      if !sas.isEmpty then
         return some (sas.map attachC)
 
   -- 3g–4. Paired hexproof, graveyard-ability copy, general continuous mod, novel fallback

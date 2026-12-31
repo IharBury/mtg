@@ -1243,6 +1243,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
       ModeChoiceTarget.triggerModePrompt minTotal maxTotal chosen.size
     | .stackTriggerUnused .. => s!"choose an unused mode {available}"
     | .replaceDraw .. => "choose land (0) or nonland (1) for draw replacement"
+    | .meldLibraryOrder .. => prompt
   | .subtype types .. =>
     s!"choose a creature type: {String.intercalate ", " (renderIndexed types toString)}"
   | .gollumChooseKind _ _ =>
@@ -1550,7 +1551,7 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     (p : PlayerId) (choice : ResolutionChoice) : String :=
   match choice with
   -- 1. chooseBool
-  | .chooseBool prompt _ _ _ kind .. =>
+  | .chooseBool prompt _ _ _ kind _ guard =>
     match kind with
     | .maySearch _ _ kind searchZones =>
       if searchZones.contains .hand then
@@ -1564,7 +1565,10 @@ private def renderIndexed {α : Type} (xs : Array α) (f : α → String) : List
     | .optionalBottom _ _ =>
       if canSeeScry g viewer p then prompt
       else "may put the top card of their library on the bottom of their library"
-    | _ => prompt
+    | _ =>
+      match guard.hiddenPrompt? with
+      | some hidden => if canSeeScry g viewer p then prompt else hidden
+      | none => prompt
   -- 2. chooseObjects
   | .chooseObjects spec =>
     match spec.searchDisplay? with
