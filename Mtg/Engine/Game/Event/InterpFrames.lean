@@ -374,6 +374,7 @@ inductive RandomIndexAction where
   | attachAuraToRandomPlayer (attId : ObjectId) (legalPlayers : Array PlayerId)
       (restAtts : Array ObjectId) (whoExpr : PlayerExpr) (cause : EventCause)
   | chooseRandomPlayer (chooser : PlayerId) (candidates : Array PlayerId)
+  | chooseRandomKeyword (chooser : PlayerId) (targetId : ObjectId) (options : Array KeywordAbility)
 deriving Inhabited, BEq
 
 /-- Action run by `InterpCont.onObjectsChoice` once `ResolutionChoice.chooseObjects` delivers its selection. -/

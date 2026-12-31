@@ -454,6 +454,19 @@ def removeAnyNumberPlusOne (c : CostSpec) : Bool :=
     | .removeCounters .anyNumber (some .plusOnePlusOne) .self _ _ => true
     | _ => false
 
+/-- True when `c` removes one or more `+1/+1` counters from the source itself (e.g. Arcee, Sharpshooter). -/
+def removeOneOrMorePlusOne (c : CostSpec) : Bool :=
+  c.items.any fun
+    | .removeCounters .oneOrMore (some .plusOnePlusOne) .self _ _ => true
+    | _ => false
+
+/-- Filter predicate when `c` removes one or more `+1/+1` counters from among matching permanents
+(e.g. Jetfire, Ingenious Scientist: `"Remove one or more +1/+1 counters from among artifacts you control"`). -/
+def removeOneOrMoreFilterPlusOne? (c : CostSpec) : Option ObjectPred :=
+  c.items.findSome? fun
+    | .removeCounters .oneOrMore (some .plusOnePlusOne) (.filter pred) _ _ => some pred
+    | _ => none
+
 def removeIndestructibleCounter (c : CostSpec) : Bool :=
   c.removesCounterFromSelf .indestructible
 

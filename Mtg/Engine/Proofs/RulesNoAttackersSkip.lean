@@ -11590,7 +11590,20 @@ private theorem record_announced_triggerStackInv (bound : Nat) (g : Game)
               | none => o.status
             let status := if costs.contains .disguise then { status with faceDown := true, faceDownWard := true }
               else if costs.contains .morph then { status with faceDown := true } else status
-            s.setObjectAt i { o with status := status, chosenX := chosenX } hi rfl rfl
+            let (printed, status) :=
+              if costs.contains .moreThanMeetsTheEye && !status.transformed then
+                match o.printed.otherFace with
+                | some back =>
+                  let keepToken := o.printed.isToken
+                  let keepModal := o.printed.isModalDfc
+                  ({ back with
+                      isToken := keepToken
+                      isModalDfc := keepModal
+                      otherFace := some { o.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } },
+                   { status with transformed := true })
+                | none => (o.printed, status)
+              else (o.printed, status)
+            s.setObjectAt i { o with printed := printed, status := status, chosenX := chosenX } hi rfl rfl
           | none => s
         gA.step = s.step ∧ gA.turnNumber = s.turnNumber ∧ gA.result = s.result ∧
         gA.pendingExtraSteps = s.pendingExtraSteps ∧ gA.events = s.events ∧
@@ -11635,7 +11648,20 @@ private theorem record_announced_triggerStackInv (bound : Nat) (g : Game)
           | none => o.status
         let status := if costs.contains .disguise then { status with faceDown := true, faceDownWard := true }
           else if costs.contains .morph then { status with faceDown := true } else status
-        st1.setObjectAt i { o with status := status, chosenX := chosenX } hi rfl rfl
+        let (printed, status) :=
+          if costs.contains .moreThanMeetsTheEye && !status.transformed then
+            match o.printed.otherFace with
+            | some back =>
+              let keepToken := o.printed.isToken
+              let keepModal := o.printed.isModalDfc
+              ({ back with
+                  isToken := keepToken
+                  isModalDfc := keepModal
+                  otherFace := some { o.printed with isToken := keepToken, isModalDfc := keepModal, otherFace := none } },
+               { status with transformed := true })
+            | none => (o.printed, status)
+          else (o.printed, status)
+        st1.setObjectAt i { o with printed := printed, status := status, chosenX := chosenX } hi rfl rfl
       | none => st1)
     have hslice := @combatSliceEventPreserved_of_pushEvent st _ ev'
       ((congrArg CombatCoreFields.step hcoreA).trans (hm.1.trans ha.1))
@@ -12645,7 +12671,7 @@ private theorem putTriggerOrFizzle_triggerStackInv (bound : Nat) (g : Game)
   unfold putTriggerOrFizzle
   extract_lets srcMonX?
   by_cases hno : g.triggerHasNoLegalTarget controller ab source.id abilityEffectOverride srcMonX?
-      delayedStepEnv triggerLkiObjects = true
+      delayedStepEnv triggerLkiObjects lkp causePlayers causeController = true
   · simp only [hno, ↓reduceIte]
     split <;> exact logMsg_triggerStackInv bound g _
   · simp only [hno, Bool.false_eq_true, ↓reduceIte]

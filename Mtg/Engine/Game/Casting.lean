@@ -133,6 +133,14 @@ def spellCastRuleForbiddenError? (g : Game) (p : PlayerId) (card : GameObject) (
     | _ => pure ()
   return none
 
+/-- All distinct printed or granted More Than Meets the Eye alternative costs on `kwFace`
+(CR 702.162a / 601.2b). -/
+def spellMoreThanMeetsTheEyeCosts (kwFace : CardDef) : Array CostSpec :=
+  kwFace.keywords.foldl (fun acc kw =>
+    match kw with
+    | .moreThanMeetsTheEye cs => if acc.contains cs then acc else acc.push cs
+    | _ => acc) #[]
+
 /-- All distinct printed or granted Dash alternative costs on `kwFace` (CR 702.109a / 601.2b). -/
 def spellDashCosts (kwFace : CardDef) : Array CostSpec :=
   kwFace.keywords.foldl (fun acc kw =>
@@ -1276,11 +1284,103 @@ def canCastFrontFace (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
         (allowOverload := allowCleanAlt) (allowCleave := allowCleanAlt)
   else rawFace.isPermanentCard || rawFace.spellEffect.isSome || rawFace.isModal
 
-/-- Whether `p` may begin to cast `o` (CR 601.3 / 702.37a). Having enough mana
+/-- Whether `orig` may be cast converted (as its back face via More Than Meets the Eye,
+CR 702.162a / 601.3 / 712.8a,d) from its origin zone. -/
+def canPlayConvertedFromOrigin (g : Game) (p : PlayerId) (orig : GameObject)
+    (backFace : CardDef) (resolutionCast : Bool := false) : Bool :=
+  let backObj : GameObject :=
+    { orig with
+      printed := backFace
+      status := { orig.status with transformed := true } }
+  if orig.zone == .library p then
+    resolutionCast ||
+      (backFace.isCreature && g.controlsCastCreaturesFromTop p) ||
+      (g.libraryTopPlayPermissionsFor p orig).any (fun pm =>
+        pm.isCleanAlt && g.playPermMatchesFace orig pm (some backFace)) ||
+      g.controlsStaticPlayFromZone p backObj .library
+  else if match orig.zone with | .graveyard _ => true | _ => false then
+    resolutionCast ||
+      (g.playPermissionsFor p orig).any (fun pm =>
+        pm.fromGraveyard && pm.isCleanAlt &&
+          pm.extraCost?.all (fun ec =>
+            g.canPayLife p ec.payLife &&
+              g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true)) &&
+          g.playPermMatchesFace orig pm (some backFace)) ||
+      (isDiscardableCard orig &&
+        (g.controlsStaticPlayFromZone p backObj .graveyard ||
+          (orig.zone == .graveyard p && orig.owner == p &&
+            ((g.staticPlayFromZoneExtraCost? p backObj .graveyard).any fun (ec, _) =>
+              g.canPayLife p ec.payLife &&
+                g.costPicksPayable p (some orig.id) (costPicksOfCostSpec ec) (exileGraveyardSource := true)))))
+  else true
+
+/-- Whether `p` may begin to cast `o` converted via More Than Meets the Eye (CR 702.162a). -/
+def canCastMoreThanMeetsTheEye (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  let evalO := unmaskExiledForPlay o
+  let bc := g.playBaseCard o
+  let kwFace := { bc with keywords := g.currentKeywords evalO }
+  let mtmteCosts := spellMoreThanMeetsTheEyeCosts kwFace
+  match bc.otherFace with
+  | none => false
+  | some back =>
+    if mtmteCosts.isEmpty || back.isLand then false
+    else
+      let backFace : CardDef :=
+        { back with
+          isToken := bc.isToken
+          otherFace := some { bc with isToken := bc.isToken, otherFace := none } }
+      let backObj : GameObject :=
+        { evalO with
+          printed := backFace
+          status := { evalO.status with transformed := true } }
+      let perms := g.playPermissionsFor p o
+      let cleanPerms :=
+        perms.filter fun pm =>
+          pm.isCleanAlt && !pm.asAdventureOnly && g.playPermMatchesFace o pm (some backFace)
+      g.canPlayConvertedFromOrigin p o backFace &&
+        !g.splitSecondOnStack && !g.combatLocksNonManaAbilities &&
+        !g.opponentsCantCastOnActiveTurn p && !g.spellNameForbidden backFace.name &&
+        !g.cantCastSpellsThisTurn p &&
+        !g.cantCastCardFromZone p evalO &&
+        (g.spellCastRuleForbiddenError? p o backFace).isNone &&
+        (g.castRestrictionError? p o.id backFace).isNone &&
+        (g.mandatorySacrificeError? p o.id backFace).isNone &&
+        g.mayPlay p o &&
+        mtmteCosts.any (fun cs => g.canPayStaticAltCostNonMana p o.id cs) &&
+        (if perms.isEmpty then
+          g.timingAllowsCast p backFace (card? := some o) &&
+            (o.zone != .exile ||
+              (g.exiledBySourceExtraCost? p o).all fun ec =>
+                g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec))
+         else
+          cleanPerms.any (fun pm =>
+            pm.extraCost?.all (fun ec =>
+              g.canPayLife p ec.payLife &&
+                g.costPicksPayable p (some o.id) (costPicksOfCostSpec ec)
+                  (exileGraveyardSource := o.zone == .graveyard p)) &&
+              ((!g.castSpellsOnlyAsSorcery p && pm.ignoreTiming) ||
+                g.timingAllowsCast p backFace (card? := some o))) ||
+            (g.mayCastExiledBySource p o &&
+              (g.exiledBySourceExtraCost? p o).all (fun ec =>
+                g.canPayLife p ec.payLife && g.costPicksPayable p none (costPicksOfCostSpec ec)) &&
+              g.timingAllowsCast p backFace (card? := some o))) &&
+        (if backFace.isModal then
+          let tcs := g.evalLayer3 backObj
+          backFace.modes.any (fun e =>
+            let m := if tcs.isEmpty then e else TextChange.applyEffect tcs e
+            g.modeIsChoosable p m (some o.id)) ||
+            backFace.allowsZeroTargets
+         else if backFace.requiresTarget then
+          backFace.allowsZeroTargets ||
+            g.castFaceHasLegalTarget p backFace (g.evalLayer3 backObj) (some o.id)
+              (allowOverload := false) (allowCleave := false)
+         else backFace.isPermanentCard || backFace.spellEffect.isSome || backFace.isModal)
+
+/-- Whether `p` may begin to cast `o` (CR 601.3 / 702.37a / 702.162a). Having enough mana
 in the pool is not required; mana abilities are activated at CR 601.2g. Additional
 non-mana costs such as sacrificing a permanent must still be payable. -/
 def canCast (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
-  g.canCastFrontFace p o || g.canCastMorphFaceDown p o
+  g.canCastFrontFace p o || g.canCastMorphFaceDown p o || g.canCastMoreThanMeetsTheEye p o
 
 /-- Back-face `CardDef` (with front face linked as `otherFace`) when `o` is a
 modal double-faced card whose back face can be cast as a spell (CR 712.8b). -/
@@ -1781,6 +1881,62 @@ def proposalCanChooseMorph (g : Game) (prop : ProposedSpell) : Bool :=
             (resolutionCast := prop.resolutionCast && !prop.resolutionOnlyExplicitPerm) &&
           !g.spellNameForbidden "" &&
           (g.proposalAltCleanPerm? prop (morphCharacteristicFace face.disguiseCost?.isSome)).isSome
+
+/-- Legal distinct More Than Meets the Eye costs available for `prop` at CR 601.2b
+(CR 702.162a / 118.9a). -/
+def proposalMoreThanMeetsTheEyeCosts (g : Game) (prop : ProposedSpell) (spell : GameObject)
+    (rawFace : CardDef) : Array CostSpec :=
+  if spell.isAdventureSpell || spell.isOmenSpell || spell.status.transformed || !prop.allowConverted then #[]
+  else
+    match g.transformedBackFaceCardDef? prop.original with
+    | none => #[]
+    | some backFace =>
+      let kwFace := { rawFace with keywords := g.proposedSpellKeywords prop spell }
+      (spellMoreThanMeetsTheEyeCosts kwFace).filter fun cs =>
+        (g.proposalAltCleanPerm? prop { backFace with manaCost := cs.mana }).isSome &&
+          g.canPayStaticAltCostNonMana prop.caster prop.spellId cs
+
+/-- Whether `prop` may legally offer choosing More Than Meets the Eye at CR 601.2b
+(CR 702.162a / 118.9a). -/
+def proposalCanChooseMoreThanMeetsTheEye (g : Game) (prop : ProposedSpell) : Bool :=
+  !prop.moreThanMeetsTheEyeAnnounced && prop.chosenAltCast.isNone && prop.allowConverted &&
+    prop.sneakAttacker.isNone && prop.beamMeUpCreature.isNone &&
+    !GameEvent.castWithFlashback g.events prop.spellId &&
+    !GameEvent.castWithHarmonize g.events prop.spellId &&
+    (prop.origPerm.bind (·.prepareSource)).isNone &&
+    !g.isForcedWithoutManaCostProposal prop &&
+    match g.findObject? prop.spellId, g.transformedBackFaceCardDef? prop.original with
+    | some spell, some backFace =>
+      let gyPermAllowsConverted : Bool :=
+        if !prop.resolutionCast && prop.original.zone == .graveyard prop.original.owner &&
+            prop.original.owner == prop.caster &&
+            (g.allPlayPermissionsFor prop.caster { spell with
+              id := prop.original.id
+              zone := prop.original.zone
+              exiledBy := prop.original.exiledBy
+              controller := some prop.caster }).isEmpty then
+          let backProbe : GameObject :=
+            { prop.original with
+              printed := backFace
+              status := { prop.original.status with transformed := true } }
+          match prop.consumedGyRuleEffectId? with
+          | some eid => (g.activeGyOneShotGrant? prop.caster backProbe).any (·.1 == eid)
+          | none =>
+            if prop.gyCastChoseNormalStatic then
+              g.controlsNonOneShotStaticPlayFromZone prop.caster backProbe .graveyard ||
+                (g.staticPlayFromZoneExtraCost? prop.caster backProbe .graveyard).isSome
+            else true
+        else true
+      !spell.isAdventureSpell && !spell.isOmenSpell && !spell.status.transformed &&
+        gyPermAllowsConverted &&
+        g.canPlayConvertedFromOrigin prop.caster prop.original backFace
+          (resolutionCast := prop.resolutionCast && !prop.resolutionOnlyExplicitPerm) &&
+        !g.spellNameForbidden backFace.name &&
+        (g.spellCastRuleForbiddenError? prop.caster prop.original backFace).isNone &&
+        (g.castRestrictionError? prop.caster prop.spellId backFace).isNone &&
+        (g.mandatorySacrificeError? prop.caster prop.spellId backFace).isNone &&
+        !(g.proposalMoreThanMeetsTheEyeCosts prop spell (g.baseCard spell)).isEmpty
+    | _, _ => false
 
 /-- Whether `prop` may legally offer choosing Impending at CR 601.2b (CR 118.9a / 702.176a). -/
 def proposalCanChooseImpending (g : Game) (prop : ProposedSpell) : Bool :=
@@ -2323,7 +2479,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (useImplicitPermissions := false)
         (offeringReduction? := prop.offeringManaReduction?)
     (altFace, cost)
-  | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb | some .mutate =>
+  | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb | some .mutate | some .moreThanMeetsTheEye =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
     let altFace : CardDef := { rawFace with manaCost := altMana }
     let cost :=

@@ -182,7 +182,12 @@ def actualPrintedManaCost? (g : Game) (card : GameObject) (face : CardDef) : Opt
             | none =>
               match bc.otherFace with
               | some of =>
-                if of.name == face.name then some of.manaCost
+                if of.name == face.name then
+                  -- CR 712.6e / 712.6b,d / 202.3b: MDFC back face uses its own mana cost; TDFC back face uses front face's mana cost for mana value.
+                  if of.manaCost.symbols.isEmpty then some bc.manaCost else some of.manaCost
+                else if card.status.transformed && !g.isCopyObject card &&
+                    bc.manaCost.symbols.isEmpty && !of.manaCost.symbols.isEmpty then
+                  some of.manaCost
                 else
                   match of.adventure.filter (·.name == face.name) with
                   | some adv => some adv.manaCost
@@ -199,20 +204,34 @@ payment costs such as Overload do not alter the spell's mana value or colors). -
 def playPermMatchesFace (g : Game) (o : GameObject) (perm : PlayPermission)
     (face? : Option CardDef) : Bool :=
   let unmasked := unmaskExiledForPlay o
+  let bc := g.playBaseCard o
   let actualFace? : Option CardDef :=
     face?.map fun fc =>
       match g.actualPrintedManaCost? o fc with
       | some mc => if mc == fc.manaCost then fc else { fc with manaCost := mc }
       | none => if fc.name.isEmpty then { fc with manaCost := { symbols := #[] } } else fc
   let faceObj : GameObject :=
-    match actualFace? with
-    | none => unmasked
-    | some fc =>
-      if !fc.name.isEmpty && fc == g.playBaseCard o then unmasked
+    match face?, actualFace? with
+    | none, _ => unmasked
+    | some origFc, some fc =>
+      if !fc.name.isEmpty && fc == bc then unmasked
       else
-        { unmasked with
-          printed := fc
-          status := { unmasked.status with faceDown := false, transformed := false } }
+        let isTdfcBack :=
+          bc.otherFace.any (fun of => of.name == origFc.name && of.manaCost.symbols.isEmpty) ||
+            (unmasked.status.transformed && !g.isCopyObject unmasked &&
+              bc.manaCost.symbols.isEmpty && bc.otherFace.any (!·.manaCost.symbols.isEmpty))
+        if isTdfcBack then
+          let frontRef :=
+            if unmasked.status.transformed then bc.otherFace
+            else some { bc with isToken := bc.isToken, otherFace := none }
+          { unmasked with
+            printed := { origFc with manaCost := ManaCost.empty, otherFace := frontRef }
+            status := { unmasked.status with faceDown := false, transformed := true } }
+        else
+          { unmasked with
+            printed := fc
+            status := { unmasked.status with faceDown := false, transformed := false } }
+    | _, none => unmasked
   let predOk :=
     match perm.filter? with
     | none => true
@@ -289,7 +308,13 @@ def playPermMatchesAnyCastableFace (g : Game) (o : GameObject) (perm : PlayPermi
               toughness := some (.fixed 2)
               keywords := if kwFace.disguiseCost?.isSome then #[.ward (CostSpec.ofMana (ManaCost.ofGeneric 2))] else #[] }
           g.playPermMatchesFace o perm (some fdFace)
-    frontOk || advOk || omenOk || backOk || protoOk || morphOk
+    let mtmteOk :=
+      !perm.asAdventureOnly && isCleanPerm &&
+        let kwFace := { bc with keywords := g.currentKeywords evalO }
+        kwFace.moreThanMeetsTheEyeCost?.isSome &&
+          bc.otherFace.any fun back =>
+            !back.isLand && g.playPermMatchesFace o perm (some back)
+    frontOk || advOk || omenOk || backOk || protoOk || morphOk || mtmteOk
 
 /-- Check subtype and general `Condition` gates on an exile play permission
 (using saved departure permissions once the card leaves exile for the stack). -/

@@ -2441,7 +2441,7 @@ private def objExprFiltersMovedLki : ObjectExpr → Bool
   match expr with
   | .objectStat kind objExpr =>
     let statViews :=
-      if objectExprUsesMovedLki objExpr && (kind == .power || kind == .toughness) then
+      if objectExprUsesMovedLki objExpr && (kind == .power || kind == .toughness || kind == .manaValue) then
         views.map (lkiBeforeLeavingBattlefield st)
       else views
     evalObjectStatViews ops st kind statViews

@@ -1522,19 +1522,35 @@ def stepTurnMachineWith (g : Game) (drain : TrampolineDrain) (st : TurnMachineSt
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g
         else g.chainTask (.driver (.turnStep (.beginStepCont extraSt)))
-      else if (g.step == .endOfCombat || (g.step == .upkeep && g.inUpkeepOnlyBeginningPhase)) &&
+      else if (g.step == .endOfCombat || (g.step == .upkeep && g.inUpkeepOnlyBeginningPhase) || (g.step == .draw && g.inCombatExtraBeginningPhase)) &&
           g.pendingAfterPhaseStack.back? == some .combat then
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g
         else g.chainTask (.driver (.turnStep (.beginStepCont .beginningOfCombat)))
-      else if (g.step == .endOfCombat || (g.step == .upkeep && g.inUpkeepOnlyBeginningPhase)) &&
+      else if (g.step == .endOfCombat || (g.step == .upkeep && g.inUpkeepOnlyBeginningPhase) || (g.step == .draw && g.inCombatExtraBeginningPhase)) &&
           g.pendingAfterPhaseStack.back? == some .upkeepOnlyBeginning then
         let g := g.recordPhaseEnded g.step.phase
         if g.over then g
         else
           let g := g.logMsg "An additional beginning phase (upkeep step only) begins (CR 500.8)"
           g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
+      else if (g.step == .endOfCombat || (g.step == .upkeep && g.inUpkeepOnlyBeginningPhase) || (g.step == .draw && g.inCombatExtraBeginningPhase)) &&
+          g.pendingAfterPhaseStack.back? == some .fullBeginning then
+        let g := g.recordPhaseEnded g.step.phase
+        if g.over then g
+        else
+          let g := if g.step == .endOfCombat then g.clearCombat else g
+          let g := g.logMsg "An additional beginning phase begins (CR 500.8)"
+          let g := g.chainTask (.driver (.turnStep (.beginStep .untap)))
+          g.chainTask (.driver (.turnStep (.beginStepCont .upkeep)))
       else if g.step == .upkeep && g.inUpkeepOnlyBeginningPhase then
+        let g := g.recordPhaseEnded .beginning
+        if g.over then g
+        else if g.pendingExtraMainAfterCombat == 0 && g.firstPostcombatMainEnded then
+          g.chainTask (.driver (.turnStep (.beginStepCont .end)))
+        else
+          g.chainTask (.driver (.turnStep (.beginStepCont .postcombatMain)))
+      else if g.step == .draw && g.inCombatExtraBeginningPhase then
         let g := g.recordPhaseEnded .beginning
         if g.over then g
         else if g.pendingExtraMainAfterCombat == 0 && g.firstPostcombatMainEnded then

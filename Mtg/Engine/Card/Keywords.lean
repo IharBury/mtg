@@ -414,6 +414,9 @@ inductive KeywordAbility where
   /-- Disturb `[cost]` (CR 702.146a): You may cast this card transformed from your graveyard by
   paying `[cost]` rather than its mana cost. -/
   | disturb (cost : CostSpec)
+  /-- More Than Meets the Eye `[cost]` (CR 702.162a): You may cast this card converted by paying
+  `[cost]` rather than its mana cost. Functions in any zone from which the spell can be cast. -/
+  | moreThanMeetsTheEye (cost : CostSpec)
   /-- Splice onto `[subtype]` `[cost]` (CR 702.47a): As you cast a `[subtype]` spell, you may
   reveal this card from your hand and pay `[cost]`; if you do, add this card's effects to that spell. -/
   | splice (subtype : CardSubtype) (cost : CostSpec)
@@ -657,6 +660,7 @@ def matchesTag (kw : KeywordAbility) (tag : KeywordTag) : Bool :=
   | .emerge _ _, .param .emerge => true
   | .offering _, .param .offering => true
   | .disturb _, .param .disturb => true
+  | .moreThanMeetsTheEye _, .param .moreThanMeetsTheEye => true
   | .splice _ _, .param .splice => true
   | .freerunning _, .param .freerunning => true
   | .surge _, .param .surge => true
@@ -806,6 +810,7 @@ def displayOrder : KeywordAbility → Nat
   | .craft _ _ _ _ => 184
   | .auraSwap _ => 185
   | .offering _ => 186
+  | .moreThanMeetsTheEye _ => 187
   | .playtest p => 250 + p.displayOffset
 
 /-- Append `k` to `ks`, retaining multiplicity when `k.isCumulative` and
@@ -936,6 +941,14 @@ def disturbCosts (ks : Array KeywordAbility) : Array CostSpec :=
 /-- True when `ks` contains any Disturb keyword ability (CR 702.146a). -/
 def hasDisturb (ks : Array KeywordAbility) : Bool :=
   ks.any fun | .disturb _ => true | _ => false
+
+/-- All More Than Meets the Eye `CostSpec`s in `ks` (CR 702.162a). -/
+def moreThanMeetsTheEyeCosts (ks : Array KeywordAbility) : Array CostSpec :=
+  ks.filterMap fun | .moreThanMeetsTheEye c => some c | _ => none
+
+/-- True when `ks` contains any More Than Meets the Eye keyword ability (CR 702.162a). -/
+def hasMoreThanMeetsTheEye (ks : Array KeywordAbility) : Bool :=
+  ks.any fun | .moreThanMeetsTheEye _ => true | _ => false
 
 /-- All splice `(subtype, cost)` entries in `ks` (CR 702.47a). -/
 def spliceAbilities (ks : Array KeywordAbility) : Array (CardSubtype × CostSpec) :=
@@ -1386,6 +1399,7 @@ def emerge (cost : CostSpec) (fromQuality? : Option ObjectPred := none) : Keywor
 def emergeFrom (quality : ObjectPred) (cost : CostSpec) : KeywordAbility :=
   .emerge cost (some quality)
 def offering (quality : ObjectPred) : KeywordAbility := .offering quality
+def moreThanMeetsTheEye (cost : CostSpec) : KeywordAbility := .moreThanMeetsTheEye cost
 def islandwalk : KeywordAbility := KeywordAbility.islandwalk
 end Keyword
 

@@ -86,6 +86,7 @@ inductive AlternativeCastChoice where
   | prowl
   | emerge
   | disturb
+  | moreThanMeetsTheEye
   | mutate
 deriving DecidableEq, Inhabited, BEq
 
@@ -345,6 +346,15 @@ structure ProposedSpell where
   /-- Whether a resolution cast filter matched ONLY the face-down 2/2 morph/disguise
   characteristics (not the printed front face), so declining morph to cast face up is illegal. -/
   mustCastFaceDown : Bool := false
+  /-- Whether casting this spell converted via More Than Meets the Eye (CR 702.162a) is allowed. -/
+  allowConverted : Bool := true
+  /-- Whether only the converted back face is legal to cast (e.g. front creature face forbidden
+  by a static rule), so declining More Than Meets the Eye to cast the front face is illegal. -/
+  mustCastConverted : Bool := false
+  /-- Whether More Than Meets the Eye (CR 702.162a) has been announced (chosen or declined). -/
+  moreThanMeetsTheEyeAnnounced : Bool := false
+  /-- Available More Than Meets the Eye costs when multiple instances apply (CR 702.162a). -/
+  moreThanMeetsTheEyeCostOptions : Array CostSpec := #[]
   /-- Pre-debit remaining mana-value budget for a `.multiFreeCopies` cast so
   `becomeCast` debits the finalized stack spell's actual mana value (e.g. `0` for
   a morph/disguise face-down cast or printed + `X` for `{X}` spells). -/

@@ -2573,6 +2573,10 @@ def renderRuleMod (ctx : PrintCtx) (cond? : Option Condition) (rule : RuleModifi
       if body == "Your opponents can't cast spells." then
         "Your opponents can't cast spells during your turn."
       else s!"During your turn, {lowerFirstAscii body}"
+    | some (.duringPhase .combat) =>
+      if body == "Your opponents can't cast spells." then
+        "Your opponents can't cast spells during combat."
+      else s!"During combat, {lowerFirstAscii body}"
     | some (.all #[c, .isYourTurn]) =>
       if body == "Your opponents can't cast spells." then
         s!"As long as {renderConditionClause ctx c}, your opponents can't cast spells during your turn."

@@ -17,6 +17,7 @@ import Mtg.Engine.Catalog.StarTrek
 import Mtg.Engine.Catalog.StarTrekCommander
 import Mtg.Engine.Catalog.TheBrothersWar
 import Mtg.Engine.Catalog.TheBrothersWarCommander
+import Mtg.Engine.Catalog.TheBrothersWarTransformers
 import Mtg.Engine.Catalog.WildsOfEldraine
 import Mtg.Engine.Tests.RealityFractureFixtures
 import Mtg.Engine.Tests.RulingFixtures
@@ -3442,7 +3443,37 @@ def freeCloudAfterDeath : Game :=
     !mentions snapOpp2 "MusicBoxSecret" &&
     !mentions exOpp2 "MusicBoxSecret"
 
--- Regression 15 (CR 702.57b Forecast persistent revealed-in-hand rendering & diffing):
+-- Regression 15 (BOT Flamewar face-down exile privacy, ruling 16437, & More Than Meets the Eye prompt rendering):
+-- Flamewar, Streetwise Operative's face-down exiled cards with intel counters are hidden from
+-- BOTH the owner and opponents across `snapshot`, `zoneBlock`, `newLog`, and raw `g.log`;
+-- and casting a BOT card renders the More Than Meets the Eye prompt clearly.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let intelSecret : CardDef := fromOracle ["IntelTopSecret", "{2}", "Artifact"]
+  let g0 := addToLibraryTop (addPermanent afterDraw flamewarBrashVeteran p0 p0) intelSecret p0
+  let fw0 := namedPermanent g0 "Flamewar, Brash Veteran"
+  let g1 := g0.transformPermanent p0 (some fw0.id)
+  let baseLog := g1.log.size
+  let gAtk := skipToPending g1 .declareAttackers 40
+  let fwB := namedPermanent gAtk "Flamewar, Streetwise Operative"
+  let gPost := skipTo (mustApply gAtk p0 (.declareAttackers #[fwB.id])) .postcombatMain 60
+  let snapSelf := snapshot gPost (some p0)
+  let snapOpp := snapshot gPost (some p1)
+  let exSelf := zoneBlock gPost .exile (some p0)
+  let exOpp := zoneBlock gPost .exile (some p1)
+  let rawLog := gPost.log.extract baseLog gPost.log.size
+  let gCastMtmte := mustApply (withWhiteMana (addToHand afterDraw prowlStoicStrategist p0) p0 3) p0
+    (.cast (handCardNamed (withWhiteMana (addToHand afterDraw prowlStoicStrategist p0) p0 3) p0 "Prowl, Stoic Strategist").id)
+  let mtmteSnap := snapshot gCastMtmte (some p0)
+  !mentions snapSelf "IntelTopSecret" &&
+    !mentions snapOpp "IntelTopSecret" &&
+    !mentions exSelf "IntelTopSecret" &&
+    !mentions exOpp "IntelTopSecret" &&
+    !rawLog.any (mentions · "IntelTopSecret") &&
+    mentions mtmteSnap "More Than Meets the Eye"
+
+-- Regression 16 (CR 702.57b Forecast persistent revealed-in-hand rendering & diffing):
 -- Activating Forecast during upkeep shows ONLY the forecasted card with `(revealed)` to
 -- opponents in `playerBlock`, `zoneBlock`, and `snapshot` while keeping other hand cards
 -- hidden (CR 400.2), triggers `changedZones` for `.hand`, survives consecutive upkeep steps,

@@ -82,6 +82,7 @@ import Mtg.Engine.Catalog.Jumpstart2022
 import Mtg.Engine.Catalog.TheBrothersWar
 import Mtg.Engine.Catalog.TheBrothersWarRetroArtifacts
 import Mtg.Engine.Catalog.TheBrothersWarCommander
+import Mtg.Engine.Catalog.TheBrothersWarTransformers
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2823,5 +2824,60 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := theBrothersWar; c.hasSubtype .saga && c.triggeredAbilities.size == 3 && c.modellingError?.isNone) &&
   (let c := wireSurgeons; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := wreckHunter; c.hasSimpleKeyword .flash && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+
+/-! ### The Brothers' War Transformers Cards (BOT) spot checks -/
+
+#guard #[
+  (arceeSharpshooter, "Arcee, Sharpshooter"),
+  (blasterCombatDj, "Blaster, Combat DJ"),
+  (blitzwingCruelTormentor, "Blitzwing, Cruel Tormentor"),
+  (cyclonusTheSaboteur, "Cyclonus, the Saboteur"),
+  (flamewarBrashVeteran, "Flamewar, Brash Veteran"),
+  (goldbugHumanitysAlly, "Goldbug, Humanity's Ally"),
+  (jetfireIngeniousScientist, "Jetfire, Ingenious Scientist"),
+  (megatronTyrant, "Megatron, Tyrant"),
+  (optimusPrimeHero, "Optimus Prime, Hero"),
+  (prowlStoicStrategist, "Prowl, Stoic Strategist"),
+  (ratchetFieldMedic, "Ratchet, Field Medic"),
+  (slicerHiredMuscle, "Slicer, Hired Muscle"),
+  (soundwaveSonicSpy, "Soundwave, Sonic Spy"),
+  (starscreamPowerHungry, "Starscream, Power Hungry"),
+  (ultraMagnusTactician, "Ultra Magnus, Tactician")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (theBrothersWarTransformersCards.all fun c =>
+    c.moreThanMeetsTheEyeCost?.isSome && c.otherFace.isSome && c.modellingError?.isNone) &&
+  (let c := arceeSharpshooter; c.hasSimpleKeyword .firstStrike && c.activatedAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Arcee, Acrobatic Coupe" && b.triggeredAbilities.size == 1)) &&
+  (let c := blasterCombatDj; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Blaster, Morale Booster" && b.activatedAbilities.size == 1)) &&
+  (let c := blitzwingCruelTormentor; c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Blitzwing, Adaptive Assailant" && b.triggeredAbilities.size == 2)) &&
+  (let c := cyclonusTheSaboteur; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Cyclonus, Cybertronian Fighter" && b.hasSimpleKeyword .flying && b.triggeredAbilities.size == 1)) &&
+  (let c := flamewarBrashVeteran; c.activatedAbilities.size == 2 &&
+    c.otherFace.any (fun b => b.name == "Flamewar, Streetwise Operative" && b.hasSimpleKeyword .menace && b.hasSimpleKeyword .deathtouch && b.triggeredAbilities.size == 1)) &&
+  (let c := goldbugHumanitysAlly; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Goldbug, Scrappy Scout" && b.staticAbilities.size == 1 && b.triggeredAbilities.size == 1)) &&
+  (let c := jetfireIngeniousScientist; c.hasSimpleKeyword .flying && c.activatedAbilities.size == 1 &&
+    !c.activatedAbilities[0]!.isManaAbility &&
+    c.otherFace.any (fun b => b.name == "Jetfire, Air Guardian" && b.activatedAbilities.size == 1)) &&
+  (let c := megatronTyrant; c.staticAbilities.size == 1 && c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Megatron, Destructive Force" && b.triggeredAbilities.size == 1)) &&
+  (let c := optimusPrimeHero; c.triggeredAbilities.size == 2 &&
+    c.otherFace.any (fun b => b.name == "Optimus Prime, Autobot Leader" && b.hasSimpleKeyword .trample && b.triggeredAbilities.size == 1)) &&
+  (let c := prowlStoicStrategist; c.triggeredAbilities.size == 2 &&
+    c.otherFace.any (fun b => b.name == "Prowl, Pursuit Vehicle" && b.triggeredAbilities.size == 1)) &&
+  (let c := ratchetFieldMedic; c.hasSimpleKeyword .lifelink && c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Ratchet, Rescue Racer" && b.hasSimpleKeyword .lifelink && b.triggeredAbilities.size == 1)) &&
+  (let c := slicerHiredMuscle; c.hasSimpleKeyword .doubleStrike && c.hasSimpleKeyword .haste && c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Slicer, High-Speed Antagonist" && b.hasSimpleKeyword .firstStrike && b.hasSimpleKeyword .haste && b.triggeredAbilities.size == 1)) &&
+  (let c := soundwaveSonicSpy; c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Soundwave, Superior Captain" && b.triggeredAbilities.size == 2)) &&
+  (let c := starscreamPowerHungry; c.hasSimpleKeyword .flying && c.triggeredAbilities.size == 2 &&
+    c.otherFace.any (fun b => b.name == "Starscream, Seeker Leader" && b.hasSimpleKeyword .flying && b.hasSimpleKeyword .menace && b.hasSimpleKeyword .haste && b.triggeredAbilities.size == 2)) &&
+  (let c := ultraMagnusTactician; c.triggeredAbilities.size == 1 &&
+    c.otherFace.any (fun b => b.name == "Ultra Magnus, Armored Carrier" && b.hasSimpleKeyword .haste && b.triggeredAbilities.size == 1))
 
 end Mtg.Engine.Tests.CatalogGuards

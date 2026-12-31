@@ -87,11 +87,12 @@ def summarizeStepOutcomeEvent (state : StepOutcome × Array (PlayerId × Nat)) (
         match eo.id with
         | some oid => pushUniq out.objects oid
         | none => out.objects
+      let isTempExileCopy := eo.zone == .exile && eo.isCopy
       ({ out with
         createdCount := out.createdCount + 1
         objects := objs
         sumPower := out.sumPower + eo.power.getD 0
-        succeeded := true }, movedByPlayer)
+        succeeded := out.succeeded || !isTempExileCopy }, movedByPlayer)
     | .damage (.dealt pkts) =>
       let out' := pkts.foldl (fun acc pkt =>
         if pkt.amount > 0 then
@@ -387,14 +388,36 @@ def resolveDestPlayer (g : Game) (env : EvalEnv) (o : GameObject) (who : DestOwn
   | .controller => env.controller
   | .player pe => (EvalExpr.evalPlayer g env pe)[0]?.getD env.controller
 
+private def viewToLiveObject? (g : Game) : ObjectView → Option GameObject
+  | .live o => some o
+  | .lki eo =>
+    -- CR 406.3a: `inZones .exile` emits stripped `.lki` views for face-down exiled cards so
+    -- predicates cannot inspect hidden characteristics; resolve back to the live exiled
+    -- `GameObject` when an effect acts on the matched cards (e.g. Flamewar, Brash Veteran).
+    if eo.zone == .exile && eo.faceDown then
+      eo.id.bind fun oid => (g.findObject? oid).filter (fun o => o.zone == .exile && o.status.faceDown)
+    else none
+
 def resolveLiveObjects (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array GameObject :=
-  (EvalExpr.evalObjects g env expr).filterMap ObjectView.live?
+  match expr with
+  | .inZones zs _ =>
+    if zs.zones.contains .exile then
+      (EvalExpr.evalObjects g env expr).filterMap (viewToLiveObject? g)
+    else
+      (EvalExpr.evalObjects g env expr).filterMap ObjectView.live?
+  | _ => (EvalExpr.evalObjects g env expr).filterMap ObjectView.live?
 
 /-- Like `resolveLiveObjects`, with `Game.spellCouldTargetPerm` wired so expressions using
 `ObjectPred.couldBeTargetedByTriggerSpell` run through `Game.targetSpecOf` and
 `Game.validTargetArrayForEntry` / `Game.legalTargetsForSlot` (Exterminator Magmarch). -/
 def resolveLiveObjectsWithTargeting (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array GameObject :=
-  (EvalExpr.evalObjectsWith EvalExpr.fullTargetingOps g env expr).filterMap ObjectView.live?
+  match expr with
+  | .inZones zs _ =>
+    if zs.zones.contains .exile then
+      (EvalExpr.evalObjectsWith EvalExpr.fullTargetingOps g env expr).filterMap (viewToLiveObject? g)
+    else
+      (EvalExpr.evalObjectsWith EvalExpr.fullTargetingOps g env expr).filterMap ObjectView.live?
+  | _ => (EvalExpr.evalObjectsWith EvalExpr.fullTargetingOps g env expr).filterMap ObjectView.live?
 
 def resolveObjectIds (g : Game) (env : EvalEnv) (expr : ObjectExpr) : Array ObjectId :=
   (EvalExpr.evalObjects g env expr).filterMap ObjectView.id?

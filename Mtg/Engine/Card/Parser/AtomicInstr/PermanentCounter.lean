@@ -1031,8 +1031,10 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
             oneShot := true
             effect := { targets := .none, body := .permanent (.transform obj) }
           }), false, ctx1)
+      if lower (cleanClause rest) == "it" && (ctx.lastSubject? == some .this || (ctx.lastSubject?.isNone && ctx.isSelfTrigger)) then
+        return some (.permanent (.transform .this), true, ctx)
       if let some (obj, ctx1) := parseObjWithCtx ctx rest then
-        return some (.permanent (.transform obj), false, ctx1)
+        return some (.permanent (.transform obj), true, ctx1)
     return none
   | "turn" =>
     if let some rest := sl.dropPrefixLow? "turn " then

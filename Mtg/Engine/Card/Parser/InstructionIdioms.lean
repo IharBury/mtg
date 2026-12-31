@@ -11738,6 +11738,24 @@ cards and their canonical `PrintOracle` round-trip forms. -/
           idx := idx + 3
         }
 
+  -- `Blitzwing, Adaptive Assailant`: `"Choose <kw1> or <kw2> at random. <self> gains that ability until end of turn."`
+  if let some restRand := sl.dropPrefixLow? "choose " then
+    if let some kwStr := dropSuffixCI? restRand " at random" then
+      let kwNorm := kwStr.replace ", or " ", " |>.replace " or " ", "
+      let kwParts := kwNorm.splitOn "," |>.map (·.trimAscii.copy) |>.filter (!·.isEmpty)
+      let kws := kwParts.filterMap parseKeywordAbility |>.toArray
+      if kws.size ≥ 2 && kws.size == kwParts.length then
+        if h1 : idx + 1 < sents.size then
+          let s1Norm := cleanClause (replaceCardNameOutsideQuotes sents[idx + 1] ctx.cardName "this permanent")
+          if let some objStr := (dropSuffixCI? s1Norm " gains that ability until end of turn").orElse
+              (fun _ => dropSuffixCI? s1Norm " gain that ability until end of turn") then
+            if let some (obj, ctx1) := parseObjWithCtx ctx objStr then
+              return some {
+                ctx := ctx1
+                steps := steps.push (none, .player (.choose .you (.keyword kws (some obj) true)))
+                idx := idx + 2
+              }
+
   return none
 
 /-- Multi-sentence idioms, library inspect/search sequences, multi-sentence

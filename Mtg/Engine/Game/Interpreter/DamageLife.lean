@@ -176,8 +176,9 @@ termination_by v => sizeOf v
     match srcSnap?.bind (fun eo => eo.id.bind g.findLiveSourceObject?) with
     | some liveSrc => g.hasDeathtouch liveSrc
     | none => srcObj?.any g.hasDeathtouch || srcSnap?.any (·.hasDeathtouch)
-  let items : Array (Option Nat × Target × Nat) := Id.run do
+  let (items, totalExcess) : Array (Option Nat × Target × Nat) × Nat := Id.run do
     let mut out : Array (Option Nat × Target × Nat) := #[]
+    let mut excessSum : Nat := 0
     for r in recipients do
       match r with
       | .permanent oid =>
@@ -186,6 +187,7 @@ termination_by v => sizeOf v
             let lethal := g.lethalDamageThreshold o (deathtouch := srcHasDt)
             let toCreature := min amt lethal
             let excess := amt - toCreature
+            excessSum := excessSum + excess
             if toCreature > 0 then
               out := out.push (none, .permanent oid, toCreature)
             if excess > 0 then
@@ -195,13 +197,13 @@ termination_by v => sizeOf v
             out := out.push (none, .permanent oid, amt)
       | other =>
         out := out.push (none, other, amt)
-    return out
-  if items.isEmpty then (g, none)
+    return (out, excessSum)
+  if items.isEmpty then (g, some { excessDamage := 0, succeeded := false })
   else
     let startIdx := g.events.size
     let g := g.withBatch (some cause) fun g =>
       (dealDamageBatchStep g ctx items srcName srcSnap? startIdx cause).1
-    (g, none)
+    (g, some { excessDamage := totalExcess, succeeded := totalExcess > 0 })
 
 private def damagedPermOutcome (g : Game) (startIdx : Nat) : Option StepOutcome :=
   if g.pending != .none || g.sbaPaused then none

@@ -4048,7 +4048,7 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
     | .oddOrEven =>
       (g.beginResolutionChoice chooser (.chooseOption (.parity "choose even (0) or odd (1)"))
         s!"{g.playerName chooser} chooses odd or even", none, #[])
-    | .keyword options recipient? =>
+    | .keyword options recipient? atRandom =>
       let targetObj? : Option GameObject :=
         match recipient? with
         | some oe => (resolveLiveObjects g env oe)[0]?
@@ -4056,7 +4056,18 @@ def finishDrawReveal (g : Game) (pids : Array PlayerId) (startIdx : Nat)
       match targetObj? with
       | some o =>
         if o.isOnBattlefield && !options.isEmpty then
-          (g.beginChooseKeyword chooser o.id options, none, #[])
+          if atRandom then
+            if h1 : options.size == 1 then
+              let kw := options[0]'(by have h := beq_iff_eq.mp h1; omega)
+              let g1 := g.logMsg s!"{g.playerName chooser} chooses {ToOracle.toOracle {} kw} at random"
+              (g1.grantKeywordsUntilEot o #[kw], some { chosenKeywords := #[kw], succeeded := true }, #[])
+            else
+              let g1 := g.changes #[
+                .pending (.resolveRandom (.chooseIndex options.size)),
+                .afterRandom (.continueInterpreter ctx.controller)]
+              (g1, none, #[.afterRandomIndex (.chooseRandomKeyword chooser o.id options)])
+          else
+            (g.beginChooseKeyword chooser o.id options, none, #[])
         else (g, none, #[])
       | none => (g, none, #[])
     | .playerWithMostLife =>
