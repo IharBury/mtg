@@ -280,7 +280,7 @@ def parseCopyModifications? (qp : QuotedAbilityParsers) (raw : String)
                 (fun _ => sl.dropPrefixLow? "they're named "))))) then
       let rawN := nameStr.trimAscii.copy
       let fixedName :=
-        if !cardName.isEmpty && (lower rawN).startsWith "this permanent" then cardName
+        if !cardName.isEmpty && lower rawN == "this permanent" then cardName
         else rawN
       mods := mods.push (.setName fixedName)
       continue

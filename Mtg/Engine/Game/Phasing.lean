@@ -310,11 +310,12 @@ def phaseOutPermanents (g : Game) (targets : Array GameObject)
 /-- Phase `o` in, along with anything that phased out attached to it.
 Counters and “as this enters” choices are kept. Does not trigger enters (CR 702.26c / 702.26d / 702.26g). -/
 def phaseIn (g : Game) (o : GameObject) (cause : Option EventCause := none)
-    (reconcile : Bool := true) : Game :=
+    (reconcile : Bool := true) (ignoreCantPhaseIn : Bool := false) : Game :=
   match g.findObject? o.id with
   | none => g
   | some live =>
     if !live.status.phasedOut || live.zone != .battlefield then g
+    else if !ignoreCantPhaseIn && g.cantPhaseInByRule live then g
     else if sbaPausedOnPhasing g then
       g.chainWork
         (.phaseInControlledLoop #[live.id] cause none reconcile (allowDirectSingle := true))
@@ -399,7 +400,7 @@ partial def phaseInControlledLoop (g : Game) (remainingIds : Array ObjectId)
     let some id := remainingIds[i]? | continue
     if let some o := g.findObject? id then
       if o.zone == .battlefield && o.status.phasedOut && (singleDirectPhaseIn || g.canPhaseInDirectly o) then
-        g := g.phaseIn o (cause := cause) (reconcile := false)
+        g := g.phaseIn o (cause := cause) (reconcile := false) (ignoreCantPhaseIn := !singleDirectPhaseIn)
         if sbaPausedOnPhasing g then
           let rem := remainingIds.extract (i + 1) remainingIds.size
           g := g.chainWork (.phaseInControlledLoop rem cause (some snapCtrls) reconcile false (some snapState))
@@ -578,7 +579,7 @@ partial def untapStepPhasingLoop (g : Game) (phaseOutIds phaseInIds : Array Obje
     let some id := phaseInIds[i]? | continue
     if let some o := g.findObject? id then
       if o.zone == .battlefield && o.status.phasedOut && g.canPhaseInDirectly o then
-        g := g.phaseIn o (cause := cause) (reconcile := false)
+        g := g.phaseIn o (cause := cause) (reconcile := false) (ignoreCantPhaseIn := true)
         if sbaPausedOnPhasing g then
           let remIn := phaseInIds.extract (i + 1) phaseInIds.size
           g := g.chainWork (.untapStepPhasingLoop #[] remIn cause preSnaps (some snapCtrls) reconcile (some snapState))

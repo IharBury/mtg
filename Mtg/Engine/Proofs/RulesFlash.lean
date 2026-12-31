@@ -140,21 +140,53 @@ theorem timingAllowsCast_false_of_no_priority (g : Game) (p : PlayerId) (face : 
     g.timingAllowsCast p face none false card? true = false :=
   timingAllowsCast_false_of_prioOk_false g p face none false card? true hnoPrio
 
-private theorem bool_timing_of_override (p0 f a b c d e s : Bool)
+private theorem bool_timing_of_override (p0 f a b c d e o s : Bool)
     (hf : f = false)
-    (h : a = false ∨ b = true ∨ c = true ∨ d = true ∨ e = true) :
-    (p0 && if (f || (a && !b && !c && !d && !e)) = true then s else true) = p0 := by
+    (h : a = false ∨ b = true ∨ c = true ∨ d = true ∨ e = true ∨ o = true) :
+    (p0 && if (f || (a && !b && !c && !d && !e && !o)) = true then s else true) = p0 := by
   subst hf
-  rcases h with rfl | rfl | rfl | rfl | rfl <;> simp
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> simp
 
-private theorem bool_timing_sorcery (p0 f a b c d e s : Bool)
+private theorem bool_timing_sorcery (p0 f a b c d e o s : Bool)
     (ha : a = true) (hb : b = false) (hc : c = false) (hd : d = false) (he : e = false)
-    (hp : s = true → p0 = true) :
-    (p0 && if (f || (a && !b && !c && !d && !e)) = true then s else true) = s := by
-  subst ha hb hc hd he
+    (ho : o = false) (hp : s = true → p0 = true) :
+    (p0 && if (f || (a && !b && !c && !d && !e && !o)) = true then s else true) = s := by
+  subst ha hb hc hd he ho
   cases hs : s with
   | false => simp
   | true => simp [hp hs]
+
+private theorem battlefield_empty_of_battlefieldAndEmblems_empty (g : Game)
+    (h : g.battlefieldAndEmblems = #[]) : g.battlefield = #[] := by
+  unfold battlefieldAndEmblems at h
+  dsimp only at h
+  split at h
+  · exact h
+  · have hle : g.battlefield.size ≤
+        ((g.zoneObjects .command).foldl
+          (fun acc o => if isCommandActiveCard o (g.baseCard o) then acc.push o else acc)
+          g.battlefield).size := by
+      rw [← Array.foldl_toList]
+      generalize (g.zoneObjects .command).toList = l
+      generalize g.battlefield = acc
+      induction l generalizing acc with
+      | nil => exact Nat.le_refl _
+      | cons x xs ih =>
+        dsimp [List.foldl]
+        split
+        · exact Nat.le_trans (by simp) (ih _)
+        · exact ih acc
+    have hsz : g.battlefield.size = 0 := by rw [h] at hle; exact Nat.eq_zero_of_le_zero hle
+    exact Array.eq_empty_of_size_eq_zero hsz
+
+private theorem eligibleOfferingSacrifices_empty_of_battlefieldAndEmblems_empty (g : Game)
+    (p : PlayerId) (spellId : ObjectId) (q : ObjectPred)
+    (h : g.battlefieldAndEmblems = #[]) :
+    g.eligibleOfferingSacrifices p spellId q = #[] := by
+  have hbf := battlefield_empty_of_battlefieldAndEmblems_empty g h
+  unfold eligibleOfferingSacrifices permanentsOf
+  rw [hbf]
+  rfl
 
 /-- CR 702.8a: When the stack-zone spell probe `timingProbeSpellObj g p face card?` has flash
 and no sorcery-speed cast restriction applies to `p` (`castSpellsOnlyAsSorcery p = false`),
@@ -350,7 +382,7 @@ theorem timingAllowsCast_eq_prioOk_of_perm_asFlash (g : Game) (p : PlayerId) (fa
   dsimp only
   apply bool_timing_of_override
   · exact hnotForced
-  · right; right; right; right
+  · right; right; right; right; left
     rw [hany]
     rfl
 
@@ -370,7 +402,7 @@ theorem timingAllowsCast_eq_prioOk_of_exiled_perm_asFlash (g : Game) (p : Player
   dsimp only
   apply bool_timing_of_override
   · exact hnotForced
-  · right; right; right; right
+  · right; right; right; right; left
     rw [hany]
     exact Bool.or_true _
 
@@ -479,6 +511,7 @@ theorem timingAllowsCast_eq_asSorcery_of_no_flash (g : Game) (p : PlayerId) (fac
     · rw [hnoPeer, ← Array.any_toList]; rfl
     · rw [hnoEff, ← Array.any_toList]; rfl
     · rfl
+    · rfl
     · exact hasPriority_of_asSorcery g p
   | some card =>
     have horig : KeywordAbility.hasFlash (g.currentKeywords (timingProbeOriginObj g face card)) =
@@ -502,6 +535,10 @@ theorem timingAllowsCast_eq_asSorcery_of_no_flash (g : Game) (p : PlayerId) (fac
     · rw [hnoPeer, ← Array.any_toList]; rfl
     · rw [hnoEff, ← Array.any_toList]; rfl
     · exact hperm
+    · rw [← Array.any_toList, List.any_eq_false]
+      intro q _
+      rw [eligibleOfferingSacrifices_empty_of_battlefieldAndEmblems_empty g p card.id q hnoPeer]
+      decide
     · exact hasPriority_of_asSorcery g p
 
 /-! ### 7. CR 305.2b/305.3/117.1a Land-Play Restrictions, CR 702.62a Suspend & CR 601.3 / 702.61a Cast Locks

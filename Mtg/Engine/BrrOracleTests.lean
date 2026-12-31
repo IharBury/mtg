@@ -36,7 +36,7 @@ playable cards / 137 card-ruling pairs: 57 new BRR rulings `16253–16309` plus
 namespace Mtg.Engine.BrrRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16309
+#guard uniqueOracleRulingCount == 16395
 #guard uniqueBrrOracleRulingCount == 137
 #guard uniqueBrrOracleRulings.all (fun r => (brrRuling r.id).id == r.id)
 #guard uniqueBrrOracleRulings.all (fun r => r.sets.any (· == "brr"))

@@ -400,8 +400,8 @@ private def collectBottomOfLibrary (st : Game) (owners : Array PlayerId) (n : Na
   return out
 
 private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : EvalEnv)
-    (discardOnly : Bool := false) : Array ObjectView :=
-  if !discardOnly && !env.costPaidObjects.isEmpty then
+    (discardOnly : Bool := false) (exileOnly : Bool := false) : Array ObjectView :=
+  if !discardOnly && !exileOnly && !env.costPaidObjects.isEmpty then
     dedupViews (env.costPaidObjects.filterMap fun oid =>
       -- CR 400.7 / 608.2h: a spell exiled from the stack as a cost (e.g. Synthesis Pod)
       -- must be inspected using its pre-exile stack LKI snapshot so chosen X is preserved.
@@ -441,7 +441,7 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
         st.events.foldl (fun (nonTap, taps) e =>
           match e.cause?.map EventCause.unreplaced, e.change with
           | some (.costPayment kind _ (some forObj)), .rules (.zone (.moved before after fromZ ..)) =>
-            if (!discardOnly || kind == .discard) && matchIds.contains forObj then
+            if (!discardOnly || kind == .discard) && (!exileOnly || kind == .exile) && matchIds.contains forObj then
               if fromZ == .battlefield || fromZ == .stack then
                 -- CR 400.7 / 608.2h: objects moved from the battlefield or stack as a cost
                 -- (sacrifice, bounce, exiling a spell on the stack such as Synthesis Pod) are
@@ -458,19 +458,19 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
           | some (.costPayment .tap _ (some forObj)), .rules (.permanent (.tapped eo _ _))
           | some (.costPayment .crew _ (some forObj)), .rules (.permanent (.tapped eo _ _))
           | some (.costPayment .saddle _ (some forObj)), .rules (.permanent (.tapped eo _ _)) =>
-            if !discardOnly && matchIds.contains forObj then
+            if !discardOnly && !exileOnly && matchIds.contains forObj then
               match eo.id.bind (resolveObjectView? g env) with
               | some v => (nonTap, taps.push v)
               | none => (nonTap, taps)
             else (nonTap, taps)
           | some (.costPayment .unattach _ (some forObj)), .rules (.permanent (.unattached eo _)) =>
-            if !discardOnly && matchIds.contains forObj then
+            if !discardOnly && !exileOnly && matchIds.contains forObj then
               match eo.id.bind (resolveObjectView? g env) with
               | some v => (nonTap.push v, taps)
               | none => (nonTap, taps)
             else (nonTap, taps)
           | _, .rules (.cast (.announced obj _ _ costs)) =>
-            if !discardOnly && matchIds.contains obj then
+            if !discardOnly && !exileOnly && matchIds.contains obj then
               let nonTap' := costs.foldl (fun a c =>
                 match c with
                 | .chosenObject cid | .behold cid =>
@@ -481,7 +481,7 @@ private def evalCostPaidObjects (ops : CharacteristicOps) (g st : Game) (env : E
               (nonTap', taps)
             else (nonTap, taps)
           | _, _ => (nonTap, taps)) (#[], #[])
-      if discardOnly || !nonTapViews.isEmpty then
+      if discardOnly || exileOnly || !nonTapViews.isEmpty then
         -- When objects were moved/unattached/chosen as costs (e.g. `{T}, Sacrifice one or more
         -- artifacts` on Radiant Lotus), keep every such object including `self` and omit `{T}`
         -- self-tap noise.
@@ -1899,6 +1899,7 @@ first-time when evaluated right after the triggering counter placement). -/
         | .player _ => a) acc) #[])
   | .costPaidObjects => evalCostPaidObjects ops g st env
   | .costPaidDiscards => evalCostPaidObjects ops g st env (discardOnly := true)
+  | .costPaidExiled => evalCostPaidObjects ops g st env (exileOnly := true)
   | .convokedByThis =>
     let spellId? :=
       (env.sourceId.orElse (fun _ => env.sourceSnapshot.bind (·.id))).map
@@ -2062,6 +2063,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
       match m with
       | .movedCount => Int.ofNat out.movedCount
       | .movedCardsCount => Int.ofNat (out.movedCardsCount?.getD 0)
+      | .revealedCardsCount => Int.ofNat out.revealedCount
       | .maxMovedPerPlayer => Int.ofNat out.maxMovedPerPlayer
       | .createdCount => Int.ofNat out.createdCount
       | .damageDealt => Int.ofNat out.damageDealt
@@ -2421,7 +2423,7 @@ private def predChecksMovedLki : ObjectPred → Bool
   | _ => false
 
 private def objectExprUsesMovedLki : ObjectExpr → Bool
-  | .stepObjects _ | .costPaidObjects | .costPaidDiscards => true
+  | .stepObjects _ | .costPaidObjects | .costPaidDiscards | .costPaidExiled => true
   | .filter inner _ => objectExprUsesMovedLki inner
   | _ => false
 

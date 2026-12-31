@@ -339,6 +339,16 @@ def extractContinuousL6 (g : Game) (src : GameObject) (srcCtrl : PlayerId)
               let encoreMc := if mv == 0 then ManaCost.zero else ManaCost.ofGeneric mv
               let kw := KeywordAbility.encore (CostSpec.ofMana encoreMc)
               { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
+          | .grantEncoreEqualManaCost =>
+            if !trackKw then acc
+            else
+              -- CR 702.141a / 107.3f / 118.6 (Wire Surgeons): encore cost equals the card's mana cost;
+              -- cards with no mana cost (`mc.symbols.isEmpty`) have an unpayable encore cost.
+              let mc := (g.copiableValues target).manaCost
+              if mc.symbols.isEmpty then acc
+              else
+                let kw := KeywordAbility.encore (CostSpec.ofMana mc)
+                { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
           | .grantStatic sas =>
             if sas.isEmpty then acc
             else { acc with addStatics := acc.addStatics ++ sas }
@@ -542,7 +552,7 @@ def staticAffectsKeywordsL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
-      | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
+      | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEncoreEqualManaCost => true
       | .grantStatic sas => !sas.isEmpty
       | .grantActivated abs => abs.any (·.isEquip)
       | .copyActivatedFrom _ _ _ _ _ | .copyActivatedFromExpr _ _ => true
@@ -562,7 +572,7 @@ def staticAffectsAnyL6 (ab : StaticAbility) : Bool :=
       | .loseAllAbilities => true
       | .loseKeywords ks => !ks.isEmpty
       | .grantKeywords ks _ => !ks.isEmpty
-      | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue => true
+      | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEncoreEqualManaCost => true
       | .grantStatic sas => !sas.isEmpty
       | .grantTriggered trs => !trs.isEmpty
       | .grantActivated abs => !abs.isEmpty

@@ -502,14 +502,27 @@ def parseMoveCounters? (ctx : DiscourseCtx) (_norm : String) (sl : LowerSlice) :
         | some (ek, _), some (srcObj, _) => ValueExpr.counterCount (some ek) srcObj
         | _, _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr) |>.getD (.const 1)
       else if let some np := parseNounPhrase eachStr then
-        let pred :=
+        let pred0 :=
           match c.lastColorVar? with
           | some v =>
             ({ onObjectPred := fun
                 | .hasColor .chosenOnSource => .hasColor (.fromStep v)
                 | p => p } : ExprTransform).mapObjectPred np.filter.pred
           | none => np.filter.pred
-        ValueExpr.aggregate .count .one (.inZones np.filter.zones pred)
+        let (zones, pred) :=
+          match c.lastPlayer? with
+          | some lp =>
+            let z := match np.filter.zones.owner with
+              | .matching { relation := .anyPlayer, pred := .thatPlayer } =>
+                { np.filter.zones with owner := .ofPlayer lp }
+              | _ => np.filter.zones
+            let p := ({ onObjectPred := fun
+                | .controlledBy { relation := .anyPlayer, pred := .thatPlayer } => .controlledBy (.ofExpr lp)
+                | .ownedBy { relation := .anyPlayer, pred := .thatPlayer } => .ownedBy (.ofExpr lp)
+                | p => p } : ExprTransform).mapObjectPred pred0
+            (z, p)
+          | none => (np.filter.zones, pred0)
+        ValueExpr.aggregate .count .one (.inZones zones pred)
       else (parseValueWithCtx c ("for each " ++ eachStr)).orElse (fun _ => (parseValueWithCtx c ("the number of " ++ eachStr)).orElse (fun _ => parseValueWithCtx c eachStr)) |>.getD (.const 1)
     if baseCnt == .const 1 then mult else .binary .mul baseCnt mult
 

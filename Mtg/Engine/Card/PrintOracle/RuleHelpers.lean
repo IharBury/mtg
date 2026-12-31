@@ -1379,13 +1379,13 @@ def activationTagWord : ActivationMechanicTag → String
       else if p == .all #[] && nth.isNone then
         fin s!"{actorS} may cast spells as though they had flash"
       else
-        fin s!"{actorS} may cast {toOracleStr p { ctx with plural := false, capitalize := false }} spells as though they had flash"
+        fin s!"{actorS} may cast {toOracleStr (ObjectPred.all #[p, .isKind .spell]) { ctx with plural := true, capitalize := false }} as though they had flash"
     else
       let nthS := match nth with | some n => s!" (nth={n})" | none => ""
       if p == .all #[] || p == .anyObject then
         s!"you may cast spells as though they had flash{nthS}"
       else
-        s!"you may cast {toOracleStr p { ctx with capitalize := false }} spells as though they had flash{nthS}"
+        s!"you may cast {toOracleStr (ObjectPred.all #[p, .isKind .spell]) { ctx with plural := true, capitalize := false }} as though they had flash{nthS}"
   | .spellCantBeCountered none false => fin "this spell can't be countered"
   | .spellCantBeCountered none true => fin "spells and abilities can't be countered"
   | .spellCantBeCountered (some .anyObject) false => fin "spells can't be countered"
@@ -1410,8 +1410,8 @@ def activationTagWord : ActivationMechanicTag → String
   | .spellCantBeCopied (some p) =>
     fin s!"{toOracleStr p { ctx with plural := isStatic, capitalize := false }} spells can't be copied"
   | .nextSpellCantBeCountered _ p =>
-    if isStatic then fin "the next spell you cast can't be countered"
-    else fin s!"the next {toOracleStr p { ctx with capitalize := false }} spell you cast can't be countered"
+    if isStatic || p == .anyObject then fin "the next spell you cast can't be countered"
+    else fin s!"the next {toOracleStr (ObjectPred.all #[p, .isKind .spell]) { ctx with plural := false, capitalize := false }} you cast can't be countered"
   | .grantKeywordToSpells who p kw nextOnly nth? duringYourTurn manaSpentPred? gainAsYouCast fromZone? notFromZone? costEqMana count =>
     let kwS0 :=
       if costEqMana then
@@ -2297,7 +2297,11 @@ def activationTagWord : ActivationMechanicTag → String
         | .not (.hasType t) => s!"non{t.oracleWord}"
         | .any #[.hasType .instant, .hasType .sorcery] => "instant or sorcery"
         | .any #[.hasColor (.literal _), .hasColor (.literal _)] => ""
-        | _ => toOracleStr p { ctx with capitalize := false }
+        | .isFaceDown true => "face-down"
+        | .colorCount .eq 0 => "colorless"
+        | _ =>
+          if p == ObjectPred.historic then "historic"
+          else toOracleStr p { ctx with capitalize := false }
       let whoS :=
         match who with
         | .you => "you"

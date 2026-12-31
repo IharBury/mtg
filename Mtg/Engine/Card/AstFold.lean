@@ -193,7 +193,7 @@ def foldKeywordAbility {α : Type} (f : AstFold α) (acc : α) (kw : KeywordAbil
       if f.sc acc then acc else f.foldCostSpec acc c
     | .playtest kw => f.foldPlaytestParamKeyword acc kw
     | .protection q => f.foldProtectionQuality acc q
-    | .landwalk pred | .champion pred => f.expr.foldObjectPred acc pred
+    | .landwalk pred | .champion pred | .offering pred => f.expr.foldObjectPred acc pred
     | .affinity flt => f.expr.foldObjectFilter acc flt
     | .equip pred c =>
       let acc := f.expr.foldObjectPred acc pred
@@ -289,7 +289,7 @@ def foldTriggerPatternLeaf {α : Type} (f : AstFold α) (acc : α) : TriggerPatt
   | .copySpell who tp | .playLand who tp _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     if f.sc acc then acc else f.expr.foldObjectPred acc tp
-  | .activateAbility who tp _ _ _ _ tgt? _ =>
+  | .activateAbility who tp _ _ _ _ tgt? _ _ =>
     let acc := f.expr.foldPlayerFilter acc who
     let acc := if f.sc acc then acc else f.expr.foldObjectPred acc tp
     f.foldOption f.expr.foldRecipientFilter acc tgt?
@@ -1009,7 +1009,7 @@ def foldPlayerOp {α : Type} (f : AstFold α) (acc : α) : PlayerOp → α
   | .airbend objs => f.expr.foldObjectExpr acc objs
   | .chooseSubsetTotalPowerThenSacrificeRest _ => acc
   | .choosePartyThenSacrificeRest who => f.expr.foldPlayerExpr acc who
-  | .eachPlayerChoosesThenExile flt _ _ _ _ _ _ => f.expr.foldObjectPred acc flt
+  | .eachPlayerChoosesThenExile flt _ _ _ _ _ _ _ => f.expr.foldObjectPred acc flt
   | .chooseLinkedObject src flt =>
     let acc := f.expr.foldObjectExpr acc src
     if f.sc acc then acc else f.expr.foldObjectPred acc flt

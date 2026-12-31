@@ -441,6 +441,7 @@ inductive TriggerPattern where
       (permanentOnly : Bool := false) (fromZone? : Option ZoneKind := none)
       (targets? : Option RecipientFilter := none)
       (onlySingleTarget : Bool := false)
+      (sacrificedPermanent : Bool := false)
   /-- A permanent or player becomes the target of a spell or ability (CR 603.2).
   When `firstTimeEachTurn := true` (Valiant, BLB), matches only the first time that
   permanent became the target of a spell or ability controlled by `byController` this turn.
@@ -568,8 +569,8 @@ def usesLookBack : TriggerPattern → Bool
 from the activation or resolution of an activated mana ability or from mana
 being added to a player's mana pool. -/
 def triggersOnActivatedManaAbilityOrManaAdded : TriggerPattern → Bool
-  | .activateAbility _ _ .manaAbility false _ none none false => true
-  | .activateAbility _ _ (.tappedForMana _ _ _) false _ none none false => true
+  | .activateAbility _ _ .manaAbility false _ none none false false => true
+  | .activateAbility _ _ (.tappedForMana _ _ _) false _ none none false false => true
   | .playerAction _ .manaAdded _ _ => true
   | .whenCond inner _ => inner.triggersOnActivatedManaAbilityOrManaAdded
   | .or a b =>
@@ -737,8 +738,8 @@ def label : TriggerPattern → String
   | .castSpell .. => "cast trigger"
   | .copySpell _ _ => "copy-spell trigger"
   | .playLand _ _ _ _ => "play-land trigger"
-  | .activateAbility _ _ (.loyalty _) _ _ _ _ _ => "loyalty trigger"
-  | .activateAbility _ _ _ _ _ _ _ _ => "activate-ability trigger"
+  | .activateAbility _ _ (.loyalty _) _ _ _ _ _ _ => "loyalty trigger"
+  | .activateAbility _ _ _ _ _ _ _ _ _ => "activate-ability trigger"
   | .becomesTarget .playerOrPermanent _ _ _ _ => "you-target trigger"
   | .becomesTarget _ _ _ _ _ => "becomes-target trigger"
   | .spellCountered _ _ => "countered-spell trigger"

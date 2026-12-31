@@ -66,6 +66,7 @@ inductive ObjectChange where
   | faceDownCyberman (v : Bool)
   | phasedOutUntilSourceLeaves (src? : Option ObjectId)
   | phasedOutUntilPlaneswalk (v : Bool)
+  | phasedOutPermanently (v : Bool)
   | addChosenName (name : String)
 deriving Inhabited, BEq
 
@@ -129,6 +130,11 @@ inductive ProposalChange where
   | bargained (v : Bool)
   | bargainAnnounced (v : Bool)
   | bargainSacrificeId (v : Option ObjectId)
+  | offeringAnnounced (v : Bool)
+  | offeringPaid (v : Bool)
+  | offeringSacrificeId (v : Option ObjectId)
+  | offeringManaReduction (v : Option ManaCost)
+  | offeringRequiredForFlash (v : Bool)
   | timesConspire (n : Nat)
   | conspireAnnounced (v : Bool)
   | conspirePendingIdx (n : Nat)
@@ -979,6 +985,9 @@ inductive GameRule where
   /-- CR 508.1d (Gideon Jura +2): creatures matching `(controller, scope)` attack planeswalker/battle
   `target` if able. -/
   | mustAttackObject (controller : PlayerId) (scope : ObjectFilter) (target : ObjectId)
+  /-- CR 508.1d / 611.2c (The Brothers' War Ch II): creatures matching `(controller, scope)`
+  attack `target` player each combat if able (dynamic scope evaluated each combat). -/
+  | mustAttackPlayerScope (controller : PlayerId) (scope : ObjectFilter) (target : PlayerId)
   /-- CR 509.1 (Odric, Master Tactician): `chooser` chooses which creatures block and how they block. -/
   | youChooseBlockers (chooser : PlayerId)
   /-- CR 508.1c (Teyo, Geometric Tactician): each player may attack only the nearest living opponent

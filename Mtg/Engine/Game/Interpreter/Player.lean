@@ -3,6 +3,7 @@ import Mtg.Engine.Game.Damage
 import Mtg.Engine.Game.Designations
 import Mtg.Engine.Game.Interpreter.MoveZoneHelpers
 import Mtg.Engine.Game.LibrarySearch
+import Mtg.Engine.Game.Phasing
 import Mtg.Engine.Game.ResolutionEffects
 import Mtg.Engine.Game.ResolutionHelpers
 import Mtg.Engine.Game.SacrificeDiscard
@@ -1260,7 +1261,8 @@ def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : Objec
     (maxPerPlayer : Nat) (remainingPlayers : Array PlayerId) (chosen : Array ObjectId)
     (cause : EventCause) (destroyInstead : Bool := false)
     (ownControlOnly : Bool := false) (exactCount : Bool := false)
-    (untilSourceLeaves : Bool := false) (sourceId? : Option ObjectId := none) : Game := Id.run do
+    (untilSourceLeaves : Bool := false) (sourceId? : Option ObjectId := none)
+    (phaseOutUnchosen : Bool := false) : Game := Id.run do
   let verbStr := if destroyInstead then "destroy" else "exile"
   let mut chosenAcc := chosen
   if ownControlOnly then
@@ -1279,19 +1281,21 @@ def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : Objec
             let policy : ObjectChoicePolicy :=
               if exactCount then .range need need false else .range 0 need true
             let prompt :=
-              if exactCount then s!"choose {need} matching permanent(s) you control to {verbStr}"
+              if phaseOutUnchosen then s!"choose up to {need} permanent(s) you control to keep phased in"
+              else if exactCount then s!"choose {need} matching permanent(s) you control to {verbStr}"
               else s!"choose up to {need} matching permanent(s) you control to {verbStr}, or decline"
             return g.beginResolutionChoice p
               (.chooseObjects {
                 candidates := pCands
                 prompt
                 policy
-                defaultPick := .first (if exactCount then need else min 1 need)
+                defaultPick := .first (if exactCount || phaseOutUnchosen then need else min 1 need)
                 action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosenAcc cause
-                  destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+                  destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? phaseOutUnchosen
                 liveZone? := some .battlefield
               })
-              s!"{g.playerName p} chooses {if exactCount then s!"{need}" else s!"up to {need}"} permanent(s) to {verbStr}"
+              (if phaseOutUnchosen then s!"{g.playerName p} chooses up to {need} permanent(s) to keep phased in"
+               else s!"{g.playerName p} chooses {if exactCount then s!"{need}" else s!"up to {need}"} permanent(s) to {verbStr}")
   else
     let env : EvalEnv := { controller := controller, sourceId := sourceId? }
     let cands : Array ObjectId :=
@@ -1311,11 +1315,15 @@ def stepEachPlayerChooseExile (g : Game) (controller : PlayerId) (filter : Objec
                 policy := .range 0 maxPerPlayer true
                 defaultPick := .first (min 1 maxPerPlayer)
                 action := .eachPlayerChooseExile controller filter maxPerPlayer tail chosenAcc cause
-                  destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId?
+                  destroyInstead ownControlOnly exactCount untilSourceLeaves sourceId? phaseOutUnchosen
                 liveZone? := some .battlefield
               })
               s!"{g.playerName p} chooses up to {maxPerPlayer} permanent(s) to {verbStr}"
   let uniq : Array ObjectId := chosenAcc.foldl (fun acc id => if acc.contains id then acc else acc.push id) #[]
+  if phaseOutUnchosen then
+    let toPhaseOut := g.battlefield.filter fun o =>
+      sourceId? != some o.id && !uniq.contains o.id
+    return g.phaseOutPermanents toPhaseOut (cause := some cause)
   if uniq.isEmpty then return g
   if destroyInstead then
     return g.destroyPermanentsLoop uniq (cause := some cause)
@@ -2361,6 +2369,7 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
     (effCause : EventCause) :
     Game × Option StepOutcome × Array InterpCont :=
   let allHits : Array ObjectId := perPlayer.foldl (fun acc (_, hs, _) => acc ++ hs) #[]
+  let totalShown : Nat := perPlayer.foldl (fun acc (_, hs, rs) => acc + hs.size + rs.size) 0
   let ownersLooked : Array (PlayerId × Array ObjectId) :=
     perPlayer.map fun (p, hs, rs) => (p, hs ++ rs)
   let shuffle := rest == .shuffleIntoLibrary
@@ -2382,7 +2391,7 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           let shown := rs ++ hs
           if shown.isEmpty then none
           else some (.afterRevealUntil p shown false #[] effCause (some rest))
-      (g, some { objects := allShown, movedCount := allShown.size, succeeded := !allShown.isEmpty }, postConts)
+      (g, some { objects := allShown, movedCount := allShown.size, revealedCount := totalShown, succeeded := !allShown.isEmpty }, postConts)
     else
       let g :=
         if rest == .leaveInPlace then
@@ -2402,7 +2411,7 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
           perPlayer.reverse.filterMap fun (p, _, rs) =>
             if rs.isEmpty && !shuffle then none
             else some (.afterRevealUntil p rs shuffle #[] effCause (some rest))
-      (g, some { objects := allHits, movedCount := allHits.size, succeeded := !allHits.isEmpty }, postConts)
+      (g, some { objects := allHits, movedCount := allHits.size, revealedCount := totalShown, succeeded := !allHits.isEmpty }, postConts)
   | .moveAll (.battlefield under) mods filter =>
     let hits :=
       if filter == .anyObject then allHits
@@ -2444,6 +2453,7 @@ def finishRevealUntilAction (g : Game) (env : EvalEnv) (ctx : InterpCtx)
       let ov : StepOutcome := {
         objects := placedIds
         movedCount := placedIds.size
+        revealedCount := totalShown
         succeeded := !placedIds.isEmpty
       }
       match perPlayer.toList with
@@ -4812,9 +4822,9 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
         if a.contains q || !g.stillInGame q then a else a.push q) acc) #[]
     let (g1, out?) := g.stepEachDiscardOrSacrifice cardPred permPred pids #[] cause
     (g1, out?, #[])
-  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp ownControlOnly exactCount untilSourceLeaves =>
+  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp ownControlOnly exactCount untilSourceLeaves phaseOutUnchosen =>
     let order : Array PlayerId :=
-      if ownControlOnly && !startWithNextOpp then
+      if ownControlOnly && !startWithNextOpp && !phaseOutUnchosen then
         -- CR 101.4 / Foreboding Steamboat ruling 147: starting with active player, in turn order.
         g.apnapOrder.filter g.stillInGame
       else
@@ -4834,7 +4844,7 @@ def execPlayer (g : Game) (ctx : InterpCtx) (op : PlayerOp) :
             if g.stillInGame pid then out := out.push pid
           return out
     (g.stepEachPlayerChooseExile ctx.controller filter maxPerPlayer order #[] cause destroyInstead
-      ownControlOnly exactCount untilSourceLeaves ctx.sourceId, none, #[])
+      ownControlOnly exactCount untilSourceLeaves ctx.sourceId phaseOutUnchosen, none, #[])
   | .eachExilesCardOrPermanent whoFilter cardPred permPred =>
     let pids := apnapLivingPlayers g (EvalExpr.evalPlayerFilter g env whoFilter)
     (g.stepEachExilesCardOrPermanent pids cardPred permPred #[] cause, none, #[])

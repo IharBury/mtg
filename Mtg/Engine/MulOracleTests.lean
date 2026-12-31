@@ -63,7 +63,7 @@ Live `Game` checks in `Part2` exercise official MUL rulings across:
 namespace Mtg.Engine.MulRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16309
+#guard uniqueOracleRulingCount == 16395
 #guard uniqueMulOracleRulingCount == 268
 #guard uniqueMulOracleRulings.all (fun r => (mulRuling r.id).id == r.id)
 #guard uniqueMulOracleRulings.all (fun r => r.sets.any (· == "mul"))

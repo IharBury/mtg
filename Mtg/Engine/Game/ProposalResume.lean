@@ -1327,6 +1327,24 @@ partial def finishProposedSpellCostsWith (g : Game) (drain : TrampolineDrain) (s
             g.reverseProposedSpell?With drain (resumeContinuation := true)
         | none =>
           g.reverseProposedSpell?With drain (resumeContinuation := true)
+      else if let some sid := prop.offeringSacrificeId? then
+        match g.findObject? sid with
+        | some perm =>
+          if perm.isOnBattlefield && g.controlledBy perm prop.caster && !g.cantSacrificeObject prop.caster perm then
+            let permName := g.name perm
+            let sacCause := some (EventCause.costPayment .offering prop.caster (some prop.spellId))
+            let g := g.changeProposal (.offeringSacrificeId none)
+            let (g, _) := g.move sid (.graveyard perm.owner) none (verb := some .sacrifice)
+              (actor := some prop.caster) (cause := sacCause)
+            let g := g.logMsg s!"{g.playerName prop.caster} sacrifices {permName} for offering (CR 702.48b)"
+            if let .chooseReplacement .. := g.pending then
+              return g.chainWork (.finishProposedSpellCosts .finalize grantPriority)
+            else
+              g.finishProposedSpellCostsWith drain .finalize grantPriority (drainResCast := drainResCast)
+          else
+            g.reverseProposedSpell?With drain (resumeContinuation := true)
+        | none =>
+          g.reverseProposedSpell?With drain (resumeContinuation := true)
       else if !prop.conspireTapIds.isEmpty then
         let tapOk : Except String Game :=
           prop.conspireTapIds.foldlM (fun acc oid =>
@@ -2344,6 +2362,38 @@ private def ProposalStage.rank : ProposalStage → Nat
   else if prop.chosenAltCast == some .prowl && prop.altCostSpec?.isNone && !prop.prowlCostOptions.isEmpty then
     openP (.resolutionChoice p (.chooseOption (.prowlCost prop.prowlCostOptions)))
       s!"{pName} must choose which prowl cost to pay (CR 702.76a / 601.2b)"
+  else if let some (offerQual, offerCands) :=
+      (if prop.offeringAnnounced then none
+       else
+         let quals := KeywordAbility.offeringQualities kwFace.keywords
+         match quals.toList with
+         | [] => none
+         | q :: qs =>
+           let qual : ObjectPred := if qs.isEmpty then q else .any quals
+           let cs := (g.eligibleOfferingSacrifices p prop.spellId qual).map (·.id)
+           if !cs.isEmpty || prop.offeringRequiredForFlash then some (qual, cs) else none) then
+    if offerCands.isEmpty then
+      (ensureStored g).reverseProposedSpellWith drain (resumeContinuation := true)
+        (extraLog := some s!"{pName} controls no eligible permanent to sacrifice for offering (CR 702.48a)")
+    else
+      openP
+        (.resolutionChoice p (.chooseObjects {
+          candidates := offerCands
+          prompt :=
+            if prop.offeringRequiredForFlash then
+              "choose a permanent you control to sacrifice for offering"
+            else
+              "may sacrifice a permanent you control for offering, or decline"
+          policy := if prop.offeringRequiredForFlash then .range 1 1 false else .range 0 1 true
+          defaultPick := if prop.offeringRequiredForFlash then .first 1 else .decline
+          action := .chooseOfferingSacrifice prop.spellId offerQual prop.offeringRequiredForFlash
+          acceptSacrificeAlias := true
+          liveZone? := some .battlefield
+          autoResolveOnSingle := false }))
+        (if prop.offeringRequiredForFlash then
+          s!"{pName} must sacrifice an eligible permanent for offering (CR 702.48a)"
+         else
+          s!"{pName} may sacrifice an eligible permanent for offering (CR 702.48a)")
   else if g.proposalCanChooseEmerge prop then
     openP (.chooseAlternativeCast p .emerge)
       s!"{pName} may cast the spell for its emerge cost (CR 702.119 / 601.2b)"
@@ -3024,6 +3074,7 @@ structure SpellProposalSpec where
   harmonizeCostSpec? : Option CostSpec := none
   flashExtraCost? : Option CostSpec := none
   flashSacrificeAtCleanup : Bool := false
+  offeringRequiredForFlash : Bool := false
   chosenAltCast : Option AlternativeCastChoice := none
   altCostAnnounced : Bool := false
   altCostSpec? : Option CostSpec := none
@@ -3288,6 +3339,7 @@ def beginSpellProposalWith (g : Game) (drain : TrampolineDrain) (spec : SpellPro
       harmonizeCostAnnounced := !spec.isHarmonizeCast || spec.harmonizeCostAnnounced
       harmonizeCostSpec? := spec.harmonizeCostSpec?
       flashExtraCost? := spec.flashExtraCost?
+      offeringRequiredForFlash := spec.offeringRequiredForFlash
       payLife := lifeInstead
       sneakAttacker := spec.sneakAttacker
       sneakCost? := spec.sneakCost

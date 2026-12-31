@@ -156,6 +156,50 @@ def nonBfChosenCreatureTypesGrants (g : Game) (o : GameObject) (isCreature : Boo
             if acc.contains chosenSub then acc else acc.push chosenSub
           else acc) #[]
 
+/-- Supertypes granted by battlefield permanents (e.g. Rootpath Purifier: `"Land cards
+in your library are basic"`) to non-battlefield cards/spells (CR 613.1d / 205.4). -/
+def nonBfPeerAddedSupertypes (g : Game) (o : GameObject)
+    (baseTypes : Array CardType) : Array Supertype :=
+  if o.isOnBattlefield then #[]
+  else
+    g.battlefield.foldl (fun acc src =>
+      if isFaceDownMasked src then acc
+      else
+        let srcBc := g.baseCard src
+        if srcBc.staticAbilities.isEmpty then acc
+        else
+          let srcCtrl := (g.controllerOf src).getD src.owner
+          let ownerMatch : Bool :=
+            if o.zone == .stack then o.controller == some srcCtrl
+            else !o.printed.isToken && !o.isCopy && o.owner == srcCtrl
+          if ownerMatch then
+            srcBc.staticAbilities.foldl (fun a ab =>
+              match ab with
+              | .continuous none sc mod =>
+                let zoneOk :=
+                  sc.zones.zones.contains o.zone.kind &&
+                    (sc.zones.owner == .any || sc.zones.owner == .matching .you)
+                let predOk : Bool :=
+                  if sc.pred == .anyObject || sc.pred == .isKind .card then true
+                  else if sc.pred == .hasType .land ||
+                      sc.pred == .all #[.hasType .land, .isKind .card] ||
+                      sc.pred == .all #[.isKind .card, .hasType .land] ||
+                      sc.pred == .all #[.hasType .land, .controlledBy .you] then
+                    baseTypes.contains .land
+                  else false
+                if zoneOk && predOk then
+                  mod.flatten.foldl (fun a2 m =>
+                    match m with
+                    | .modifyTypes tm =>
+                      if tm.mode == .add || tm.mode == .addDedup then
+                        tm.supertypes.foldl (fun a3 s =>
+                          if a3.contains s then a3 else a3.push s) a2
+                      else a2
+                    | _ => a2) a
+                else a
+              | _ => a) acc
+          else acc) #[]
+
 /-- Non-creature card types granted by battlefield permanents (e.g. Secret Arcade,
 Encroaching Mycosynth) to permanent spells on the stack and nonland permanent cards
 you own in other non-battlefield zones (CR 613.1d). -/
@@ -302,6 +346,8 @@ def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result
     elems.foldl (fun a x => if a.contains x then a else a.push x) acc
   let extraTypes := g.nonBfPeerAddedNonCreatureTypes o base.types
   let types1 := if extraTypes.isEmpty then base.types else pushDedup base.types extraTypes
+  let extraSups := g.nonBfPeerAddedSupertypes o types1
+  let sups1 := if extraSups.isEmpty then base.supertypes else pushDedup base.supertypes extraSups
   let subs1 := g.applyNonBfPeerCreatureSubtypeMods o isCr base.subtypes
   let subs2 :=
     if types1.contains .land then
@@ -322,7 +368,7 @@ def evalLayer4NonBattlefieldWithPeers (g : Game) (o : GameObject) : Layer4Result
           else subs
         | _ => subs) subs2
     else subs2
-  { base with types := types1, subtypes := subs3 }
+  { base with types := types1, subtypes := subs3, supertypes := sups1 }
 
 /-- Creature cards in `p`'s graveyard (evaluated via non-battlefield Layer 1–4 CDAs, CR 113.6). -/
 def gyCreatureCards (g : Game) (p : PlayerId) : Nat :=
@@ -1967,7 +2013,9 @@ def supertypes (g : Game) (o : GameObject) : Array Supertype :=
         bc.staticAbilities.any fun
           | .characteristicDefining (.setTypes tm) => !tm.supertypes.isEmpty || !tm.removeSupertypes.isEmpty
           | _ => false
-    if hasSupCda then (g.evalLayer4 o).2.2 else bc.supertypes
+    if hasSupCda || !(g.nonBfPeerAddedSupertypes o bc.types).isEmpty then
+      (g.evalLayer4 o).2.2
+    else bc.supertypes
   else
     let ls := g.layerSummary
     let hasTypesEff := ls.hasType && g.activeEffects.any fun (_, s) =>

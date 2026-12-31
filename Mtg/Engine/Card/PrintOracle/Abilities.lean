@@ -1101,6 +1101,8 @@ def renderStaticReplacementCore (h : PrintOracleHooks) (ctx : PrintCtx) (cond? :
     ([s!"{haveVerb} scavenge. The scavenge cost is equal to its mana cost"], [])
   | .grantEncoreEqualManaValue =>
     ([s!"{haveVerb} encore \{X}, where X is its mana value"], [])
+  | .grantEncoreEqualManaCost =>
+    ([s!"{haveVerb} encore. Its encore cost is equal to its mana cost"], [])
   | .grantEscapeEqualManaCost extraCost =>
     ([s!"{haveVerb} escape. The escape cost is equal to its mana cost plus {extraCost.toNotation}"], [])
   | .setChosenBasicLandType =>

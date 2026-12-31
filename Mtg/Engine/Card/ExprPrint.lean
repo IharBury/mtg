@@ -101,7 +101,10 @@ private structure PredPartAcc where
     if hasAbility then
       acc.typeWords ++ [if ctx.plural then "abilities" else "ability"]
     else if hasSpell then
-      acc.typeWords ++ [if ctx.plural then "spells" else "spell"]
+      if hasPermCard then
+        acc.typeWords ++ [if ctx.plural then "permanent spells" else "permanent spell"]
+      else
+        acc.typeWords ++ [if ctx.plural then "spells" else "spell"]
     else if hasPermCard then
       acc.typeWords ++ [if ctx.plural then "permanent cards" else "permanent card"]
     else if hasCard then
@@ -295,6 +298,7 @@ private structure PredPartAcc where
 @[noinline] private def printValueStepMetric : StepMetric → String
   | .movedCount => "the number of cards moved this way"
   | .movedCardsCount => "the number of cards that changed zones this way"
+  | .revealedCardsCount => "the number of cards revealed this way"
   | .movedFromHandCount => "the number of cards exiled from their hand this way"
   | .movedToGraveyardCount => "the number of cards put into your graveyard this way"
   | .createdCount => "the number of tokens created this way"
@@ -769,6 +773,7 @@ private partial def printZoneSetSuffix (ctx : PrintCtx) (zs : ZoneSetSpec) : Opt
       | .all #[.hasType t, .not (.hasSubtype (.literal s))] =>
         some s!"non-{s.englishName} {if ctx.plural && typeIsHead then t.pluralName else t.oracleWord}"
       | .not (.hasType neg) => some s!"non{neg.oracleWord}"
+      | .colorCount .eq 0 => some "colorless"
       | _ => none
     let mixedWords := ps.toList.filterMap mixedWord?
     if mixedWords.length == ps.size && !mixedWords.isEmpty && acc.typeWords.isEmpty then
@@ -1401,6 +1406,7 @@ private partial def printObjectExpr (ctx : PrintCtx) : ObjectExpr → String
     if ctx.plural then s!"the exiled cards used to craft {srcS}" else s!"an exiled card used to craft {srcS}"
   | .costPaidObjects => "those exiled cards"
   | .costPaidDiscards => "the discarded cards"
+  | .costPaidExiled => "the exiled card"
   | .convokedByThis => s!"creatures that convoked {ctx.selfRef}"
   | .candidate => "it"
   | .spellsCastThisTurn pf beforeTrig =>
@@ -2052,6 +2058,12 @@ private partial def printCondition (ctx : PrintCtx) : Condition → String
       "that creature dies this way"
     else if zs == .anyGraveyard && (match pred with | .all #[.sameAs (.stepVar _), .isKind .card, .hasType .creature] => true | _ => false) then
       "a creature card is put into a graveyard this way"
+    else if zs == .yourHand && (match pred with | .all #[.sameAs (.stepVar _), _] => true | _ => false) then
+      match pred with
+      | .all #[.sameAs (.stepVar _), inner] =>
+        let innerS := printObjectPredParts { ctx with plural := false, capitalize := false } (.all #[inner, .isKind .card]) .battlefield
+        s!"you put {indefinite innerS} {innerS} into your hand this way"
+      | _ => "you put a card into your hand this way"
     else if zs == .battlefield && pred == .all #[.isCommander, .controlledBy .you, .ownedBy .you] then
       "you control your commander"
     else if zs == .battlefield && pred == .all #[.controlledBy .you, .hasDesignation .ringBearer] then

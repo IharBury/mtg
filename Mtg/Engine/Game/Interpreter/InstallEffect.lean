@@ -171,6 +171,13 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
     let kw := KeywordAbility.encore (CostSpec.ofMana (ManaCost.ofGeneric mv))
     (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
       s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
+  | .grantEncoreEqualManaCost =>
+    let mc := (g.copiableValues o).manaCost
+    if mc.symbols.isEmpty then g
+    else
+      let kw := KeywordAbility.encore (CostSpec.ofMana mc)
+      (g.createEffect (.layered (.objects #[o.id]) (.abilities { keywords := #[kw] } .none) dur) (cause := some cause)).logMsg
+        s!"{g.name o} gains {KeywordAbility.joinedAnd #[kw]}"
   | .grantEscapeEqualManaCost extraCost =>
     let mc := (g.copiableValues o).manaCost
     let items := (if mc.symbols.isEmpty then #[] else #[CostItem.mana mc]) ++ extraCost.items
@@ -615,7 +622,7 @@ private def applyExchangeControl (g : Game) (a b : GameObject)
   | .all _ => g
   | .modifyPT .. | .setBasePT .. | .switchPT | .doublePower | .doublePT | .triplePT =>
     applyContinuousModPT g env o dur mod cause
-  | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEscapeEqualManaCost .. | .loseKeywords .. | .loseAllAbilities =>
+  | .grantKeywords .. | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEncoreEqualManaCost | .grantEscapeEqualManaCost .. | .loseKeywords .. | .loseAllAbilities =>
     applyContinuousModKeywords g env ctx o dur mod cause
   | .modifyTypes .. | .addAllCreatureTypes | .addAllBasicLandTypes | .addAllLandTypes | .addChosenCreatureType | .setChosenCreatureType | .setChosenBasicLandType | .loseAllLandTypes | .modifyColors .. | .copyLinkedCreatureStatsAndTypes .. =>
     applyContinuousModTypesColors g ctx o dur mod cause
@@ -1314,7 +1321,7 @@ private def modNonBattlefieldGrant : ContinuousModification → Bool
 termination_by m => sizeOf m
 
 private def modValidInGraveyard : ContinuousModification → Bool
-  | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEscapeEqualManaCost _ => true
+  | .grantEmbalmEqualManaCost | .grantScavengeEqualManaCost | .grantEncoreEqualManaValue | .grantEncoreEqualManaCost | .grantEscapeEqualManaCost _ => true
   | .grantKeywords ks _ => ks.any (keywordFunctionsInZone .graveyard)
   | .all ms => ms.attach.any fun ⟨m, _⟩ => modValidInGraveyard m
   | _ => false
@@ -2034,7 +2041,7 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
         cause, stepEnv, instruction? := some spec.effect.body }
         |>.logMsg s!"The next instant or sorcery with mana value {pw} or less will be copied"
     else none
-  | .activateAbility .you pred .manaAbility _ _ _ _ =>
+  | .activateAbility .you pred .manaAbility _ _ _ _ _ _ =>
     if pred == .all #[.hasSubtype (.literal .mountain), .controlledBy .you] &&
         !spec.oneShot && spec.duration == .untilEndOfTurn &&
         spec.interveningIf?.isNone &&
@@ -2165,6 +2172,23 @@ def effectDurationStillValid (g : Game) (dur : EffectDuration) : Bool :=
   | .createDelayedTrigger spec =>
     execInstallCreateDelayedTrigger g env ctx cause spec
 
+private def twoChosenMutualAttackSlot? (aff : ObjectExpr) (mod : ContinuousModification) :
+    Option Nat :=
+  match mod with
+  | .applyRule (.combat (.attacksEachCombatIfAble .self (some .otherChosenPlayer) none none none false)) =>
+    match aff with
+    | .inZones zs (.all ps) =>
+      if zs == .battlefield then
+        match ps.toList with
+        | [.hasType .creature, .controlledBy pf] =>
+          match pf with
+          | { relation := .anyPlayer, pred := .matchesExpr (.target tIdx) } => some tIdx
+          | _ => none
+        | _ => none
+      else none
+    | _ => none
+  | _ => none
+
 def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
     Game × Option StepOutcome :=
   let env := interpEnv g ctx
@@ -2191,6 +2215,31 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
            some {})
         | _ => (g, none)
       else
+        match twoChosenMutualAttackSlot? affectedExpr mod with
+        | some tIdx =>
+          -- CR 611.2c / 508.1d (The Brothers' War Ch II): dynamic mutual-attack requirement
+          -- between the two chosen target players (applies to creatures they later control too;
+          -- does nothing if fewer than two legal target players remain).
+          let chosenPs := (EvalExpr.evalPlayer g env (.target tIdx)).foldl (fun acc pid =>
+            if g.stillInGame pid && !acc.contains pid then acc.push pid else acc) #[]
+          if h2 : chosenPs.size = 2 then
+            let p1 := chosenPs[0]'(by omega)
+            let p2 := chosenPs[1]'(by omega)
+            let sc1 : ObjectFilter := {
+              zones := .battlefield
+              pred := .all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .isSeat p1.idx }]
+            }
+            let sc2 : ObjectFilter := {
+              zones := .battlefield
+              pred := .all #[.hasType .creature, .controlledBy { relation := .anyPlayer, pred := .isSeat p2.idx }]
+            }
+            let g1 := g.createEffect (.gameRule (.mustAttackPlayerScope ctx.controller sc1 p2) dur) (cause := some cause)
+            let g2 := g1.createEffect (.gameRule (.mustAttackPlayerScope ctx.controller sc2 p1) dur) (cause := some cause)
+            (g2.logMsg s!"Until {g.playerName ctx.controller}'s next turn, each creature {g.playerName p1} and {g.playerName p2} control attacks the other each combat if able",
+             some { players := chosenPs, succeeded := true })
+          else
+            (g, some { players := chosenPs, succeeded := false })
+        | none =>
         let exileValid : Bool :=
           modAllowsExile mod ||
             (objExprExileScoped ctx.targetSpec affectedExpr && modNonBattlefieldGrant mod)
@@ -2264,6 +2313,9 @@ def execInstallEffect (g : Game) (ctx : InterpCtx) (op : InstallEffectOp) :
             (g', some { objects := live.map (·.id), movedCount := live.size, succeeded := !live.isEmpty })
   | other => (execInstallEffectNonContinuous g env ctx cause other, none)
 
+private theorem twoChosenMutualAttackSlot?_modifyPT (aff : ObjectExpr) (pw tw : ValueExpr) :
+    twoChosenMutualAttackSlot? aff (.modifyPT pw tw) = none := rfl
+
 private theorem modAllowsExile_modifyPT (pw tw : ValueExpr) :
     modAllowsExile (.modifyPT pw tw) = false := by
   rw [modAllowsExile.eq_def]
@@ -2334,7 +2386,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_this_ne 
     · simp [Array.isEmpty_iff.mp hemp]
     · simp [hemp]
   unfold execInstallEffect
-  simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
+  simp only [hnotUntap, hdur, hvalid, twoChosenMutualAttackSlot?_modifyPT, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
     modValidInGraveyard_modifyPT, freezeContinuousModForBatch_modifyPT_const, hne,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw, ite_self,
@@ -2393,7 +2445,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_triggerS
     · simp [Array.isEmpty_iff.mp hemp]
     · simp [hemp]
   unfold execInstallEffect
-  simp only [hnotUntap, hdur, hvalid, hnoneFalse, modAllowsExile_modifyPT,
+  simp only [hnotUntap, hdur, hvalid, hnoneFalse, twoChosenMutualAttackSlot?_modifyPT, modAllowsExile_modifyPT,
     modNonBattlefieldGrant_modifyPT, modValidInGraveyard_modifyPT,
     freezeContinuousModForBatch_modifyPT_const,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
@@ -2465,7 +2517,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_untilEndOfTurn_this_expr (g :
     · simp [Array.isEmpty_iff.mp hemp]
     · simp [hemp]
   unfold execInstallEffect
-  simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
+  simp only [hnotUntap, hdur, hvalid, twoChosenMutualAttackSlot?_modifyPT, modAllowsExile_modifyPT, modNonBattlefieldGrant_modifyPT,
     modValidInGraveyard_modifyPT, freezeContinuousModForBatch_modifyPT, hne,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,
     Bool.false_and, Bool.false_eq_true, ↓reduceIte, hraw]
@@ -2506,7 +2558,7 @@ theorem execInstallEffect_applyContinuous_modifyPT_const_untilEndOfTurn_inZones 
     · simp [Array.isEmpty_iff.mp hemp]
     · simp [hemp]
   unfold execInstallEffect
-  simp only [hnotUntap, hdur, hvalid, modAllowsExile_modifyPT,
+  simp only [hnotUntap, hdur, hvalid, twoChosenMutualAttackSlot?_modifyPT, modAllowsExile_modifyPT,
     modNonBattlefieldGrant_modifyPT, modValidInGraveyard_modifyPT,
     freezeContinuousModForBatch_modifyPT_const,
     Bool.and_false, Bool.or_false, Bool.not_true, Bool.not_false,

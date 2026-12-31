@@ -265,6 +265,7 @@ def mapKeywordAbility (tr : AstTransform) : KeywordAbility → KeywordAbility
   | .embalm c => .embalm (tr.mapCostSpec c)
   | .madness c => .madness (tr.mapCostSpec c)
   | .emerge c q? => .emerge (tr.mapCostSpec c) (q?.map tr.expr.mapObjectPred)
+  | .offering q => .offering (tr.expr.mapObjectPred q)
   | .disturb c => .disturb (tr.mapCostSpec c)
   | .splice sub c => .splice sub (tr.mapCostSpec c)
   | .levelUp c => .levelUp (tr.mapCostSpec c)
@@ -439,9 +440,9 @@ def mapTriggerPatternLeaf (tr : AstTransform) : TriggerPattern → TriggerPatter
     .copySpell (tr.expr.mapPlayerFilter copier) (tr.expr.mapObjectPred sp)
   | .playLand who land fz? nfz? =>
     .playLand (tr.expr.mapPlayerFilter who) (tr.expr.mapObjectPred land) fz? nfz?
-  | .activateAbility act src k hasX permOnly fz? tgt? ost =>
+  | .activateAbility act src k hasX permOnly fz? tgt? ost sp =>
     .activateAbility (tr.expr.mapPlayerFilter act) (tr.expr.mapObjectPred src) k hasX permOnly fz?
-      (tgt?.map tr.expr.mapRecipientFilter) ost
+      (tgt?.map tr.expr.mapRecipientFilter) ost sp
   | .becomesTarget subj byCtrl sk ft ot =>
     .becomesTarget (tr.mapTargetSubjectFilter subj) (tr.expr.mapPlayerFilter byCtrl) sk ft ot
   | .spellCountered sp byCtrl? =>
@@ -1163,8 +1164,8 @@ def mapPlayerOp (tr : AstTransform) : PlayerOp → PlayerOp
   | .airbend objs => .airbend (tr.expr.mapObjectExpr objs)
   | .chooseSubsetTotalPowerThenSacrificeRest mp => .chooseSubsetTotalPowerThenSacrificeRest mp
   | .choosePartyThenSacrificeRest who => .choosePartyThenSacrificeRest (tr.expr.mapPlayerExpr who)
-  | .eachPlayerChoosesThenExile flt mpp dest swno oco ec usl =>
-    .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp dest swno oco ec usl
+  | .eachPlayerChoosesThenExile flt mpp dest swno oco ec usl pou =>
+    .eachPlayerChoosesThenExile (tr.expr.mapObjectPred flt) mpp dest swno oco ec usl pou
   | .chooseLinkedObject src flt =>
     .chooseLinkedObject (tr.expr.mapObjectExpr src) (tr.expr.mapObjectPred flt)
   | .discardHandThenDrawDelta who d =>

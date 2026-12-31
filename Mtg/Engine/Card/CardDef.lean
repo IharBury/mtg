@@ -469,6 +469,14 @@ def emergeCosts (c : CardDef) : Array CostSpec :=
 def hasEmerge (c : CardDef) : Bool :=
   KeywordAbility.hasEmerge c.keywords
 
+/-- All printed `[Quality] offering` predicates on `c` (CR 702.48a). -/
+def offeringQualities (c : CardDef) : Array ObjectPred :=
+  KeywordAbility.offeringQualities c.keywords
+
+/-- True when `c` has any printed Offering keyword ability (CR 702.48a). -/
+def hasOffering (c : CardDef) : Bool :=
+  KeywordAbility.hasOffering c.keywords
+
 /-- All printed Disturb `CostSpec`s on `c` (CR 702.146). -/
 def disturbCosts (c : CardDef) : Array CostSpec :=
   KeywordAbility.disturbCosts c.keywords

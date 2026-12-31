@@ -81,6 +81,7 @@ import Mtg.Engine.Catalog.DominariaRemastered
 import Mtg.Engine.Catalog.Jumpstart2022
 import Mtg.Engine.Catalog.TheBrothersWar
 import Mtg.Engine.Catalog.TheBrothersWarRetroArtifacts
+import Mtg.Engine.Catalog.TheBrothersWarCommander
 
 /-!
 # Catalog helper and single-card parse guards
@@ -2750,5 +2751,77 @@ private def spotOk (c : CardDef) (name : String) : Bool :=
   (let c := semblanceAnvil; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := sunderingTitan; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
   (let c := wurmcoilEngine; c.hasSimpleKeyword .deathtouch && c.hasSimpleKeyword .lifelink && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
+
+/-! ### The Brothers' War Commander (BRC) spot checks -/
+
+#guard #[
+  (alelaArtfulProvocateur, "Alela, Artful Provocateur"),
+  (armixFiligreeThrasher, "Armix, Filigree Thrasher"),
+  (ashnodTheUncaring, "Ashnod the Uncaring"),
+  (audaciousReshapers, "Audacious Reshapers"),
+  (blastFurnaceHellkite, "Blast-Furnace Hellkite"),
+  (chromeCourier, "Chrome Courier"),
+  (cranialPlating, "Cranial Plating"),
+  (digsiteEngineer, "Digsite Engineer"),
+  (discipleOfCaelusNin, "Disciple of Caelus Nin"),
+  (drossforgeBridge, "Drossforge Bridge"),
+  (etchedChampion, "Etched Champion"),
+  (executionersCapsule, "Executioner's Capsule"),
+  (faridEnterprisingSalvager, "Farid, Enterprising Salvager"),
+  (gethLordOfTheVault, "Geth, Lord of the Vault"),
+  (glintRaker, "Glint Raker"),
+  (heraldOfAnguish, "Herald of Anguish"),
+  (hexavus, "Hexavus"),
+  (indomitableArchangel, "Indomitable Archangel"),
+  (kaylasMusicBox, "Kayla's Music Box"),
+  (liquimetalTorque, "Liquimetal Torque"),
+  (lithoformEngine, "Lithoform Engine"),
+  (machineGodsEffigy, "Machine God's Effigy"),
+  (marchOfProgress, "March of Progress"),
+  (marionetteMaster, "Marionette Master"),
+  (mirrorworks, "Mirrorworks"),
+  (mishraEminentOne, "Mishra, Eminent One"),
+  (mistvaultBridge, "Mistvault Bridge"),
+  (mnemonicSphere, "Mnemonic Sphere"),
+  (muzzioVisionaryArchitect, "Muzzio, Visionary Architect"),
+  (mycosynthWellspring, "Mycosynth Wellspring"),
+  (nihilSpellbomb, "Nihil Spellbomb"),
+  (oniCultAnvil, "Oni-Cult Anvil"),
+  (rootpathPurifier, "Rootpath Purifier"),
+  (sanwellAvengerAce, "Sanwell, Avenger Ace"),
+  (sardianAvenger, "Sardian Avenger"),
+  (scavengedBrawler, "Scavenged Brawler"),
+  (servoSchematic, "Servo Schematic"),
+  (sharuumTheHegemon, "Sharuum the Hegemon"),
+  (silasRennSeekerAdept, "Silas Renn, Seeker Adept"),
+  (slobadGoblinTinkerer, "Slobad, Goblin Tinkerer"),
+  (smeltingVat, "Smelting Vat"),
+  (staffOfTitania, "Staff of Titania"),
+  (tawnosSolemnSurvivor, "Tawnos, Solemn Survivor"),
+  (terisiaresDevastation, "Terisiare's Devastation"),
+  (theArchimandrite, "The Archimandrite"),
+  (theBrothersWar, "The Brothers' War"),
+  (thopterShop, "Thopter Shop"),
+  (urzasWorkshop, "Urza's Workshop"),
+  (urzaChiefArtificer, "Urza, Chief Artificer"),
+  (wireSurgeons, "Wire Surgeons"),
+  (wondrousCrucible, "Wondrous Crucible"),
+  (wreckHunter, "Wreck Hunter")
+].all (fun (c, n) => spotOk c n)
+
+#guard
+  (let c := ashnodTheUncaring; c.hasSimpleKeyword .deathtouch && c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := blastFurnaceHellkite; c.hasOffering && c.hasSimpleKeyword .flying && c.hasSimpleKeyword .doubleStrike && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := discipleOfCaelusNin; c.triggeredAbilities.size == 1 && c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := kaylasMusicBox; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := lithoformEngine; c.activatedAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := machineGodsEffigy; c.staticAbilities.size == 1 && c.activatedAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := marchOfProgress; c.keywords.any (fun | .overload _ => true | _ => false) && c.spellAbility.isSome && c.modellingError?.isNone) &&
+  (let c := mishraEminentOne; c.triggeredAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := rootpathPurifier; c.staticAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := tawnosSolemnSurvivor; c.activatedAbilities.size == 2 && c.modellingError?.isNone) &&
+  (let c := theBrothersWar; c.hasSubtype .saga && c.triggeredAbilities.size == 3 && c.modellingError?.isNone) &&
+  (let c := wireSurgeons; c.staticAbilities.size == 1 && c.modellingError?.isNone) &&
+  (let c := wreckHunter; c.hasSimpleKeyword .flash && c.triggeredAbilities.size == 1 && c.modellingError?.isNone)
 
 end Mtg.Engine.Tests.CatalogGuards

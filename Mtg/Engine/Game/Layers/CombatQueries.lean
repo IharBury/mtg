@@ -1054,10 +1054,9 @@ def cantBeBeamedUp (g : Game) (o : GameObject) : Bool :=
     | .game (.cantBeBeamedUp rs) => g.ruleScopeMatches src srcCtrl o outerScope? rs
     | _ => false
 
-/-- Whether permanent `o` can't phase in (CR 702.26). -/
-def cantPhaseIn (g : Game) (o : GameObject) : Bool :=
-  o.status.phasedOutUntilSourceLeaves.isSome ||
-  o.status.phasedOutUntilPlaneswalk ||
+/-- Whether an active continuous effect or static ability prevents permanent `o` from
+phasing in (CR 702.26 / Disciple of Caelus Nin: `"Permanents can't phase in."`). -/
+def cantPhaseInByRule (g : Game) (o : GameObject) : Bool :=
   g.activeEffects.any (fun (_, s) =>
     match s with
     | .gameRule (.cantPhaseIn oid) d => oid == o.id && g.durationActive d
@@ -1071,6 +1070,13 @@ def cantPhaseIn (g : Game) (o : GameObject) : Bool :=
           | .game (.cantPhaseIn sc) =>
             g.evalStaticPredFull src srcCtrl o sc.pred
           | _ => false
+
+/-- Whether permanent `o` can't phase in during an untap step (CR 702.26). -/
+def cantPhaseIn (g : Game) (o : GameObject) : Bool :=
+  o.status.phasedOutUntilSourceLeaves.isSome ||
+  o.status.phasedOutUntilPlaneswalk ||
+  o.status.phasedOutPermanently ||
+  g.cantPhaseInByRule o
 
 /-- Whether an active rule says triggered abilities controlled by `p` can't cause `p` to
 sacrifice or exile permanent `o` (CR 101.2 / The Master, Multiplied). -/

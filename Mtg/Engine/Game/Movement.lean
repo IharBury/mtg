@@ -2578,20 +2578,27 @@ partial def move (g : Game) (id : ObjectId) (dest : Zone)
           match acc.findObject? po.id with
           | some livePo =>
             if livePo.zone == .battlefield && livePo.status.phasedOut then
-              let acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo)
-                (cause := EventCause.gameRule .continuousEffect))
-              let acc := acc.logMsg s!"{acc.name livePo} phases in (CR 702.26)"
-              -- Also phase in attachments indirectly phased out with `livePo` (CR 702.26g).
-              let indirect := acc.objects.filter fun a =>
-                a.zone == .battlefield && a.status.phasedOut && a.status.phasedWith == some livePo.id
-              indirect.foldl (fun acc2 att =>
-                match acc2.findObject? att.id with
-                | some liveAtt =>
-                  if liveAtt.zone == .battlefield && liveAtt.status.phasedOut then
-                    acc2.record (GameEvent.phasedIn acc2.turnNumber (acc2.snapshot liveAtt)
-                      (indirectly := true) (cause := EventCause.gameRule .continuousEffect))
-                  else acc2
-                | none => acc2) acc
+              if acc.cantPhaseInByRule livePo then
+                -- Disciple of Caelus Nin ruling: if an "until [source leaves]" phase-in is prevented,
+                -- the permanent remains phased out indefinitely.
+                acc.changes #[
+                  .object livePo.id (.phasedOutUntilSourceLeaves none),
+                  .object livePo.id (.phasedOutPermanently true)]
+              else
+                let acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo)
+                  (cause := EventCause.gameRule .continuousEffect))
+                let acc := acc.logMsg s!"{acc.name livePo} phases in (CR 702.26)"
+                -- Also phase in attachments indirectly phased out with `livePo` (CR 702.26g).
+                let indirect := acc.objects.filter fun a =>
+                  a.zone == .battlefield && a.status.phasedOut && a.status.phasedWith == some livePo.id
+                indirect.foldl (fun acc2 att =>
+                  match acc2.findObject? att.id with
+                  | some liveAtt =>
+                    if liveAtt.zone == .battlefield && liveAtt.status.phasedOut then
+                      acc2.record (GameEvent.phasedIn acc2.turnNumber (acc2.snapshot liveAtt)
+                        (indirectly := true) (cause := EventCause.gameRule .continuousEffect))
+                    else acc2
+                  | none => acc2) acc
             else acc
           | none => acc) g
     else g
@@ -3789,18 +3796,25 @@ def phaseInUntilPlaneswalk (g : Game) (cause : EventCause) : Game :=
       match acc.findObject? po.id with
       | some livePo =>
         if livePo.zone == .battlefield && livePo.status.phasedOut then
-          let acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo) (cause := cause))
-          let acc := acc.logMsg s!"{acc.name livePo} phases in (CR 702.26)"
-          let indirect := acc.objects.filter fun a =>
-            a.zone == .battlefield && a.status.phasedOut && a.status.phasedWith == some livePo.id
-          indirect.foldl (fun acc2 att =>
-            match acc2.findObject? att.id with
-            | some liveAtt =>
-              if liveAtt.zone == .battlefield && liveAtt.status.phasedOut then
-                acc2.record (GameEvent.phasedIn acc2.turnNumber (acc2.snapshot liveAtt)
-                  (indirectly := true) (cause := cause))
-              else acc2
-            | none => acc2) acc
+          if acc.cantPhaseInByRule livePo then
+            -- Disciple of Caelus Nin ruling: if an "until [event]" phase-in is prevented,
+            -- the permanent remains phased out indefinitely.
+            acc.changes #[
+              .object livePo.id (.phasedOutUntilPlaneswalk false),
+              .object livePo.id (.phasedOutPermanently true)]
+          else
+            let acc := acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo) (cause := cause))
+            let acc := acc.logMsg s!"{acc.name livePo} phases in (CR 702.26)"
+            let indirect := acc.objects.filter fun a =>
+              a.zone == .battlefield && a.status.phasedOut && a.status.phasedWith == some livePo.id
+            indirect.foldl (fun acc2 att =>
+              match acc2.findObject? att.id with
+              | some liveAtt =>
+                if liveAtt.zone == .battlefield && liveAtt.status.phasedOut then
+                  acc2.record (GameEvent.phasedIn acc2.turnNumber (acc2.snapshot liveAtt)
+                    (indirectly := true) (cause := cause))
+                else acc2
+              | none => acc2) acc
         else acc
       | none => acc) g
 

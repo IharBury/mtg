@@ -67,7 +67,7 @@ Live `Game` checks in `Part2` exercise official ONE rulings across:
 namespace Mtg.Engine.OneRulingTests.Part1
 open Mtg.Engine
 
-#guard uniqueOracleRulingCount == 16309
+#guard uniqueOracleRulingCount == 16395
 #guard uniqueOneOracleRulingCount == 232
 #guard uniqueOneOracleRulings.all (fun r => (oneRuling r.id).id == r.id)
 #guard uniqueOneOracleRulings.all (fun r => r.sets.any (· == "one"))

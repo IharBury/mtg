@@ -703,6 +703,9 @@ inductive ObjectChoiceAction where
   | chooseEscalateDiscard (spellId : ObjectId)
   /-- Choose a creature or `[quality]` permanent to sacrifice for Emerge (CR 702.119a–c). -/
   | chooseEmergeSacrifice (spellId : ObjectId) (emergeOpt : EmergeOption)
+  /-- CR 702.48a–b: choose a `[quality]` permanent you control at CR 601.2b to sacrifice for
+  Offering at CR 601.2h (mandatory when `requiredForFlash` is true). -/
+  | chooseOfferingSacrifice (spellId : ObjectId) (quality : ObjectPred) (requiredForFlash : Bool)
   /-- Choose object(s) to pay a spell's `CostItem.chooseObject` or `CostItem.reveal`
   additional cost (Close Encounter, Monstrous Emergence, Thunderherd Migration, CR 601.2h). -/
   | chooseSpellCostObject (spellId : ObjectId) (grantPriority : Bool := true) (isReveal : Bool := false)
@@ -755,6 +758,7 @@ inductive ObjectChoiceAction where
       (destroyInstead : Bool := false)
       (ownControlOnly : Bool := false) (exactCount : Bool := false)
       (untilSourceLeaves : Bool := false) (sourceId? : Option ObjectId := none)
+      (phaseOutUnchosen : Bool := false)
   /-- Rejoin the Fight: starting with the next opponent in turn order, each opponent chooses a distinct
   matching card in `zones`, then all chosen cards return to the battlefield under `controller`'s control. -/
   | eachOpponentChooseDistinctToBattlefield (controller : PlayerId) (zones : ZoneSetSpec)

@@ -832,8 +832,8 @@ def offerMaySearchBasics (g : Game) (p : PlayerId) (count : Nat := 1) : Game :=
     let kind :=
       if count == 1 then "a basic land card"
       else s!"{count} basic land cards"
-    g.beginLibrarySearch p isBasicLandCard kind (.battlefield true) count
-      (optional := true)
+    g.beginLibrarySearchObj p (fun o => g.hasSupertype o .basic && g.hasType o .land) kind
+      (.battlefield true) count (optional := true)
 
 end Game
 end Mtg.Engine

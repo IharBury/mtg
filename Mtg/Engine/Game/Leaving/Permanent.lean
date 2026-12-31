@@ -285,8 +285,15 @@ def objectLeavesTheGame (g : Game) (o : GameObject) (_leavingPlayer : PlayerId)
           match acc.findObject? po.id with
           | some livePo =>
             if livePo.zone == .battlefield && livePo.status.phasedOut then
-              acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo)
-                (cause := EventCause.gameRule .continuousEffect))
+              if acc.cantPhaseInByRule livePo then
+                -- Disciple of Caelus Nin ruling: if an "until [event]" phase-in is prevented by
+                -- "permanents can't phase in", the permanent stays phased out indefinitely.
+                acc.changes #[
+                  .object livePo.id (.phasedOutUntilSourceLeaves none),
+                  .object livePo.id (.phasedOutPermanently true)]
+              else
+                acc.record (GameEvent.phasedIn acc.turnNumber (acc.snapshot livePo)
+                  (cause := EventCause.gameRule .continuousEffect))
             else acc
           | none => acc) g
     else
@@ -462,6 +469,7 @@ def isProposalPromptFor (caster : PlayerId) : Pending → Bool
   | .resolutionChoice q (.chooseObjects { action := .chooseEscalateTap _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseEscalateDiscard _, .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseEmergeSacrifice _ _, .. })
+  | .resolutionChoice q (.chooseObjects { action := .chooseOfferingSacrifice .., .. })
   | .resolutionChoice q (.chooseObjects { action := .chooseSpellCostObject .., .. })
   | .resolutionChoice q (.chooseObjects { action := .choosePreUnattach _, .. })
   | .resolutionChoice q (.chooseOption (.flashbackCost _))

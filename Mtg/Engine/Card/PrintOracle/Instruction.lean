@@ -1345,19 +1345,34 @@ private def printCreateOp (h : PrintOracleHooks) (ctx : PrintCtx) (targets : Tar
     let phrase :=
       match spec, foldCopyTapAtk with
       | .copyOf ref copyMods, _ =>
-        let refS :=
-          if mods.chooseOneCopySource then
-            if ref == ObjectExpr.triggerSubject then "one of them"
-            else s!"one of {printObjRef ctx targets ref anaphor0}"
-          else printObjRef ctx targets ref anaphor0
         let modParts := copyMods.toList.filterMap h.printCopyModPhrase?
         let exceptS :=
           if modParts.isEmpty then ""
           else s!", except {String.intercalate ", " modParts}"
-        match n? with
-        | some 1 => s!"create a {tapS}token that's a copy of {refS}{exceptS}"
-        | some n => s!"create {englishNumber n} {tapS}tokens that are copies of {refS}{exceptS}"
-        | none => s!"create {printVal ctx count} {tapS}tokens that are copies of {refS}{exceptS}"
+        if mods.copyEachSource then
+          match ref with
+          | .target i =>
+            let slotS := printSlotRef targets i "target permanent"
+            match n? with
+            | some 1 => s!"choose {slotS}. For each creature chosen this way, create a {tapS}token that's a copy of it{exceptS}"
+            | some n => s!"choose {slotS}. For each creature chosen this way, create {englishNumber n} {tapS}tokens that are copies of it{exceptS}"
+            | none => s!"choose {slotS}. For each creature chosen this way, create {printVal ctx count} {tapS}tokens that are copies of it{exceptS}"
+          | _ =>
+            let refS := printObjRef ctx targets ref anaphor0
+            match n? with
+            | some 1 => s!"for each of {refS}, create a {tapS}token that's a copy of it{exceptS}"
+            | some n => s!"for each of {refS}, create {englishNumber n} {tapS}tokens that are copies of it{exceptS}"
+            | none => s!"for each of {refS}, create {printVal ctx count} {tapS}tokens that are copies of it{exceptS}"
+        else
+          let refS :=
+            if mods.chooseOneCopySource then
+              if ref == ObjectExpr.triggerSubject then "one of them"
+              else s!"one of {printObjRef ctx targets ref anaphor0}"
+            else printObjRef ctx targets ref anaphor0
+          match n? with
+          | some 1 => s!"create a {tapS}token that's a copy of {refS}{exceptS}"
+          | some n => s!"create {englishNumber n} {tapS}tokens that are copies of {refS}{exceptS}"
+          | none => s!"create {printVal ctx count} {tapS}tokens that are copies of {refS}{exceptS}"
       | .predefined p cmods, true =>
         match n? with
         | some 1 => s!"create a {tapS}{h.printTokenNoun (.predefined p cmods)}"
@@ -2539,9 +2554,12 @@ private def printPlayerOp (_h : PrintOracleHooks) (ctx : PrintCtx) (targets : Ta
     else
       let whoS := printPlayerRef ctx targets who anaphor0
       applyCap ctx s!"{whoS} chooses a party from among creatures they control, then sacrifices the rest"
-  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp ownControlOnly exactCount untilSourceLeaves =>
+  | .eachPlayerChoosesThenExile filter maxPerPlayer destroyInstead startWithNextOpp ownControlOnly exactCount untilSourceLeaves phaseOutUnchosen =>
     let noun := toOracleStr filter { ctx with plural := maxPerPlayer != 1, capitalize := false }
-    if ownControlOnly && !destroyInstead then
+    if phaseOutUnchosen then
+      let cntS := if maxPerPlayer == 1 then s!"up to one {noun}" else s!"up to {englishNumber maxPerPlayer} {noun}"
+      applyCap ctx s!"starting with you, each player chooses {cntS} they control. All permanents other than {ctx.selfRef} that weren't chosen this way phase out"
+    else if ownControlOnly && !destroyInstead then
       let cntS :=
         if exactCount then
           if maxPerPlayer == 1 then s!"{indefinite noun} {noun}" else s!"{englishNumber maxPerPlayer} {noun}"
@@ -3257,6 +3275,7 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   | .grantEmbalmEqualManaCost => s!"{if isPlural then "gain" else "gains"} embalm"
   | .grantScavengeEqualManaCost => s!"{if isPlural then "gain" else "gains"} scavenge"
   | .grantEncoreEqualManaValue => s!"{if isPlural then "gain" else "gains"} encore \{X}, where X is its mana value"
+  | .grantEncoreEqualManaCost => s!"{if isPlural then "gain" else "gains"} encore"
   | .grantEscapeEqualManaCost extraCost => s!"{if isPlural then "gain" else "gains"} escape. The escape cost is equal to its mana cost plus {extraCost.toNotation}"
   | .setChosenBasicLandType => s!"{if isPlural then "are" else "is"} the chosen type"
   | .loseAllLandTypes => s!"{if isPlural then "lose" else "loses"} all land types"
@@ -3451,7 +3470,24 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
   let vBecome := if isPlural then "become" else "becomes"
   let renderMod (m : ContinuousModification) : String :=
     renderContinuousMod h ctx targets dur anaphor0 subj isPlural m
+  let twoChosenMutualAttackIdx? : Option Nat :=
+    match aff, mod with
+    | .inZones zs (.all #[.hasType .creature, .controlledBy (.ofExpr (.target tIdx))]),
+      .applyRule (.combat (.attacksEachCombatIfAble .self (some .otherChosenPlayer) none none none false)) =>
+      if zs == .battlefield && !anaphor0.contains tIdx then
+        match targets.slots[tIdx]? with
+        | some sl =>
+          match sl.domain with
+          | .player _ => if sl.count == .exact 2 then some tIdx else none
+          | _ => none
+        | none => none
+      else none
+    | _, _ => none
   let base :=
+    if let some tIdx := twoChosenMutualAttackIdx? then
+      let slotS := printSlotRef targets tIdx "two target players"
+      s!"choose {slotS}. {capitalizeAscii durS}, each creature they control attacks the other chosen player each combat if able"
+    else
     match mod with
     | .applyRule rule =>
       (printApplyContinuousRule ctx targets dur durSp subj isPlural anaphor0 rule).getD
@@ -3486,6 +3522,9 @@ private def printStackOp (ctx : PrintCtx) (targets : TargetSpec)
     | .grantEncoreEqualManaValue =>
       let verb := if isPlural then "gain" else "gains"
       s!"{subj} {verb} encore \{X}{durSp}, where X is its mana value"
+    | .grantEncoreEqualManaCost =>
+      let verb := if isPlural then "gain" else "gains"
+      s!"{subj} {verb} encore{durSp}. Its encore cost is equal to its mana cost"
     | .grantEscapeEqualManaCost extraCost =>
       let verb := if isPlural then "gain" else "gains"
       s!"{subj} {verb} escape{durSp}. The escape cost is equal to its mana cost plus {extraCost.toNotation}"

@@ -943,6 +943,7 @@ def toOracleStr (ctx : PrintCtx) (kw : KeywordAbility) : String :=
     | .emerge cost none => formatCostKeyword "emerge" cost
     | .emerge cost (some qual) =>
       formatCostKeyword s!"emerge from {emergeQualityPhrase ctx qual}" cost
+    | .offering qual => s!"{emergeQualityPhrase ctx qual} offering"
     | .disturb cost => formatCostKeyword "disturb" cost
     | .splice sub cost => formatCostKeyword s!"splice onto {sub.englishName}" cost
     | .bestow cost => formatCostKeyword "bestow" cost

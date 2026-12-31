@@ -514,8 +514,14 @@ partial def parseActivatedAbilityComp (raw : String) (cardName : String := "")
       | .exile (.totalManaValueAtLeast _) _ _ _ => false
       | .exile _ _ (.filter _) _ => true
       | _ => false
+  let costHasSacrificeObj : Bool :=
+    cost0.items.any fun
+      | .sacrifice _ _ => true
+      | _ => false
   let actInitSubj? : Option ObjectExpr :=
-    if costHasExileObj then some .costPaidObjects else none
+    if costHasExileObj then
+      if costHasSacrificeObj then some .costPaidExiled else some .costPaidObjects
+    else none
   let eff? : Option Effect :=
     if k0Low.startsWith "add " ||
         (lower (cleanClause k0) == "choose a color" &&

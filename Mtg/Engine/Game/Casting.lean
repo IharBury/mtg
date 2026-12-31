@@ -2261,6 +2261,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (offeringReduction? := prop.offeringManaReduction?)
     (morphSpellFace, cost)
   | some .impending =>
     let impFace : CardDef :=
@@ -2273,6 +2274,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (offeringReduction? := prop.offeringManaReduction?)
     (impFace, cost)
   | some .bestow =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
@@ -2285,6 +2287,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (offeringReduction? := prop.offeringManaReduction?)
     (altFace, cost)
   | some .emerge =>
     let emCs? := (prop.emergeCost?.map (·.cost)).orElse (fun _ => prop.altCostSpec?)
@@ -2299,6 +2302,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := true)
         (useImplicitPermissions := false)
         (extraGenericReduction := sacMv)
+        (offeringReduction? := prop.offeringManaReduction?)
     (altFace, cost)
   | some .freerunning | some .surge | some .prowl =>
     let altMana :=
@@ -2310,6 +2314,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (offeringReduction? := prop.offeringManaReduction?)
     (altFace, cost)
   | some .costSpec | some .evoke | some .escape | some .overload | some .cleave | some .freeColorless | some .webSlinging | some .mayhem | some .warp | some .blitz | some .dash | some .spectacle | some .disturb | some .mutate =>
     let altMana := (prop.altCostSpec?.map (·.mana)).getD ManaCost.empty
@@ -2320,6 +2325,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (flashback := some isFb)
         (explicitAltCost := true)
         (useImplicitPermissions := false)
+        (offeringReduction? := prop.offeringManaReduction?)
     (altFace, cost)
   | none =>
     let isHarm := GameEvent.castWithHarmonize g.events prop.spellId
@@ -2344,6 +2350,7 @@ def _root_.Mtg.Engine.ProposedSpell.effectiveFaceAndCost
         (explicitAltCost := hasExplicitAlt)
         (useImplicitPermissions := false)
         (harmonize := some harmFlag)
+        (offeringReduction? := prop.offeringManaReduction?)
     (costFace, cost)
 
 /-- Maximum generic mana another player may pay toward `prop` via Assist (CR 702.132a).

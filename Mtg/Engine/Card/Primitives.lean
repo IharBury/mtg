@@ -190,6 +190,7 @@ inductive CostKind where
   | convoke             -- CR 702.51
   | delve               -- CR 702.66
   | emerge              -- CR 702.119
+  | offering            -- CR 702.48
   | casualty            -- CR 702.153
   | mill                -- CR 701.17 / 118.3 ("Mill a card" as a cost, e.g. Millikin)
   | bargain             -- CR 702.166

@@ -826,6 +826,14 @@ private theorem extractContinuousL6_infinity_harnessed_self_core (g : Game) (o :
             let encoreMc := if mv == 0 then ManaCost.zero else ManaCost.ofGeneric mv
             let kw := KeywordAbility.encore (CostSpec.ofMana encoreMc)
             { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
+        | .grantEncoreEqualManaCost =>
+          if !trackKw then acc
+          else
+            let mc := (g.copiableValues o).manaCost
+            if mc.symbols.isEmpty then acc
+            else
+              let kw := KeywordAbility.encore (CostSpec.ofMana mc)
+              { acc with addKw := KeywordAbility.merge acc.addKw #[kw] }
         | .grantStatic sas =>
           if sas.isEmpty then acc
           else { acc with addStatics := acc.addStatics ++ sas }

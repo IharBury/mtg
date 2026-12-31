@@ -590,7 +590,9 @@ private def replaceSafeShortAlias (seg alias replacement : String) : String := I
         if rightOk then
           let pw := prevWord i
           let nw := nextWord (if isPoss then afterA + 2 else afterA)
-          if !badPrev.contains pw && !badNext.contains nw && !inNamedPhrase i then
+          let preLow := lowerAscii (String.ofList (cs.extract (if i >= 12 then i - 12 else 0) i).toList)
+          let afterNameIs := preLow.endsWith " name is " || preLow == "name is "
+          if !badPrev.contains pw && !badNext.contains nw && !inNamedPhrase i && !afterNameIs then
             if isPoss then
               out := out ++ replacement ++ "'s"
               i := afterA + 2

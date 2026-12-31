@@ -200,6 +200,19 @@ private def dropKeywordCostPrefix? (sl : LowerSlice) (kw : String) : Option Stri
     if let some np := parseNounPhrase rest then
       return some (.champion np.filter.pred)
 
+  -- <Quality> offering (CR 702.48: e.g. `"Artifact offering"`, `"Goblin offering"`, `"Snake offering"`).
+  if let some qualStr := sl.dropSuffixLow? " offering" then
+    let q := stripTrailingPeriod (cleanClause qualStr)
+    if !q.isEmpty then
+      if let some ct := CardType.ofOracle? (lower q) then
+        return some (.offering (.hasType ct))
+      if let some sub := CardSubtype.ofOracle? q then
+        return some (.offering (.hasSubtype (.literal sub)))
+      if let some sup := Supertype.ofOracle? q then
+        return some (.offering (.hasSupertype sup))
+      if let some np := parseNounPhrase q then
+        return some (.offering np.filter.pred)
+
   if let some forStr := sl.dropPrefixLow? "affinity for " then
     let cleanFor := stripTrailingPeriod forStr
     let lowFor := lower cleanFor

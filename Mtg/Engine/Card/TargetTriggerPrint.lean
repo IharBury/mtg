@@ -1321,10 +1321,11 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       | none, some z => s!" from anywhere other than {z.englishName}"
       | none, none => ""
     s!"{w} {v} {landS}{fromS}"
-  | .activateAbility act src kind hasX permOnly fromZone? targets? onlySingleTgt =>
+  | .activateAbility act src kind hasX permOnly fromZone? targets? onlySingleTgt sacPerm =>
     let w := playerClause ctx act
     let v := pluralVerb act "activates" "activate"
     let xS := if hasX then " with {X} in its activation cost" else ""
+    let sacS := if sacPerm then ", if one or more permanents were sacrificed to activate it" else ""
     let permS := if permOnly then " of a permanent" else ""
     let onlyS := if onlySingleTgt then "only " else ""
     let tgtS :=
@@ -1400,11 +1401,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
       else s!"{w} {v} an exhaust ability{xS} of {srcOfS} that isn't a mana ability"
     | .nonMana =>
       let onBfS := if permOnly && src != .anyObject && fromZone?.isNone then " on the battlefield" else ""
-      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS} that isn't a mana ability"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS} that isn't a mana ability{sacS}"
+      else if sacPerm then s!"{w} {v} an ability{xS} of {srcOfS}{onBfS} that isn't a mana ability{sacS}"
       else s!"{w} {v} an ability{xS} of {srcOfS}{onBfS}, if it isn't a mana ability"
     | .any =>
-      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}{tgtS}"
-      else s!"{w} {v} an ability{xS} of {srcOfS}{tgtS}"
+      if src == .anyObject && fromZone?.isNone then s!"{w} {v} an ability{permS}{xS}{tgtS}{sacS}"
+      else s!"{w} {v} an ability{xS} of {srcOfS}{tgtS}{sacS}"
   | .becomesTarget subj byCtrl srcKind firstTime onlyTarget =>
     let what :=
       match srcKind with
