@@ -634,9 +634,13 @@ def parseTriggerSubjectPred? (raw : String) (cardName : String) :
     if let some subjStr := dropSuffixCI? turnRest " face up" then
       if let some (pred, isBatch) := parseTriggerSubjectPred? subjStr cardName then
         return some (.turnedFaceUp pred (some who), if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
-  if let some exStr := (rSl.dropPrefixLow? "exert ").orElse (fun _ => rSl.dropPrefixLow? "exerts ") then
+  if let some exStr0 := (rSl.dropPrefixLow? "exert ").orElse (fun _ => rSl.dropPrefixLow? "exerts ") then
+    let (exStr, asItAttacksOnly) :=
+      match dropSuffixCI? exStr0 " as it attacks" with
+      | some pre => (pre, true)
+      | none => (exStr0, false)
     if let some (pred, isBatch) := parseTriggerSubjectPred? exStr cardName then
-      return some (.exerts pred, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
+      return some (.exerts pred who asItAttacksOnly, if isBatch then .oncePerBatch else .perOccurrence, .unlimited, #[.battlefield])
   if let some sacStr0 := (rSl.dropPrefixLow? "sacrifice ").orElse (fun _ => rSl.dropPrefixLow? "sacrifices ") then
     let (sacStr, yourTurnOnly) :=
       match dropSuffixCI? sacStr0 " during your turn" with

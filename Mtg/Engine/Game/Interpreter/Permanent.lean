@@ -1634,6 +1634,31 @@ def healPermanentsDamage (g : Game) (objs : Array GameObject) (amount? : Option 
     let (gNext, rem) := gCur.healPermanentDamage o amount? cause passive
     if rem > 0 then (gNext, ids.push o.id, tot + rem) else (gNext, ids, tot)) (g, #[], 0)
 
+/-- CR 701.43a–c: Exert a single live phased-in battlefield permanent `o` as `actor`.
+Objects not on the battlefield (including phased-out permanents, CR 701.43c / 702.26b) and
+departed actors (CR 800.4a) cannot exert and return `(g, false)`. Otherwise records
+`PermanentEvent.exerted` regardless of tapped status or prior exertions (CR 701.43b). -/
+def exertPermanent (g : Game) (o : GameObject) (actor : PlayerId)
+    (cause : EventCause) : Game × Bool :=
+  if !o.isOnBattlefield || !g.stillInGame actor then (g, false)
+  else
+    match g.findObject? o.id with
+    | none => (g, false)
+    | some cur =>
+      if !cur.isOnBattlefield then (g, false)
+      else
+        let g1 := g.record (GameEvent.exerted g.turnNumber (g.snapshot cur) actor (cause := cause))
+        (g1.logMsg s!"{g.playerName actor} exerts {g.name cur}", true)
+
+/-- CR 701.43a–c: Exert every live phased-in battlefield permanent in `objs` as `actor`.
+Returns `(g', exertedIds)`. -/
+def exertPermanents (g : Game) (objs : Array GameObject) (actor : PlayerId)
+    (cause : EventCause) : Game × Array ObjectId :=
+  objs.foldl (fun (acc : Game × Array ObjectId) o =>
+    let (gCur, ids) := acc
+    let (gNext, ok) := gCur.exertPermanent o actor cause
+    if ok then (gNext, ids.push o.id) else (gNext, ids)) (g, #[])
+
 /-- Prospective face-up battlefield representation of `handCard` entering under `ctrl`'s control
 during CR 702.65a–b Aura swap legality checks (CR 303.4d,f,i / 614.12 / 712.8a). Uses a fresh
 `ObjectId` so object-scoped effects on `handCard.id` do not interfere while global Layer 4/5/6
@@ -2711,7 +2736,7 @@ def beginAuraSwapAttachStep (g : Game) (ctrl : PlayerId) (srcId handCardId : Obj
               })
               s!"{g.playerName ctx.controller} chooses another permanent to attach {g.name aura} to"
             (g1, #[])
-  | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. | .removeCountersFromTarget .. | .healDamage .. => (g, #[])
+  | .setTapped .. | .modifyCounters .. | .attach .. | .removeAllCountersFromTarget .. | .removeCountersFromTarget .. | .healDamage .. | .exert .. => (g, #[])
 
 def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
     Game × Option StepOutcome × Array InterpCont :=
@@ -2870,6 +2895,28 @@ def execPermanent (g : Game) (ctx : InterpCtx) (op : PermanentOp) :
       succeeded := !healedIds.isEmpty
     }
     (g1, some ov, #[])
+  | .exert objs actor? =>
+    let (g1, exertedIds) :=
+      match actor? with
+      | none =>
+        let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+        if live.isEmpty then (g, #[])
+        else g.withBatchReturn (some cause) fun g => g.exertPermanents live ctx.controller cause
+      | some who =>
+        let actors := (EvalExpr.evalPlayer g env who).filter g.stillInGame
+        if actors.isEmpty then (g, #[])
+        else g.withBatchReturn (some cause) fun g =>
+          actors.foldl (fun (acc : Game × Array ObjectId) actor =>
+            let (gCur, ids) := acc
+            let envA : EvalEnv := { env with triggerPlayers := #[(.actor, actor)] ++ env.triggerPlayers }
+            let live := (resolveLiveObjects gCur envA objs).filter (·.isOnBattlefield)
+            let (gNext, exIds) := gCur.exertPermanents live actor cause
+            (gNext, ids ++ exIds)) (g, #[])
+    let ov : StepOutcome := {
+      objects := exertedIds
+      succeeded := !exertedIds.isEmpty
+    }
+    (g1, some ov, #[])
   | other =>
     let (g1, cs) := execPermanentMisc g ctx env cause other
     (g1, none, cs)
@@ -2888,6 +2935,33 @@ theorem execPermanent_healDamage (g : Game) (ctx : InterpCtx)
       let evalAmt? : Option Nat := amount?.map fun v => (EvalExpr.evalValue g env v).toNat
       let (g1, healedIds, _) := g.healPermanentsDamage live evalAmt? cause passive
       (g1, some { objects := healedIds, succeeded := !healedIds.isEmpty }, #[]) := rfl
+
+/-- CR 701.43a–c / 110.1 / 702.26b: Executing `PermanentOp.exert objs actor?` exerts each
+live phased-in battlefield permanent resolved from `objs` as `ctx.controller` (when `actor? = none`)
+or as each living player matching `actor?` inside a single batch, returning a `StepOutcome`
+recording the exerted permanent IDs and `succeeded := !exertedIds.isEmpty`. -/
+theorem execPermanent_exert (g : Game) (ctx : InterpCtx)
+    (objs : ObjectExpr) (actor? : Option PlayerExpr) :
+    execPermanent g ctx (.exert objs actor?) =
+      let env := interpEnv g ctx
+      let cause := interpCause g ctx
+      let (g1, exertedIds) :=
+        match actor? with
+        | none =>
+          let live := (resolveLiveObjects g env objs).filter (·.isOnBattlefield)
+          if live.isEmpty then (g, #[])
+          else g.withBatchReturn (some cause) fun g => g.exertPermanents live ctx.controller cause
+        | some who =>
+          let actors := (EvalExpr.evalPlayer g env who).filter g.stillInGame
+          if actors.isEmpty then (g, #[])
+          else g.withBatchReturn (some cause) fun g =>
+            actors.foldl (fun (acc : Game × Array ObjectId) actor =>
+              let (gCur, ids) := acc
+              let envA : EvalEnv := { env with triggerPlayers := #[(.actor, actor)] ++ env.triggerPlayers }
+              let live := (resolveLiveObjects gCur envA objs).filter (·.isOnBattlefield)
+              let (gNext, exIds) := gCur.exertPermanents live actor cause
+              (gNext, ids ++ exIds)) (g, #[])
+      (g1, some { objects := exertedIds, succeeded := !exertedIds.isEmpty }, #[]) := rfl
 
 /-- CR 701.64a–b: Executing `PermanentOp.setDesignation objs .harnessed value` filters
 resolved live objects to phased-in battlefield permanents (`isOnBattlefield`), skipping any

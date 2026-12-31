@@ -45,6 +45,7 @@ def manaAbilityDefUsable (g : Game) (p : PlayerId) (o : GameObject) (d : ManaAbi
         (excludedIds := if d.exileSelfFromGraveyard then #[o.id] else #[])
     | none => true
   !d.hasUnmodeledCostItem &&
+    (!d.exertSelf || o.isOnBattlefield) &&
     !(d.sacrificeSelf && g.cantSacrificeObject p o) &&
     !(g.manaAbilityEffectiveCost p o d).containsX &&
     (g.validateActivationZone p o d.ability (isMana := true)).isOk &&

@@ -680,6 +680,8 @@ private def validateManaAbilityCostReservations (g : Game) (p : PlayerId) (o : G
         throw s!"{oname} is needed to pay \{Q}"
   if (d.tap || d.untap) && g.hasSummoningSickness o && !(g.isCreature o && g.activatesAsThoughHaste p) then
     throw s!"{oname} has summoning sickness (CR 302.6)"
+  if d.exertSelf && !o.isOnBattlefield then
+    throw s!"{oname} isn't on the battlefield and can't be exerted (CR 701.43c)"
   if checkFull && d.sacrificeSelf && g.cantSacrificeObject p o then
     throw s!"You can't sacrifice {oname}"
   if (d.sacrificeSelf || d.exileSelf) && propBfRemReserved.contains id then
@@ -922,6 +924,7 @@ private structure ManaAbilityModeResolved where
     crewPower? := d.crewPower?
     crewIds
     crewSourceLabel := oname
+    exertSelf := d.exertSelf
     putSelfCounter? := d.putSelfCounterOnSource?
   }
   if counterPlan.hasAny then

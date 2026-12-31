@@ -950,7 +950,12 @@ private def pluralVerb (pf : PlayerFilter) (sg pl : String) : String :=
     if minB <= 1 then s!"{subjPhrase ctx a} becomes blocked"
     else s!"{subjPhrase ctx a} becomes blocked by {englishNumber minB} or more creatures"
   | .becomesBlockedBy a b => s!"{subjPhrase ctx a} becomes blocked by {subjPhrase ctx b}"
-  | .exerts s => s!"you exert {subjPhrase ctx s}"
+  | .exerts s who asItAttacksOnly =>
+    let subj :=
+      if grouping == .oncePerBatch then s!"one or more {subjPhrase ctx s (plural := true)}"
+      else subjPhrase ctx s
+    let atkS := if asItAttacksOnly then " as it attacks" else ""
+    s!"{playerClause ctx who} {pluralVerb who "exerts" "exert"} {subj}{atkS}"
   | .transformsInto s fn? intoPred? =>
     match fn?, intoPred? with
     | some fn, _ => s!"{subjPhrase ctx s} transforms into {fn}"

@@ -100,7 +100,11 @@ def validateDeclaredAttackerInputs (g : Game) (ids : Array ObjectId)
     if seenAttackers.contains id then
       throw "Duplicate attacker declared"
     seenAttackers := seenAttackers.push id
+  let mut seenExert : Array ObjectId := #[]
   for exId in exertAttackers do
+    if seenExert.contains exId then
+      throw "Duplicate exerted attacker declared (CR 701.43d)"
+    seenExert := seenExert.push exId
     if !ids.contains exId then
       throw "Can only exert a creature as it is declared as an attacker (CR 701.43d)"
     let some eo := g.findObject? exId | throw "no such object"

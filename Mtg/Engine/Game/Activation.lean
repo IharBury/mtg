@@ -40,6 +40,7 @@ def canPayActivationNonManaCost (g : Game) (p : PlayerId) (o : GameObject) (ab :
   let gyOk :=
     !exileGySrc || (o.zone == .graveyard o.owner && o.owner == p && isDiscardableCard o)
   let bfOk := (!ab.cost.exileSourceFromBattlefield || o.isOnBattlefield) &&
+    (!ab.cost.exertsSelf || o.isOnBattlefield) &&
     (!ab.cost.sacrificeSource || !g.cantSacrificeObject p o) &&
     (!ab.cost.exileGrantor || grantorId?.any (fun gid => (g.findObject? gid).any (·.isOnBattlefield))) &&
     (!ab.cost.tapGrantor || grantorId?.any (fun gid =>

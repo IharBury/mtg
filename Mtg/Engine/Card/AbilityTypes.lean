@@ -1530,6 +1530,12 @@ inductive PermanentOp where
   removes up to `v` marked damage (clamped at `0`). When `passive = true`, attributes removal to
   each permanent's controller (`"is healed"`, CR 701.69a). -/
   | healDamage (objs : ObjectExpr) (amount? : Option ValueExpr := none) (passive : Bool := false)
+  /-- CR 701.43a–c: One-shot exert instruction (`"Exert <objs>"` or `"<who> exerts <objs>"`).
+  Each matching phased-in battlefield permanent is exerted by the spell/ability's controller
+  (when `actor? = none`) or by each living player matching `actor?` (so it won't untap during
+  that player's next untap step), even if it is untapped or has already been exerted this turn.
+  Objects not on the battlefield can't be exerted (CR 701.43c). -/
+  | exert (objs : ObjectExpr) (actor? : Option PlayerExpr := none)
 deriving Inhabited, BEq, HasTextChange
 
 /-- Card source inspected by `PlayerOp.inspectLibrary`. -/

@@ -94,6 +94,7 @@ import Mtg.Engine.Tests.ColorIndicator
 import Mtg.Engine.Tests.LostManaTransfer
 import Mtg.Engine.Tests.PredefinedTokens
 import Mtg.Engine.Tests.Heal
+import Mtg.Engine.Tests.Exert
 
 /-!
 # Engine Test Fixtures

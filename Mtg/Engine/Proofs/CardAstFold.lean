@@ -369,10 +369,13 @@ private theorem foldTriggerPatternLeaf_rel {α : Type} {f : AstFold α} {R : α 
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byP?)
   | becomesUntapped subj _ | phasesOut subj | phasesIn subj | becomesDesignation subj _ _ | becomesPlotted subj
   | blocks subj | becomesBlocked subj _ | connives subj | evolves subj | trains subj | mutates subj
-  | attacksWithGreaterPower subj | exerts subj
+  | attacksWithGreaterPower subj
   | stackObjectResolves subj | abilityTriggers subj _
   | lastCounterRemoved _ subj =>
     exact ExprFold.foldObjectPred_rel h.expr acc subj
+  | exerts subj who _ =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
+      (ExprFold.foldPlayerFilter_rel h.expr _ who)
   | spellCountered subj byCtrl? =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectPred_rel h.expr acc subj)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerFilter_rel h.expr) _ byCtrl?)
@@ -957,6 +960,9 @@ theorem foldPermanentOp_rel {α : Type} {f : AstFold α} {R : α → α → Prop
   | spellEntersWithCounters o _ cnt? | healDamage o cnt? _ =>
     exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
       (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldValueExpr_rel h.expr) _ cnt?)
+  | exert o actor? =>
+    exact h.expr.trans _ _ _ (ExprFold.foldObjectExpr_rel h.expr acc o)
+      (f.expr.foldOption_rel R h.expr.refl _ (ExprFold.foldPlayerExpr_rel h.expr) _ actor?)
   | becomeBlockedBy a b | hostAtRealm a b =>
     exact step_if h.expr.trans (ExprFold.foldObjectExpr_rel h.expr acc a) (ExprFold.foldObjectExpr_rel h.expr _ b)
 
