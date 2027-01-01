@@ -135,6 +135,28 @@ def controlsAnyLandSubtype (g : Game) (p : PlayerId) (subs : Array CardSubtype) 
 def graveyardObjects (g : Game) (p : PlayerId) : Array GameObject :=
   ((g.findPlayer? p).map (·.graveyard) |>.getD #[]).filterMap g.findObject?
 
+/-- Cards in `p`'s graveyard for which `p` currently holds an explicit
+`fromGraveyard` play permission (for example, "mill a card; you may play that
+card this turn"). -/
+def graveyardPermissionPlayable (g : Game) (p : PlayerId) : Array GameObject :=
+  (graveyardObjects g p).filter fun o =>
+    !((g.playPermissionsFor p o).filter (·.fromGraveyard)).isEmpty
+
+/-- Cards currently playable from temporary non-hand zones (exile play
+permissions and explicit graveyard play permissions). -/
+def temporaryZonePlayable (g : Game) (p : PlayerId) : Array GameObject :=
+  g.exiledPlayable p ++ graveyardPermissionPlayable g p
+
+/-- All lands `p` may currently play across hand, exile, graveyard, and top of
+library (mirroring `Agent.choose`). -/
+def playableLands (g : Game) (p : PlayerId) : Array GameObject :=
+  let libTopObjs :=
+    match (g.findPlayer? p).bind (·.library.back?) |>.bind g.findObject? with
+    | some o => #[o]
+    | none => #[]
+  (g.handObjects p ++ g.exiledPlayable p ++ graveyardObjects g p ++ libTopObjs).filter
+    (g.mayPlayLand p)
+
 /-- Sum of positive powers across `cs`. -/
 def totalPower (g : Game) (cs : Array GameObject) : Int :=
   cs.foldl (fun acc c => acc + max 0 (g.power c)) 0
@@ -482,6 +504,16 @@ def payManaOrTapWithExtras (g : Game) (p : PlayerId) (cost : ManaCost)
 
 /-! ### 4. Spell Castability, Kicker, Modes & Activations -/
 
+private def zoneKindForCast : Zone → Option ZoneKind
+  | .hand _ => some .hand
+  | .graveyard _ => some .graveyard
+  | .exile => some .exile
+  | .library _ => some .library
+  | .battlefield => some .battlefield
+  | .stack => some .stack
+  | .command => some .command
+  | _ => none
+
 /-- True when `p` can legally cast `o`'s front face via its normal cost, or
 optionally via Warp or Web-slinging alternative costs, accounting for extra
 pay-life and tap-another-permanent mana sources. -/
@@ -492,11 +524,12 @@ def canPayFrontSpellWithExtras (g : Game) (p : PlayerId) (o : GameObject)
   else
     let evalO := Game.unmaskExiledForPlay o
     let rawFace := g.playBaseCard o
+    let castZone := zoneKindForCast o.zone
     let perm? := g.selectPlayPermission? p o { face? := some rawFace, timingMode := .preferLegal }
     let normalOk :=
       (g.spellCandidateManaCosts p evalO rawFace
           (origPerm := perm?) (useImplicitPermissions := false)).any
-        (fun mc => canPaySpellWithExtraMana g p evalO mc (o.zone == .hand p)) &&
+        (fun mc => canPaySpellWithExtraMana g p evalO mc (o.zone == .hand p) castZone) &&
       g.canPayAnnouncedAdditionalFromSources p evalO
         (origPerm := perm?) (useImplicitPermissions := false) (fromHand := o.zone == .hand p)
     if normalOk then true
@@ -507,7 +540,7 @@ def canPayFrontSpellWithExtras (g : Game) (p : PlayerId) (o : GameObject)
             (g.spellCandidateManaCosts p evalO wFace
               (flashback := some false) (explicitAltCost := true)
               (useImplicitPermissions := false)).any
-              (fun mc => canPaySpellWithExtraMana g p evalO mc true)) then
+              (fun mc => canPaySpellWithExtraMana g p evalO mc true (some .hand))) then
       true
     else if allowWebSlinging && o.zone == .hand p &&
         (g.creaturesControlledBy p).any (·.status.tapped) then
@@ -517,7 +550,7 @@ def canPayFrontSpellWithExtras (g : Game) (p : PlayerId) (o : GameObject)
         (g.spellCandidateManaCosts p evalO wFace
           (flashback := some false) (explicitAltCost := true)
           (useImplicitPermissions := false)).any
-          (fun mc => canPaySpellWithExtraMana g p evalO mc true)
+          (fun mc => canPaySpellWithExtraMana g p evalO mc true (some .hand))
       | none => false
     else false
 
@@ -528,10 +561,11 @@ def canHardcastSpellWithExtras (g : Game) (p : PlayerId) (o : GameObject) : Bool
   else
     let evalO := Game.unmaskExiledForPlay o
     let rawFace := g.playBaseCard o
+    let castZone := zoneKindForCast o.zone
     let perm? := g.selectPlayPermission? p o { face? := some rawFace, timingMode := .preferLegal }
     (g.spellCandidateManaCosts p evalO rawFace
         (origPerm := perm?) (useImplicitPermissions := false)).any
-      (fun mc => canPaySpellWithExtraMana g p evalO mc (o.zone == .hand p))
+      (fun mc => canPaySpellWithExtraMana g p evalO mc (o.zone == .hand p) castZone)
 
 /-- True when `p` can legally cast `o` from their graveyard via Flashback,
 accounting for extra mana sources. -/
@@ -590,6 +624,16 @@ def canActivateAbilityAt (g : Game) (p : PlayerId) (o : GameObject) (idx : Nat) 
         g.canPayAbilityCostFromSources p o ab (g.activationManaCost p ab (some o))
           (excludeIds := if ab.cost.tap then #[o.id] else #[])
     else false
+
+/-- First index in `g.activatedAbilitiesOf o` that satisfies `pred` and can
+currently be legally activated and paid for by `p` (automatically skipping mana
+abilities rejected by `Game.canActivate` under CR 605). -/
+def findActivatableAbilityIdx (g : Game) (p : PlayerId) (o : GameObject)
+    (pred : ActivatedAbility → Bool := fun _ => true) : Option Nat :=
+  let abs := g.activatedAbilitiesOf o
+  (List.finRange abs.size).findSome? fun i =>
+    if pred abs[i.val] && canActivateAbilityAt g p o i.val then some i.val
+    else none
 
 /-! ### 5. Scoring, Targeting, Mulligan, Replacement & Combat Helpers -/
 

@@ -3492,13 +3492,17 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
 
 -- Strategic decision checks: London mulligan keep/mulligan criteria, Control T1
 -- shockland life conservation, Consult kicker, Practiced Offense mode choice,
--- and Control firing Ancestral Recall in response to opponent targeting Emeritus.
+-- Mistrise Village / Cori Mountain Monastery / Great Hall non-mana land abilities,
+-- Tablet of Discovery graveyard land & spell play permissions, Game 1 Seam Rip
+-- cast, and Control firing Ancestral Recall in response to opponent targeting Emeritus.
 #guard
   let p0 : PlayerId := ⟨0⟩
   let p1 : PlayerId := ⟨1⟩
   let gEmpty := Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0
   let addHand (g : Game) (p : PlayerId) (cards : Array CardDef) : Game :=
     cards.foldl (fun acc c => Mtg.Engine.Tests.insertObject acc c p (.hand p)) g
+  let addPerms (g : Game) (p : PlayerId) (cards : Array CardDef) : Game :=
+    cards.foldl (fun acc c => Mtg.Engine.Tests.addPermanent acc c p p) g
   -- Azorius Momo: mulligan 0-land hand, keep 3-land + Momo + Riddler hand.
   let gMomo0 := addHand gEmpty p0 #[
     Catalog.momoFriendlyFlier, Catalog.quantumRiddler, Catalog.daydream,
@@ -3535,14 +3539,9 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
   -- and declines kicker at 2 mana.
   let gConsultBase := addHand gEmpty p0 #[Catalog.consultTheStarCharts]
   let consultId := (gConsultBase.player p0).hand[0]!
-  let gConsult2 :=
-    Mtg.Engine.Tests.addPermanent (Mtg.Engine.Tests.addPermanent gConsultBase Catalog.island p0 p0)
-      Catalog.plains p0 p0
+  let gConsult2 := addPerms gConsultBase p0 #[Catalog.island, Catalog.plains]
   let gConsult2Prop := Mtg.Engine.mustApply gConsult2 p0 (.cast consultId)
-  let gConsult4 :=
-    Mtg.Engine.Tests.addPermanent
-      (Mtg.Engine.Tests.addPermanent gConsult2 Catalog.island p0 p0)
-      Catalog.greatHallOfTheBiblioplex p0 p0
+  let gConsult4 := addPerms gConsult2 p0 #[Catalog.island, Catalog.greatHallOfTheBiblioplex]
   let gConsult4Prop := Mtg.Engine.mustApply gConsult4 p0 (.cast consultId)
   let consultKickerOk :=
     (match chooseFourColorControlAction gConsult2Prop p0 with
@@ -3551,7 +3550,132 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
     (match chooseFourColorControlAction gConsult4Prop p0 with
      | some (.announceKicker true) => true
      | _ => false)
-  momoMullOk && ctrlMullOk && shockTappedOk && shockPayOk && consultKickerOk
+  -- Azorius Momo Practiced Offense mode choice (via real Practiced Offense resolution):
+  -- Double Strike (0) at high life, Lifelink (1) at <= 6 life.
+  let practicedOffensePromptAt (life : Int) : Game :=
+    let g0 :=
+      addPerms (addHand (gEmpty.setLifeTotal p0 life) p0 #[Catalog.practicedOffense]) p0
+        #[Catalog.plains, Catalog.plains, Catalog.plains, Catalog.momoFriendlyFlier]
+    let poId := (g0.player p0).hand[0]!
+    let momoId := ((g0.permanentsOf p0).find? (·.printed.name == "Momo, Friendly Flier")).get!.id
+    let g1 := Mtg.Engine.mustApply g0 p0 (.cast poId)
+    let g2 := Mtg.Engine.mustApply g1 p0 (.target (.player p0))
+    let g3 := Mtg.Engine.mustApply g2 p0 (.target (.permanent momoId))
+    let lands := (g3.permanentsOf p0).filter g3.isLand
+    let g4 :=
+      (List.range 3).foldl (fun acc i =>
+        Mtg.Engine.mustApply acc p0 (.tapForMana (lands[i]!).id (.colored .white))) g3
+    let g5 := Mtg.Engine.mustApply g4 p0 .pay
+    Mtg.Engine.passBoth g5
+  let gPoHigh := practicedOffensePromptAt 20
+  let gPoLow := practicedOffensePromptAt 5
+  let practicedOffenseModeOk :=
+    (match chooseAzoriusMomoAction gPoHigh p0 with
+     | some (.chooseMode 0) => true
+     | _ => false) &&
+    (match chooseAzoriusMomoAction gPoLow p0 with
+     | some (.chooseMode 1) => true
+     | _ => false)
+  -- 4c Control Mistrise Village activation (ability index 1) before Day of Judgment
+  -- when opponent holds open blue mana.
+  let gMistrise :=
+    addPerms (addPerms (addHand gEmpty p0 #[Catalog.dayOfJudgment]) p0
+      #[Catalog.mistriseVillage, Catalog.island, Catalog.plains, Catalog.plains, Catalog.mountain, Catalog.mountain])
+      p1 #[Catalog.island, Catalog.momoFriendlyFlier, Catalog.sageOfTheSkies]
+  let mvId := ((gMistrise.permanentsOf p0).find? (·.printed.name == "Mistrise Village")).get!.id
+  let mistriseOk :=
+    match chooseFourColorControlAction gMistrise p0 with
+    | some (.activate oid idx) => oid == mvId && idx == 1
+    | _ => false
+  -- 4c Control Cori Mountain Monastery impulse (index 1) and Great Hall animation (index 2)
+  -- on opponent's end step.
+  let gOppEndBase := Mtg.Engine.Tests.emptyHand (Mtg.Engine.skipTo Mtg.Engine.Tests.afterDraw Step.end 40) p1
+  let gOppEnd := Mtg.Engine.mustApply gOppEndBase p0 .pass -- p1 (Control) has priority on p0's end step
+  let gCori := addPerms gOppEnd p1
+    #[Catalog.coriMountainMonastery, Catalog.mountain, Catalog.mountain, Catalog.island, Catalog.plains, Catalog.plains]
+  let coriId := ((gCori.permanentsOf p1).find? (·.printed.name == "Cori Mountain Monastery")).get!.id
+  let coriOk :=
+    match chooseFourColorControlAction gCori p1 with
+    | some (.activate oid idx) => oid == coriId && idx == 1
+    | _ => false
+  let gHallAnim := addPerms gOppEnd p1
+    #[Catalog.greatHallOfTheBiblioplex, Catalog.island, Catalog.plains, Catalog.mountain, Catalog.mountain, Catalog.plains]
+  let hallId := ((gHallAnim.permanentsOf p1).find? (·.printed.name == "Great Hall of the Biblioplex")).get!.id
+  let hallAnimOk :=
+    match chooseFourColorControlAction gHallAnim p1 with
+    | some (.activate oid idx) => oid == hallId && idx == 2
+    | _ => false
+  -- Tablet of Discovery graveyard play permissions (via real Tablet resolution):
+  -- plays milled land from graveyard (preferring it over a hand land) and casts milled spell.
+  let resolveTabletWithTop (topCard : CardDef) (extraHand : Array CardDef) : Game × ObjectId :=
+    let g0 :=
+      addPerms (addHand gEmpty p0 (#[Catalog.tabletOfDiscovery] ++ extraHand)) p0
+        #[Catalog.mountain, Catalog.mountain, Catalog.mountain, Catalog.island, Catalog.plains]
+    let g1 := Mtg.Engine.Tests.insertObject g0 topCard p0 (.library p0)
+    let tabId := (g1.player p0).hand[0]!
+    let g2 := Mtg.Engine.mustApply g1 p0 (.cast tabId)
+    let g3 := Mtg.Engine.mustApply g2 p0 (.tapForMana ((g2.permanentsOf p0)[0]!).id (.colored .red))
+    let g4 := Mtg.Engine.mustApply g3 p0 (.tapForMana ((g3.permanentsOf p0)[1]!).id (.colored .red))
+    let g5 := Mtg.Engine.mustApply g4 p0 (.tapForMana ((g4.permanentsOf p0)[2]!).id (.colored .red))
+    let g6 := Mtg.Engine.mustApply g5 p0 .pay
+    -- Resolve Tablet spell, then resolve its ETB mill-and-play trigger.
+    let g7 := Mtg.Engine.passBoth (Mtg.Engine.passBoth g6)
+    (g7, (g7.player p0).graveyard.back!)
+  let (gTabLand, milledLandId) := resolveTabletWithTop Catalog.mountain #[Catalog.plains]
+  let tabletLandOk :=
+    match chooseFourColorControlAction gTabLand p0 with
+    | some (.playLand oid) => oid == milledLandId
+    | _ => false
+  let (gTabSpell, milledSpellId) := resolveTabletWithTop Catalog.stockUp #[]
+  let tabletSpellOk :=
+    match chooseFourColorControlAction gTabSpell p0 with
+    | some (.cast oid) => oid == milledSpellId
+    | _ => false
+  -- Game 1 Azorius Momo casts Seam Rip against an opposing MV <= 2 nonland permanent.
+  let gSeamRip :=
+    addPerms (addPerms (addHand gEmpty p0 #[Catalog.seamRip]) p0 #[Catalog.plains, Catalog.plains])
+      p1 #[Catalog.momoFriendlyFlier]
+  let seamRipId := (gSeamRip.player p0).hand[0]!
+  let seamRipOk :=
+    match chooseAzoriusMomoAction gSeamRip p0 with
+    | some (.cast oid) => oid == seamRipId
+    | _ => false
+  -- 4c Control fires prepared Ancestral Recall in response when opponent targets Emeritus of Ideation
+  -- (after Ward {2} resolves and Erode is on top of the stack).
+  let gEmCast0 :=
+    addPerms (addHand (Mtg.Engine.Tests.emptyHand gEmpty p1) p0 #[Catalog.emeritusOfIdeation]) p0
+      #[Catalog.island, Catalog.island, Catalog.island, Catalog.island, Catalog.island, Catalog.island]
+  let emCardId := (gEmCast0.player p0).hand[0]!
+  let gEmCast1 := Mtg.Engine.mustApply gEmCast0 p0 (.cast emCardId)
+  let gEmCast2 :=
+    (List.range 5).foldl (fun acc i =>
+      Mtg.Engine.mustApply acc p0 (.tapForMana ((acc.permanentsOf p0)[i]!).id (.colored .blue))) gEmCast1
+  let gEmOnBoard := Mtg.Engine.passBoth (Mtg.Engine.mustApply gEmCast2 p0 .pay)
+  let emId := ((gEmOnBoard.permanentsOf p0).find? (·.printed.name == "Emeritus of Ideation")).get!.id
+  let arId := ((gEmOnBoard.exiledPlayable p0).find? (·.printed.name == "Ancestral Recall")).get!.id
+  -- Pass to p1's priority (p0 still has 1 untapped Island + exiled Ancestral Recall),
+  -- have p1 cast Erode targeting p0's Emeritus and pay Ward {2}, then check p0's response!
+  let gEmSetup :=
+    addPerms (addHand gEmOnBoard p1 #[Catalog.erode]) p1 #[Catalog.plains, Catalog.plains, Catalog.plains]
+  let gP1Prio := Mtg.Engine.mustApply gEmSetup p0 .pass
+  let erodeId := (gP1Prio.player p1).hand[0]!
+  let gEr1 := Mtg.Engine.mustApply gP1Prio p1 (.cast erodeId)
+  let gEr2 := Mtg.Engine.mustApply gEr1 p1 (.target (.permanent emId))
+  let gEr3 := Mtg.Engine.mustApply gEr2 p1 (.tapForMana ((gEr2.permanentsOf p1)[0]!).id (.colored .white))
+  let gEr4 := Mtg.Engine.mustApply gEr3 p1 .pay
+  -- Ward {2} is on top of Erode: resolve Ward by having p1 pay {2}, leaving Erode on top of stack.
+  let gWardPrompt := Mtg.Engine.passBoth gEr4
+  let gWard1 := Mtg.Engine.mustApply gWardPrompt p1 (.tapForMana ((gWardPrompt.permanentsOf p1)[1]!).id (.colored .white))
+  let gWard2 := Mtg.Engine.mustApply gWard1 p1 (.tapForMana ((gWard1.permanentsOf p1)[2]!).id (.colored .white))
+  let gWardPaid := Mtg.Engine.mustApply gWard2 p1 .payGeneric
+  let gErResp := if gWardPaid.actor == some p0 then gWardPaid else Mtg.Engine.mustApply gWardPaid p1 .pass
+  let emeritusRespOk :=
+    match chooseFourColorControlAction gErResp p0 with
+    | some (.cast oid) => oid == arId
+    | _ => false
+  momoMullOk && ctrlMullOk && shockTappedOk && shockPayOk && consultKickerOk &&
+    practicedOffenseModeOk && mistriseOk && coriOk && hallAnimOk &&
+    tabletLandOk && tabletSpellOk && seamRipOk && emeritusRespOk
 
 -- End-to-end game completion under `demoStrategyFor`: both Game 1 and reversed-seat
 -- post-sideboard tables play cleanly to completion with arbitrary player names.
