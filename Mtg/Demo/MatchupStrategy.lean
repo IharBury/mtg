@@ -91,25 +91,33 @@ private def counterPriorityForCtrl (o : GameObject) : Int :=
   | "Seam Rip" => 5
   | _ => 25
 
-private def counterPriorityForMomo (o : GameObject) : Int :=
-  match o.printed.name with
-  | "Jeskai Revelation" => 100
-  | "Day of Judgment" => 98
-  | "Emeritus of Ideation" => 92
-  | "Ancestral Recall" => 91
-  | "Thor, God of Thunder" => 88
-  | "Together as One" => 86
-  | "Tablet of Discovery" => 84
-  | "No More Lies" | "Negate" => 82
-  | "Stock Up" => 80
-  | "Strategic Betrayal" => 78
-  | "Fire Magic" => 75
-  | "Flashback" => 74
-  | "Consult the Star Charts" => 70
-  | "Sear" => 65
-  | "Twinned Vision" => 45
-  | "Inevitable Defeat" => 10
-  | _ => 30
+private def counterPriorityForMomo (g : Game) (o : GameObject) : Int :=
+  let sn := stackObjectSourceName g o
+  if o.triggeredAbility.isSome then
+    match sn with
+    | "Thor, God of Thunder" => 85
+    | "Emeritus of Ideation" => 84
+    | "Tablet of Discovery" => 74
+    | _ => 15
+  else
+    match sn with
+    | "Jeskai Revelation" => 100
+    | "Day of Judgment" => 98
+    | "Emeritus of Ideation" => 92
+    | "Ancestral Recall" => 91
+    | "Thor, God of Thunder" => 88
+    | "Together as One" => 86
+    | "Tablet of Discovery" => 84
+    | "No More Lies" | "Negate" => 82
+    | "Stock Up" => 80
+    | "Strategic Betrayal" => 78
+    | "Fire Magic" => 75
+    | "Flashback" => 74
+    | "Consult the Star Charts" => 70
+    | "Sear" => 65
+    | "Twinned Vision" => 45
+    | "Inevitable Defeat" => 10
+    | _ => 30
 
 private def findPlayableFront (g : Game) (p : PlayerId) (nm : String) : Option GameObject :=
   (temporaryZonePlayable g p ++ g.handObjects p).find? fun o =>
@@ -184,43 +192,218 @@ private def keepScoreAzoriusMomo (hand : Array GameObject) (o : GameObject)
   else if n == "The Wondrous Wasp" then 52
   else 40
 
-private def pickBestLandAzoriusMomo (g : Game) (p : PlayerId)
-    (lands : Array GameObject) : Option GameObject :=
-  let hasBasic := g.controlsBasicLand p
-  let hasPI := controlsAnyLandSubtype g p #[.plains, .island]
-  let scoreLand (l : GameObject) : Int :=
-    let tempBonus : Int := if l.zone != .hand p then 50 else 0
-    let base : Int :=
-      match l.printed.name with
-      | "Plains" => if !hasBasic then 100 else 80
-      | "Island" =>
-        if !hasBasic then 95
-        else if !hasOpenManaColor g p (.colored .blue) then 88
-        else 72
-      | "Floodfarm Verge" => if hasPI then 92 else 74
-      | "Gleaming Bastion" => if hasBasic then 88 else 78
-      | "Hallowed Fountain" => if !hasPI then 86 else 70
-      | "Multiversal Passage" => 65
-      | _ => 50
-    tempBonus + base
-  bestByScore lands scoreLand
+private def momoLandColors (n : String) : Array Color :=
+  match n with
+  | "Plains" => #[.white]
+  | "Island" => #[.blue]
+  | "Hallowed Fountain" | "Floodfarm Verge" | "Gleaming Bastion" | "Multiversal Passage" =>
+    #[.white, .blue]
+  | _ => #[]
 
 private def chooseBasicTypeAzoriusMomo (g : Game) (p : PlayerId) : CardSubtype :=
-  let hasBlue := (playerLands g p).any fun l =>
-    let n := l.printed.name
-    n == "Island" || n == "Hallowed Fountain" || n == "Floodfarm Verge" || g.hasSubtype l .island
-  if !hasBlue then .island else .plains
+  let wCnt := countLandManaColor g p (.colored .white)
+  let uCnt := countLandManaColor g p (.colored .blue)
+  let handLands := (g.handObjects p).filter fun o =>
+    isMomoLandName o.printed.name && o.printed.name != "Multiversal Passage"
+  let handColorCnt (c : Color) : Nat :=
+    (handLands.filter fun l => (momoLandColors l.printed.name).contains c).size
+  let totW := wCnt + handColorCnt .white
+  let totU := uCnt + handColorCnt .blue
+  let needsUU := handHasNamed g p "The Theorist, Jace Beleren" ||
+    handHasNamed g p "Quantum Riddler" ||
+    (g.exiledPlayable p).any (·.printed.name == "Quantum Riddler")
+  let needsU := needsUU || handHasNamed g p "Steamcore Scholar" ||
+    handHasNamed g p "Spell Pierce" || handHasNamed g p "Spider-Sense" ||
+    handHasNamed g p "Disdainful Stroke" || handHasNamed g p "The Wondrous Wasp"
+  let needsWW := handHasNamed g p "Starfield Shepherd" ||
+    (g.exiledPlayable p).any (·.printed.name == "Starfield Shepherd")
+  if totW == 0 then .plains
+  else if totU == 0 then .island
+  else if uCnt == 0 && needsU then .island
+  else if wCnt == 0 then .plains
+  else if totU < 2 && needsUU then .island
+  else if uCnt < 2 && needsUU then .island
+  else if totW < 2 && needsWW then .plains
+  else if wCnt < 2 then .plains
+  else .island
 
-private def shouldPayShockLifeAzoriusMomo (g : Game) (p : PlayerId) : Bool :=
-  if playerLife g p <= 4 then false
+private def momoRelevantTurnSpells (g : Game) (p : PlayerId) : Array (GameObject × Int) :=
+  let opp := g.opponent p
+  let myCs := g.creaturesControlledBy p
+  let oppCs := g.creaturesControlledBy opp
+  let hasWarped := myCs.any (isWarpedPermanent g)
+  let hasMomo := controlsNamed g p "Momo, Friendly Flier"
+  let lc := (playerLands g p).size
+  let cands := temporaryZonePlayable g p ++ g.handObjects p
+  let front := cands.filterMap fun o =>
+    if g.isLand o then none
+    else
+      let w : Int :=
+        match o.printed.name with
+        | "Daydream" => if hasWarped || !myCs.isEmpty then 100 else 0
+        | "Momo, Friendly Flier" => if !hasMomo then 98 else 0
+        | "Quantum Riddler" => 96
+        | "The Theorist, Jace Beleren" =>
+          if !controlsNamed g p "The Theorist, Jace Beleren" then 94 else 0
+        | "Sage of the Skies" => 92
+        | "Starfield Shepherd" => 90
+        | "Steamcore Scholar" => 88
+        | "Practiced Offense" => if !myCs.isEmpty then 86 else 0
+        | "Springleaf Drum" => if !controlsNamed g p "Springleaf Drum" then 84 else 0
+        | "Clarion Conqueror" => 84
+        | "Erode" =>
+          if oppCs.any (fun c =>
+              c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder") then
+            92
+          else 0
+        | "Spell Pierce" | "Spider-Sense" | "Disdainful Stroke" =>
+          if !myCs.isEmpty || controlsNamed g p "The Theorist, Jace Beleren" || lc >= 2 then 82 else 0
+        | "The Wondrous Wasp" => 78
+        | "Ghost Vacuum" => if !controlsNamed g p "Ghost Vacuum" then 75 else 0
+        | "Nurturing Pixie" => if hasWarped || myCs.isEmpty then 74 else 0
+        | "Guiding Hydra" => if lc >= 2 then 72 else 0
+        | _ => 0
+      if w > 0 then some (o, w) else none
+  let fb := (graveyardObjects g p).filterMap fun o =>
+    if o.printed.name == "Daydream" && hasWarped then some (o, 98)
+    else if o.printed.name == "Practiced Offense" && !myCs.isEmpty then some (o, 88)
+    else none
+  front ++ fb
+
+private def pickBestLandAzoriusMomo (g : Game) (p : PlayerId)
+    (lands : Array GameObject) : Option GameObject :=
+  let lc := (playerLands g p).size
+  let hasBasic := g.controlsBasicLand p
+  let hasPI := controlsAnyLandSubtype g p #[.plains, .island]
+  let wCnt := countLandManaColor g p (.colored .white)
+  let uCnt := countLandManaColor g p (.colored .blue)
+  let needU2 := uCnt < 2 &&
+    (handHasNamed g p "The Theorist, Jace Beleren" || handHasNamed g p "Quantum Riddler" ||
+      (g.exiledPlayable p).any (·.printed.name == "Quantum Riddler"))
+  let needU1 := uCnt == 0 &&
+    (needU2 || handHasNamed g p "Steamcore Scholar" || handHasNamed g p "Spell Pierce" ||
+      handHasNamed g p "Spider-Sense" || handHasNamed g p "Disdainful Stroke" ||
+      handHasNamed g p "The Wondrous Wasp")
+  let needW1 := wCnt == 0
+  let needW2 := wCnt < 2 &&
+    (handHasNamed g p "Starfield Shepherd" || handHasNamed g p "Sage of the Skies" ||
+      handHasNamed g p "Practiced Offense" || handHasNamed g p "Daydream")
+  let hasT1Play :=
+    lc == 0 &&
+      (handHasNamed g p "Momo, Friendly Flier" || handHasNamed g p "Springleaf Drum" ||
+        handHasNamed g p "Nurturing Pixie" || handHasNamed g p "Ghost Vacuum")
+  let relSpells := momoRelevantTurnSpells g p
+  let allowShock := playerLife g p > 4 && (lc >= 1 || hasT1Play)
+  let scoreLand (l : GameObject) : Int :=
+    let nm := l.printed.name
+    let tempBonus : Int := if l.zone != .hand p then 50 else 0
+    let (unlockW, freeUntapped) :=
+      landPlayUnlockInfo g p l relSpells chooseBasicTypeAzoriusMomo (allowPayLife := allowShock)
+    let cols := momoLandColors nm
+    let colorBonus : Int :=
+      (if cols.contains .white then
+        (if needW1 then 46 else if needW2 then 26 else 0) else 0) +
+      (if cols.contains .blue then
+        (if needU1 then 46 else if needU2 then 34 else 0) else 0)
+    let freeBonus : Int := if freeUntapped && unlockW > 0 then 20 else 0
+    let base : Int :=
+      match nm with
+      | "Plains" => if !hasBasic then 100 else 80
+      | "Island" =>
+        if !hasBasic then 96
+        else if needU1 || needU2 then 90
+        else 72
+      | "Floodfarm Verge" => if hasPI then 94 else 72
+      | "Gleaming Bastion" => if hasBasic then 90 else 66
+      | "Hallowed Fountain" => if !hasPI then 88 else 74
+      | "Multiversal Passage" => 68
+      | _ => 50
+    tempBonus + unlockW + colorBonus + freeBonus + base
+  bestByScore lands scoreLand
+
+private def shouldPayShockLifeAzoriusMomo (choices : Array ReplacementId)
+    (g : Game) (p : PlayerId) : Bool :=
+  let life := playerLife g p
+  if life <= 4 then false
   else
     let lc := (playerLands g p).size
+    let myCs := g.creaturesControlledBy p
+    let opp := g.opponent p
+    let oppCs := g.creaturesControlledBy opp
+    let relSpells := (momoRelevantTurnSpells g p).map (·.1)
     if lc == 0 then
       (g.handObjects p).any fun o =>
         let n := o.printed.name
         n == "Momo, Friendly Flier" || n == "Springleaf Drum" ||
         n == "Nurturing Pixie" || n == "Ghost Vacuum"
-    else true
+    else if shockReplacementUnlocksAnySpell g p choices relSpells then
+      true
+    else if life >= 8 then
+      -- Account for Warp+Daydream, double-spelled Sage, Erode+Ward, Jace-2+Ward,
+      -- and holding up countermagic alongside a proactive threat on turns 2-5.
+      let hasMomo := controlsNamed g p "Momo, Friendly Flier"
+      let hasCounter :=
+        handHasNamed g p "Spell Pierce" || handHasNamed g p "Spider-Sense" ||
+        handHasNamed g p "Disdainful Stroke"
+      let unlocksWarpDaydream :=
+        (lc == 2 || (lc == 1 && hasMomo)) &&
+          (handHasNamed g p "Daydream" ||
+            (graveyardObjects g p).any (·.printed.name == "Daydream")) &&
+          (handHasNamed g p "Quantum Riddler" || handHasNamed g p "Starfield Shepherd")
+      let unlocksDoubleSage :=
+        lc >= 2 && lc <= 3 && handHasNamed g p "Sage of the Skies" &&
+          (handHasNamed g p "Momo, Friendly Flier" || handHasNamed g p "Springleaf Drum" ||
+            handHasNamed g p "Starfield Shepherd" || handHasNamed g p "Quantum Riddler" ||
+            handHasNamed g p "Daydream")
+      let unlocksCounterShield :=
+        lc >= 1 && lc <= 5 && hasCounter &&
+          (handHasNamed g p "The Theorist, Jace Beleren" || handHasNamed g p "Sage of the Skies" ||
+            handHasNamed g p "Steamcore Scholar" || handHasNamed g p "Quantum Riddler" ||
+            handHasNamed g p "Starfield Shepherd" || handHasNamed g p "Practiced Offense" ||
+            !myCs.isEmpty)
+      let unlocksWardKill :=
+        oppCs.any (fun c => targetWardManaValue g c > 0) &&
+          ((lc == 2 && handHasNamed g p "Erode") ||
+            (controlsNamed g p "The Theorist, Jace Beleren" && lc <= 4))
+      let unlocksFlashback :=
+        !myCs.isEmpty &&
+          ((graveyardObjects g p).any (·.printed.name == "Practiced Offense") ||
+            (myCs.any (isWarpedPermanent g) &&
+              (graveyardObjects g p).any (·.printed.name == "Daydream")))
+      unlocksWarpDaydream || unlocksDoubleSage || unlocksCounterShield ||
+        unlocksWardKill || unlocksFlashback
+    else
+      false
+
+private def preserveSourceAzoriusMomo (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  let propCost := (g.proposedSpell.map (·.cost)).getD ManaCost.empty
+  let propSrcId := g.proposedSpell.bind (·.sourceId)
+  if propSrcId == some o.id then false
+  else
+    let cols := momoLandColors o.printed.name
+    let hasBlueResp :=
+      handHasNamed g p "Spell Pierce" || handHasNamed g p "Spider-Sense" ||
+      handHasNamed g p "Disdainful Stroke" || handHasNamed g p "The Wondrous Wasp"
+    let needsUU :=
+      handHasNamed g p "The Theorist, Jace Beleren" || handHasNamed g p "Quantum Riddler" ||
+      (g.exiledPlayable p).any (·.printed.name == "Quantum Riddler")
+    let keepU :=
+      cols.contains .blue &&
+      countColoredInCost propCost .blue == 0 &&
+      ((hasBlueResp && countOpenManaColor g p (.colored .blue) <= 1) ||
+        (needsUU && countOpenManaColor g p (.colored .blue) <= 2 &&
+          countOpenManaColor g p (.colored .white) >= 2))
+    let hasWhiteFollowup :=
+      handHasNamed g p "Daydream" || handHasNamed g p "Erode" ||
+      handHasNamed g p "Practiced Offense" || handHasNamed g p "Momo, Friendly Flier" ||
+      (graveyardObjects g p).any (fun c =>
+        c.printed.name == "Daydream" || c.printed.name == "Practiced Offense")
+    let keepW :=
+      cols.contains .white &&
+      countColoredInCost propCost .white == 0 &&
+      countOpenManaColor g p (.colored .white) <= 1 &&
+      hasWhiteFollowup
+    keepU || keepW
 
 private def chooseAlternativeCastAzoriusMomo (g : Game) (p : PlayerId)
     (choice : AlternativeCastChoice) : Option Action :=
@@ -228,20 +411,46 @@ private def chooseAlternativeCastAzoriusMomo (g : Game) (p : PlayerId)
   | none => none
   | some prop =>
     let spell := (g.findObject? prop.spellId).getD prop.original
-    let nm := spell.printed.name
     if choice == .warp then
       let canHard := canPaySpellWithExtraMana g p spell prop.cost
         (prop.original.zone == .hand p) (preferTapLast := preferTapMomoLast)
       let openM := estimatedOpenMana g p false
-      let oppOm := estimatedOpenMana g (g.opponent p) true
+      let opp := g.opponent p
+      let myCs := g.creaturesControlledBy p
+      let myFlyPow := totalPower g (myCs.filter g.hasFlying)
+      let oppCanWrath :=
+        (playerLands g opp).size >= 4 ||
+          ((playerLands g opp).size == 3 && countLandManaColor g opp (.colored .white) >= 1)
+      let oppHasBigWall := (g.creaturesControlledBy opp).any fun c =>
+        !c.status.tapped && g.hasFlying c && g.toughness c >= 5
+      let oppOm := estimatedOpenMana g opp true
       let hasDaydreamCombo :=
         (handHasNamed g p "Daydream" ||
           (graveyardObjects g p).any (·.printed.name == "Daydream")) && openM >= 3
       let hasPixie := handHasNamed g p "Nurturing Pixie" && openM >= 3
+      let hasCounter :=
+        handHasNamed g p "Spell Pierce" || handHasNamed g p "Spider-Sense" ||
+        handHasNamed g p "Disdainful Stroke"
+      let cNeed : Nat :=
+        if handHasNamed g p "Spell Pierce" && (playerLands g opp).size <= 5 then 1
+        else if handHasNamed g p "Spider-Sense" && myCs.any (·.status.tapped) then 1
+        else if handHasNamed g p "Spider-Sense" || handHasNamed g p "Disdainful Stroke" then 2
+        else 0
+      let overextNow :=
+        oppCanWrath && !oppHasBigWall &&
+          ((myFlyPow >= opponentLife g p && myCs.size >= 2) ||
+            (myFlyPow * 2 >= opponentLife g p && myCs.size >= 2 && myFlyPow >= 6) ||
+            (myFlyPow >= 7 && myCs.size >= 3) ||
+            myCs.size >= 4)
       if !canHard then some (.announceAlternativeCast true)
-      else if hasDaydreamCombo || hasPixie then some (.announceAlternativeCast true)
-      else if nm == "Quantum Riddler" && oppOm >= 4 && (g.handObjects p).size <= 2 then
-        some (.announceAlternativeCast false)
+      else if overextNow then some (.announceAlternativeCast true)
+      else if hasCounter && cNeed > 0 && !myCs.isEmpty &&
+          openM < prop.cost.manaValue + cNeed then
+        some (.announceAlternativeCast true)
+      -- When we can already hardcast, only Warp+Daydream if Control is tapped low
+      -- (avoiding a 2-for-1 blowout from Inevitable Defeat / Negate / No More Lies on Daydream).
+      else if (hasDaydreamCombo || hasPixie) && oppOm < 2 then
+        some (.announceAlternativeCast true)
       else some (.announceAlternativeCast false)
     else if choice == .webSlinging then
       let tappedCs := (g.creaturesControlledBy p).filter (·.status.tapped)
@@ -270,11 +479,7 @@ private def chooseTargetsAzoriusMomo (g : Game) (p : PlayerId) : Option Action :
   match g.objectAwaitingTargets with
   | none => none
   | some spell =>
-    let nm :=
-      if spell.triggeredAbility.isSome || spell.abilityEffect.isSome then
-        (spell.sourceId.bind g.findObject?).map (·.printed.name) |>.getD spell.printed.name
-      else
-        spell.printed.name
+    let nm := stackObjectSourceName g spell
     let legal := g.legalProposedTargets p spell
     if legal.isEmpty then none
     else
@@ -305,26 +510,29 @@ private def chooseTargetsAzoriusMomo (g : Game) (p : PlayerId) : Option Action :
               canSwing + fly + g.power o * 10
           (bestPermanentTarget g legal sc).map .target
       else if nm == "Erode" then
-        let oppLegal := legal.filter fun
-          | .permanent oid => (g.findObject? oid).any (fun o => g.controllerOf o == some opp)
-          | _ => false
-        let oppTarget? := bestPermanentTarget g oppLegal fun o =>
-          match o.printed.name with
-          | "Emeritus of Ideation" => 100
-          | "Thor, God of Thunder" => 95
-          | "Great Hall of the Biblioplex" => 80
-          | _ => 40 + g.power o * 5
-        match oppTarget? with
+        let defeatTgt? :=
+          match topOpponentStackEntry? g p with
+          | some (se, so) =>
+            if so.printed.name == "Inevitable Defeat" then
+              se.targets.find? fun t => legal.contains t
+            else none
+          | none => none
+        match defeatTgt? with
         | some t => some (.target t)
         | none =>
-          let defeatTgt? :=
-            match topOpponentStackEntry? g p with
-            | some (se, so) =>
-              if so.printed.name == "Inevitable Defeat" then
-                se.targets.find? fun t => legal.contains t
-              else none
-            | none => none
-          match defeatTgt? with
+          let om := estimatedOpenMana g p false
+          let oppLegal := legal.filter fun
+            | .permanent oid =>
+              (g.findObject? oid).any fun o =>
+                g.controllerOf o == some opp && om >= 1 + targetWardManaValue g o
+            | _ => false
+          let oppTarget? := bestPermanentTarget g oppLegal fun o =>
+            match o.printed.name with
+            | "Emeritus of Ideation" => 100
+            | "Thor, God of Thunder" => 95
+            | "Great Hall of the Biblioplex" => 80
+            | _ => 40 + g.power o * 5
+          match oppTarget? with
           | some t => some (.target t)
           | none =>
             let ownSc (o : GameObject) : Int :=
@@ -342,11 +550,16 @@ private def chooseTargetsAzoriusMomo (g : Game) (p : PlayerId) : Option Action :
         | some t => some (.target t)
         | none => some .decline
       else if nm == "The Wondrous Wasp" then
+        let om := estimatedOpenMana g p false
         let oppLegal := legal.filter fun
-          | .permanent oid => (g.findObject? oid).any (fun o => g.controllerOf o == some opp)
+          | .permanent oid =>
+            (g.findObject? oid).any fun o =>
+              g.controllerOf o == some opp && om >= targetWardManaValue g o
           | _ => false
         match bestPermanentTarget g oppLegal (fun o =>
-            g.power o * 10 + (if !o.status.tapped then 20 else 0)) with
+            g.power o * 10 + (if !o.status.tapped then 20 else 0) +
+              (if o.printed.name == "Emeritus of Ideation" ||
+                  o.printed.name == "Thor, God of Thunder" then 60 else 0)) with
         | some t => some (.target t)
         | none => some .decline
       else if nm == "Seam Rip" then
@@ -356,9 +569,14 @@ private def chooseTargetsAzoriusMomo (g : Game) (p : PlayerId) : Option Action :
         (bestPermanentTarget g oppLegal (threatScoreForMatchup g)).map .target
       else if nm == "Spell Pierce" || nm == "Spider-Sense" || nm == "Disdainful Stroke" then
         let oppLegal := legal.filter fun
-          | .card oid => (g.stackEntry? oid).any (·.controller != p)
+          | .card oid =>
+            (g.stackEntry? oid).any (·.controller != p) &&
+              !isStackObjectTargetedBy g p oid &&
+              (g.findObject? oid).any (fun o =>
+                !g.isSpellUncounterable o ||
+                  (nm == "Spider-Sense" && o.printed.name == "Inevitable Defeat"))
           | _ => false
-        (bestCardTarget g oppLegal counterPriorityForMomo).map .target
+        (bestCardTarget g oppLegal (counterPriorityForMomo g)).map .target
       else if nm == "Ghost Vacuum" then
         let sc (o : GameObject) : Int :=
           if o.owner == opp then
@@ -383,14 +601,17 @@ private def chooseTargetsAzoriusMomo (g : Game) (p : PlayerId) : Option Action :
           else 5
         (bestCardTarget g legal sc).map .target
       else if nm == "The Theorist, Jace Beleren" then
+        let om := estimatedOpenMana g p false
         let oppLegal := legal.filter fun
-          | .permanent oid => (g.findObject? oid).any (fun o => g.controllerOf o == some opp)
+          | .permanent oid =>
+            (g.findObject? oid).any fun o =>
+              g.controllerOf o == some opp && om >= targetWardManaValue g o &&
+              o.printed.name != "Tablet of Discovery"
           | _ => false
         let sc (o : GameObject) : Int :=
           match o.printed.name with
           | "Emeritus of Ideation" => 100
           | "Thor, God of Thunder" => 95
-          | "Tablet of Discovery" => 90
           | "Great Hall of the Biblioplex" => 75
           | _ => 50
         match bestPermanentTarget g oppLegal sc with
@@ -428,18 +649,28 @@ private def discardScoreAzoriusMomo (g : Game) (p : PlayerId) (o : GameObject) :
   let n := o.printed.name
   let qualifies := g.isInstant o || g.isSorcery o || (g.isCreature o && g.hasFlying o)
   let qBonus : Int := if qualifies then 100 else 0
+  let hand := g.handObjects p
+  let hasWarpInHand := hand.any fun c =>
+    c.printed.name == "Quantum Riddler" || c.printed.name == "Starfield Shepherd"
+  let daydreamCount := (hand.filter (·.printed.name == "Daydream")).size
+  let oppLands := (playerLands g (g.opponent p)).size
   let base : Int :=
-    if n == "Practiced Offense" then 95
-    else if n == "Erode" then 90
-    else if n == "Daydream" then 78
-    else if n == "Seam Rip" then 85
-    else if n == "Momo, Friendly Flier" && controlsNamed g p "Momo, Friendly Flier" then 80
-    else if n == "Nurturing Pixie" then 70
-    else if n == "The Wondrous Wasp" then 55
+    if n == "Practiced Offense" then 96
+    else if n == "Seam Rip" then 92
+    else if n == "Momo, Friendly Flier" && controlsNamed g p "Momo, Friendly Flier" then 88
+    else if n == "Daydream" then
+      if daydreamCount >= 2 || !hasWarpInHand || (playerLands g p).size >= 5 then 84 else 42
+    else if n == "Spell Pierce" then
+      if oppLands >= 7 then 82 else 14
+    else if n == "Nurturing Pixie" then 76
+    else if n == "Erode" then
+      if oppLands >= 4 then 48 else 72
+    else if n == "The Wondrous Wasp" then 44
     else if n == "Starfield Shepherd" then 40
     else if n == "Steamcore Scholar" then 38
     else if n == "Sage of the Skies" then 30
     else if n == "Quantum Riddler" then 10
+    else if n == "Spider-Sense" || n == "Disdainful Stroke" then 8
     else if isMomoLandName n then if (playerLands g p).size >= 5 then 75 else 5
     else 20
   qBonus + base
@@ -497,11 +728,28 @@ private def chooseResolutionAzoriusMomo (g : Game) (p : PlayerId)
 
 private def chooseAttackersAzoriusMomo (g : Game) (p : PlayerId) : Option Action :=
   let cands := (g.creaturesControlledBy p).filter g.canAttack
+  let opp := g.opponent p
+  let oppFlyBlockers := ((g.creaturesControlledBy opp).filter fun b => !b.status.tapped).filter
+    fun b => g.hasFlying b || g.hasReach b
+  let flyDmg := (cands.filter g.hasFlying).foldl (fun acc c =>
+    acc + max 0 (g.power c) * (if g.hasDoubleStrike c then 2 else 1)) 0
+  let isLethalFlyers := oppFlyBlockers.isEmpty && flyDmg >= opponentLife g p
+  let hasCounter :=
+    handHasNamed g p "Spell Pierce" || handHasNamed g p "Spider-Sense" ||
+    handHasNamed g p "Disdainful Stroke"
+  let counterNeed : Nat :=
+    if handHasNamed g p "Spell Pierce" && (playerLands g opp).size <= 5 then 1
+    else if handHasNamed g p "Spider-Sense" || handHasNamed g p "Disdainful Stroke" then 2
+    else 1
+  let plainManaCnt := (g.manaSources p).size
+  let hasSickUntapped := (g.creaturesControlledBy p).any fun c =>
+    !c.status.tapped && !g.canAttack c
   let wantsCounterMana :=
+    !isLethalFlyers &&
+    !hasSickUntapped &&
     controlsNamed g p "Springleaf Drum" && !controlsNamed g p "Clarion Conqueror" &&
-    (handHasNamed g p "Spell Pierce" || handHasNamed g p "Spider-Sense" ||
-      handHasNamed g p "Disdainful Stroke") &&
-    !hasPlainOpenManaColor g p (.colored .blue)
+    hasCounter &&
+    (!hasPlainOpenManaColor g p (.colored .blue) || plainManaCnt < counterNeed)
   let holdDrumId? : Option ObjectId :=
     if wantsCounterMana then
       let nonVig := (cands.filter fun c => !g.hasVigilance c).qsort fun a b =>
@@ -533,9 +781,10 @@ private def choosePriorityAzoriusMomo (g : Game) (p : PlayerId) : Option Action 
     | none => return some .pass
     | some (se, so) =>
       if se.controller == p then return some .pass
-      let sn := so.printed.name
-      let prio := counterPriorityForMomo so
-      if sn == "Inevitable Defeat" then
+      if isStackObjectTargetedBy g p so.id then return some .pass
+      let sn := stackObjectSourceName g so
+      let prio := counterPriorityForMomo g so
+      if !so.triggeredAbility.isSome && sn == "Inevitable Defeat" then
         let targetedTapped := se.targets.any fun
           | .permanent tid => myCs.any (fun c => c.id == tid && c.status.tapped)
           | _ => false
@@ -549,35 +798,124 @@ private def choosePriorityAzoriusMomo (g : Game) (p : PlayerId) : Option Action 
           if let some er := findPlayableFront g p "Erode" then
             return some (.cast er.id)
         return some .pass
-      if prio >= 70 then
-        if oppOm < 2 || sn == "Jeskai Revelation" || sn == "Day of Judgment" then
+      -- Never waste a counterspell on an uncounterable spell (e.g. Mistrise Village).
+      if !so.triggeredAbility.isSome && g.isSpellUncounterable so then
+        return some .pass
+      -- Contextual counter evaluation so we protect Jace / real boards while not
+      -- burning Spider-Sense on low-impact 1-damage Fire Magic or unkicked Consult.
+      let myCounterCount :=
+        (hand.filter fun c =>
+          c.printed.name == "Spell Pierce" || c.printed.name == "Spider-Sense" ||
+          c.printed.name == "Disdainful Stroke").size
+      let shouldCounter : Bool :=
+        if so.triggeredAbility.isSome then
+          prio >= 80
+        else if sn == "Sear" then
+          se.targets.any fun
+            | .permanent tid =>
+              (g.findObject? tid).any fun tgt =>
+                g.controllerOf tgt == some p && !isWarpedPermanent g tgt &&
+                (tgt.printed.name == "The Theorist, Jace Beleren" ||
+                  tgt.printed.name == "Sage of the Skies" ||
+                  tgt.printed.name == "Starfield Shepherd" ||
+                  tgt.printed.name == "Steamcore Scholar" ||
+                  tgt.printed.name == "Quantum Riddler" ||
+                  g.power tgt >= 3 || myCs.size == 1)
+            | _ => false
+        else if sn == "Fire Magic" then
+          let mode := (g.chosenModesOf so)[0]?.getD 0
+          let dmg : Int := if mode == 2 then 3 else if mode == 1 then 2 else 1
+          let killed := myCs.filter fun c =>
+            !isWarpedPermanent g c && g.toughness c - c.status.damage <= dmg
+          killed.size >= 2 || killed.any fun c =>
+            c.printed.name == "Sage of the Skies" || c.printed.name == "Starfield Shepherd" ||
+            c.printed.name == "Steamcore Scholar" || c.printed.name == "Clarion Conqueror" ||
+            g.power c >= 3
+        else if sn == "Strategic Betrayal" then
+          let hasExpendable := myCs.any fun c =>
+            isWarpedPermanent g c || (c.printed.isToken && g.power c <= 1)
+          let gyHasFb := (graveyardObjects g p).any fun c =>
+            c.printed.name == "Practiced Offense" || c.printed.name == "Daydream"
+          !hasExpendable && (myCs.any (fun c => g.power c >= 2) || gyHasFb)
+        else if sn == "Consult the Star Charts" then
+          oppOm < 2 || g.wasKicked so.id || myCounterCount >= 2
+        else if sn == "No More Lies" || sn == "Negate" then
+          let protectsKey := se.targets.any fun
+            | .card tid =>
+              (g.findObject? tid).any fun o =>
+                let tn := o.printed.name
+                tn == "The Theorist, Jace Beleren" || tn == "Quantum Riddler" ||
+                tn == "Sage of the Skies" || tn == "Practiced Offense" || tn == "Daydream" ||
+                tn == "Steamcore Scholar" || tn == "Starfield Shepherd" ||
+                tn == "Spell Pierce" || tn == "Spider-Sense" || tn == "Disdainful Stroke"
+            | _ => false
+          protectsKey && (sn == "Negate" || om < 3 || oppOm < 2)
+        else
+          prio >= 72
+      if shouldCounter then
+        let spCards := hand.filter (·.printed.name == "Spell Pierce")
+        let canDoubleSp :=
+          match spCards[0]? with
+          | some sp =>
+            spCards.size >= 2 &&
+              canPaySpellWithExtraMana g p sp ⟨#[.colored .blue, .colored .blue]⟩
+                true (some .hand) (preferTapLast := preferTapMomoLast)
+          | none => false
+        if !so.triggeredAbility.isSome && oppOm < 2 then
           if let some sp := findPlayableFront g p "Spell Pierce" then
             return some (.cast sp.id)
-        if g.objectManaValue so >= 4 then
+        if !so.triggeredAbility.isSome && g.objectManaValue so >= 4 then
           if let some ds := findPlayableFront g p "Disdainful Stroke" then
             return some (.cast ds.id)
         if g.isInstant so || g.isSorcery so || so.triggeredAbility.isSome then
-          if let some ss := findPlayableFront g p "Spider-Sense" then
-            return some (.cast ss.id)
+          if sn != "Consult the Star Charts" || g.wasKicked so.id || myCounterCount >= 2 then
+            if let some ss := findPlayableFront g p "Spider-Sense" then
+              let canHardSs := canHardcastSpellWithExtras g p ss
+              let hasCheapBounce := myCs.any fun c =>
+                c.status.tapped &&
+                (isWarpedPermanent g c || c.printed.name == "Steamcore Scholar" ||
+                  c.printed.name == "The Wondrous Wasp" || c.printed.name == "Nurturing Pixie" ||
+                  c.printed.name == "Momo, Friendly Flier" || c.printed.isToken)
+              let worthWebSlingBig :=
+                sn == "Day of Judgment" || sn == "Jeskai Revelation" || sn == "Ancestral Recall" ||
+                sn == "Fire Magic" || sn == "Sear" || sn == "No More Lies" || sn == "Negate" ||
+                so.triggeredAbility.isSome
+              if canHardSs || hasCheapBounce || worthWebSlingBig then
+                return some (.cast ss.id)
+        if !so.triggeredAbility.isSome && oppOm < 4 && canDoubleSp then
+          if let some sp := findPlayableFront g p "Spell Pierce" then
+            return some (.cast sp.id)
       return some .pass
 
-  -- B. Opponent's turn, stack empty: Erode big flyers, Ghost Vacuum, Flash Wasp.
+  -- B. Opponent's turn, stack empty: Flash Wasp on Emeritus/Thor before combat, Erode, Ghost Vacuum.
   else if !isMyTurn then
+    if g.step == .beginningOfCombat then
+      let hasAttackingBigThreat := oppCs.any fun c =>
+        !c.status.tapped && !c.status.summoningSick &&
+        (c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder" ||
+          (c.printed.name == "Great Hall of the Biblioplex" && g.isCreature c)) &&
+        om >= 2 + targetWardManaValue g c
+      if hasAttackingBigThreat then
+        if let some wasp := findPlayableFront g p "The Wondrous Wasp" then
+          return some (.cast wasp.id)
     if g.step == Step.end || g.step == .declareAttackers || g.step == .beginningOfCombat then
-      let hasBigFlyer := oppCs.any fun c =>
-        c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder"
-      if hasBigFlyer then
+      let killableBig := oppCs.any fun c =>
+        (c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder") &&
+        om >= 1 + targetWardManaValue g c
+      if killableBig then
         if let some er := findPlayableFront g p "Erode" then
-          let hasThor := oppCs.any (·.printed.name == "Thor, God of Thunder")
-          if hasThor || om >= 3 then
-            return some (.cast er.id)
+          return some (.cast er.id)
     if g.step == Step.end then
       if let some gv := (g.permanentsOf p).find? (·.printed.name == "Ghost Vacuum") then
         if canActivateAbilityAt g p gv 0 then
           if !(graveyardObjects g opp).isEmpty || (graveyardObjects g p).any g.isCreature then
             return some (.activate gv.id 0)
       if let some wasp := findPlayableFront g p "The Wondrous Wasp" then
-        return some (.cast wasp.id)
+        let hasUnpayableWard := oppCs.any fun c =>
+          (c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder") &&
+          om < 2 + targetWardManaValue g c
+        if !hasUnpayableWard || oppCs.isEmpty then
+          return some (.cast wasp.id)
     return some .pass
 
   -- C. Own end step: Erode an about-to-exile Warped creature when Control has no big threat.
@@ -596,18 +934,39 @@ private def choosePriorityAzoriusMomo (g : Game) (p : PlayerId) : Option Action 
       if let some land := pickBestLandAzoriusMomo g p lands then
         return some (.playLand land.id)
 
-    -- 2. The Theorist, Jace Beleren loyalty abilities (-6 ultimate, -2 bounce, +1 Illusion).
+    -- 2. The Theorist, Jace Beleren loyalty abilities (-6 ultimate, selective Ward-aware
+    --    -2 bounce without feeding Control free Emeritus/Ancestral Recall recasts, +1 Illusion).
     if let some jace := (g.permanentsOf p).find? (·.printed.name == "The Theorist, Jace Beleren") then
       let loy := jace.status.loyaltyCounters
       if loy >= 6 && canActivateAbilityAt g p jace 2 then
         return some (.activate jace.id 2)
-      let hasBounceTgt := (g.permanentsOf opp).any fun o =>
-        o.printed.name == "Emeritus of Ideation" || o.printed.name == "Thor, God of Thunder" ||
-        o.printed.name == "Tablet of Discovery"
-      if hasBounceTgt && loy >= 2 && canActivateAbilityAt g p jace 1 then
+      let readyFlyers := myCs.filter fun c =>
+        !c.status.tapped && !c.status.summoningSick && g.hasFlying c
+      let readyFlyPow := totalPower g readyFlyers
+      let hasRecastCounter :=
+        (handHasNamed g p "Disdainful Stroke" && om >= 4) ||
+        (handHasNamed g p "Spell Pierce" && (playerLands g opp).size <= 5 && om >= 3)
+      let bounceableBig := oppCs.any fun o =>
+        om >= targetWardManaValue g o &&
+        ((o.printed.name == "Great Hall of the Biblioplex" && g.isCreature o) ||
+          ((o.printed.name == "Emeritus of Ideation" || o.printed.name == "Thor, God of Thunder") &&
+            (readyFlyPow >= opponentLife g p ||
+              (opponentLife g p <= 8 && readyFlyPow >= 4 && loy >= 3) ||
+              (hasRecastCounter && loy >= 3))))
+      if bounceableBig && (loy >= 3 || (loy >= 2 && readyFlyPow >= opponentLife g p)) &&
+          canActivateAbilityAt g p jace 1 then
         return some (.activate jace.id 1)
       if canActivateAbilityAt g p jace 0 then
         return some (.activate jace.id 0)
+
+    -- 2b. Precombat Erode to clear an opposing Emeritus/Thor blocking our flyers.
+    if g.step == .precombatMain && !myCs.isEmpty then
+      let killableWall := oppCs.any fun c =>
+        (c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder") &&
+        om >= 1 + targetWardManaValue g c
+      if killableWall then
+        if let some er := findPlayableFront g p "Erode" then
+          return some (.cast er.id)
 
     -- 3. Immediately blink (Daydream) or bounce (Nurturing Pixie) any Warped creature.
     if myCs.any (isWarpedPermanent g) then
@@ -618,168 +977,240 @@ private def choosePriorityAzoriusMomo (g : Game) (p : PlayerId) : Option Action 
       if let some pix := findPlayableFront g p "Nurturing Pixie" then
         return some (.cast pix.id)
 
-    -- 4. Anti-sweeper pacing & countermagic shield checks.
+    -- 4. Anti-sweeper pacing & exact countermagic shield checks.
+    --    Day of Judgment is a 4-mana sorcery cast after Control untaps on its own turn,
+    --    so evaluate Control's wrath threat by total lands (not currently untapped oppOm).
     let myFlyPow := totalPower g (myCs.filter g.hasFlying)
     let hasPressure := !myCs.isEmpty || controlsNamed g p "The Theorist, Jace Beleren"
+    let oppLands := (playerLands g opp).size
+    let hasSpShield := handHasNamed g p "Spell Pierce" && oppLands <= 5
+    let hasWebSs := handHasNamed g p "Spider-Sense" && myCs.any (·.status.tapped)
+    let hasHardCounter :=
+      handHasNamed g p "Spider-Sense" || handHasNamed g p "Disdainful Stroke"
+    let counterNeed : Nat :=
+      if hasSpShield || hasWebSs then 1
+      else if hasHardCounter then 2
+      else 0
     let holdCounter :=
-      hasPressure &&
-      (handHasNamed g p "Spell Pierce" || handHasNamed g p "Spider-Sense" ||
-        handHasNamed g p "Disdainful Stroke") &&
-      hasOpenManaColor g p (.colored .blue)
-    let oppHasSweeperMana := oppOm >= 4 && (playerLands g opp).size >= 3
-    let lethalOnBoard := myFlyPow >= opponentLife g p && myCs.size >= 2
-    let overextended := oppHasSweeperMana && (lethalOnBoard || (myFlyPow >= 7 && myCs.size >= 3))
+      hasPressure && counterNeed > 0 && hasOpenManaColor g p (.colored .blue)
+    let oppCanWrathNextTurn :=
+      oppLands >= 4 || (oppLands == 3 && countLandManaColor g opp (.colored .white) >= 1)
+    let oppHasBigWall := oppCs.any fun c =>
+      !c.status.tapped && g.hasFlying c && g.toughness c >= 5
+    let lethalOnBoard := myFlyPow >= opponentLife g p && myCs.size >= 2 && !oppHasBigWall
+    let twoTurnClock := myFlyPow * 2 >= opponentLife g p && myCs.size >= 2 && myFlyPow >= 6
+    let strongClock := lethalOnBoard || twoTurnClock || (myFlyPow >= 7 && myCs.size >= 3) || myCs.size >= 4
+    let overextended := oppCanWrathNextTurn && !oppHasBigWall && strongClock
+    let hasMomo := controlsNamed g p "Momo, Friendly Flier"
+    let castCount := spellsCastThisTurn g p
+    let flyDisc : Nat := if hasMomo && castCount == 0 then 1 else 0
 
     -- 5. Precombat Practiced Offense (Flashback {1}{W} first, then hand {2}{W}).
+    --    Avoid casting a redundant second Practiced Offense in the same turn unless
+    --    the extra +1/+1 across ready attackers turns non-lethal into lethal.
     if g.step == .precombatMain && !myCs.isEmpty then
       let readyAtks := myCs.filter fun c => !c.status.tapped && !c.status.summoningSick
+      let alreadyHasDs := readyAtks.any g.hasDoubleStrike
+      let curDmg := readyAtks.foldl (fun acc c =>
+        acc + max 0 (g.power c) * (if g.hasDoubleStrike c then 2 else 1)) 0
       let maxAtkPow := readyAtks.foldl (fun acc c => max acc (g.power c)) 0
-      let estDmg := totalPower g readyAtks + (readyAtks.size : Int) + (maxAtkPow + 1)
-      let wantOffense :=
+      let estDmg :=
+        if alreadyHasDs then
+          curDmg + (readyAtks.size : Int) + (readyAtks.filter g.hasDoubleStrike).size
+        else
+          totalPower g readyAtks + (readyAtks.size : Int) + (maxAtkPow + 1)
+      let secondPoLethal := curDmg < opponentLife g p && estDmg >= opponentLife g p
+      let oppHasCounterUp :=
+        hasOpenManaColor g opp (.colored .blue) && oppOm >= 2
+      let wantOffenseFb :=
         !readyAtks.isEmpty &&
-          (estDmg >= opponentLife g p || (readyAtks.size >= 2 && estDmg >= 8) ||
-            (myCs.size >= 2 && !holdCounter))
-      if wantOffense then
+          if alreadyHasDs then secondPoLethal
+          else
+            (estDmg >= opponentLife g p || (readyAtks.size >= 2 && estDmg >= 8) ||
+              (myCs.size >= 2 && (!holdCounter || om >= 2 + counterNeed)))
+      let wantOffenseHand :=
+        !readyAtks.isEmpty &&
+          if alreadyHasDs then secondPoLethal
+          else
+            (estDmg >= opponentLife g p ||
+              (readyAtks.size >= 2 && estDmg >= 9) ||
+              (readyAtks.size >= 2 && estDmg >= 7 && !oppHasCounterUp) ||
+              (myCs.size >= 2 && !holdCounter && !oppHasCounterUp))
+      if wantOffenseFb then
         if let some po := findPlayableGy g p "Practiced Offense" then
           return some (.cast po.id)
+      if wantOffenseHand then
         if let some po := findPlayableFront g p "Practiced Offense" then
           return some (.cast po.id)
 
-    -- Anti-sweeper discipline: do not overcommit creatures into open Day of Judgment.
+    -- Anti-sweeper discipline: do not overcommit hardcast creatures into upcoming Day of Judgment.
+    -- Still allow wrath-proof threats (Jace, Ghost Vacuum, Springleaf Drum, and Warped
+    -- Riddler/Shepherd which exile before Control's main phase).
     if overextended then
       if !controlsNamed g p "The Theorist, Jace Beleren" then
         if let some jace := findPlayableFront g p "The Theorist, Jace Beleren" then
-          if !holdCounter || om >= 5 then return some (.cast jace.id)
+          if !holdCounter || om >= 3 + counterNeed then return some (.cast jace.id)
       if !controlsNamed g p "Ghost Vacuum" then
         if let some gv := findPlayableFront g p "Ghost Vacuum" then
-          if !holdCounter || om >= 2 then return some (.cast gv.id)
-      if !holdCounter || om >= 3 then
+          if !holdCounter || om >= 1 + counterNeed then return some (.cast gv.id)
+      let warpCost := 2 - flyDisc
+      if !holdCounter || om >= warpCost + counterNeed then
         if let some qr := hand.find? (fun o =>
-            o.printed.name == "Quantum Riddler" &&
-            !canHardcastSpellWithExtras g p o && canPayFrontSpellWithExtras g p o) then
+            o.printed.name == "Quantum Riddler" && canPayFrontSpellWithExtras g p o) then
           return some (.cast qr.id)
+        if let some ss := hand.find? (fun o =>
+            o.printed.name == "Starfield Shepherd" && canPayFrontSpellWithExtras g p o) then
+          return some (.cast ss.id)
+      if !controlsNamed g p "Clarion Conqueror" && !controlsNamed g p "Springleaf Drum" then
+        if let some drum := findPlayableFront g p "Springleaf Drum" then
+          if !holdCounter || om >= 1 + counterNeed then return some (.cast drum.id)
       return some .pass
 
     -- 6. Deploy Momo, Friendly Flier first.
-    if !controlsNamed g p "Momo, Friendly Flier" then
+    if !hasMomo then
       if let some momo := findPlayableFront g p "Momo, Friendly Flier" then
-        return some (.cast momo.id)
+        if !holdCounter || om >= 1 + counterNeed then
+          return some (.cast momo.id)
 
     -- 7. Warp Riddler / Shepherd + Daydream same-turn combo.
     let hasDaydreamHand := handHasNamed g p "Daydream"
-    let hasMomo := controlsNamed g p "Momo, Friendly Flier"
     if hasDaydreamHand && om >= (if hasMomo then 2 else 3) then
-      if let some qr := hand.find? (fun o =>
-          o.printed.name == "Quantum Riddler" && canPayFrontSpellWithExtras g p o) then
-        return some (.cast qr.id)
-      if let some ss := hand.find? (fun o =>
-          o.printed.name == "Starfield Shepherd" && canPayFrontSpellWithExtras g p o) then
-        return some (.cast ss.id)
+      if !holdCounter || om >= (3 - flyDisc) + counterNeed || myCs.isEmpty then
+        if let some qr := hand.find? (fun o =>
+            o.printed.name == "Quantum Riddler" && canPayFrontSpellWithExtras g p o) then
+          return some (.cast qr.id)
+        if let some ss := hand.find? (fun o =>
+            o.printed.name == "Starfield Shepherd" && canPayFrontSpellWithExtras g p o) then
+          return some (.cast ss.id)
 
     -- 8. Double-spelled Sage of the Skies.
-    let castCount := spellsCastThisTurn g p
     if let some sage := findPlayableFront g p "Sage of the Skies" then
+      let sageCost := 3 - flyDisc
       if castCount >= 1 then
-        return some (.cast sage.id)
+        if !holdCounter || om >= sageCost + counterNeed then
+          return some (.cast sage.id)
       else
         let sageNeed : Nat := if hasMomo then 2 else 3
-        if om >= sageNeed + 1 then
-          if let some drum := findPlayableFront g p "Springleaf Drum" then
-            return some (.cast drum.id)
+        let shieldExtra : Nat := if holdCounter then counterNeed else 0
+        if om >= sageNeed + 1 + shieldExtra then
+          if !controlsNamed g p "Clarion Conqueror" && !controlsNamed g p "Springleaf Drum" then
+            if let some drum := findPlayableFront g p "Springleaf Drum" then
+              return some (.cast drum.id)
           if let some gv := findPlayableFront g p "Ghost Vacuum" then
             return some (.cast gv.id)
           if let some sr := findPlayableFront g p "Seam Rip" then
             return some (.cast sr.id)
+          if myCs.any (fun c =>
+              c.printed.name == "Quantum Riddler" || c.printed.name == "Starfield Shepherd" ||
+              c.printed.name == "Steamcore Scholar") && oppOm < 2 then
+            if let some dd := findPlayableFront g p "Daydream" then
+              return some (.cast dd.id)
           if let some pix := findPlayableFront g p "Nurturing Pixie" then
-            if om >= 4 then return some (.cast pix.id)
-        if om >= 4 then
+            if om >= 4 + shieldExtra then return some (.cast pix.id)
+        if om >= sageNeed + 2 + shieldExtra && g.step == .precombatMain &&
+            myCs.any (fun c => !c.status.tapped && !c.status.summoningSick) then
+          if let some po := findPlayableGy g p "Practiced Offense" then
+            return some (.cast po.id)
+        if om >= 4 + shieldExtra then
           if let some ss := hand.find? (fun o =>
               o.printed.name == "Starfield Shepherd" && canPayFrontSpellWithExtras g p o) then
             return some (.cast ss.id)
           if let some qr := hand.find? (fun o =>
               o.printed.name == "Quantum Riddler" && canPayFrontSpellWithExtras g p o) then
             return some (.cast qr.id)
+        if om >= sageNeed + (3 - flyDisc) + shieldExtra then
+          if let some sch := findPlayableFront g p "Steamcore Scholar" then
+            return some (.cast sch.id)
 
     -- 9. Deploy The Theorist, Jace Beleren.
     if !controlsNamed g p "The Theorist, Jace Beleren" then
       if let some jace := findPlayableFront g p "The Theorist, Jace Beleren" then
-        if !holdCounter || om >= 5 then
+        if !holdCounter || om >= 3 + counterNeed then
           return some (.cast jace.id)
 
     -- 10. Deploy Clarion Conqueror against Tablet of Discovery.
     if controlsNamed g opp "Tablet of Discovery" then
       if let some cc := findPlayableFront g p "Clarion Conqueror" then
-        return some (.cast cc.id)
+        if !holdCounter || om >= (3 - flyDisc) + counterNeed then
+          return some (.cast cc.id)
 
     -- 11. Cast Game 1 Seam Rip when opponent controls a legal MV <= 2 nonland permanent
     --     (e.g., Monk tokens from Jeskai Revelation or low-MV creatures).
     let oppHasSeamRipTarget :=
       (g.permanentsOf opp).any fun o => !g.isLand o && g.objectManaValue o <= 2
-    if oppHasSeamRipTarget && (!holdCounter || om >= 2) then
+    if oppHasSeamRipTarget && (!holdCounter || om >= 1 + counterNeed) then
       if let some sr := findPlayableFront g p "Seam Rip" then
         return some (.cast sr.id)
 
     -- 12. Deploy Springleaf Drum (unless Clarion Conqueror is out).
     if !controlsNamed g p "Clarion Conqueror" && !controlsNamed g p "Springleaf Drum" then
       if let some drum := findPlayableFront g p "Springleaf Drum" then
-        return some (.cast drum.id)
+        if !holdCounter || om >= 1 + counterNeed then
+          return some (.cast drum.id)
 
     -- 13. Deploy Ghost Vacuum.
     if !controlsNamed g p "Ghost Vacuum" then
       if let some gv := findPlayableFront g p "Ghost Vacuum" then
-        return some (.cast gv.id)
+        if !holdCounter || om >= 1 + counterNeed then
+          return some (.cast gv.id)
 
     -- 14. Quantum Riddler (exile hardcast first, then hand hardcast/Warp).
+    let qrHardCost := 5 - flyDisc
+    let qrWarpCost := 2 - flyDisc
     if let some qr := (g.exiledPlayable p).find? (fun o =>
         o.printed.name == "Quantum Riddler" && canPayFrontSpellWithExtras g p o) then
-      if !overextended then return some (.cast qr.id)
+      if !holdCounter || om >= qrHardCost + counterNeed then return some (.cast qr.id)
     if let some qr := hand.find? (fun o =>
         o.printed.name == "Quantum Riddler" && canPayFrontSpellWithExtras g p o) then
-      if !holdCounter || om >= 3 then return some (.cast qr.id)
+      if !holdCounter || om >= qrWarpCost + counterNeed then return some (.cast qr.id)
 
     -- 15. Steamcore Scholar.
     if let some sch := findPlayableFront g p "Steamcore Scholar" then
-      if !overextended && (!holdCounter || om >= 4) then return some (.cast sch.id)
+      if !holdCounter || om >= (3 - flyDisc) + counterNeed then return some (.cast sch.id)
 
     -- 16. Clarion Conqueror as a 3/3 flier.
     if let some cc := findPlayableFront g p "Clarion Conqueror" then
-      if !overextended && (!holdCounter || om >= 4) then return some (.cast cc.id)
+      if !holdCounter || om >= (3 - flyDisc) + counterNeed then return some (.cast cc.id)
 
     -- 17. Starfield Shepherd (exile first, then hand).
+    let ssHardCost := 5 - flyDisc
+    let ssWarpCost := 2 - flyDisc
     if let some ss := (g.exiledPlayable p).find? (fun o =>
         o.printed.name == "Starfield Shepherd" && canPayFrontSpellWithExtras g p o) then
-      if !overextended then return some (.cast ss.id)
+      if !holdCounter || om >= ssHardCost + counterNeed then return some (.cast ss.id)
     if let some ss := hand.find? (fun o =>
         o.printed.name == "Starfield Shepherd" && canPayFrontSpellWithExtras g p o) then
-      if !holdCounter || om >= 3 then return some (.cast ss.id)
+      if !holdCounter || om >= ssWarpCost + counterNeed then return some (.cast ss.id)
 
     -- 18. Uncopied Sage of the Skies when needed for pressure.
     if let some sage := findPlayableFront g p "Sage of the Skies" then
-      if !overextended && (!holdCounter || om >= 4) then return some (.cast sage.id)
+      if !holdCounter || om >= (3 - flyDisc) + counterNeed then return some (.cast sage.id)
 
     -- 19. Guiding Hydra at X >= 2.
-    if om >= 3 && !overextended then
+    if om >= 3 && (!holdCounter || om >= 3 + counterNeed) then
       if let some hyd := findPlayableFront g p "Guiding Hydra" then
         return some (.cast hyd.id)
 
     -- 20. Nurturing Pixie for bounce value or early board presence.
     if let some pix := findPlayableFront g p "Nurturing Pixie" then
-      if myCs.isEmpty || controlsNamed g p "Steamcore Scholar" then
+      if (myCs.isEmpty || controlsNamed g p "Steamcore Scholar") &&
+          (!holdCounter || om >= 1 + counterNeed) then
         return some (.cast pix.id)
 
     -- 21. Value Daydream when opponent is tapped low or shields stay up.
     if myCs.any (fun c =>
         c.printed.name == "Quantum Riddler" || c.printed.name == "Starfield Shepherd" ||
         c.printed.name == "Steamcore Scholar") then
-      let safeToBlink := oppOm < 2 || (!holdCounter && oppOm < 4) || om >= 2
-      if safeToBlink && (!holdCounter || om >= 2) then
+      let safeToBlink := oppOm < 2 || (!holdCounter && oppOm < 4) || om >= 1 + counterNeed
+      if safeToBlink && (!holdCounter || om >= 1 + counterNeed) then
         if let some dd := findPlayableFront g p "Daydream" then
           return some (.cast dd.id)
         if let some dd := findPlayableGy g p "Daydream" then
-          if om >= 4 && oppOm < 2 then return some (.cast dd.id)
+          if om >= 3 + counterNeed && oppOm < 2 then return some (.cast dd.id)
 
     -- 22. Dump dead Seam Rip to enable Quantum Riddler's <= 1 card in hand draw trigger.
-    if controlsNamed g p "Quantum Riddler" && hand.size == 2 && (!holdCounter || om >= 2) then
+    if controlsNamed g p "Quantum Riddler" && hand.size == 2 &&
+        (!holdCounter || om >= 1 + counterNeed) then
       if let some sr := findPlayableFront g p "Seam Rip" then
         return some (.cast sr.id)
 
@@ -806,9 +1237,11 @@ def chooseAzoriusMomoAction (g : Game) (actor : PlayerId) : Option Action :=
       some (.putOnBottom (chooseBestBottomIds g p n keepScoreAzoriusMomo))
     | .chooseReplacement _ choices =>
       chooseReplacementBasicOrShock g p choices
-        chooseBasicTypeAzoriusMomo shouldPayShockLifeAzoriusMomo
+        chooseBasicTypeAzoriusMomo (shouldPayShockLifeAzoriusMomo choices)
     | .activateManaAbilities _ =>
-      chooseManaPaymentWithExtras g p (maximizeColors := false) (preferTapLast := preferTapMomoLast)
+      chooseManaPaymentWithExtras g p (maximizeColors := false)
+        (preferTapLast := preferTapMomoLast)
+        (preserveSource := preserveSourceAzoriusMomo g p)
     | .payWard _ _ cost _ =>
       if cost.isManaOnly && cost.mana.includesManaPayment then
         payManaOrTapWithExtras g p cost.mana (preferTapLast := preferTapMomoLast)
@@ -1185,11 +1618,7 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
   match g.objectAwaitingTargets with
   | none => none
   | some spell =>
-    let nm :=
-      if spell.triggeredAbility.isSome || spell.abilityEffect.isSome then
-        (spell.sourceId.bind g.findObject?).map (·.printed.name) |>.getD spell.printed.name
-      else
-        spell.printed.name
+    let nm := stackObjectSourceName g spell
     let legal := g.legalProposedTargets p spell
     if legal.isEmpty then none
     else

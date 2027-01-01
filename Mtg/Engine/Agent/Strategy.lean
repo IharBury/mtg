@@ -172,6 +172,24 @@ def isWarpedPermanent (g : Game) (o : GameObject) : Bool :=
 def isWarpedSpell (g : Game) (o : GameObject) : Bool :=
   GameEvent.castForWarp g.events o.id
 
+/-- Resolve the originating card's printed name for a stack ability via its
+`sourceId`, or return `o.printed.name` directly for spells and permanents. -/
+def stackObjectSourceName (g : Game) (o : GameObject) : String :=
+  if o.triggeredAbility.isSome || o.abilityEffect.isSome then
+    (o.sourceId.bind g.findObject?).map (·.printed.name) |>.getD o.printed.name
+  else
+    o.printed.name
+
+/-- Total mana value of Layer-6 mana-paying Ward costs currently on `o`
+(CR 702.21a). Returns `0` if `o` has no Ward abilities or lost them in Layer 6. -/
+def targetWardManaValue (g : Game) (o : GameObject) : Nat :=
+  (g.wardCostsOn o).foldl (fun acc c => acc + c.mana.manaValue) 0
+
+/-- True when `p` already controls a stack entry targeting stack object `oid`. -/
+def isStackObjectTargetedBy (g : Game) (p : PlayerId) (oid : ObjectId) : Bool :=
+  g.stack.any fun se =>
+    se.controller == p && se.targets.contains (.card oid)
+
 /-- Number of spells `p` has cast during the current turn. -/
 def spellsCastThisTurn (g : Game) (p : PlayerId) : Nat :=
   GameEvent.spellsCast g.events g.turnNumber p
@@ -979,6 +997,34 @@ def chooseCombatAttackers (g : Game) (p : PlayerId)
   let oppMaxFlyPow := oppFlyBlockers.foldl (fun acc b => max acc (g.power b)) 0
   let oppMaxFlyTgh := oppFlyBlockers.foldl (fun acc b => max acc (g.toughness b)) 0
   let oppMaxGndPow := oppBlockers.foldl (fun acc b => max acc (g.power b)) 0
+  let oppL := opponentLife g p
+  let atkDmg (c : GameObject) : Int :=
+    max 0 (g.power c) * (if g.hasDoubleStrike c then 2 else 1)
+  let totalCandDmg : Int := cands.foldl (fun acc c => acc + atkDmg c) 0
+  -- Check guaranteed unblocked lethal against opposing blockers (accounting for
+  -- double strike, flying/reach, multi-block capacity, and opposing lifelink).
+  let oppFlyCap := oppFlyBlockers.foldl (fun acc b => acc + 1 + g.additionalBlockCapacity b) 0
+  let oppAllCap := oppBlockers.foldl (fun acc b => acc + 1 + g.additionalBlockCapacity b) 0
+  let freeFlyers := cands.filter fun c => some c.id != holdBackId? && g.hasFlying c && atkDmg c > 0
+  let minUnblockedFlyDmg : Int :=
+    if !oppFlyBlockers.any g.hasLifelink && freeFlyers.size > oppFlyCap then
+      let sorted := (freeFlyers.map atkDmg).qsort (· < ·)
+      (sorted.extract 0 (freeFlyers.size - oppFlyCap)).foldl (· + ·) 0
+    else 0
+  let freeAll := cands.filter fun c => some c.id != holdBackId? && atkDmg c > 0
+  let minUnblockedAllDmg : Int :=
+    if !oppBlockers.any g.hasLifelink && freeAll.size > oppAllCap then
+      let sorted := (freeAll.map atkDmg).qsort (· < ·)
+      (sorted.extract 0 (freeAll.size - oppAllCap)).foldl (· + ·) 0
+    else 0
+  if minUnblockedFlyDmg > 0 && minUnblockedFlyDmg >= oppL then
+    let ids := (cands.filter fun c =>
+      g.mustAttackIfAble c || (some c.id != holdBackId? && g.hasFlying c && atkDmg c > 0)).map (·.id)
+    return some (.declareAttackers ids)
+  if minUnblockedAllDmg > 0 && minUnblockedAllDmg >= oppL then
+    let ids := (cands.filter fun c =>
+      g.mustAttackIfAble c || (some c.id != holdBackId? && atkDmg c > 0)).map (·.id)
+    return some (.declareAttackers ids)
   let oppPw? :=
     (g.permanentsOf opp).find? fun o =>
       g.isPlaneswalker o && !g.cantAttackJace p o && !g.planeswalkerAttackedByOneAtMost o &&
@@ -992,25 +1038,23 @@ def chooseCombatAttackers (g : Game) (p : PlayerId)
     else
       let pow := g.power c
       let tgh := g.toughness c
+      let dmg := atkDmg c
       if pow <= 0 then pure ()
       else if g.hasFlying c then
         if oppFlyBlockers.isEmpty then chosen := chosen.push c
-        else if tgh > oppMaxFlyPow || pow >= oppMaxFlyTgh ||
-            totalPower g cands >= opponentLife g p + 5 then
+        else if tgh > oppMaxFlyPow || dmg >= oppMaxFlyTgh ||
+            totalCandDmg >= oppL + 5 then
           chosen := chosen.push c
         else pure ()
       else
         if oppBlockers.isEmpty then chosen := chosen.push c
-        else if tgh > oppMaxGndPow || pow >= 5 || (c.printed.isToken && oppPw?.isSome) then
+        else if tgh > oppMaxGndPow || dmg >= 5 || (c.printed.isToken && oppPw?.isSome) then
           chosen := chosen.push c
         else pure ()
   if chosen.isEmpty then return some (.declareAttackers #[])
   match oppPw? with
   | some pw =>
     if attackPlaneswalker then
-      let oppL := opponentLife g p
-      let atkDmg (c : GameObject) : Int :=
-        max 0 (g.power c) * (if g.hasDoubleStrike c then 2 else 1)
       let guaranteedLethal :=
         (oppBlockers.isEmpty && chosen.foldl (fun acc c => acc + atkDmg c) 0 >= oppL) ||
         (oppFlyBlockers.isEmpty &&

@@ -16,7 +16,9 @@ Non-precompiled Tier-B kernel-checked theorem suite for Phase 8 covering:
   - `Agent.playWithStrategyAndRng_zero_eq`, `Agent.playWithStrategy_zero_eq`
   - `Agent.playWithStrategyAndRng_over_eq`, `Agent.playWithStrategy_over_eq`
   - `Agent.shockReplacementUnlocksAnySpell_empty`, `Agent.countOpenManaColor_le_manaSources`,
-    `Agent.countLandManaColor_le_playerLands`, `Agent.canPaySpellAfterActivation_false_of_not_activatable`
+    `Agent.countLandManaColor_le_playerLands`, `Agent.canPaySpellAfterActivation_false_of_not_activatable`,
+    `Agent.stackObjectSourceName_spell`, `Agent.targetWardManaValue_eq_zero_of_empty`,
+    `Agent.isStackObjectTargetedBy_empty`
 - `Mtg.Demo` (`DeckList.lean`):
   - `parseDeckCountPrefix_name_nonempty`, `deckListEntry?_name_nonempty`, `findCardIn?_mem`
   - `parseDeckListWithSideboardIn_mem_catalog`, `parseDeckListWithSideboardIn_nonempty`
@@ -224,6 +226,24 @@ theorem canPaySpellAfterActivation_false_of_not_activatable (g : Game) (p : Play
     (h : Agent.canActivateAbilityAt g p src idx = false) :
     Agent.canPaySpellAfterActivation g p src idx spell preserve = false := by
   unfold Agent.canPaySpellAfterActivation
+  simp [h]
+
+theorem stackObjectSourceName_spell (g : Game) (o : GameObject)
+    (ht : o.triggeredAbility = none) (ha : o.abilityEffect = none) :
+    Agent.stackObjectSourceName g o = o.printed.name := by
+  unfold Agent.stackObjectSourceName
+  simp [ht, ha]
+
+theorem targetWardManaValue_eq_zero_of_empty (g : Game) (o : GameObject)
+    (h : g.wardCostsOn o = #[]) :
+    Agent.targetWardManaValue g o = 0 := by
+  unfold Agent.targetWardManaValue
+  simp [h]
+
+theorem isStackObjectTargetedBy_empty (g : Game) (p : PlayerId) (oid : ObjectId)
+    (h : g.stack = #[]) :
+    Agent.isStackObjectTargetedBy g p oid = false := by
+  unfold Agent.isStackObjectTargetedBy
   simp [h]
 
 end Agent
