@@ -66,7 +66,10 @@ private def threatScoreForMatchup (g : Game) (o : GameObject) : Int :=
     else if nm == "The Wondrous Wasp" then 52
     else if nm == "Nurturing Pixie" then 42
     else 30
-  base + pow * 6 + tgh * 2 + (if isWarpedPermanent g o then -25 else 0)
+  base + pow * 6 + tgh * 2 +
+    (if g.hasDoubleStrike o then 60 else 0) +
+    (if g.hasLifelink o then 20 else 0) +
+    (if isWarpedPermanent g o then -25 else 0)
 
 private def counterPriorityForCtrl (o : GameObject) : Int :=
   match o.printed.name with
@@ -267,7 +270,11 @@ private def chooseTargetsAzoriusMomo (g : Game) (p : PlayerId) : Option Action :
   match g.objectAwaitingTargets with
   | none => none
   | some spell =>
-    let nm := spell.printed.name
+    let nm :=
+      if spell.triggeredAbility.isSome || spell.abilityEffect.isSome then
+        (spell.sourceId.bind g.findObject?).map (·.printed.name) |>.getD spell.printed.name
+      else
+        spell.printed.name
     let legal := g.legalProposedTargets p spell
     if legal.isEmpty then none
     else
@@ -822,6 +829,19 @@ def chooseAzoriusMomoAction (g : Game) (actor : PlayerId) : Option Action :=
 
 /-! ### 3. 4c Control Strategy (vs. Azorius Momo) -/
 
+private def ctrlLandColors (n : String) : Array Color :=
+  match n with
+  | "Steam Vents" | "Stormcarved Coast" => #[.blue, .red]
+  | "Sacred Foundry" | "Sundown Pass" | "Sunbillow Verge" => #[.red, .white]
+  | "Hallowed Fountain" => #[.white, .blue]
+  | "Godless Shrine" | "Shattered Sanctum" => #[.white, .black]
+  | "Gloomlake Verge" => #[.blue, .black]
+  | "Plains" => #[.white]
+  | "Island" | "Mistrise Village" => #[.blue]
+  | "Cori Mountain Monastery" => #[.red]
+  | "Multiversal Passage" => #[.white, .blue, .black, .red]
+  | _ => #[]
+
 /-- London mulligan keep heuristic for 4c Control against Azorius Momo. -/
 def shouldKeepFourColorControl (g : Game) (p : PlayerId) : Bool :=
   let mulls := playerMulligansTaken g p
@@ -847,7 +867,7 @@ def shouldKeepFourColorControl (g : Game) (p : PlayerId) : Bool :=
       (nLands >= 2 && nLands <= 5 && hasColorLand && (hasEarlyPlay || hasMidAnswer)) ||
         (nLands >= 3 && nLands <= 4 && hasColorLand)
     else
-      nLands >= 2 && nLands <= 5
+      nLands >= 2 && nLands <= 5 && hasColorLand
 
 private def keepScoreFourColorControl (hand : Array GameObject) (o : GameObject)
     (seenNames : Array String) : Int :=
@@ -862,7 +882,7 @@ private def keepScoreFourColorControl (hand : Array GameObject) (o : GameObject)
     else if n == "Steam Vents" || n == "Sacred Foundry" ||
         n == "Hallowed Fountain" || n == "Godless Shrine" then 95
     else if n == "Gloomlake Verge" || n == "Sunbillow Verge" || n == "Multiversal Passage" then 88
-    else if n == "Great Hall of the Biblioplex" then if isDup then 65 else 85
+    else if n == "Great Hall of the Biblioplex" then if isDup then 55 else 78
     else 80
   else if n == "Spell Snare" then 1
   else if n == "Jeskai Revelation" then if isDup then 10 else 58
@@ -871,17 +891,104 @@ private def keepScoreFourColorControl (hand : Array GameObject) (o : GameObject)
   else if n == "Day of Judgment" then if isDup then 62 else 100
   else if n == "Fire Magic" then 94
   else if n == "Strategic Betrayal" then 92
-  else if n == "Tablet of Discovery" then if isDup then 40 else 93
+  else if n == "Tablet of Discovery" then if isDup then 35 else 90
   else if n == "Inevitable Defeat" then 90
-  else if n == "No More Lies" then 88
+  else if n == "No More Lies" then 89
   else if n == "Sear" then 86
   else if n == "Stock Up" then 84
   else if n == "Consult the Star Charts" then 78
-  else if n == "Emeritus of Ideation" then if isDup then 35 else 75
+  else if n == "Emeritus of Ideation" then if isDup then 35 else 78
   else if n == "Thor, God of Thunder" then 66
-  else if n == "Negate" then if isDup then 38 else 72
+  else if n == "Negate" then if isDup then 38 else 76
   else if n == "Twinned Vision" then 45
   else 40
+
+private def chooseBasicTypeFourColorControl (g : Game) (p : PlayerId) : CardSubtype :=
+  let wCnt := countLandManaColor g p (.colored .white)
+  let uCnt := countLandManaColor g p (.colored .blue)
+  let bCnt := countLandManaColor g p (.colored .black)
+  let rCnt := countLandManaColor g p (.colored .red)
+  let handLands := (g.handObjects p).filter fun o =>
+    isCtrlLandName o.printed.name && o.printed.name != "Multiversal Passage" &&
+      o.printed.name != "Great Hall of the Biblioplex"
+  let handColorCnt (c : Color) : Nat :=
+    (handLands.filter fun l => (ctrlLandColors l.printed.name).contains c).size
+  let totW := wCnt + handColorCnt .white
+  let totU := uCnt + handColorCnt .blue
+  let totB := bCnt + handColorCnt .black
+  let totR := rCnt + handColorCnt .red
+  let hasIS := controlsAnyLandSubtype g p #[.island, .swamp]
+  let hasMP := controlsAnyLandSubtype g p #[.mountain, .plains]
+  let hasPI := controlsAnyLandSubtype g p #[.plains, .island]
+  if totB == 0 && (handHasNamed g p "Inevitable Defeat" || handHasNamed g p "Strategic Betrayal") then
+    .swamp
+  else if totW < 2 && handHasNamed g p "Day of Judgment" then .plains
+  else if totW == 0 then .plains
+  else if totU < 2 && handHasNamed g p "Emeritus of Ideation" then .island
+  else if totR < 2 && handHasNamed g p "Thor, God of Thunder" then .mountain
+  else if totU == 0 then .island
+  else if totR == 0 then .mountain
+  else if totB == 0 then .swamp
+  else if bCnt == 0 && (handHasNamed g p "Inevitable Defeat" || handHasNamed g p "Strategic Betrayal") then
+    .swamp
+  else if wCnt < 2 && handHasNamed g p "Day of Judgment" then .plains
+  else if uCnt < 2 && handHasNamed g p "Emeritus of Ideation" then .island
+  else if rCnt < 2 && handHasNamed g p "Thor, God of Thunder" then .mountain
+  else if !hasIS && handHasNamed g p "Gloomlake Verge" then .island
+  else if !hasMP && handHasNamed g p "Sunbillow Verge" then .plains
+  else if !hasPI && handHasNamed g p "Cori Mountain Monastery" then .island
+  else .plains
+
+private def ctrlRelevantTurnSpells (g : Game) (p : PlayerId) : Array (GameObject × Int) :=
+  let opp := g.opponent p
+  let oppCs := g.creaturesControlledBy opp
+  let oppPow := totalPower g oppCs
+  let oppJace := controlsNamed g opp "The Theorist, Jace Beleren"
+  let oppHasNonland := (g.permanentsOf opp).any fun o => !g.isLand o
+  let oppHasRiddler := oppCs.any (·.printed.name == "Quantum Riddler")
+  let oppGyHasFb := (graveyardObjects g opp).any fun c =>
+    c.printed.name == "Daydream" || c.printed.name == "Practiced Offense"
+  let lc := (playerLands g p).size
+  let cands := temporaryZonePlayable g p ++ g.handObjects p
+  cands.filterMap fun o =>
+    if g.isLand o then none
+    else
+      let w : Int :=
+        match o.printed.name with
+        | "Ancestral Recall" => 110
+        | "Day of Judgment" =>
+          if oppCs.size >= 2 || oppHasRiddler || oppPow >= 4 then 105 else 0
+        | "Inevitable Defeat" =>
+          if oppHasNonland || oppJace || lc >= 3 then 96 else 0
+        | "Jeskai Revelation" =>
+          if opponentLife g p <= 4 || !oppCs.isEmpty || oppJace || lc >= 6 then 94 else 0
+        | "Strategic Betrayal" =>
+          if !oppCs.isEmpty || oppGyHasFb then 90 else 0
+        | "Fire Magic" =>
+          if !oppCs.isEmpty then 88 else 0
+        | "Sear" =>
+          if !oppCs.isEmpty || oppJace then 86 else 0
+        | "No More Lies" =>
+          if lc >= 1 then 84 else 0
+        | "Emeritus of Ideation" =>
+          if lc >= 4 then 85 else 0
+        | "Thor, God of Thunder" =>
+          if lc >= 4 then 80 else 0
+        | "Negate" =>
+          if lc >= 1 then 78 else 0
+        | "Tablet of Discovery" =>
+          if !controlsNamed g p "Tablet of Discovery" &&
+              !controlsNamed g opp "Clarion Conqueror" && oppPow < playerLife g p then 76 else 0
+        | "Stock Up" =>
+          if lc >= 2 && (oppPow <= 3 || lc < 4) then 72 else 0
+        | "Consult the Star Charts" =>
+          if lc >= 1 then 70 else 0
+        | "Together as One" =>
+          if lc >= 5 then 72 else 0
+        | "Twinned Vision" =>
+          if lc >= 1 then 64 else 0
+        | _ => 0
+      if w > 0 then some (o, w) else none
 
 private def pickBestLandFourColorControl (g : Game) (p : PlayerId)
     (lands : Array GameObject) : Option GameObject :=
@@ -890,79 +997,140 @@ private def pickBestLandFourColorControl (g : Game) (p : PlayerId)
   let hasMP := controlsAnyLandSubtype g p #[.mountain, .plains]
   let hasIS := controlsAnyLandSubtype g p #[.island, .swamp]
   let hasM := controlsAnyLandSubtype g p #[.mountain]
+  let wCnt := countLandManaColor g p (.colored .white)
+  let uCnt := countLandManaColor g p (.colored .blue)
+  let bCnt := countLandManaColor g p (.colored .black)
+  let rCnt := countLandManaColor g p (.colored .red)
+  let needW2 := wCnt < 2 && handHasNamed g p "Day of Judgment"
+  let needW1 := wCnt == 0 &&
+    (handHasNamed g p "No More Lies" || handHasNamed g p "Inevitable Defeat" ||
+      handHasNamed g p "Jeskai Revelation" || handHasNamed g p "Day of Judgment")
+  let needB1 := bCnt == 0 &&
+    (handHasNamed g p "Inevitable Defeat" || handHasNamed g p "Strategic Betrayal")
+  let needU2 := uCnt < 2 && handHasNamed g p "Emeritus of Ideation"
+  let needU1 := uCnt == 0 &&
+    (handHasNamed g p "No More Lies" || handHasNamed g p "Negate" || handHasNamed g p "Stock Up" ||
+      handHasNamed g p "Consult the Star Charts" || handHasNamed g p "Jeskai Revelation")
+  let needR2 := rCnt < 2 && handHasNamed g p "Thor, God of Thunder"
+  let needR1 := rCnt == 0 &&
+    (handHasNamed g p "Fire Magic" || handHasNamed g p "Sear" ||
+      handHasNamed g p "Tablet of Discovery" || handHasNamed g p "Inevitable Defeat" ||
+      handHasNamed g p "Jeskai Revelation")
   let needUntappedT1 :=
     lc == 0 && handHasNamed g p "Fire Magic" &&
       !(g.creaturesControlledBy (g.opponent p)).isEmpty
+  let relSpells := ctrlRelevantTurnSpells g p
+  let allowShock := playerLife g p > 4 && (lc >= 1 || needUntappedT1)
   let scoreLand (l : GameObject) : Int :=
+    let nm := l.printed.name
     let tempBonus : Int := if l.zone != .hand p then 50 else 0
+    let (unlockW, freeUntapped) :=
+      landPlayUnlockInfo g p l relSpells chooseBasicTypeFourColorControl (allowPayLife := allowShock)
+    let cols := ctrlLandColors nm
+    let colorBonus : Int :=
+      (if cols.contains .white then
+        (if needW2 then 48 else if needW1 then 42 else if wCnt == 0 then 14 else 0) else 0) +
+      (if cols.contains .black then
+        (if needB1 then 48 else if bCnt == 0 then 14 else 0) else 0) +
+      (if cols.contains .blue then
+        (if needU2 then 38 else if needU1 then 36 else if uCnt == 0 then 12 else 0) else 0) +
+      (if cols.contains .red then
+        (if needR2 then 38 else if needR1 then 36 else if rCnt == 0 then 12 else 0) else 0)
+    let freeBonus : Int := if freeUntapped && unlockW > 0 then 18 else 0
     let base : Int :=
-      match l.printed.name with
-      | "Steam Vents" => if lc == 0 && !needUntappedT1 then 100 else if !hasIS || !hasM then 92 else 78
-      | "Sacred Foundry" => if lc == 0 && !needUntappedT1 then 98 else if !hasPI || !hasM then 90 else 76
-      | "Hallowed Fountain" => if lc == 0 && !needUntappedT1 then 95 else if !hasPI || !hasIS then 88 else 74
-      | "Godless Shrine" => if lc == 0 && !needUntappedT1 then 94 else if !hasIS then 86 else 72
-      | "Shattered Sanctum" => if lc >= 2 then 96 else if lc == 0 && !needUntappedT1 then 90 else 35
-      | "Stormcarved Coast" => if lc >= 2 then 95 else if lc == 0 && !needUntappedT1 then 88 else 35
-      | "Sundown Pass" => if lc >= 2 then 94 else if lc == 0 && !needUntappedT1 then 87 else 35
-      | "Gloomlake Verge" => if hasIS then 93 else 68
-      | "Sunbillow Verge" => if hasMP then 93 else 68
-      | "Cori Mountain Monastery" => if hasPI then 91 else 30
-      | "Mistrise Village" => if hasM then 89 else 28
-      | "Plains" => 90
-      | "Island" => 89
+      match nm with
+      | "Steam Vents" => if lc == 0 && !needUntappedT1 then 96 else if !hasIS || !hasM then 86 else 72
+      | "Sacred Foundry" => if lc == 0 && !needUntappedT1 then 95 else if !hasPI || !hasM then 86 else 72
+      | "Hallowed Fountain" => if lc == 0 && !needUntappedT1 then 94 else if !hasPI || !hasIS then 85 else 71
+      | "Godless Shrine" => if lc == 0 && !needUntappedT1 then 93 else if !hasIS then 84 else 70
+      | "Shattered Sanctum" => if lc >= 2 then 92 else if lc == 0 && !needUntappedT1 then 86 else 32
+      | "Stormcarved Coast" => if lc >= 2 then 91 else if lc == 0 && !needUntappedT1 then 85 else 32
+      | "Sundown Pass" => if lc >= 2 then 90 else if lc == 0 && !needUntappedT1 then 84 else 32
+      | "Gloomlake Verge" => if hasIS then 90 else 64
+      | "Sunbillow Verge" => if hasMP then 90 else 64
+      | "Cori Mountain Monastery" => if hasPI then 84 else 28
+      | "Mistrise Village" => if hasM then 82 else 26
+      | "Plains" => 88
+      | "Island" => 86
       | "Great Hall of the Biblioplex" =>
-        if lc == 0 && !needUntappedT1 then 40 else if lc >= 3 then 66 else 55
-      | "Multiversal Passage" => 75
+        if lc == 0 && !needUntappedT1 then 38 else if lc >= 3 then 64 else 52
+      | "Multiversal Passage" => 76
       | _ => 50
-    tempBonus + base
+    tempBonus + unlockW + colorBonus + freeBonus + base
   bestByScore lands scoreLand
 
-private def chooseBasicTypeFourColorControl (g : Game) (p : PlayerId) : CardSubtype :=
-  let lands := playerLands g p
-  let hasB := lands.any fun l =>
-    let n := l.printed.name
-    n == "Godless Shrine" || n == "Shattered Sanctum" || n == "Gloomlake Verge" ||
-    g.hasSubtype l .swamp
-  let wCnt := (lands.filter fun l =>
-    let n := l.printed.name
-    n == "Plains" || n == "Hallowed Fountain" || n == "Sacred Foundry" || n == "Godless Shrine" ||
-    n == "Shattered Sanctum" || n == "Sundown Pass" || n == "Sunbillow Verge" ||
-    g.hasSubtype l .plains).size
-  let hasU := lands.any fun l =>
-    let n := l.printed.name
-    n == "Island" || n == "Steam Vents" || n == "Hallowed Fountain" ||
-    n == "Gloomlake Verge" || n == "Stormcarved Coast" || g.hasSubtype l .island
-  let hasR := lands.any fun l =>
-    let n := l.printed.name
-    n == "Steam Vents" || n == "Sacred Foundry" || n == "Stormcarved Coast" ||
-    n == "Sundown Pass" || n == "Cori Mountain Monastery" || g.hasSubtype l .mountain
-  if !hasB && (handHasNamed g p "Inevitable Defeat" || handHasNamed g p "Strategic Betrayal") then
-    .swamp
-  else if wCnt < 2 && handHasNamed g p "Day of Judgment" then .plains
-  else if !hasU then .island
-  else if !hasR then .mountain
-  else if !hasB then .swamp
-  else .plains
-
-private def shouldPayShockLifeFourColorControl (g : Game) (p : PlayerId) : Bool :=
+private def shouldPayShockLifeFourColorControl (choices : Array ReplacementId)
+    (g : Game) (p : PlayerId) : Bool :=
   let life := playerLife g p
   if life <= 4 then false
   else
     let lc := (playerLands g p).size
-    let hand := g.handObjects p
     let oppCs := g.creaturesControlledBy (g.opponent p)
+    let relSpells := (ctrlRelevantTurnSpells g p).map (·.1)
     if lc == 0 then
-      !oppCs.isEmpty && handHasNamed g p "Fire Magic"
-    else if lc == 1 then
-      hand.any fun o =>
-        let n := o.printed.name
-        n == "No More Lies" || n == "Sear" || n == "Strategic Betrayal" ||
-        n == "Fire Magic" || n == "Consult the Star Charts" || n == "Twinned Vision" ||
-        n == "Negate"
-    else if lc <= 5 then
-      life >= 7 || !oppCs.isEmpty
+      if oppCs.isEmpty then false
+      else
+        let t1Spells := relSpells.filter (·.printed.name == "Fire Magic")
+        shockReplacementUnlocksAnySpell g p choices t1Spells
+    else if shockReplacementUnlocksAnySpell g p choices relSpells then
+      true
+    else if life >= 8 then
+      -- Account for kicker (Consult at 4 mana), Fire Magic tiers (3 and 6 mana),
+      -- Emeritus + Ancestral Recall (6 mana), and key Turn 4-5 double-spell windows.
+      let unlocksKickedConsult := lc == 3 && handHasNamed g p "Consult the Star Charts"
+      let unlocksFireTier :=
+        handHasNamed g p "Fire Magic" &&
+          ((lc == 2 && oppCs.any (fun c => g.toughness c <= 2)) ||
+            (lc == 5 && oppCs.any (fun c => g.toughness c <= 3)))
+      let unlocksEmRecall := lc == 5 && handHasNamed g p "Emeritus of Ideation"
+      let unlocksDoubleSpell :=
+        life >= 10 && lc >= 3 && lc <= 4 &&
+          (handHasNamed g p "Stock Up" || handHasNamed g p "Tablet of Discovery" ||
+            handHasNamed g p "Strategic Betrayal") &&
+          (handHasNamed g p "No More Lies" || handHasNamed g p "Negate" ||
+            handHasNamed g p "Sear" || handHasNamed g p "Fire Magic")
+      unlocksKickedConsult || unlocksFireTier || unlocksEmRecall || unlocksDoubleSpell
     else
-      life >= 10
+      false
+
+private def preserveSourceFourColorControl (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  let propCost := (g.proposedSpell.map (·.cost)).getD ManaCost.empty
+  let opp := g.opponent p
+  let nm := o.printed.name
+  let propSrcId := g.proposedSpell.bind (·.sourceId)
+  let castingCreature :=
+    match g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
+    | some sp => g.isCreature sp
+    | none => false
+  if propSrcId == some o.id then false
+  else if nm == "Great Hall of the Biblioplex" && castingCreature then
+    true
+  else if nm == "Mistrise Village" && hasOpenManaColor g opp (.colored .blue) &&
+      (handHasNamed g p "Day of Judgment" || handHasNamed g p "Emeritus of Ideation" ||
+        handHasNamed g p "Thor, God of Thunder" || handHasNamed g p "Jeskai Revelation") then
+    true
+  else
+    let cols := ctrlLandColors nm
+    let keepB :=
+      cols.contains .black &&
+      countColoredInCost propCost .black == 0 &&
+      countOpenManaColor g p (.colored .black) <= 1 &&
+      (handHasNamed g p "Inevitable Defeat" || handHasNamed g p "Strategic Betrayal" ||
+        (temporaryZonePlayable g p).any fun c =>
+          c.printed.name == "Inevitable Defeat" || c.printed.name == "Strategic Betrayal")
+    let keepU :=
+      cols.contains .blue &&
+      countColoredInCost propCost .blue == 0 &&
+      countOpenManaColor g p (.colored .blue) <= 1 &&
+      ((g.exiledPlayable p).any (·.printed.name == "Ancestral Recall") ||
+        handHasNamed g p "No More Lies" || handHasNamed g p "Negate")
+    let keepW :=
+      cols.contains .white &&
+      countColoredInCost propCost .white == 0 &&
+      countOpenManaColor g p (.colored .white) <= 1 &&
+      (handHasNamed g p "No More Lies" || handHasNamed g p "Inevitable Defeat" ||
+        handHasNamed g p "Day of Judgment")
+    keepB || keepU || keepW
 
 private def bestFireMagicMode (g : Game) (p : PlayerId) : Nat :=
   let oppCs := g.creaturesControlledBy (g.opponent p)
@@ -1009,11 +1177,19 @@ private def chooseKickerFourColorControl (g : Game) (p : PlayerId) : Option Acti
     else
       some (.announceKicker false)
 
+private def isAlreadyCounteredOnStack (g : Game) (p : PlayerId) (oid : ObjectId) : Bool :=
+  g.stack.any fun se =>
+    se.controller == p && se.targets.contains (.card oid)
+
 private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Action :=
   match g.objectAwaitingTargets with
   | none => none
   | some spell =>
-    let nm := spell.printed.name
+    let nm :=
+      if spell.triggeredAbility.isSome || spell.abilityEffect.isSome then
+        (spell.sourceId.bind g.findObject?).map (·.printed.name) |>.getD spell.printed.name
+      else
+        spell.printed.name
     let legal := g.legalProposedTargets p spell
     if legal.isEmpty then none
     else
@@ -1021,7 +1197,9 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
       let already := (g.stackEntry? spell.id).map (·.targets) |>.getD #[]
       if nm == "No More Lies" || nm == "Negate" || nm == "Spell Snare" then
         let oppLegal := legal.filter fun
-          | .card oid => (g.stackEntry? oid).any (·.controller != p)
+          | .card oid =>
+            (g.stackEntry? oid).any (·.controller != p) &&
+              !isAlreadyCounteredOnStack g p oid
           | _ => false
         (bestCardTarget g oppLegal counterPriorityForCtrl).map .target
       else if nm == "Sear" then
@@ -1032,17 +1210,37 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
           let kills :=
             if g.isPlaneswalker o then (o.status.loyaltyCounters : Int) <= 4
             else g.toughness o - o.status.damage <= 4
-          (if kills then 200 else 0) + threatScoreForMatchup g o
+          let jaceThreat : Int :=
+            if o.printed.name == "The Theorist, Jace Beleren" && o.status.loyaltyCounters >= 5 then
+              180
+            else 0
+          (if kills then 200 else 0) + jaceThreat + threatScoreForMatchup g o
         (bestPermanentTarget g oppLegal sc).map .target
       else if nm == "Inevitable Defeat" then
         let oppLegal := legal.filter fun
           | .permanent oid => (g.findObject? oid).any (fun o => g.controllerOf o == some opp)
           | _ => false
-        (bestPermanentTarget g oppLegal (threatScoreForMatchup g)).map .target
+        let oppPow := totalPower g (g.creaturesControlledBy opp)
+        let inCombatLethal :=
+          (g.step == .beginningOfCombat || g.step == .declareAttackers || g.step == .declareBlockers) &&
+            oppPow >= playerLife g p
+        let sc (o : GameObject) : Int :=
+          if o.printed.name == "The Theorist, Jace Beleren" && !inCombatLethal then
+            250 + (o.status.loyaltyCounters : Int) * 15
+          else if g.hasDoubleStrike o then
+            280 + threatScoreForMatchup g o
+          else
+            threatScoreForMatchup g o
+        (bestPermanentTarget g oppLegal sc).map .target
       else if nm == "Jeskai Revelation" then
         if already.isEmpty then
           let oppStackLegal := legal.filter fun
-            | .card oid => (g.stackEntry? oid).any (·.controller != p)
+            | .card oid =>
+              (g.stackEntry? oid).any (·.controller != p) &&
+                !isAlreadyCounteredOnStack g p oid &&
+                (g.findObject? oid).any (fun o =>
+                  o.printed.name != "Practiced Offense" && o.printed.name != "Daydream" &&
+                    (g.isCreature o || g.isPlaneswalker o))
             | _ => false
           let oppSpell? := bestCardTarget g oppStackLegal counterPriorityForCtrl
           let oppPermLegal := legal.filter fun
@@ -1061,30 +1259,46 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
           | none, none, some lt => some (.target lt)
           | none, none, none => none
         else
-          let bounced := already[0]?
-          let oppLegal := legal.filter fun
-            | .permanent oid =>
-              bounced != some (.permanent oid) &&
-              (g.findObject? oid).any (fun o =>
-                g.controllerOf o == some opp &&
-                ((g.isCreature o && g.toughness o - o.status.damage <= 4) ||
-                  (g.isPlaneswalker o && (o.status.loyaltyCounters : Int) <= 4)))
-            | _ => false
-          match bestPermanentTarget g oppLegal (threatScoreForMatchup g) with
-          | some pt => some (.target pt)
-          | none =>
-            if legal.contains (.player opp) then some (.target (.player opp))
-            else none
+          -- Target 2: 4 damage to any target. Always finish opponent for lethal first,
+          -- and burn face aggressively when opponent is low on life!
+          if opponentLife g p <= 4 && legal.contains (.player opp) then
+            some (.target (.player opp))
+          else
+            let bounced := already[0]?
+            let oppKillLegal := legal.filter fun
+              | .permanent oid =>
+                bounced != some (.permanent oid) &&
+                (g.findObject? oid).any (fun o =>
+                  g.controllerOf o == some opp &&
+                  ((g.isCreature o && g.toughness o - o.status.damage <= 4) ||
+                    g.isPlaneswalker o))
+              | _ => false
+            let hasUrgentTarget := oppKillLegal.any fun
+              | .permanent oid =>
+                (g.findObject? oid).any fun o =>
+                  g.isPlaneswalker o || g.power o >= 3 || g.hasDoubleStrike o ||
+                    o.printed.name == "Sage of the Skies"
+              | _ => false
+            if opponentLife g p <= 10 && !hasUrgentTarget && legal.contains (.player opp) then
+              some (.target (.player opp))
+            else
+              match bestPermanentTarget g oppKillLegal (threatScoreForMatchup g) with
+              | some pt => some (.target pt)
+              | none =>
+                if legal.contains (.player opp) then some (.target (.player opp))
+                else none
       else if nm == "Together as One" then
         if already.isEmpty then
           if legal.contains (.player p) then some (.target (.player p)) else none
+        else if opponentLife g p <= 4 && legal.contains (.player opp) then
+          some (.target (.player opp))
         else
           let oppLegal := legal.filter fun
             | .permanent oid =>
               (g.findObject? oid).any (fun o =>
                 g.controllerOf o == some opp &&
                 ((g.isCreature o && g.toughness o - o.status.damage <= 4) ||
-                  (g.isPlaneswalker o && (o.status.loyaltyCounters : Int) <= 4)))
+                  g.isPlaneswalker o))
             | _ => false
           match bestPermanentTarget g oppLegal (threatScoreForMatchup g) with
           | some pt => some (.target pt)
@@ -1112,7 +1326,7 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
         (bestCardTarget g legal sc).map .target
       else if nm == "Ancestral Recall" then
         if legal.contains (.player p) then some (.target (.player p)) else none
-      else if nm == "Thor, God of Thunder" then
+      else if nm == "Thor, God of Thunder" || nm == "Thor, God of Thunder's ability" then
         let sc (o : GameObject) : Int :=
           match o.printed.name with
           | "Jeskai Revelation" => 100
@@ -1123,42 +1337,75 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
           | "Sear" => 75
           | "Fire Magic" => 72
           | _ => 40
-        (bestCardTarget g legal sc).map .target <|>
-          (bestPermanentTarget g legal (threatScoreForMatchup g)).map .target <|>
-          (if legal.contains (.player opp) then some (.target (.player opp)) else none)
+        match bestCardTarget g legal sc with
+        | some ct => some (.target ct)
+        | none =>
+          if opponentLife g p <= 8 && legal.contains (.player opp) then
+            some (.target (.player opp))
+          else
+            let oppPermLegal := legal.filter fun
+              | .permanent oid => (g.findObject? oid).any (fun o => g.controllerOf o == some opp)
+              | _ => false
+            (bestPermanentTarget g oppPermLegal (threatScoreForMatchup g)).map .target <|>
+              (if legal.contains (.player opp) then some (.target (.player opp)) else none)
       else none
 
 private def cardPickScoreFourColorControl (g : Game) (p : PlayerId) (o : GameObject) : Int :=
   let lc := (playerLands g p).size
-  let oppCs := g.creaturesControlledBy (g.opponent p)
+  let opp := g.opponent p
+  let oppCs := g.creaturesControlledBy opp
+  let oppLands := (playerLands g opp).size
+  let wCnt := countLandManaColor g p (.colored .white)
+  let uCnt := countLandManaColor g p (.colored .blue)
+  let bCnt := countLandManaColor g p (.colored .black)
+  let rCnt := countLandManaColor g p (.colored .red)
   let n := o.printed.name
   if isCtrlLandName n then
-    if lc < 4 then 100
-    else if lc == 4 then 82
-    else if lc == 5 then 58
-    else if n == "Mistrise Village" then 52
-    else 15
+    let cols := ctrlLandColors n
+    let fixBonus : Int :=
+      (if bCnt == 0 && cols.contains .black &&
+          (handHasNamed g p "Inevitable Defeat" || handHasNamed g p "Strategic Betrayal") then 30
+       else if bCnt == 0 && cols.contains .black then 14 else 0) +
+      (if wCnt < 2 && cols.contains .white && handHasNamed g p "Day of Judgment" then 30
+       else if wCnt == 0 && cols.contains .white then 16 else 0) +
+      (if uCnt == 0 && cols.contains .blue then 16 else 0) +
+      (if rCnt == 0 && cols.contains .red then 14 else 0)
+    let base : Int :=
+      if lc < 4 then 96
+      else if lc == 4 then 80
+      else if lc == 5 then 52
+      else if n == "Mistrise Village" then 26
+      else 14
+    base + (if lc < 6 then fixBonus else 0)
   else if n == "Day of Judgment" then
-    if oppCs.size >= 2 || oppCs.any (·.printed.name == "Quantum Riddler") then 105 else 92
+    if oppCs.size >= 2 || oppCs.any (·.printed.name == "Quantum Riddler") then 108 else 94
   else if n == "Inevitable Defeat" then
-    if !oppCs.isEmpty || controlsNamed g (g.opponent p) "The Theorist, Jace Beleren" then 98 else 86
+    let base :=
+      if !oppCs.isEmpty || controlsNamed g opp "The Theorist, Jace Beleren" then 100 else 86
+    if bCnt == 0 && handHasNamed g p "Inevitable Defeat" then base - 20 else base
   else if n == "Jeskai Revelation" then
-    if lc >= 5 || controlsNamed g p "Tablet of Discovery" then 102 else 74
+    if lc >= 5 || controlsNamed g p "Tablet of Discovery" then 102 else 70
+  else if n == "Emeritus of Ideation" then
+    if lc >= 4 && !handHasNamed g p "Emeritus of Ideation" then 106
+    else if lc >= 4 then 94
+    else 80
   else if n == "Fire Magic" then
-    if oppCs.any (fun c => g.toughness c <= 2) then 94 else 72
-  else if n == "Strategic Betrayal" then if !oppCs.isEmpty then 90 else 70
-  else if n == "Emeritus of Ideation" then if lc >= 4 then 93 else 76
+    if oppCs.any (fun c => g.toughness c <= 2) then 96 else 74
+  else if n == "Strategic Betrayal" then
+    if !oppCs.isEmpty then 90 else 68
+  else if n == "No More Lies" then
+    if oppLands >= 3 then 90 else 85
+  else if n == "Negate" then
+    if oppLands >= 3 then 84 else 74
   else if n == "Tablet of Discovery" then
-    if lc <= 4 && !controlsNamed g p "Tablet of Discovery" then 91 else 55
-  else if n == "No More Lies" then 84
-  else if n == "Sear" then 82
-  else if n == "Stock Up" then 80
-  else if n == "Consult the Star Charts" then 78
-  else if n == "Thor, God of Thunder" then 75
-  else if n == "Negate" then 74
-  else if n == "Together as One" then 68
-  else if n == "Flashback" then 58
-  else if n == "Twinned Vision" then 50
+    if lc <= 4 && !controlsNamed g p "Tablet of Discovery" then 90 else 50
+  else if n == "Sear" then 84
+  else if n == "Stock Up" then 82
+  else if n == "Consult the Star Charts" then 80
+  else if n == "Thor, God of Thunder" then 76
+  else if n == "Together as One" then 66
+  else if n == "Flashback" then 54
+  else if n == "Twinned Vision" then 48
   else if n == "Spell Snare" then 5
   else 35
 
@@ -1198,35 +1445,44 @@ private def chooseResolutionFourColorControl (g : Game) (p : PlayerId)
       else none
   | _ => none
 
-private def shouldUseMistrise (g : Game) (p : PlayerId) (spellCostExtra : Nat) : Option Action :=
+private def shouldUseMistrise (g : Game) (p : PlayerId) (spell : GameObject) : Option Action :=
   let opp := g.opponent p
-  if !hasOpenManaColor g opp (.colored .blue) then none
+  if g.nextSpellCantBeCountered p || !hasOpenManaColor g opp (.colored .blue) then none
   else
     match (g.permanentsOf p).find? (fun o =>
         o.printed.name == "Mistrise Village" && !o.status.tapped) with
     | none => none
     | some mv =>
-      if estimatedOpenMana g p true >= spellCostExtra + 2 then
-        (findActivatableAbilityIdx g p mv).map fun idx => .activate mv.id idx
-      else none
+      match findActivatableAbilityIdx g p mv with
+      | none => none
+      | some idx =>
+        if canPaySpellAfterActivation g p mv idx spell
+            (preserveSource := preserveSourceFourColorControl g p) then
+          some (.activate mv.id idx)
+        else none
 
 private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Action := Id.run do
   let isMyTurn := g.activePlayer == p
   let isMain := g.step == .precombatMain || g.step == .postcombatMain
   let stackEmpty := g.stack.isEmpty
+  let opp := g.opponent p
+  let oppJaceObj? := (g.permanentsOf opp).find? (·.printed.name == "The Theorist, Jace Beleren")
+  let oppJace := oppJaceObj?.isSome
   if stackEmpty then
     if isMyTurn then
       if !isMain then return some .pass
     else
-      if g.step != Step.end && g.step != .beginningOfCombat &&
+      let allowUpkeepDraw :=
+        (g.step == .upkeep || g.step == .draw) && (oppJace || opponentLife g p <= 4)
+      if !allowUpkeepDraw && g.step != Step.end && g.step != .beginningOfCombat &&
           g.step != .declareAttackers && g.step != .declareBlockers then
         return some .pass
-  let opp := g.opponent p
   let oppCs := g.creaturesControlledBy opp
   let myCs := g.creaturesControlledBy p
   let om := estimatedOpenMana g p true
   let oppOm := estimatedOpenMana g opp false
-  let oppJace := controlsNamed g opp "The Theorist, Jace Beleren"
+  let oppHasBlue := hasOpenManaColor g opp (.colored .blue)
+  let oppHasCounterMana := oppHasBlue && oppOm >= 2
 
   -- A. Stack non-empty: respond only when the top entry belongs to the opponent.
   if !stackEmpty then
@@ -1236,6 +1492,16 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
       if se.controller == p then return some .pass
       let sn := so.printed.name
       let prio := counterPriorityForCtrl so
+      let nmlCards := (g.handObjects p).filter (·.printed.name == "No More Lies")
+      let canDoubleNml :=
+        match nmlCards[0]? with
+        | some nml =>
+          nmlCards.size >= 2 &&
+            canPaySpellWithExtraMana g p nml
+              ⟨#[.colored .white, .colored .blue, .colored .white, .colored .blue]⟩
+              true (some .hand)
+        | none => false
+      let nmlCanTax := oppOm < 3 || (oppOm < 6 && canDoubleNml)
       -- 0. Fire Ancestral Recall in response if opponent targets our Emeritus of Ideation.
       if let some ar := (g.exiledPlayable p).find? (fun o =>
           o.printed.name == "Ancestral Recall" && canPayFrontSpellWithExtras g p o) then
@@ -1246,7 +1512,8 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
           | _ => false
         if hitsMyEmeritus then
           return some (.cast ar.id)
-      -- 1. Respond to Daydream with removal for a 2-for-1 blowout.
+      -- 1. Respond to Daydream with cheap removal for a 2-for-1 blowout, or exile it
+      --    with No More Lies before using Negate so Momo cannot flash it back.
       if sn == "Daydream" then
         if let some (Target.permanent tid) := se.targets[0]? then
           if let some tgt := g.findObject? tid then
@@ -1256,68 +1523,151 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
             if g.toughness tgt <= 4 then
               if let some sr := findPlayableFront g p "Sear" then
                 return some (.cast sr.id)
+            if !g.castViaFlashback so && nmlCanTax then
+              if let some nml := findPlayableFront g p "No More Lies" then
+                return some (.cast nml.id)
             if let some idef := findPlayableFront g p "Inevitable Defeat" then
               return some (.cast idef.id)
-      -- 2. Respond to Momo's +1/+1 trigger with 1-mana Fire Magic while Momo is still 1/1.
+      -- 2. Practiced Offense counterplay: exile hand-cast copies with No More Lies
+      --    (denying flashback), counter flashback copies with Negate, or kill the
+      --    targeted creature in response before +1/+1 counters and double strike land.
+      if sn == "Practiced Offense" then
+        if !g.castViaFlashback so && nmlCanTax then
+          if let some nml := findPlayableFront g p "No More Lies" then
+            return some (.cast nml.id)
+        if let some neg := findPlayableFront g p "Negate" then
+          return some (.cast neg.id)
+        if nmlCanTax then
+          if let some nml := findPlayableFront g p "No More Lies" then
+            return some (.cast nml.id)
+        let tgtPerm? := se.targets.findSome? fun
+          | .permanent tid => g.findObject? tid
+          | _ => none
+        if let some tgt := tgtPerm? then
+          if g.controllerOf tgt == some opp then
+            if let some idef := findPlayableFront g p "Inevitable Defeat" then
+              return some (.cast idef.id)
+            if g.toughness tgt - tgt.status.damage <= 4 then
+              if let some sr := findPlayableFront g p "Sear" then
+                return some (.cast sr.id)
+            let tgh := g.toughness tgt - tgt.status.damage
+            let k1 := (oppCs.filter fun c => g.toughness c - c.status.damage <= 1).size
+            let k2 := (oppCs.filter fun c => g.toughness c - c.status.damage <= 2).size
+            let k3 := (oppCs.filter fun c => g.toughness c - c.status.damage <= 3).size
+            if tgh <= 1 || k1 >= 2 ||
+                (om >= 3 && (tgh <= 2 || k2 >= 2)) ||
+                (om >= 6 && (tgh <= 3 || k3 >= 2)) then
+              if let some fm := findPlayableFront g p "Fire Magic" then
+                return some (.cast fm.id)
+      -- 3. Respond to Momo's +1/+1 trigger with 1-mana Fire Magic while Momo is still 1/1.
       if so.triggeredAbility.isSome &&
           oppCs.any (fun c => c.printed.name == "Momo, Friendly Flier" && g.toughness c <= 1) then
         if let some fm := findPlayableFront g p "Fire Magic" then
           return some (.cast fm.id)
-      -- 3. Spell Snare on MV 2 (Wasp / Spider-Sense / Disdainful Stroke).
+      -- 4. Spell Snare on MV 2 (Wasp / Spider-Sense / Disdainful Stroke).
       if g.objectManaValue so == 2 then
         if let some snr := findPlayableFront g p "Spell Snare" then
           return some (.cast snr.id)
-      -- 4. Negate on high-value noncreature spells.
+      -- 5. Negate on high-value noncreature spells (including Jace and counterwars).
       if !g.isCreature so && prio >= 45 then
         if let some neg := findPlayableFront g p "Negate" then
           return some (.cast neg.id)
-      -- 5. No More Lies on high-value spells when opponent cannot pay {3}.
-      if prio >= 58 &&
-          (oppOm < 3 || sn == "Daydream" || sn == "The Theorist, Jace Beleren" ||
-            sn == "Practiced Offense") then
+      -- 6. No More Lies on high-value spells strictly when opponent cannot pay {3}
+      --    (or cannot pay {6} against two castable copies on a game-deciding spell),
+      --    skipping low-value Warped Starfield Shepherd so No More Lies catches Jace/Daydream.
+      let skipWarped :=
+        isWarpedSpell g so &&
+          (sn == "Starfield Shepherd" ||
+            (sn == "Quantum Riddler" && (playerLands g opp).size >= 3 &&
+              ((g.handObjects p).filter fun c =>
+                c.printed.name == "No More Lies" || c.printed.name == "Negate").size <= 1))
+      if ((prio >= 58 && oppOm < 3) || (prio >= 68 && oppOm < 6 && canDoubleNml)) && !skipWarped then
         if let some nml := findPlayableFront g p "No More Lies" then
           return some (.cast nml.id)
-      -- 6. Stack Jeskai Revelation to bounce a massive threat on the stack.
-      if prio >= 80 then
+      -- 7. Stack Jeskai Revelation to bounce a massive creature or planeswalker on the
+      --    stack (never bouncing Practiced Offense / Daydream), respecting open blue.
+      if prio >= 80 && (g.isCreature so || g.isPlaneswalker so) &&
+          !isAlreadyCounteredOnStack g p so.id then
         if let some jr := findPlayableFront g p "Jeskai Revelation" then
-          if let some mAct := shouldUseMistrise g p 7 then return some mAct
-          return some (.cast jr.id)
+          if let some mAct := shouldUseMistrise g p jr then return some mAct
+          if !oppHasCounterMana || g.nextSpellCantBeCountered p then
+            return some (.cast jr.id)
       return some .pass
 
-  -- B. Opponent's turn, stack empty: combat interaction and end-step value.
+  -- B. Opponent's turn, stack empty: Jace upkeep/draw kills, combat interaction, end-step value.
   else if !isMyTurn then
+    -- B0. Upkeep / draw step: kill Jace BEFORE opponent gets main-phase priority to
+    --     activate +1 / -2 / -6, or burn opponent out for lethal when safe from Spell Pierce.
+    if g.step == .upkeep || g.step == .draw then
+      if opponentLife g p <= 4 && (!oppHasBlue || g.nextSpellCantBeCountered p || om >= 9) then
+        if let some jr := findPlayableFront g p "Jeskai Revelation" then
+          if let some mAct := shouldUseMistrise g p jr then return some mAct
+          return some (.cast jr.id)
+      if opponentLife g p <= 3 && (g.permanentsOf opp).any (fun o => !g.isLand o) then
+        if let some idef := findPlayableFront g p "Inevitable Defeat" then
+          return some (.cast idef.id)
+      if let some jace := oppJaceObj? then
+        if let some idef := findPlayableFront g p "Inevitable Defeat" then
+          return some (.cast idef.id)
+        if jace.status.loyaltyCounters <= 4 || jace.status.loyaltyCounters >= 5 then
+          if let some sr := findPlayableFront g p "Sear" then
+            return some (.cast sr.id)
+      return some .pass
+
     if g.step == .beginningOfCombat || g.step == .declareAttackers || g.step == .declareBlockers then
       let oppPow := totalPower g oppCs
-      if !oppCs.isEmpty || oppJace then
+      let wantDefeat :=
+        oppJace ||
+        (opponentLife g p <= 3 && (g.permanentsOf opp).any (fun o => !g.isLand o)) ||
+        oppCs.any (fun c =>
+          !isWarpedPermanent g c &&
+          (c.printed.name == "Quantum Riddler" || c.printed.name == "Clarion Conqueror" ||
+            c.printed.name == "Sage of the Skies" ||
+            g.power c >= 3 || g.hasDoubleStrike c ||
+            (c.printed.name == "Steamcore Scholar" &&
+              (oppPow >= 4 || playerLife g p <= 14 || oppHasCounterMana)))) ||
+        (oppPow >= 4 && playerLife g p <= 12)
+      -- When opponent holds open blue for Spider-Sense / Disdainful Stroke, fire
+      -- uncounterable Inevitable Defeat before counterable Jeskai Revelation / Fire Magic.
+      if oppHasCounterMana && wantDefeat then
+        if let some idef := findPlayableFront g p "Inevitable Defeat" then
+          return some (.cast idef.id)
+      if opponentLife g p <= 4 || !oppCs.isEmpty || oppJace then
         if let some jr := findPlayableFront g p "Jeskai Revelation" then
-          if let some mAct := shouldUseMistrise g p 7 then return some mAct
-          return some (.cast jr.id)
+          if let some mAct := shouldUseMistrise g p jr then return some mAct
+          let jrSafe :=
+            opponentLife g p <= 4 || !oppHasCounterMana || g.nextSpellCantBeCountered p ||
+              oppPow >= playerLife g p || om >= 9
+          if jrSafe then
+            return some (.cast jr.id)
       if !oppCs.isEmpty then
         let k1 := (oppCs.filter fun c => g.toughness c - c.status.damage <= 1).size
         let k2 := (oppCs.filter fun c => g.toughness c - c.status.damage <= 2).size
         let k3 := (oppCs.filter fun c => g.toughness c - c.status.damage <= 3).size
+        let hasKillable2 := oppCs.any fun c =>
+          !isWarpedPermanent g c && g.toughness c - c.status.damage <= 2 &&
+          (c.printed.name == "Starfield Shepherd" || c.printed.name == "Steamcore Scholar" ||
+            c.printed.name == "Momo, Friendly Flier" || c.printed.name == "The Wondrous Wasp")
+        let hasKillable3 := oppCs.any fun c =>
+          !isWarpedPermanent g c && g.toughness c - c.status.damage <= 3 &&
+          (c.printed.name == "Sage of the Skies" || c.printed.name == "Clarion Conqueror")
         let wantFm :=
           (k1 >= 1 && oppCs.any (fun c =>
             (c.printed.name == "Momo, Friendly Flier" || c.printed.name == "The Wondrous Wasp") &&
             g.toughness c <= 1)) ||
-          (om >= 3 && k2 >= 2) ||
-          (om >= 6 && k3 >= 2) ||
+          (k1 >= 2) ||
+          (om >= 3 && (k2 >= 2 || (hasKillable2 && (!oppHasCounterMana || playerLife g p <= 14)))) ||
+          (om >= 6 && (k3 >= 2 || (hasKillable3 && (!oppHasCounterMana || playerLife g p <= 14)))) ||
           (oppPow >= playerLife g p && (k1 >= 1 || (om >= 3 && k2 >= 1) || (om >= 6 && k3 >= 1)))
         if wantFm then
           if let some fm := findPlayableFront g p "Fire Magic" then
             return some (.cast fm.id)
-      let wantDefeat :=
-        oppJace ||
-        oppCs.any (fun c =>
-          c.printed.name == "Quantum Riddler" || c.printed.name == "Clarion Conqueror" ||
-          g.power c >= 4 || g.hasDoubleStrike c) ||
-        (oppPow >= 4 && playerLife g p <= 12)
       if wantDefeat then
         if let some idef := findPlayableFront g p "Inevitable Defeat" then
           return some (.cast idef.id)
       let hasSearTgt :=
         oppCs.any (fun c => g.toughness c - c.status.damage <= 4 && !isWarpedPermanent g c) ||
-        (g.permanentsOf opp).any (fun o => g.isPlaneswalker o && o.status.loyaltyCounters <= 4)
+        (g.permanentsOf opp).any (fun o => g.isPlaneswalker o)
       if hasSearTgt then
         if let some sr := findPlayableFront g p "Sear" then
           return some (.cast sr.id)
@@ -1327,11 +1677,22 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
           o.printed.name == "Ancestral Recall" && canPayFrontSpellWithExtras g p o) then
         return some (.cast ar.id)
       if let some jr := findPlayableFront g p "Jeskai Revelation" then
-        if let some mAct := shouldUseMistrise g p 7 then return some mAct
-        return some (.cast jr.id)
-      if oppJace || oppCs.any (fun c =>
-          !isWarpedPermanent g c &&
-          (c.printed.name == "Quantum Riddler" || c.printed.name == "Clarion Conqueror")) then
+        if let some mAct := shouldUseMistrise g p jr then return some mAct
+        let jrCount := ((g.handObjects p).filter (·.printed.name == "Jeskai Revelation")).size
+        let hasCounterBackup :=
+          om >= 9 && (handHasNamed g p "Negate" || handHasNamed g p "No More Lies")
+        let endJrSafe :=
+          opponentLife g p <= 4 || !oppHasCounterMana || g.nextSpellCantBeCountered p ||
+            jrCount >= 2 || hasCounterBackup || om >= 9
+        if endJrSafe then
+          return some (.cast jr.id)
+      if oppJace ||
+          (opponentLife g p <= 3 && (g.permanentsOf opp).any (fun o => !g.isLand o)) ||
+          oppCs.any (fun c =>
+            !isWarpedPermanent g c &&
+            (c.printed.name == "Quantum Riddler" || c.printed.name == "Clarion Conqueror" ||
+              ((c.printed.name == "Sage of the Skies" || c.printed.name == "Steamcore Scholar" ||
+                g.power c >= 2) && (playerLife g p <= 14 || om >= 6)))) then
         if let some idef := findPlayableFront g p "Inevitable Defeat" then
           return some (.cast idef.id)
       if oppJace || oppCs.any (fun c => !isWarpedPermanent g c && g.toughness c <= 4) then
@@ -1341,7 +1702,7 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
         if let some fm := findPlayableFront g p "Fire Magic" then
           return some (.cast fm.id)
       if let some csc := findPlayableFront g p "Consult the Star Charts" then
-        if om >= 4 || (playerLands g p).size <= 3 then
+        if om >= 4 || (playerLands g p).size <= 3 || (g.handObjects p).size <= 3 then
           return some (.cast csc.id)
       if let some tv := (temporaryZonePlayable g p).find? (fun o =>
           o.printed.name == "Twinned Vision" && canPayFrontSpellWithExtras g p o) then
@@ -1360,14 +1721,20 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
           o.printed.name == "Cori Mountain Monastery" && !o.status.tapped) then
         if let some idx := findActivatableAbilityIdx g p cmm then
           return some (.activate cmm.id idx)
-      if oppCs.isEmpty && om >= 5 then
+      -- Animate at most one Great Hall (only when we have no big flyer or animated Hall yet
+      -- and opponent has no creatures to invite Day of Judgment).
+      let hasAnimatedHall := (g.permanentsOf p).any fun o =>
+        o.printed.name == "Great Hall of the Biblioplex" && g.isCreature o
+      let myBigFlyersEnd := (myCs.filter fun c =>
+        c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder").size
+      if oppCs.isEmpty && !hasAnimatedHall && myBigFlyersEnd == 0 && om >= 5 then
         if let some gh := (g.permanentsOf p).find? (fun o =>
             o.printed.name == "Great Hall of the Biblioplex" && !g.isCreature o) then
           if let some idx := findActivatableAbilityIdx g p gh then
             return some (.activate gh.id idx)
     return some .pass
 
-  -- C. Own main phases: sweepers, exile removal, Tablet, 6-mana Emeritus, Thor, Stock Up.
+  -- C. Own main phases: land drop, lethal burn, Ancestral Recall, sweepers, expiring spells, threats.
   else if isMain then
     -- 1. Optimal land drop (including lands milled by Tablet of Discovery or exiled by Cori).
     if g.canPlayLand p then
@@ -1375,7 +1742,32 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
       if let some land := pickBestLandFourColorControl g p lands then
         return some (.playLand land.id)
 
-    -- 2. Cast prepared Ancestral Recall ({U}) immediately.
+    let oppPow := totalPower g oppCs
+    let myBigFlyers := (myCs.filter fun c =>
+      c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder").size
+    let oppHasRiddler := oppCs.any (·.printed.name == "Quantum Riddler")
+    let oppHasNonland := (g.permanentsOf opp).any fun o => !g.isLand o
+    let hasPayableRemoval :=
+      (findPlayableFront g p "Inevitable Defeat").isSome ||
+      (findPlayableFront g p "Sear").isSome ||
+      (findPlayableFront g p "Fire Magic").isSome
+    let hasPayableCounter :=
+      (findPlayableFront g p "No More Lies").isSome ||
+      (findPlayableFront g p "Negate").isSome
+
+    -- 1b. Immediate main-phase lethal burn: uncounterable Inevitable Defeat at <= 3 life
+    --     or protected/safe Jeskai Revelation at <= 4 life!
+    if opponentLife g p <= 3 && oppHasNonland then
+      if let some idef := findPlayableFront g p "Inevitable Defeat" then
+        return some (.cast idef.id)
+    if opponentLife g p <= 4 then
+      if let some jr := findPlayableFront g p "Jeskai Revelation" then
+        if let some mAct := shouldUseMistrise g p jr then return some mAct
+        if !oppHasBlue || g.nextSpellCantBeCountered p || om >= 9 || !oppHasCounterMana then
+          return some (.cast jr.id)
+
+    -- 2. Cast prepared Ancestral Recall ({U}) immediately (free prepared copy: draws 3
+    --    or trades 0-for-1 against an opponent's counterspell before Emeritus can die).
     if let some ar := (g.exiledPlayable p).find? (fun o =>
         o.printed.name == "Ancestral Recall" && canPayFrontSpellWithExtras g p o) then
       return some (.cast ar.id)
@@ -1385,26 +1777,27 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
       if g.flashbackUntilEot gyo && canCastFlashbackWithExtras g p gyo then
         return some (.cast gyo.id)
 
-    let oppPow := totalPower g oppCs
-    let myBigFlyers := (myCs.filter fun c =>
-      c.printed.name == "Emeritus of Ideation" || c.printed.name == "Thor, God of Thunder").size
-    let oppHasRiddler := oppCs.any (·.printed.name == "Quantum Riddler")
-
-    -- 4. Day of Judgment (Mistrise Village protection + anti-Spell-Pierce pacing).
+    -- 4. Day of Judgment (protect own Emeritus/Thor from being wrathed on small boards).
+    let oppHasSage := oppCs.any (·.printed.name == "Sage of the Skies")
     let wantDoJ :=
-      (oppCs.size >= 2 || oppHasRiddler || oppPow >= 5) &&
-      (myBigFlyers == 0 || oppPow >= playerLife g p || oppCs.size >= 3)
-    let oppHasBlue := hasOpenManaColor g opp (.colored .blue)
-    let hasAltRemoval :=
-      handHasNamed g p "Inevitable Defeat" || handHasNamed g p "Sear" ||
-      handHasNamed g p "Fire Magic"
-    let mustDoJNow :=
-      oppCs.size >= 3 || oppPow >= 6 || oppPow >= playerLife g p - 4 ||
-      !oppHasBlue || om >= 6 || !hasAltRemoval
-    if wantDoJ && mustDoJNow then
+      (oppCs.size >= 2 || oppHasRiddler || oppPow >= 5 ||
+        (!oppCs.isEmpty && oppPow >= playerLife g p - 2)) &&
+      (myBigFlyers == 0 || oppPow >= playerLife g p ||
+        (oppPow >= 9 && oppCs.size >= 3) || (oppCs.size >= 4 && oppPow >= 7) ||
+        (oppHasRiddler && oppCs.size >= 3 && oppPow >= 7 && playerLife g p <= 12))
+    let dojCount := ((g.handObjects p).filter (·.printed.name == "Day of Judgment")).size
+    if wantDoJ then
       if let some doj := findPlayableFront g p "Day of Judgment" then
-        if let some mAct := shouldUseMistrise g p 4 then return some mAct
-        return some (.cast doj.id)
+        let mistriseAct? := shouldUseMistrise g p doj
+        let mustDoJNow :=
+          oppCs.size >= 3 || oppPow >= 6 || oppPow >= playerLife g p - 4 ||
+          (playerLife g p <= 12 && oppCs.size >= 2) ||
+          (oppHasSage && oppCs.size >= 2) ||
+          !oppHasBlue || om >= 6 || !hasPayableRemoval ||
+          g.nextSpellCantBeCountered p || mistriseAct?.isSome || dojCount >= 2
+        if mustDoJNow then
+          if let some mAct := mistriseAct? then return some mAct
+          return some (.cast doj.id)
       if om >= 5 && (graveyardObjects g p).any (·.printed.name == "Day of Judgment") then
         if let some fb := findPlayableFront g p "Flashback" then
           return some (.cast fb.id)
@@ -1415,22 +1808,38 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
     let bigSingle := oppCs.size == 1 && oppCs.any fun c =>
       g.toughness c >= 3 || g.power c >= 3 || c.printed.name == "Quantum Riddler"
     let safeBetrayal :=
-      !oppHasBlue || om >= 4 || bigSingle || oppGyHasFb || !handHasNamed g p "Fire Magic"
+      !oppHasBlue || om >= 4 || bigSingle || oppGyHasFb || (findPlayableFront g p "Fire Magic").isNone
     if safeBetrayal && (oppCs.size == 1 || (!oppCs.isEmpty && oppGyHasFb) || oppHasRiddler) then
       if let some sb := findPlayableFront g p "Strategic Betrayal" then
         return some (.cast sb.id)
 
+    -- 5b. Preemptive main-phase removal before Practiced Offense or Jace ultimate:
+    --     - Inevitable Defeat against Jace near ultimate (loyalty >= 5) or near-lethal board
+    --     - Mode-3 Fire Magic against 3+ killable flyers before Practiced Offense pumps them
+    let jaceNearUlt := oppJaceObj?.any (·.status.loyaltyCounters >= 5)
+    if jaceNearUlt ||
+        (oppPow >= playerLife g p && !oppCs.isEmpty) ||
+        (oppPow >= playerLife g p - 4 && !oppCs.isEmpty && (!hasPayableCounter || om >= 6)) then
+      if let some idef := findPlayableFront g p "Inevitable Defeat" then
+        return some (.cast idef.id)
+    let k3Main := (oppCs.filter fun c => g.toughness c - c.status.damage <= 3).size
+    if om >= 6 && k3Main >= 3 && myBigFlyers == 0 then
+      if let some fm := findPlayableFront g p "Fire Magic" then
+        return some (.cast fm.id)
+
     -- 6. Play expiring cards from Tablet of Discovery (graveyard) or Cori Mountain
     --    Monastery / Thor (exile) before spending mana on optional non-expiring
     --    cards in hand (such as Stock Up, additional Tablets, or threats).
-    let oppHasNonland := (g.permanentsOf opp).any fun o => !g.isLand o
     let oppHasTargetable := !oppCs.isEmpty || (g.permanentsOf opp).any g.isPlaneswalker
-    let oppJaceCanBounce := (g.permanentsOf opp).any fun o =>
-      o.printed.name == "The Theorist, Jace Beleren" && o.status.loyaltyCounters >= 2
+    let oppJaceCanBounce := oppJaceObj?.any (·.status.loyaltyCounters >= 2)
+    let jrCastableNow := (findPlayableFront g p "Jeskai Revelation").isSome
+    let hasSavingInstant :=
+      hasPayableRemoval ||
+        (jrCastableNow && (!oppHasCounterMana || g.nextSpellCantBeCountered p))
     for exo in temporaryZonePlayable g p do
       if g.isLand exo || !canPayFrontSpellWithExtras g p exo then continue
       match exo.printed.name with
-      | "Spell Snare" | "No More Lies" | "Negate" => continue
+      | "Spell Snare" | "No More Lies" | "Negate" | "Ancestral Recall" => continue
       | "Inevitable Defeat" =>
         if oppHasNonland then return some (.cast exo.id)
       | "Sear" =>
@@ -1443,27 +1852,31 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
         if killsAny then return some (.cast exo.id)
       | "Day of Judgment" =>
         if !oppCs.isEmpty && (myBigFlyers == 0 || oppPow >= playerLife g p || oppCs.size >= 3) then
-          if let some mAct := shouldUseMistrise g p 4 then return some mAct
+          if let some mAct := shouldUseMistrise g p exo then return some mAct
           return some (.cast exo.id)
       | "Strategic Betrayal" =>
         if !oppCs.isEmpty || !(graveyardObjects g opp).isEmpty then
           return some (.cast exo.id)
       | "Jeskai Revelation" =>
         if !(g.permanentsOf opp).isEmpty then
-          if let some mAct := shouldUseMistrise g p 7 then return some mAct
-          return some (.cast exo.id)
+          if let some mAct := shouldUseMistrise g p exo then return some mAct
+          let expJrSafe :=
+            !oppHasBlue || g.nextSpellCantBeCountered p || om >= 9 ||
+              (!hasPayableCounter && oppPow < playerLife g p)
+          if expJrSafe then
+            return some (.cast exo.id)
       | "Emeritus of Ideation" =>
         let emSafe :=
           !oppJaceCanBounce || estimatedOpenMana g p false >= 6 || oppPow >= playerLife g p
-        if emSafe && oppPow < playerLife g p + 4 then
-          if let some mAct := shouldUseMistrise g p 5 then return some mAct
+        if emSafe && (oppPow < playerLife g p || !hasSavingInstant) then
+          if let some mAct := shouldUseMistrise g p exo then return some mAct
           return some (.cast exo.id)
       | "Thor, God of Thunder" =>
-        if oppPow < playerLife g p + 4 then
-          if let some mAct := shouldUseMistrise g p 5 then return some mAct
+        if oppPow < playerLife g p || !hasSavingInstant then
+          if let some mAct := shouldUseMistrise g p exo then return some mAct
           return some (.cast exo.id)
       | "Together as One" =>
-        if let some mAct := shouldUseMistrise g p 6 then return some mAct
+        if let some mAct := shouldUseMistrise g p exo then return some mAct
         return some (.cast exo.id)
       | "Tablet of Discovery" =>
         if !controlsNamed g opp "Clarion Conqueror" && oppPow < playerLife g p then
@@ -1479,42 +1892,102 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
       | _ =>
         return some (.cast exo.id)
 
-    -- 7. Tablet of Discovery ({2}{R}).
-    if !controlsNamed g opp "Clarion Conqueror" then
-      if let some tab := findPlayableFront g p "Tablet of Discovery" then
-        if oppPow < playerLife g p then
+    -- Compute minimum instant-speed shield mana to preserve before casting optional
+    -- sorcery-speed value spells (Tablet of Discovery / Stock Up) into board pressure.
+    let k2Main := (oppCs.filter fun c => g.toughness c - c.status.damage <= 2).size
+    let hasThreateningBoard := oppPow >= 4 || oppJace || oppCs.size >= 2
+    let shieldMana : Nat :=
+      if !hasThreateningBoard then 0
+      else if (findPlayableFront g p "Inevitable Defeat").isSome && hasPayableCounter then 6
+      else if (findPlayableFront g p "Fire Magic").isSome && k3Main >= 2 && om >= 6 then 6
+      else if jrCastableNow && om >= 7 then 7
+      else if (findPlayableFront g p "Inevitable Defeat").isSome then 4
+      else if (findPlayableFront g p "Fire Magic").isSome && k2Main >= 2 then 3
+      else if hasPayableCounter || (findPlayableFront g p "Sear").isSome then 2
+      else 0
+
+    -- 7. Early Tablet of Discovery ({2}{R}) on turns 3-4 before we hit 5 lands.
+    if (playerLands g p).size < 5 && !controlsNamed g opp "Clarion Conqueror" then
+      let alreadyHasTablet := controlsNamed g p "Tablet of Discovery"
+      let tabSafe :=
+        oppPow < playerLife g p &&
+        (!alreadyHasTablet || (oppPow <= 2 && !oppJace)) &&
+        (!hasThreateningBoard || om >= shieldMana + 3)
+      if tabSafe then
+        if let some tab := findPlayableFront g p "Tablet of Discovery" then
           return some (.cast tab.id)
 
-    -- 8. Emeritus of Ideation ({3}{U}{U}) — wait for 6 mana against active Jace -2.
+    -- 8. Emeritus of Ideation ({3}{U}{U}) — wait for 6 mana + spare {U} (or Great Hall)
+    --    against active Jace -2, and always deploy as a 5/5 flying blocker against lethal.
     if let some em := findPlayableFront g p "Emeritus of Ideation" then
+      let hasExtraBlueForRecall :=
+        countOpenManaColor g p (.colored .blue) >= 3 ||
+          (g.permanentsOf p).any (fun o =>
+            o.printed.name == "Great Hall of the Biblioplex" && !o.status.tapped)
       let emSafe :=
-        !oppJaceCanBounce || estimatedOpenMana g p false >= 6 || oppPow >= playerLife g p
-      if emSafe && oppPow < playerLife g p + 4 then
-        if let some mAct := shouldUseMistrise g p 5 then return some mAct
+        !oppJaceCanBounce ||
+          (estimatedOpenMana g p false >= 6 && hasExtraBlueForRecall) ||
+          oppPow >= playerLife g p
+      if emSafe && (oppPow < playerLife g p || !hasSavingInstant) then
+        if let some mAct := shouldUseMistrise g p em then return some mAct
         return some (.cast em.id)
 
-    -- 9. Thor, God of Thunder ({3}{R}{R}).
+    -- 9. Thor, God of Thunder ({3}{R}{R}) — also deploy as a 5/5 flying blocker if needed.
     if let some thor := findPlayableFront g p "Thor, God of Thunder" then
-      if oppPow < playerLife g p + 4 then
-        if let some mAct := shouldUseMistrise g p 5 then return some mAct
+      if oppPow < playerLife g p || !hasSavingInstant then
+        if let some mAct := shouldUseMistrise g p thor then return some mAct
         return some (.cast thor.id)
 
     -- 10. Together as One ({6}, Converge).
     if let some tao := findPlayableFront g p "Together as One" then
-      if let some mAct := shouldUseMistrise g p 6 then return some mAct
+      if let some mAct := shouldUseMistrise g p tao then return some mAct
       return some (.cast tao.id)
 
-    -- 11. Stock Up ({2}{U}).
-    let hasInstantShield :=
-      handHasNamed g p "No More Lies" || handHasNamed g p "Sear" ||
-      handHasNamed g p "Fire Magic" || handHasNamed g p "Inevitable Defeat"
+    -- 10b. Late-game Tablet of Discovery (5+ lands) only when board is calm or shields stay up.
+    if (playerLands g p).size >= 5 && !controlsNamed g opp "Clarion Conqueror" then
+      let alreadyHasTablet := controlsNamed g p "Tablet of Discovery"
+      let tabLateSafe :=
+        oppPow < playerLife g p &&
+        (!alreadyHasTablet || (oppPow <= 2 && !oppJace)) &&
+        (!hasThreateningBoard || om >= shieldMana + 3)
+      if tabLateSafe then
+        if let some tab := findPlayableFront g p "Tablet of Discovery" then
+          return some (.cast tab.id)
+
+    -- 11. Stock Up ({2}{U}): preserve instant shields against threatening boards,
+    --     and avoid walking T3 Stock Up into open Spell Pierce when holding instant play.
     let needDig :=
       (playerLands g p).size < 4 ||
       (!handHasNamed g p "Day of Judgment" && !handHasNamed g p "Inevitable Defeat" &&
         !handHasNamed g p "Jeskai Revelation")
-    if (oppPow <= 3 || needDig || om >= 5) && (oppPow < playerLife g p || !hasInstantShield) then
+    let hasInstantAlt :=
+      hasPayableCounter || hasPayableRemoval ||
+      (findPlayableFront g p "Consult the Star Charts").isSome
+    let avoidPierceTrap := om == 3 && oppHasBlue && hasInstantAlt && oppPow <= 2
+    let stockSafe :=
+      !avoidPierceTrap &&
+      (oppPow <= 3 || needDig || om >= 5) &&
+      (oppPow < playerLife g p || !(hasPayableRemoval || hasPayableCounter)) &&
+      (!hasThreateningBoard || om >= shieldMana + 3 ||
+        ((playerLands g p).size < 4 && oppPow < playerLife g p - 4))
+    if stockSafe then
       if let some su := findPlayableFront g p "Stock Up" then
         return some (.cast su.id)
+
+    -- 11b. Main-phase closing Jeskai Revelation when protected/safe (also triggers Prowess
+    --      before combat), or animate a single Great Hall if we have no big flyer/Hall yet.
+    if (oppCs.isEmpty || opponentLife g p <= 10 || playerLife g p <= 12) &&
+        (!oppHasBlue || g.nextSpellCantBeCountered p || om >= 9) then
+      if let some jr := findPlayableFront g p "Jeskai Revelation" then
+        if let some mAct := shouldUseMistrise g p jr then return some mAct
+        return some (.cast jr.id)
+    let hasAnimatedHallMain := (g.permanentsOf p).any fun o =>
+      o.printed.name == "Great Hall of the Biblioplex" && g.isCreature o
+    if oppCs.isEmpty && !hasAnimatedHallMain && myBigFlyers == 0 && om >= 7 then
+      if let some gh := (g.permanentsOf p).find? (fun o =>
+          o.printed.name == "Great Hall of the Biblioplex" && !g.isCreature o) then
+        if let some idx := findActivatableAbilityIdx g p gh then
+          return some (.activate gh.id idx)
 
     -- 12. Late-game Flashback Stock Up when ahead.
     if oppCs.isEmpty && om >= 6 && (graveyardObjects g p).any (·.printed.name == "Stock Up") then
@@ -1539,13 +2012,14 @@ def chooseFourColorControlAction (g : Game) (actor : PlayerId) : Option Action :
       some (.putOnBottom (chooseBestBottomIds g p n keepScoreFourColorControl))
     | .chooseReplacement _ choices =>
       chooseReplacementBasicOrShock g p choices
-        chooseBasicTypeFourColorControl shouldPayShockLifeFourColorControl
+        chooseBasicTypeFourColorControl (shouldPayShockLifeFourColorControl choices)
     | .activateManaAbilities _ =>
       let maximizeColors :=
         match g.proposedSpell.bind (fun prop => g.findObject? prop.spellId) with
         | some o => o.printed.name == "Together as One"
         | none => false
       chooseManaPaymentWithExtras g p (maximizeColors := maximizeColors)
+        (preserveSource := if maximizeColors then (fun _ => false) else preserveSourceFourColorControl g p)
     | .payWard _ _ cost _ =>
       if cost.isManaOnly && cost.mana.includesManaPayment then
         payManaOrTapWithExtras g p cost.mana
@@ -1559,7 +2033,22 @@ def chooseFourColorControlAction (g : Game) (actor : PlayerId) : Option Action :
     | .resolutionChoice _ choice =>
       chooseResolutionFourColorControl g p choice
     | .declareAttackers =>
-      chooseCombatAttackers g p (attackPlaneswalker := true)
+      -- Hold back one 5/5 flying wall (Emeritus / Thor) on defense when opponent has
+      -- substantial flying pressure and we don't have lethal or a spare big flying blocker.
+      let opp := g.opponent p
+      let oppCs := g.creaturesControlledBy opp
+      let oppPow := totalPower g oppCs
+      let oppFlyPow := totalPower g (oppCs.filter g.hasFlying)
+      let myCands := (g.creaturesControlledBy p).filter g.canAttack
+      let myWalls := (g.creaturesControlledBy p).filter fun c =>
+        !c.status.tapped && g.hasFlying c && g.toughness c >= 5
+      let holdBackId? : Option ObjectId :=
+        if myWalls.size == 1 && (oppFlyPow >= 3 || oppPow >= 4) &&
+            totalPower g myCands < opponentLife g p &&
+            playerLife g p <= oppPow * 2 + 2 then
+          myWalls[0]?.map (·.id)
+        else none
+      chooseCombatAttackers g p (holdBackId? := holdBackId?) (attackPlaneswalker := true)
     | .declareBlockers =>
       chooseCombatBlockers g p threatScoreForMatchup
     | .none =>

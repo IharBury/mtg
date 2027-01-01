@@ -15,6 +15,8 @@ Non-precompiled Tier-B kernel-checked theorem suite for Phase 8 covering:
   - `Agent.chooseWith_some_pre`, `Agent.chooseWith_defaultStrategy`, `Agent.bySeat_none_falls_back`
   - `Agent.playWithStrategyAndRng_zero_eq`, `Agent.playWithStrategy_zero_eq`
   - `Agent.playWithStrategyAndRng_over_eq`, `Agent.playWithStrategy_over_eq`
+  - `Agent.shockReplacementUnlocksAnySpell_empty`, `Agent.countOpenManaColor_le_manaSources`,
+    `Agent.countLandManaColor_le_playerLands`, `Agent.canPaySpellAfterActivation_false_of_not_activatable`
 - `Mtg.Demo` (`DeckList.lean`):
   - `parseDeckCountPrefix_name_nonempty`, `deckListEntry?_name_nonempty`, `findCardIn?_mem`
   - `parseDeckListWithSideboardIn_mem_catalog`, `parseDeckListWithSideboardIn_nonempty`
@@ -177,6 +179,52 @@ theorem playWithStrategy_over_eq (strategy : Strategy) (g : Game) (n : Nat) (see
       (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2 := by
   unfold Agent.playWithStrategy
   exact playWithStrategyAndRng_over_eq strategy g n (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed) hover
+
+theorem shockReplacementUnlocksAnySpell_empty (g : Game) (p : PlayerId)
+    (choices : Array ReplacementId) :
+    Agent.shockReplacementUnlocksAnySpell g p choices #[] = false := rfl
+
+private theorem foldl_count_le_aux {α : Type} (pred : α → Bool) (xs : List α) (acc : Nat) :
+    xs.foldl (fun a x => if pred x then a + 1 else a) acc ≤ acc + xs.length := by
+  induction xs generalizing acc with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.foldl_cons, List.length_cons]
+    cases pred x
+    · have h := ih acc
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      omega
+    · have h := ih (acc + 1)
+      simp only [↓reduceIte]
+      omega
+
+theorem countOpenManaColor_le_manaSources (g : Game) (p : PlayerId) (m : ManaType) :
+    Agent.countOpenManaColor g p m ≤ (g.manaSources p).size := by
+  unfold Agent.countOpenManaColor
+  rw [← Array.foldl_toList]
+  have h := foldl_count_le_aux (fun x : GameObject × Array ManaType => x.2.contains m)
+    (g.manaSources p).toList 0
+  simpa using h
+
+theorem countLandManaColor_le_playerLands (g : Game) (p : PlayerId) (m : ManaType) :
+    Agent.countLandManaColor g p m ≤ (Agent.playerLands g p).size := by
+  unfold Agent.countLandManaColor
+  rw [← Array.foldl_toList]
+  have h := foldl_count_le_aux (fun l : GameObject =>
+    (g.manaAbilityDefs l).any fun d =>
+      d.tap && !d.untap && !d.removesSource && d.picks.isEmpty &&
+      d.payLife == 0 && !d.hasExtraInteractiveCost &&
+      d.output.allows #[m] && g.manaAbilityDefUsable p l d)
+    (Agent.playerLands g p).toList 0
+  simpa using h
+
+theorem canPaySpellAfterActivation_false_of_not_activatable (g : Game) (p : PlayerId)
+    (src : GameObject) (idx : Nat) (spell : GameObject)
+    (preserve : GameObject → Bool)
+    (h : Agent.canActivateAbilityAt g p src idx = false) :
+    Agent.canPaySpellAfterActivation g p src idx spell preserve = false := by
+  unfold Agent.canPaySpellAfterActivation
+  simp [h]
 
 end Agent
 

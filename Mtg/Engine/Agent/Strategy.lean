@@ -168,6 +168,10 @@ def isWarpedPermanent (g : Game) (o : GameObject) : Bool :=
     | .warpExile wid => wid == o.id
     | _ => false
 
+/-- True when stack spell `o` was cast for its Warp alternative cost (CR 702.185). -/
+def isWarpedSpell (g : Game) (o : GameObject) : Bool :=
+  GameEvent.castForWarp g.events o.id
+
 /-- Number of spells `p` has cast during the current turn. -/
 def spellsCastThisTurn (g : Game) (p : PlayerId) : Nat :=
   GameEvent.spellsCast g.events g.turnNumber p
@@ -354,6 +358,20 @@ def hasOpenManaColor (g : Game) (p : PlayerId) (m : ManaType)
     (untappedTapPickManaAbilities g p spend).any (fun (_, _, d, _) => d.output.allows #[m]) ||
     (untappedPayLifeManaAbilities g p spend).any (fun (_, _, d) => d.output.allows #[m])
 
+/-- Count lands controlled by `p` (tapped or untapped) that currently have a
+usable plain-tap mana ability producing `m`. -/
+def countLandManaColor (g : Game) (p : PlayerId) (m : ManaType) : Nat :=
+  (playerLands g p).foldl (fun acc l =>
+    let canProd := (g.manaAbilityDefs l).any fun d =>
+      d.tap && !d.untap && !d.removesSource && d.picks.isEmpty &&
+      d.payLife == 0 && !d.hasExtraInteractiveCost &&
+      d.output.allows #[m] && g.manaAbilityDefUsable p l d
+    if canProd then acc + 1 else acc) 0
+
+/-- Count untapped plain-tap sources controlled by `p` producing `m`. -/
+def countOpenManaColor (g : Game) (p : PlayerId) (m : ManaType) : Nat :=
+  (g.manaSources p).foldl (fun acc (_, ts) => if ts.contains m then acc + 1 else acc) 0
+
 /-- True when `p` can pay `mc` for `evalO` using plain tap sources plus up to
 four activations of usable pay-life or tap-another-permanent mana abilities. -/
 def canPaySpellWithExtraMana (g : Game) (p : PlayerId) (evalO : GameObject) (mc : ManaCost)
@@ -409,12 +427,15 @@ def canPaySpellWithExtraMana (g : Game) (p : PlayerId) (evalO : GameObject) (mc 
     return false
 
 /-- Mana-payment handler for CR 601.2g that optionally maximizes distinct
-colored mana in the pool (for Converge-style spells), delegates to
-`Agent.chooseManaPayment` whenever plain tap sources suffice, and activates
-usable pay-life or tap-another-permanent mana abilities when needed. -/
+colored mana in the pool (for Converge-style spells), optionally avoids tapping
+sources matching `preserveSource` when another plain tap source still leaves the
+proposed spell payable, delegates to `Agent.chooseManaPayment` whenever plain
+tap sources suffice, and activates usable pay-life or tap-another-permanent mana
+abilities when needed. -/
 def chooseManaPaymentWithExtras (g : Game) (p : PlayerId)
     (maximizeColors : Bool := false)
-    (preferTapLast : GameObject → Bool := fun _ => false) : Option Action := Id.run do
+    (preferTapLast : GameObject → Bool := fun _ => false)
+    (preserveSource : GameObject → Bool := fun _ => false) : Option Action := Id.run do
   let some prop := g.proposedSpell | return chooseManaPayment g p
   let pool := ((g.findPlayer? p).map (·.manaPool)).getD ManaPool.empty
   let spend := g.proposedManaSpend prop
@@ -435,6 +456,44 @@ def chooseManaPaymentWithExtras (g : Game) (p : PlayerId)
   let plainOk :=
     g.canPayFromSources pool prop.cost (g.manaSources p).toList spend (prop? := some prop)
   if plainOk then
+    let prefTap := g.preferredManaTapChoice p prop
+    let needsAlt :=
+      match prefTap with
+      | some (src, _) => preserveSource src
+      | none => false
+    if needsAlt then
+      let unmetColored := #[Color.white, .blue, .black, .red, .green].foldl (fun acc c =>
+        acc + (countColoredInCost prop.cost c - poolCountColor pool c)) 0
+      let needTotal := prop.cost.manaValue - pool.total
+      let genericNeed := needTotal - unmetColored
+      let helps (mt : ManaType) : Bool :=
+        match mt with
+        | .colored c => countColoredInCost prop.cost c > poolCountColor pool c || genericNeed > 0
+        | .colorless => genericNeed > 0
+      -- Try non-preserved plain tap sources first (preferring colorless / non-preserved),
+      -- ensuring the source's plain-tap mana ability actually allows `spend` for `mt`.
+      let allowsSpend (src : GameObject) (mt : ManaType) : Bool :=
+        (g.manaAbilityDefs src).any fun d =>
+          g.isPlainTapManaAbilityDef p src d && g.manaAbilityDefUsable p src d &&
+          d.restriction.all (·.allows spend) &&
+          d.output.allChoices.any (·.contains mt)
+      let srcs := g.manaSources p
+      for (src, ts) in srcs do
+        if preserveSource src then continue
+        let orderedTs :=
+          if ts.contains .colorless && genericNeed > 0 then
+            #[ManaType.colorless] ++ ts.filter (· != .colorless)
+          else ts
+        for mt in orderedTs do
+          if !helps mt || !allowsSpend src mt then continue
+          match g.apply p (.tapForMana src.id mt) with
+          | .ok g' =>
+            let pool' := ((g'.findPlayer? p).map (·.manaPool)).getD ManaPool.empty
+            if pool'.canPay prop.cost (spend := spend) ||
+                g'.canPayFromSources pool' prop.cost (g'.manaSources p).toList spend
+                  (prop? := some prop) then
+              return some (.tapForMana src.id mt)
+          | .error _ => pure ()
     return chooseManaPayment g p
   let wantMt := (missingColorForCost prop.cost pool).getD (.colored .white)
   for (src, idx, d) in untappedPayLifeManaAbilities g p spend do
@@ -625,6 +684,119 @@ def canActivateAbilityAt (g : Game) (p : PlayerId) (o : GameObject) (idx : Nat) 
           (excludeIds := if ab.cost.tap then #[o.id] else #[])
     else false
 
+/-- True when `p` currently has enough mana (including extra pay-life and
+tap-another-permanent mana abilities) to pay a candidate front-face mana cost
+of `o`, without checking timing or empty-stack restrictions. Useful for
+hypothetical post-land and post-activation lookahead. -/
+def canPayFrontSpellMana (g : Game) (p : PlayerId) (o : GameObject) : Bool :=
+  let evalO := Game.unmaskExiledForPlay o
+  let rawFace := g.playBaseCard o
+  let castZone := zoneKindForCast o.zone
+  let perm? := g.selectPlayPermission? p o { face? := some rawFace, timingMode := .preferLegal }
+  (g.spellCandidateManaCosts p evalO rawFace
+      (origPerm := perm?) (useImplicitPermissions := false)).any
+    (fun mc => canPaySpellWithExtraMana g p evalO mc (o.zone == .hand p) castZone)
+
+/-- Simulate activating ability `idx` on `src` and paying its mana cost, then
+check whether `p` still has enough mana (with exact colored pips and spending
+restrictions) to pay `spell`'s front-face mana cost afterward. -/
+def canPaySpellAfterActivation (g : Game) (p : PlayerId) (src : GameObject)
+    (idx : Nat) (spell : GameObject)
+    (preserveSource : GameObject → Bool := fun _ => false) : Bool := Id.run do
+  if !canActivateAbilityAt g p src idx then return false
+  let .ok g0 := g.apply p (.activate src.id idx) | return false
+  let mut cur := g0
+  for _ in [0:12] do
+    match cur.pending with
+    | .activateManaAbilities _ =>
+      match chooseManaPaymentWithExtras cur p (preserveSource := preserveSource) with
+      | some act =>
+        match cur.apply p act with
+        | .ok g' => cur := g'
+        | .error _ => return false
+      | none => return false
+    | _ => break
+  match cur.pending with
+  | .none => return canPayFrontSpellMana cur p spell
+  | _ => return false
+
+/-- True when choosing `.entersUntappedPayLife` over `.entersTappedDeclinePayLife`
+in `choices` unlocks paying the mana cost of at least one spell in `spells` that
+could not be paid if the land entered tapped. -/
+def shockReplacementUnlocksAnySpell (g : Game) (p : PlayerId)
+    (choices : Array ReplacementId) (spells : Array GameObject) : Bool :=
+  if spells.isEmpty then false
+  else
+    let payOpt := choices.find? fun c =>
+      match c.kind with | .entersUntappedPayLife _ => true | _ => false
+    let tapOpt := choices.find? fun c => c.kind == .entersTappedDeclinePayLife
+    match payOpt, tapOpt with
+    | some payId, some tapId =>
+      match g.apply p (.chooseReplacement payId), g.apply p (.chooseReplacement tapId) with
+      | .ok gPay, .ok gTap =>
+        spells.any fun s =>
+          canPayFrontSpellMana gPay p s && !canPayFrontSpellMana gTap p s
+      | _, _ => false
+    | _, _ => false
+
+/-- Simulate playing `land` (resolving any basic-land-type and shockland
+replacement choices) and return the highest weight among `weightedSpells` whose
+front-face mana cost becomes newly payable after playing `land`, along with
+whether `land` entered untapped without paying life. -/
+def landPlayUnlockInfo (g : Game) (p : PlayerId) (land : GameObject)
+    (weightedSpells : Array (GameObject × Int))
+    (chooseBasicType : Game → PlayerId → CardSubtype)
+    (allowPayLife : Bool := true) : Int × Bool := Id.run do
+  let .ok g0 := g.apply p (.playLand land.id) | return (0, false)
+  let mut cur := g0
+  let mut paidLife := false
+  let mut choseTapped := false
+  for _ in [0:4] do
+    match cur.pending with
+    | .chooseReplacement _ rchoices =>
+      let (act?, pLife, cTap) : Option Action × Bool × Bool :=
+        if rchoices.any (fun c =>
+            match c.kind with | .asEntersChooseBasicLandType _ => true | _ => false) then
+          let want := chooseBasicType cur p
+          let a? :=
+            (rchoices.find? (fun c => c.kind == .asEntersChooseBasicLandType want) <|>
+              cur.defaultReplacementId p rchoices (payLifeIfSafe := allowPayLife)).map
+              Action.chooseReplacement
+          (a?, false, false)
+        else if rchoices.any (fun c =>
+            match c.kind with | .entersUntappedPayLife _ => true | _ => false) &&
+            rchoices.any (fun c => c.kind == .entersTappedDeclinePayLife) then
+          if allowPayLife then
+            let a? := (rchoices.find? (fun c =>
+              match c.kind with | .entersUntappedPayLife _ => true | _ => false)).map
+              Action.chooseReplacement
+            (a?, true, false)
+          else
+            let a? := (rchoices.find? (fun c => c.kind == .entersTappedDeclinePayLife)).map
+              Action.chooseReplacement
+            (a?, false, true)
+        else
+          let a? := (cur.defaultReplacementId p rchoices (payLifeIfSafe := allowPayLife)).map
+            Action.chooseReplacement
+          (a?, false, false)
+      if pLife then paidLife := true
+      if cTap then choseTapped := true
+      match act? with
+      | some act =>
+        match cur.apply p act with
+        | .ok g' => cur := g'
+        | .error _ => break
+      | none => break
+    | _ => break
+  let enteredUntappedFree :=
+    !paidLife && !choseTapped &&
+      (cur.manaSources p).size > (g.manaSources p).size
+  let mut bestUnlock : Int := 0
+  for (sp, w) in weightedSpells do
+    if w > bestUnlock && canPayFrontSpellMana cur p sp && !canPayFrontSpellMana g p sp then
+      bestUnlock := w
+  return (bestUnlock, enteredUntappedFree)
+
 /-- First index in `g.activatedAbilitiesOf o` that satisfies `pred` and can
 currently be legally activated and paid for by `p` (automatically skipping mana
 abilities rejected by `Game.canActivate` under CR 605). -/
@@ -803,7 +975,7 @@ def chooseCombatAttackers (g : Game) (p : PlayerId)
   if hasSpecialRestrictions then
     return choose g p
   let oppBlockers := (g.creaturesControlledBy opp).filter fun b => !b.status.tapped
-  let oppFlyBlockers := oppBlockers.filter g.hasFlying
+  let oppFlyBlockers := oppBlockers.filter fun b => g.hasFlying b || g.hasReach b
   let oppMaxFlyPow := oppFlyBlockers.foldl (fun acc b => max acc (g.power b)) 0
   let oppMaxFlyTgh := oppFlyBlockers.foldl (fun acc b => max acc (g.toughness b)) 0
   let oppMaxGndPow := oppBlockers.foldl (fun acc b => max acc (g.power b)) 0
@@ -836,9 +1008,32 @@ def chooseCombatAttackers (g : Game) (p : PlayerId)
   match oppPw? with
   | some pw =>
     if attackPlaneswalker then
-      let ids := chosen.map (·.id)
-      let pws := chosen.map (fun _ => some pw.id)
-      return some (.declareAttackers ids (planeswalkers := pws))
+      let oppL := opponentLife g p
+      let atkDmg (c : GameObject) : Int :=
+        max 0 (g.power c) * (if g.hasDoubleStrike c then 2 else 1)
+      let guaranteedLethal :=
+        (oppBlockers.isEmpty && chosen.foldl (fun acc c => acc + atkDmg c) 0 >= oppL) ||
+        (oppFlyBlockers.isEmpty &&
+          (chosen.filter g.hasFlying).foldl (fun acc c => acc + atkDmg c) 0 >= oppL)
+      if guaranteedLethal then
+        return some (.declareAttackers (chosen.map (·.id)))
+      else if oppBlockers.isEmpty then
+        let need : Int := (pw.status.loyaltyCounters : Int)
+        let mut dmgToPw : Int := 0
+        let mut ids : Array ObjectId := #[]
+        let mut pws : Array (Option ObjectId) := #[]
+        for c in chosen do
+          ids := ids.push c.id
+          if dmgToPw < need then
+            pws := pws.push (some pw.id)
+            dmgToPw := dmgToPw + atkDmg c
+          else
+            pws := pws.push none
+        return some (.declareAttackers ids (planeswalkers := pws))
+      else
+        let ids := chosen.map (·.id)
+        let pws := chosen.map (fun _ => some pw.id)
+        return some (.declareAttackers ids (planeswalkers := pws))
     else
       return some (.declareAttackers (chosen.map (·.id)))
   | none =>
@@ -883,12 +1078,14 @@ def chooseCombatBlockers (g : Game) (p : PlayerId)
       let trades := legalBs.filter fun b =>
         g.power b >= atkTgh && (if atkDs then g.toughness b > atkPow else true)
       if let some b := (trades.qsort fun x y => creatureValue g x < creatureValue g y)[0]? then
-        if creatureValue g b <= creatureValue g atk + 15 || incomingDmg >= life - 4 then
+        if creatureValue g b <= creatureValue g atk + 15 ||
+            (atkDs && atkPow * 2 >= 6) ||
+            incomingDmg >= life - 6 then
           assigns := assigns.push (b.id, atk.id)
           usedBlockers := usedBlockers.push b.id
           blockedAttackers := blockedAttackers.push atk.id
           continue
-      if incomingDmg >= life || (atkPow * (if atkDs then 2 else 1) >= 5 && life <= 10) then
+      if incomingDmg >= life || (atkPow * (if atkDs then 2 else 1) >= 4 && life <= 12) then
         let chumps := legalBs.qsort fun x y => creatureValue g x < creatureValue g y
         if let some b := chumps[0]? then
           assigns := assigns.push (b.id, atk.id)

@@ -3699,6 +3699,306 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
     tabletLandOk && tabletSpellOk && tabletDefeatBeforeStockUpOk &&
     tabletDefeatNoOppSkipsSelfOk && seamRipOk && emeritusRespOk
 
+-- Upgraded 4c Control post-SB engine helpers & strategy checks:
+-- color counts, exact post-activation Mistrise lookahead, source-preserving mana
+-- tapping (including spend-restriction safety), hand-aware Multiversal Passage
+-- and land sequencing, shockland life conservation on unlocked spells, Practiced
+-- Offense stack counterplay (exiling hand-cast with No More Lies, double No More
+-- Lies tax, instant removal response), Warped Starfield Shepherd No More Lies skip,
+-- opponent-upkeep Jace removal & Inevitable Defeat Jace priority, Jeskai Revelation
+-- lethal burn & Thor opponent-only damage targeting, combat lethal-to-player
+-- planeswalker override + defensive 5/5 flying wall hold-back, and low-life lone-
+-- attacker Day of Judgment.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let gEmpty := Mtg.Engine.Tests.emptyHand (Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0) p1
+  let addHand (g : Game) (p : PlayerId) (cards : Array CardDef) : Game :=
+    cards.foldl (fun acc c => Mtg.Engine.Tests.insertObject acc c p (.hand p)) g
+  let addPerms (g : Game) (p : PlayerId) (cards : Array CardDef) : Game :=
+    cards.foldl (fun acc c => Mtg.Engine.Tests.addPermanent acc c p p) g
+  -- 1. `countLandManaColor` (includes tapped lands & Verge activation) vs `countOpenManaColor`.
+  let gColBase := addPerms gEmpty p0 #[Catalog.steamVents, Catalog.gloomlakeVerge]
+  let svId := ((gColBase.permanentsOf p0).find? (·.printed.name == "Steam Vents")).get!.id
+  let gColTapped := Mtg.Engine.Tests.setTapped gColBase svId true
+  let colorCountsOk :=
+    Agent.countLandManaColor gColTapped p0 (.colored .blue) == 2 &&
+    Agent.countLandManaColor gColTapped p0 (.colored .black) == 1 &&
+    Agent.countOpenManaColor gColTapped p0 (.colored .blue) == 1 &&
+    Agent.countOpenManaColor gColTapped p0 (.colored .black) == 1
+  -- 2. `canPaySpellAfterActivation`: Mistrise Village before Emeritus of Ideation
+  --    rejected when spending {U} leaves only 1 blue, accepted with an extra Island.
+  let gMvTight :=
+    addPerms (addHand gEmpty p0 #[Catalog.emeritusOfIdeation]) p0
+      #[Catalog.mistriseVillage, Catalog.island, Catalog.island, Catalog.plains, Catalog.plains, Catalog.plains]
+  let mvTight := ((gMvTight.permanentsOf p0).find? (·.printed.name == "Mistrise Village")).get!
+  let emTight := gMvTight.findObject? ((gMvTight.player p0).hand[0]!) |>.get!
+  let gMvLoose := Mtg.Engine.Tests.addPermanent gMvTight Catalog.island p0 p0
+  let mvLoose := ((gMvLoose.permanentsOf p0).find? (·.printed.name == "Mistrise Village")).get!
+  let emLoose := gMvLoose.findObject? ((gMvLoose.player p0).hand[0]!) |>.get!
+  let mistriseLookaheadOk :=
+    !Agent.canPaySpellAfterActivation gMvTight p0 mvTight 1 emTight &&
+    Agent.canPaySpellAfterActivation gMvLoose p0 mvLoose 1 emLoose
+  -- 3. `chooseManaPaymentWithExtras` preserveSource + spend-restriction safety:
+  --    casting Emeritus preserves Great Hall and skips an instant/sorcery-only
+  --    mana source placed earlier in battlefield order.
+  let instOnlyRockDef : CardDef := {
+    name := "Test InstOnlyRock"
+    types := #[.artifact]
+    activatedAbilities := #[
+      ActivatedAbility.manaAbility (.fixedOne (.colored .blue))
+        (restriction := some (.onlyForSpells (.or (.hasType .instant) (.hasType .sorcery))))
+    ]
+  }
+  let gPresBase :=
+    addPerms (addHand gEmpty p0 #[Catalog.emeritusOfIdeation]) p0
+      #[instOnlyRockDef, Catalog.greatHallOfTheBiblioplex,
+        Catalog.island, Catalog.island, Catalog.plains, Catalog.plains, Catalog.plains]
+  let gPresProp := Mtg.Engine.mustApply gPresBase p0 (.cast (gPresBase.player p0).hand[0]!)
+  let presAct := Agent.chooseManaPaymentWithExtras gPresProp p0
+    (preserveSource := fun o => o.printed.name == "Great Hall of the Biblioplex")
+  let preserveManaOk :=
+    match presAct with
+    | some (.tapForMana oid _) =>
+      match gPresProp.findObject? oid with
+      | some src =>
+        src.printed.name != "Great Hall of the Biblioplex" &&
+        src.printed.name != "Test InstOnlyRock"
+      | none => false
+    | _ => false
+  -- 4. Shockland life conservation at 6 lands: when Emeritus is already castable
+  --    entering tapped, Control declines paying 2 life; at 4 lands needing untapped
+  --    white for Day of Judgment, Control pays 2 life.
+  let gShock6 :=
+    addPerms (addHand gEmpty p0 #[Catalog.hallowedFountain, Catalog.emeritusOfIdeation]) p0
+      #[Catalog.island, Catalog.island, Catalog.plains, Catalog.plains, Catalog.mountain, Catalog.mountain]
+  let gShock6Play := Mtg.Engine.mustApply gShock6 p0 (.playLand (gShock6.player p0).hand[0]!)
+  let shockSaveLifeOk :=
+    match chooseFourColorControlAction gShock6Play p0 with
+    | some (.chooseReplacement rid) => rid.kind == .entersTappedDeclinePayLife
+    | _ => false
+  let gShock4 :=
+    addPerms (addPerms (addHand gEmpty p0 #[Catalog.hallowedFountain, Catalog.dayOfJudgment]) p0
+      #[Catalog.island, Catalog.plains, Catalog.mountain])
+      p1 #[Catalog.momoFriendlyFlier, Catalog.sageOfTheSkies]
+  let gShock4Play := Mtg.Engine.mustApply gShock4 p0 (.playLand (gShock4.player p0).hand[0]!)
+  let shockUnlockDojOk :=
+    match chooseFourColorControlAction gShock4Play p0 with
+    | some (.chooseReplacement rid) =>
+      match rid.kind with | .entersUntappedPayLife _ => true | _ => false
+    | _ => false
+  -- 5. Hand-aware land choice & Multiversal Passage basic-type selection:
+  --    picks Godless Shrine over Steam Vents when holding Inevitable Defeat with no black,
+  --    and Multiversal Passage picks Plains when holding Steam Vents + Day of Judgment.
+  let gLandPick :=
+    addPerms (addHand gEmpty p0 #[Catalog.steamVents, Catalog.godlessShrine, Catalog.inevitableDefeat]) p0
+      #[Catalog.island, Catalog.mountain, Catalog.plains]
+  let gsId := (gLandPick.player p0).hand[1]!
+  let landPickOk :=
+    match chooseFourColorControlAction gLandPick p0 with
+    | some (.playLand oid) => oid == gsId
+    | _ => false
+  let gMulti :=
+    addPerms (addHand gEmpty p0 #[Catalog.multiversalPassage, Catalog.steamVents, Catalog.dayOfJudgment]) p0
+      #[Catalog.island, Catalog.plains]
+  let gMultiPlay := Mtg.Engine.mustApply gMulti p0 (.playLand (gMulti.player p0).hand[0]!)
+  let multiPassageOk :=
+    match chooseFourColorControlAction gMultiPlay p0 with
+    | some (.chooseReplacement rid) => rid.kind == .asEntersChooseBasicLandType .plains
+    | _ => false
+  -- 6. Practiced Offense stack counterplay:
+  --    (a) hand-cast Practiced Offense with oppOm < 3 prefers No More Lies over Negate,
+  --    (b) with no counterspell, responds with Inevitable Defeat,
+  --    (c) with oppOm = 4 and TWO castable No More Lies, taxes with No More Lies.
+  let putPracticedOffenseOnStack (oppExtraLands : Array CardDef) (ctrlHand : Array CardDef)
+      (ctrlLands : Array CardDef) : Game :=
+    let g0 :=
+      addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.practicedOffense]) p0
+        (#[Catalog.plains, Catalog.plains, Catalog.plains, Catalog.momoFriendlyFlier] ++ oppExtraLands))
+        p1 ctrlHand) p1 ctrlLands
+    let poId := (g0.player p0).hand[0]!
+    let momoId := ((g0.permanentsOf p0).find? (·.printed.name == "Momo, Friendly Flier")).get!.id
+    let g1 := Mtg.Engine.mustApply g0 p0 (.cast poId)
+    let g2 := Mtg.Engine.mustApply g1 p0 (.target (.player p0))
+    let g3 := Mtg.Engine.mustApply g2 p0 (.target (.permanent momoId))
+    let lands := (g3.permanentsOf p0).filter g3.isLand
+    let g4 := (List.range 3).foldl (fun acc i =>
+      Mtg.Engine.mustApply acc p0 (.tapForMana (lands[i]!).id (.colored .white))) g3
+    let g5 := Mtg.Engine.mustApply g4 p0 .pay
+    Mtg.Engine.mustApply g5 p0 .pass
+  let gPoNml := putPracticedOffenseOnStack #[] #[Catalog.negate, Catalog.noMoreLies]
+    #[Catalog.island, Catalog.plains]
+  let nmlId1 := (gPoNml.player p1).hand[1]!
+  let poPreferNmlOk :=
+    match chooseFourColorControlAction gPoNml p1 with
+    | some (.cast oid) => oid == nmlId1
+    | _ => false
+  let gPoDefeat := putPracticedOffenseOnStack #[] #[Catalog.inevitableDefeat]
+    #[Catalog.mountain, Catalog.plains, Catalog.godlessShrine, Catalog.island]
+  let defId1 := (gPoDefeat.player p1).hand[0]!
+  let poDefeatRespOk :=
+    match chooseFourColorControlAction gPoDefeat p1 with
+    | some (.cast oid) => oid == defId1
+    | _ => false
+  let gPoDoubleNml := putPracticedOffenseOnStack
+    #[Catalog.plains, Catalog.plains, Catalog.plains, Catalog.plains]
+    #[Catalog.noMoreLies, Catalog.noMoreLies]
+    #[Catalog.island, Catalog.plains, Catalog.island, Catalog.plains]
+  let nmlIds := (gPoDoubleNml.player p1).hand
+  let poDoubleNmlOk :=
+    match chooseFourColorControlAction gPoDoubleNml p1 with
+    | some (.cast oid) => nmlIds.contains oid
+    | _ => false
+  -- 7. Skip No More Lies on Warped Starfield Shepherd (`isWarpedSpell`).
+  let gWarp0 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.starfieldShepherd]) p0
+      #[Catalog.plains, Catalog.plains]) p1 #[Catalog.noMoreLies]) p1 #[Catalog.island, Catalog.plains]
+  let gWarp1 := Mtg.Engine.mustApply gWarp0 p0 (.cast (gWarp0.player p0).hand[0]!)
+  let gWarp2 := Mtg.Engine.mustApply gWarp1 p0 (.announceAlternativeCast true) -- Warp {1}{W}
+  let wLands := (gWarp2.permanentsOf p0).filter gWarp2.isLand
+  let gWarp3 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gWarp2 p0
+    (.tapForMana (wLands[0]!).id (.colored .white))) p0 (.tapForMana (wLands[1]!).id (.colored .white))
+  let gWarpStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gWarp3 p0 .pay) p0 .pass
+  let skipWarpedShepherdOk :=
+    (match Agent.topStackEntry? gWarpStack with
+     | some (_, so) => Agent.isWarpedSpell gWarpStack so
+     | none => false) &&
+    (match chooseFourColorControlAction gWarpStack p1 with
+     | some .pass => true
+     | _ => false)
+  -- 8. Opponent's upkeep: cast Inevitable Defeat on Jace before Momo gets main-phase priority,
+  --    and prioritize Jace over Quantum Riddler when targeting Inevitable Defeat.
+  let gUpkeepBase := Mtg.Engine.Tests.emptyHand (Mtg.Engine.Tests.emptyHand
+    (Mtg.Engine.skipTo Mtg.Engine.Tests.afterDraw .upkeep 60) p0) p1
+  let upOpp := gUpkeepBase.activePlayer
+  let upCtrl := gUpkeepBase.opponent upOpp
+  let gUpkeepJace0 :=
+    addPerms (addPerms (addHand gUpkeepBase upCtrl #[Catalog.inevitableDefeat]) upCtrl
+      #[Catalog.mountain, Catalog.plains, Catalog.godlessShrine, Catalog.island]) upOpp
+      #[Catalog.theTheoristJaceBeleren, Catalog.quantumRiddler]
+  let gUpkeepJace := Mtg.Engine.mustApply gUpkeepJace0 upOpp .pass
+  let upkeepDefId := (gUpkeepJace.player upCtrl).hand[0]!
+  let jaceId := ((gUpkeepJace.permanentsOf upOpp).find? (·.printed.name == "The Theorist, Jace Beleren")).get!.id
+  let upkeepCastOk :=
+    match chooseFourColorControlAction gUpkeepJace upCtrl with
+    | some (.cast oid) => oid == upkeepDefId
+    | _ => false
+  let gDefTarget := Mtg.Engine.mustApply gUpkeepJace upCtrl (.cast upkeepDefId)
+  let defeatTargetsJaceOk :=
+    match chooseFourColorControlAction gDefTarget upCtrl with
+    | some (.target (.permanent oid)) => oid == jaceId
+    | _ => false
+  -- 9. Jeskai Revelation Target 2 burns opponent for lethal at <= 4 life instead of
+  --    targeting an opposing creature.
+  let gJr0 :=
+    addPerms (addPerms (addHand (gEmpty.setLifeTotal p1 4) p0 #[Catalog.jeskaiRevelation]) p0
+      #[Catalog.island, Catalog.mountain, Catalog.plains, Catalog.island, Catalog.island, Catalog.island, Catalog.island])
+      p1 #[Catalog.momoFriendlyFlier, Catalog.sageOfTheSkies]
+  let gJr1 := Mtg.Engine.mustApply gJr0 p0 (.cast (gJr0.player p0).hand[0]!)
+  let sageId := ((gJr1.permanentsOf p1).find? (·.printed.name == "Sage of the Skies")).get!.id
+  let gJrT2 := Mtg.Engine.mustApply gJr1 p0 (.target (.permanent sageId))
+  let jrLethalFaceOk :=
+    match chooseFourColorControlAction gJrT2 p0 with
+    | some (.target (.player pid)) => pid == p1
+    | _ => false
+  -- 9b. Thor, God of Thunder live triggers ("Thor, God of Thunder's ability"):
+  --     (a) noncreature-spell damage trigger targets opposing creature (never own Emeritus/Thor),
+  --         falls back to opponent (never own creatures) when opponent has no creatures, and
+  --         burns opponent directly at <= 8 life;
+  --     (b) ETB graveyard trigger picks Jeskai Revelation over Twinned Vision.
+  let mkThorCastTrigger (oppLife : Int) (oppBoard : Array CardDef) : Game :=
+    let g0 :=
+      addPerms (addPerms (addHand (gEmpty.setLifeTotal p1 oppLife) p0 #[Catalog.consultTheStarCharts]) p0
+        #[Catalog.thorGodOfThunder, Catalog.emeritusOfIdeation, Catalog.island, Catalog.island]) p1 oppBoard
+    let g1 := Mtg.Engine.mustApply g0 p0 (.cast (g0.player p0).hand[0]!)
+    let g2 := Mtg.Engine.mustApply g1 p0 (.announceKicker false)
+    let islands := (g2.permanentsOf p0).filter (·.printed.name == "Island")
+    let g3 := Mtg.Engine.mustApply (Mtg.Engine.mustApply g2 p0
+      (.tapForMana (islands[0]!).id (.colored .blue))) p0
+      (.tapForMana (islands[1]!).id (.colored .blue))
+    Mtg.Engine.mustApply g3 p0 .pay
+  let gThorOppCr := mkThorCastTrigger 20 #[Catalog.momoFriendlyFlier]
+  let thorMomoId := ((gThorOppCr.permanentsOf p1).find? (·.printed.name == "Momo, Friendly Flier")).get!.id
+  let thorHitsOppCreatureOk :=
+    match chooseFourColorControlAction gThorOppCr p0 with
+    | some (.target (.permanent oid)) => oid == thorMomoId
+    | _ => false
+  let gThorEmptyOpp := mkThorCastTrigger 20 #[]
+  let thorNeverHitsOwnOk :=
+    match chooseFourColorControlAction gThorEmptyOpp p0 with
+    | some (.target (.player pid)) => pid == p1
+    | _ => false
+  let gThorLowLife := mkThorCastTrigger 6 #[Catalog.momoFriendlyFlier]
+  let thorBurnsLowLifeOk :=
+    match chooseFourColorControlAction gThorLowLife p0 with
+    | some (.target (.player pid)) => pid == p1
+    | _ => false
+  let gThorEtb0 :=
+    Mtg.Engine.Tests.insertObject
+      (Mtg.Engine.Tests.insertObject
+        (addPerms (addHand gEmpty p0 #[Catalog.thorGodOfThunder]) p0
+          #[Catalog.mountain, Catalog.mountain, Catalog.mountain, Catalog.mountain, Catalog.mountain])
+        Catalog.twinnedVision p0 (.graveyard p0))
+      Catalog.jeskaiRevelation p0 (.graveyard p0)
+  let jrGyId := (gThorEtb0.player p0).graveyard.back!
+  let gThorEtb1 := Mtg.Engine.mustApply gThorEtb0 p0 (.cast (gThorEtb0.player p0).hand[0]!)
+  let thorMtns := (gThorEtb1.permanentsOf p0).filter gThorEtb1.isLand
+  let gThorEtb2 := (List.range 5).foldl (fun acc i =>
+    Mtg.Engine.mustApply acc p0 (.tapForMana (thorMtns[i]!).id (.colored .red))) gThorEtb1
+  let gThorEtbTrig := Mtg.Engine.passBoth (Mtg.Engine.mustApply gThorEtb2 p0 .pay)
+  let thorEtbPicksJeskaiOk :=
+    match chooseFourColorControlAction gThorEtbTrig p0 with
+    | some (.target (.card oid)) => oid == jrGyId
+    | _ => false
+  -- 10. Combat: (a) lethal-to-player override attacks opponent instead of Jace,
+  --     (b) lone untapped 5/5 flying Emeritus holds back on defense against flying pressure
+  --     when life is threatened, (c) Day of Judgment fires at low life vs lone lethal attacker.
+  let gWithEm := addPerms gEmpty p0 #[Catalog.emeritusOfIdeation]
+  let gAtkPrompt := Mtg.Engine.skipToPending gWithEm .declareAttackers 40
+  let gLethalPw := addPerms (gAtkPrompt.setLifeTotal p1 5) p1 #[Catalog.theTheoristJaceBeleren]
+  let emLethalId := ((gLethalPw.permanentsOf p0).find? (·.printed.name == "Emeritus of Ideation")).get!.id
+  let lethalOverridesPwOk :=
+    match Agent.chooseCombatAttackers gLethalPw p0 (attackPlaneswalker := true) with
+    | some (.declareAttackers ids _ _ pws _) => ids == #[emLethalId] && pws.isEmpty
+    | _ => false
+  let gWall := addPerms (gAtkPrompt.setLifeTotal p0 8) p1 #[Catalog.sageOfTheSkies, Catalog.starfieldShepherd]
+  let holdBackWallOk :=
+    match chooseFourColorControlAction gWall p0 with
+    | some (.declareAttackers ids _ _ _ _) => ids.isEmpty
+    | _ => false
+  let gLowLifeDoj :=
+    addPerms (addPerms (addHand (gEmpty.setLifeTotal p0 3) p0 #[Catalog.dayOfJudgment]) p0
+      #[Catalog.plains, Catalog.plains, Catalog.island, Catalog.mountain]) p1 #[Catalog.starfieldShepherd]
+  let lowDojId := (gLowLifeDoj.player p0).hand[0]!
+  let lowLifeDojOk :=
+    match chooseFourColorControlAction gLowLifeDoj p0 with
+    | some (.cast oid) => oid == lowDojId
+    | _ => false
+  let checks : Array (String × Bool) := #[
+    ("colorCountsOk", colorCountsOk),
+    ("mistriseLookaheadOk", mistriseLookaheadOk),
+    ("preserveManaOk", preserveManaOk),
+    ("shockSaveLifeOk", shockSaveLifeOk),
+    ("shockUnlockDojOk", shockUnlockDojOk),
+    ("landPickOk", landPickOk),
+    ("multiPassageOk", multiPassageOk),
+    ("poPreferNmlOk", poPreferNmlOk),
+    ("poDefeatRespOk", poDefeatRespOk),
+    ("poDoubleNmlOk", poDoubleNmlOk),
+    ("skipWarpedShepherdOk", skipWarpedShepherdOk),
+    ("upkeepCastOk", upkeepCastOk),
+    ("defeatTargetsJaceOk", defeatTargetsJaceOk),
+    ("jrLethalFaceOk", jrLethalFaceOk),
+    ("thorHitsOppCreatureOk", thorHitsOppCreatureOk),
+    ("thorNeverHitsOwnOk", thorNeverHitsOwnOk),
+    ("thorBurnsLowLifeOk", thorBurnsLowLifeOk),
+    ("thorEtbPicksJeskaiOk", thorEtbPicksJeskaiOk),
+    ("lethalOverridesPwOk", lethalOverridesPwOk),
+    ("holdBackWallOk", holdBackWallOk),
+    ("lowLifeDojOk", lowLifeDojOk)
+  ]
+  (checks.filter (!·.2)).map (·.1) == #[]
+
 -- End-to-end game completion under `demoStrategyFor`: both Game 1 and reversed-seat
 -- post-sideboard tables play cleanly to completion with arbitrary player names.
 #guard
