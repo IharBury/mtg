@@ -383,7 +383,7 @@ def gyCreatureCards (g : Game) (p : PlayerId) : Nat :=
     | none => acc) 0
 
 /-- Whether any active Layer 4 continuous effect or battlefield/emblem static
-ability sets a land's subtype exclusively to one or more basic land types
+ability sets another land's subtype exclusively to one or more basic land types
 (CR 305.7, e.g. Blood Moon / Harbinger of the Seas / Spreading Seas / Song of the Dryads). -/
 def hasActiveBasicLandSetEffect (g : Game) (ls? : Option LayerSummary := none) : Bool :=
   let ls := ls?.getD g.layerSummary
@@ -402,11 +402,11 @@ def hasActiveBasicLandSetEffect (g : Game) (ls? : Option LayerSummary := none) :
   g.battlefield.any (fun src =>
     !src.status.faceDown &&
       let bc := g.fastBaseCard hasCopy src
-      !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsBasicLandSet 3)) ||
+      !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsExternalBasicLandSet 3)) ||
   (g.zoneObjects .command).any (fun src =>
     !src.printed.staticAbilities.isEmpty &&
       isCommandActiveCard src (if hasCopy then g.baseCard src else src.printed) &&
-      src.printed.staticAbilities.any (staticIsBasicLandSet 3))
+      src.printed.staticAbilities.any (staticIsExternalBasicLandSet 3))
 
 private def cmpOpEvalL4 : CmpOp → Int → Int → Bool
   | .eq, a, b => a == b
@@ -1136,6 +1136,14 @@ battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer
   -- effect (e.g. Blood Moon / Magus of the Moon) applies to a land permanent `src`, `src`'s
   -- own Layer 4 static abilities depend on that effect and cease to exist regardless of timestamp.
   let anyBasicLandSet := ls.hasBasicLandSet || g.hasActiveBasicLandSetEffect (some ls)
+  let moonSources : Array GameObject :=
+    if !anyBasicLandSet then #[]
+    else
+      bf.filter fun moon =>
+        !moon.status.faceDown &&
+          let moonBc := g.fastBaseCard hasCopy moon
+          !moonBc.types.contains .land && !moonBc.staticAbilities.isEmpty &&
+            moonBc.staticAbilities.any (staticIsExternalBasicLandSet 3)
   let isStrippedByBasicLandSet (src : GameObject) : Bool :=
     if !anyBasicLandSet || src.status.faceDown then false
     else
@@ -1159,15 +1167,15 @@ battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer
                   | _ => false
               | _ => false
         let staticStrips :=
-          bf.any fun moon =>
-            moon.id != src.id && !moon.status.faceDown &&
-              let moonBc := g.fastBaseCard hasCopy moon
-              !moonBc.types.contains .land && !moonBc.staticAbilities.isEmpty &&
+          !moonSources.isEmpty &&
+            moonSources.any fun moon =>
+              moon.id != src.id &&
+                let moonBc := g.fastBaseCard hasCopy moon
                 let moonCtrl := (g.controllerOf moon).getD moon.owner
                 moonBc.staticAbilities.any fun ab =>
                   match ab with
                   | .continuous cond? flt mod =>
-                    staticIsBasicLandSet 3 ab &&
+                    staticIsExternalBasicLandSet 3 ab &&
                       (flt.zones.zones.isEmpty || flt.zones.zones.contains .battlefield) &&
                       evalObjPredL4With g (fun q => partyOf q (some (src.id, srcL4))) moon moonCtrl src srcL4 flt.pred &&
                       cond?.all (evalCondL4With g partyOf moon moonCtrl src srcL4) &&
@@ -1218,7 +1226,7 @@ battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer
             if isEmb || !ls.hasText then #[]
             else if src.id == o.id then oTcs
             else g.evalLayer3 src
-          let srcCtrl := (g.controllerOf src).getD src.owner
+          let mut srcCtrl? : Option PlayerId := none
           for ab0 in srcBc.staticAbilities do
             let ab := if srcTcs.isEmpty then ab0 else TextChange.applyStaticAbility srcTcs ab0
             match ab with
@@ -1230,6 +1238,9 @@ battlefield permanent `o`, parameterized by `partyOf` to break cyclic peer Layer
                 else
                   sc.zones.zones.isEmpty || sc.zones.zones.contains .battlefield
               if mayApply then
+                if srcCtrl?.isNone then
+                  srcCtrl? := some ((g.controllerOf src).getD src.owner)
+                let srcCtrl := srcCtrl?.getD src.owner
                 let tsSrc : L4TsSource :=
                   if src.id == o.id && StaticAbility.isScopeSelf sc then .base
                   else if isBf && src.attachedTo == some o.id && StaticAbility.isAttachedHostScope sc then
@@ -1944,14 +1955,15 @@ def types (g : Game) (o : GameObject) : Array CardType :=
     else
     let hasTypesEff := ls.hasType && g.activeEffects.any fun (_, s) =>
       match s with
-      | .layered _ (.types ..) d => g.durationActive d
+      | .layered sc (.types ..) d =>
+        (match sc with | .objects ids => ids.contains o.id | _ => true) && g.durationActive d
       | _ => false
     if hasTypesEff then (g.evalLayer4Full o (some ls)).types
     else
       let modChangesTypes (mod : ContinuousModification) : Bool :=
-        mod.flatten.any fun
+        modAnyLeaf (fun
           | .modifyTypes tm => !tm.types.isEmpty || !tm.removeTypes.isEmpty
-          | _ => false
+          | _ => false) mod
       if !g.hasAnyL4StaticMatching o modChangesTypes ls.hasCopy then
         let bc := g.fastBaseCard ls.hasCopy o
         if o.status.faceDown || bc.hasProtectionFromChosenCardType ||
@@ -2020,14 +2032,15 @@ def supertypes (g : Game) (o : GameObject) : Array Supertype :=
     let ls := g.layerSummary
     let hasTypesEff := ls.hasType && g.activeEffects.any fun (_, s) =>
       match s with
-      | .layered _ (.types ..) d => g.durationActive d
+      | .layered sc (.types ..) d =>
+        (match sc with | .objects ids => ids.contains o.id | _ => true) && g.durationActive d
       | _ => false
     if hasTypesEff then (g.evalLayer4Full o (some ls)).supertypes
     else
       let modChangesSups (mod : ContinuousModification) : Bool :=
-        mod.flatten.any fun
+        modAnyLeaf (fun
           | .modifyTypes tm => !tm.supertypes.isEmpty || !tm.removeSupertypes.isEmpty
-          | _ => false
+          | _ => false) mod
       if !g.hasAnyL4StaticMatching o modChangesSups ls.hasCopy then
         let baseSups := (g.fastBaseCard ls.hasCopy o).supertypes
         if g.isLegendaryRingBearer o && !baseSups.contains .legendary then
@@ -2077,26 +2090,38 @@ def hasSubtype (g : Game) (o : GameObject) (s : CardSubtype) : Bool :=
       else (g.subtypes o).contains s
     else
       let modChangesSubs (mod : ContinuousModification) : Bool :=
-        mod.flatten.any fun
+        modAnyLeaf (fun
           | .addAllCreatureTypes | .addChosenCreatureType | .setChosenCreatureType
           | .setChosenBasicLandType | .loseAllLandTypes
           | .addAllBasicLandTypes | .addAllLandTypes
           | .copyLinkedCreatureStatsAndTypes _ => true
           | .modifyTypes tm =>
-            !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty || tm.removeAllCreatureTypes || tm.removeAllLandTypes
-          | _ => false
+            !tm.subtypes.isEmpty || !tm.removeSubtypes.isEmpty ||
+              tm.removeAllCreatureTypes || tm.removeAllLandTypes ||
+              !tm.removeTypes.isEmpty || tm.mode == .set
+          | _ => false) mod
+      let hasTypesEff := ls.hasType && g.activeEffects.any fun (_, sp) =>
+        match sp with
+        | .layered sc (.types ..) d =>
+          (match sc with | .objects ids => ids.contains o.id | _ => true) && g.durationActive d
+        | _ => false
+      let hasSubCda := bc.staticAbilities.any fun
+        | .characteristicDefining .allCreatureTypes => true
+        | .characteristicDefining .allNonbasicLandTypes => true
+        | .characteristicDefining (.setTypes tm) =>
+          !tm.subtypes.isEmpty || tm.types.contains .land || tm.types.contains .creature
+        | _ => false
       if !g.isReconfiguredAttached o ls.hasCopy &&
           bc.subtypes.isEmpty && !bc.hasSimpleKeyword .changeling &&
-          !(bc.staticAbilities.any fun
-            | .characteristicDefining .allCreatureTypes => true
-            | .characteristicDefining .allNonbasicLandTypes => true
-            | .characteristicDefining (.setTypes tm) =>
-              !tm.subtypes.isEmpty || tm.types.contains .land || tm.types.contains .creature
-            | _ => false) &&
-          !(ls.hasType && g.activeEffects.any (fun (_, sp) =>
-            match sp with | .layered _ (.types ..) d => g.durationActive d | _ => false)) &&
+          !hasSubCda && !hasTypesEff &&
           !g.hasAnyL4StaticMatching o modChangesSubs ls.hasCopy then
         false
+      else if !o.status.faceDown && !ls.hasText && !g.isReconfiguredAttached o ls.hasCopy &&
+          !bc.hasSimpleKeyword .changeling &&
+          (s.isNoncreature || bc.types.contains .creature || bc.types.contains .kindred) &&
+          !hasSubCda && !hasTypesEff &&
+          !g.hasAnyL4StaticMatching o modChangesSubs ls.hasCopy then
+        bc.subtypes.contains s
       else
         (g.evalLayer4Full o (some ls)).subtypes.contains s
 

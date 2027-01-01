@@ -3538,21 +3538,23 @@ private theorem emptyBoard_etb_layer4 (board : Game) (ctrl : PlayerId) (printed 
       ↓reduceIte, Array.any_empty]
     split
     · rfl
-    · rw [← hls, hl4Full]
-      split
+    · split
       · exact hns
-      · cases h : (printed.subtypes.filter CardSubtype.isNoncreature).contains s with
-        | false => rfl
-        | true =>
-          have hmem : ∃ i, ∃ (hi : i < printed.subtypes.size),
-              printed.subtypes[i].isNoncreature = true ∧ (s == printed.subtypes[i]) = true := by
-            simpa [Array.contains, Array.any_eq_true] using h
-          rcases hmem with ⟨i, hi, _, hxs⟩
-          have hhas : printed.subtypes.contains s = true := by
-            simp only [Array.contains, Array.any_eq_true]
-            exact ⟨i, hi, hxs⟩
-          rw [hns] at hhas
-          cases hhas
+      · rw [← hls, hl4Full]
+        split
+        · exact hns
+        · cases h : (printed.subtypes.filter CardSubtype.isNoncreature).contains s with
+          | false => rfl
+          | true =>
+            have hmem : ∃ i, ∃ (hi : i < printed.subtypes.size),
+                printed.subtypes[i].isNoncreature = true ∧ (s == printed.subtypes[i]) = true := by
+              simpa [Array.contains, Array.any_eq_true] using h
+            rcases hmem with ⟨i, hi, _, hxs⟩
+            have hhas : printed.subtypes.contains s = true := by
+              simp only [Array.contains, Array.any_eq_true]
+              exact ⟨i, hi, hxs⟩
+            rw [hns] at hhas
+            cases hhas
 
 /-- Helper for `applyEtbReplacements_emptyBoard_clean`: proves the self-interactive
 and self-counters/copy ETB replacement collectors return `#[]` for a clean plain-keyword

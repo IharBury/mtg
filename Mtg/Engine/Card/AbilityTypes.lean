@@ -801,6 +801,12 @@ def flatten : RuleModification → Array RuleModification
   | .all rs => rs.attach.foldl (fun acc ⟨r, _⟩ => acc ++ flatten r) #[]
   | r => #[r]
 
+/-- Zero-allocation predicate check across all leaf `RuleModification`s inside nested `.all`. -/
+def anyLeaf (p : RuleModification → Bool) : RuleModification → Bool
+  | .all rs => rs.attach.any (fun ⟨r, _⟩ => anyLeaf p r)
+  | r => p r
+termination_by r => sizeOf r
+
 end RuleModification
 
 /-- Choice made as a permanent enters the battlefield (CR 614.1c / 614.12; 7 constructors). -/

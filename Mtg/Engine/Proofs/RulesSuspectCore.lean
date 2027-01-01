@@ -2454,7 +2454,7 @@ private theorem evalLayer6Prepare_vanilla_suspected_loseAll (g : Game) (mode : L
   dsimp only
   simp only [hlsGrant, hlsAb, hlsCol,
     hbasic, hgrant, hstrip, hkwdep, hany, hkw, hbcStat,
-    ite_self, Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or,
+    ite_self, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or,
     Bool.false_eq_true, Array.isEmpty_empty, Bool.or_true, ↓reduceIte, Array.foldl_empty]
   constructor
   · trivial

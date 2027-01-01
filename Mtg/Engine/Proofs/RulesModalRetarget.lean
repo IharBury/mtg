@@ -3885,7 +3885,10 @@ private theorem chosenXOf?_none_of_no_cast_events (g : Game) (id : ObjectId)
     g.chosenXOf? id = none := by
   unfold Game.chosenXOf?
   rw [hobj, hev]
-  rfl
+  simp only [Option.orElse_none]
+  split
+  · rfl
+  · split <;> rfl
 
 private theorem change_pending_events_eq (g : Game) (p : Pending) :
     (g.change (.pending p)).events = g.events.push (.engine g.turnNumber (.pending p)) := by

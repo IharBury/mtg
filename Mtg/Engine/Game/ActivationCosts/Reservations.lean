@@ -202,15 +202,16 @@ def proposedBattlefieldRemovalReservedIds (g : Game) (prop : ProposedSpell)
     match prop.sneakAttacker with
     | some aid => if !g.sneakPaid prop.spellId then #[aid] else #[]
     | none => #[]
-  let beamCostPaid : Bool :=
-    g.events.any fun e =>
-      match e.change with
-      | .rules (.cast (.announced obj _ _ costs)) =>
-        obj == prop.spellId && costs.any (fun | .beamMeUp _ => true | _ => false)
-      | _ => false
   let beamSac :=
     match prop.beamMeUpCreature with
-    | some cid => if !beamCostPaid then #[cid] else #[]
+    | some cid =>
+      let beamCostPaid : Bool :=
+        g.events.any fun e =>
+          match e.change with
+          | .rules (.cast (.announced obj _ _ costs)) =>
+            obj == prop.spellId && costs.any (fun | .beamMeUp _ => true | _ => false)
+          | _ => false
+      if !beamCostPaid then #[cid] else #[]
     | none => #[]
   srcSac ++ prop.teamworkCreatures ++ sneakSac ++ beamSac ++ prop.additionalSacrificeIds
 

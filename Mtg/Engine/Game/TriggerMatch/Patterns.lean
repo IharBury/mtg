@@ -172,9 +172,10 @@ def eventSuppressedByKarn (g : Game) (e : GameEvent) (trigSrc? : Option GameObje
   | none => false
   | some eo =>
     let eoObj := damageSourceObjectFromLki eo
-    g.battlefield.any fun src =>
-      let srcCtrl := g.controllerOf src |>.getD src.owner
-      (g.staticAbilities src).any fun ab =>
+    (g.boardStaticsCandidates staticHasSuppressEnteringTriggers).any fun src =>
+      src.isOnBattlefield &&
+        let srcCtrl := g.controllerOf src |>.getD src.owner
+        (g.staticAbilities src).any fun ab =>
         ab.anyRule fun cond? r =>
           cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
             match r with

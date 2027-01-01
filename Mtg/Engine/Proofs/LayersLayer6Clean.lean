@@ -351,7 +351,7 @@ private theorem evalLayer6Prepare_clean (g : Game) (mode : Layer6Mode)
   unfold evalLayer6Prepare evalLayer6PrepareCore evalLayer6PrepareClean
   dsimp only
   rw [hbf, hcmd]
-  simp only [hbcStat, Array.isEmpty_empty, Bool.or_true, ↓reduceIte,
+  simp only [hbcStat, Array.isEmpty_empty, Bool.not_true, Bool.or_true, ↓reduceIte,
     hls, hbasic, hgrant, hstrip, hkwdep, hany, hkw, hoTcs,
     Bool.false_and, Bool.false_or, Bool.or_false, Bool.and_false,
     Bool.false_eq_true, Array.foldl_empty]
@@ -450,7 +450,7 @@ theorem evalLayer6Aux_clean_harnessed_indep (g : Game) (needStaticsTs : Bool)
         unfold layer6EntryApplies
         have hctrlEq : ∀ p, g.controlledBy o' p = g.controlledBy o p := fun p => by
           unfold controlledBy controllerOf effectiveController? effectiveControllerWithApplied
-          rw [hls]; simp [hasAttachedGainControlAura, hbf, initialControllerOf, o']
+          rw [hls]; simp [hasAttachedGainControlAura, anyBattlefield_eq_battlefield_any, hbf, initialControllerOf, o']
         cases e.scope <;> (simp only [hctrlEq]; try rfl)
       have hres : resolveL6Ts g o' = resolveL6Ts g o := by
         funext objTs baseTs src
@@ -641,7 +641,7 @@ theorem evalLayer6Aux_clean_renowned_indep (g : Game) (needStaticsTs : Bool)
         unfold layer6EntryApplies
         have hctrlEq : ∀ p, g.controlledBy o' p = g.controlledBy o p := fun p => by
           unfold controlledBy controllerOf effectiveController? effectiveControllerWithApplied
-          rw [hls]; simp [hasAttachedGainControlAura, hbf, initialControllerOf, o']
+          rw [hls]; simp [hasAttachedGainControlAura, anyBattlefield_eq_battlefield_any, hbf, initialControllerOf, o']
         cases e.scope <;> (simp only [hctrlEq]; try rfl)
       have hres : resolveL6Ts g o' = resolveL6Ts g o := by
         funext objTs baseTs src

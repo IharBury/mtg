@@ -2029,7 +2029,7 @@ private def evalDiffViews (lhs rhs : Array ObjectView) : Array ObjectView :=
           Int.ofNat ((src.chosenX.orElse (fun _ => src.status.monstrosityX)).getD 0)
         else
           Int.ofNat ((src.chosenX.orElse (fun _ =>
-            src.status.monstrosityX.orElse (fun _ => GameEvent.chosenXOf? st.events src.id))).getD 0)
+            src.status.monstrosityX.orElse (fun _ => st.chosenXOf? src.id))).getD 0)
       | none => Int.ofNat env.chosenX
     else Int.ofNat env.chosenX
   | .chosenNumberOnSource =>
@@ -2529,9 +2529,9 @@ private def objExprFiltersMovedLki : ObjectExpr → Bool
   | .spellChosenX _ =>
     match (views[0]? : Option ObjectView) with
     | some (.live o) =>
-      Int.ofNat ((o.chosenX.orElse (fun _ => GameEvent.chosenXOf? st.events o.id)).getD 0)
+      Int.ofNat ((o.chosenX.orElse (fun _ => st.chosenXOf? o.id)).getD 0)
     | some (.lki eo) =>
-      Int.ofNat ((eo.chosenX.orElse (fun _ => eo.id.bind (GameEvent.chosenXOf? st.events))).getD 0)
+      Int.ofNat ((eo.chosenX.orElse (fun _ => eo.id.bind st.chosenXOf?)).getD 0)
     | none => 0
   | .targetCountOf _ =>
     match (views[0]? : Option ObjectView) with

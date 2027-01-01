@@ -475,13 +475,18 @@ private def staticContinuousPTBonusAux (g : Game)
               addStats acc (pw, tg)
             else acc
           | _ => acc) (0, 0)
+    let honeBonus : Int :=
+      if onBf && g.anyBattlefield (fun src => src.attachedTo == some o.id && src.status.hone > 0) then
+        g.battlefield.foldl (fun acc src =>
+          if src.attachedTo == some o.id && src.status.hone > 0 then
+            acc + (src.status.hone : Int)
+          else acc) 0
+      else 0
     Id.run do
-      let mut indepBonus := untilTurn
+      let mut indepBonus := if honeBonus == 0 then untilTurn else addStats untilTurn (honeBonus, 0)
       let mut depEntries : Array Layer7cDepEntry := #[]
-      for src in g.battlefieldAndEmblems do
+      for src in g.boardStaticsCandidates staticHasModifyPT ls do
         let isEmblem := src.zone == .command
-        if onBf && !isEmblem && src.attachedTo == some o.id && src.status.hone > 0 then
-          indepBonus := addStats indepBonus ((src.status.hone : Int), 0)
         let embUsesEval :=
           isEmblem && src.printed.staticAbilities.any (staticTransitivelyGrants (fun _ => true) 3)
         let sas : Array StaticAbility :=
@@ -1110,11 +1115,11 @@ def maxCountersLimit (g : Game) (target : GameObject) (kind : CounterKind)
     (entering : Option GameObject := none) : Option Nat :=
   if !target.isOnBattlefield then none
   else
-    let limBf := g.battlefieldAndEmblems.foldl
+    let limBf := (g.boardStaticsCandidates staticHasMaxCountersLimit).foldl
       (fun acc src => g.maxCountersLimitFromSource src target kind acc) none
     match entering with
     | some ent =>
-      if ent.isOnBattlefield && !g.battlefield.any (·.id == ent.id) then
+      if ent.isOnBattlefield && !g.anyBattlefield (·.id == ent.id) then
         g.maxCountersLimitFromSource ent target kind limBf
       else limBf
     | none => limBf
@@ -1124,7 +1129,7 @@ def maxCountersLimit (g : Game) (target : GameObject) (kind : CounterKind)
 def maxCountersLimitsOf (g : Game) (target : GameObject) : Array (CounterKind × Nat) :=
   if !target.isOnBattlefield then #[]
   else
-    g.battlefieldAndEmblems.foldl
+    (g.boardStaticsCandidates staticHasMaxCountersLimit).foldl
       (fun acc src => g.maxCountersLimitsFromSource src target acc) #[]
 
 /-- Remaining capacity for putting `kind` counters on `target` under CR 122.4 / 101.2,
@@ -1136,7 +1141,7 @@ def maxCountersHeadroom (g : Game) (target : GameObject) (kind : CounterKind)
 /-- True when a static `StaticGameRule.cantHaveCountersPutOn` forbids putting `kind`
 counters on `target` (CR 101.2 / 122.1, e.g. Solemnity, Blightbeetle). -/
 def cantHaveCountersPutOn (g : Game) (target : GameObject) (kind : CounterKind) : Bool :=
-  let checkSrc (src : GameObject) : Bool :=
+  (g.boardStaticsCandidates staticHasCantHaveCountersPutOn).any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -1145,7 +1150,6 @@ def cantHaveCountersPutOn (g : Game) (target : GameObject) (kind : CounterKind) 
           | .game (.cantHaveCountersPutOn sc k?) =>
             k?.all (· == kind) && g.matchesStaticScopeFull src srcCtrl target sc
           | _ => false
-  g.battlefield.any checkSrc || (g.zoneObjects .command).any checkSrc
 
 /-- True when `target` cannot have `n` counters of `kind` put on it under CR 101.2 / 118.3 / 122.4,
 either due to `cantHaveCountersPutOn` or because adding `n` would exceed `maxCountersLimit`. -/
@@ -1591,12 +1595,43 @@ def anyStaticRuleFor (g : Game) (o : GameObject)
   (if o.zone != .battlefield then checkSrc o else false) ||
     g.battlefieldAndEmblems.any checkSrc
 
+/-- Fast pre-filtered variant of `anyBattlefieldStaticRule` using `boardStaticsCandidates`. -/
+def anyBattlefieldStaticRuleMatching (g : Game) (pred : StaticAbility → Bool)
+    (p : GameObject → PlayerId → Option ObjectFilter → RuleModification → Bool) : Bool :=
+  (g.boardStaticsCandidates pred).any fun src =>
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRuleWithScope fun cond? outerScope? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          p src srcCtrl outerScope? r
+
+/-- Fast pre-filtered variant of `anyStaticRuleFor` using `boardStaticsCandidates`. -/
+def anyStaticRuleForMatching (g : Game) (o : GameObject) (pred : StaticAbility → Bool)
+    (p : GameObject → PlayerId → Option ObjectFilter → RuleModification → Bool) : Bool :=
+  let checkSrc (src : GameObject) : Bool :=
+    let srcCtrl := g.controllerOf src |>.getD src.owner
+    (g.staticAbilities src).any fun ab =>
+      ab.anyRuleWithScope fun cond? outerScope? r =>
+        cond?.all (fun c => g.evalStaticCondFull src srcCtrl c) &&
+          p src srcCtrl outerScope? r
+  let selfMatches : Bool :=
+    if o.zone == .battlefield then false
+    else
+      let ls := g.layerSummary
+      let bc := g.fastBaseCard ls.hasCopy o
+      let mayHave :=
+        bc.staticAbilities.any (staticDirectlyOrTransitivelyMatches pred 3) ||
+          ls.hasGrantedStaticAbilities ||
+          g.hasPeerOrEmblemStaticLayer6 o pred (some ls.hasCopy)
+      mayHave && checkSrc o
+  selfMatches || (g.boardStaticsCandidates pred).any checkSrc
+
 /-- Whether an active static `ignoreHexproofAndWard` rule (e.g. Nowhere to Run)
 allows `target` to be targeted as though it didn't have hexproof or ward
 (without removing those keywords from `target`). -/
 def ignoresHexproofAndWard (g : Game) (target : GameObject) : Bool :=
   target.isOnBattlefield &&
-    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    g.anyBattlefieldStaticRuleMatching staticHasIgnoreHexproofAndWard fun src srcCtrl outerScope? r =>
       match r with
       | .game (.ignoreHexproofAndWard sc) =>
         g.ruleScopeMatches src srcCtrl target outerScope? (.matching sc)
@@ -1937,25 +1972,49 @@ theorem snapshotPT_of_clean_layer7 (g : Game) (o : GameObject)
     unfold staticContinuousPTBonusAux
     by_cases hph : (o.zone == .battlefield && o.status.phasedOut) = true
     · simp [hph]
-    · simp only [hph, Array.any_empty, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
-        huntilTurn, ite_self, Id.run, bind, pure]
+    · have hhoneAny : g.anyBattlefield (fun src => src.attachedTo == some o.id && src.status.hone > 0) = false := by
+        rw [anyBattlefield_eq_battlefield_any]
+        cases h : g.battlefield.any (fun src => src.attachedTo == some o.id && src.status.hone > 0) with
+        | false => rfl
+        | true =>
+          rw [← Array.any_toList, List.any_eq_true] at h
+          rcases h with ⟨src, hmem, hcond⟩
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+          have hmemBae : src ∈ g.battlefieldAndEmblems := by
+            have hfold : ∀ (l : List GameObject) (acc : Array GameObject),
+                src ∈ acc →
+                src ∈ l.foldl (fun a o => if isCommandActiveCard o (g.baseCard o) then a.push o else a) acc := by
+              intro l
+              induction l with
+              | nil => intro acc ha; exact ha
+              | cons c rest ih =>
+                intro acc ha
+                apply ih
+                dsimp only
+                split
+                · exact Array.mem_push.mpr (Or.inl ha)
+                · exact ha
+            unfold battlefieldAndEmblems
+            have hsrcBf : src ∈ g.battlefield := Array.mem_toList_iff.mp hmem
+            by_cases hc : (g.zoneObjects .command).isEmpty = true
+            · simp only [hc, ↓reduceIte]; exact hsrcBf
+            · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+              rw [← Array.foldl_toList]
+              exact hfold (g.zoneObjects .command).toList g.battlefield hsrcBf
+          have hz := (hnoBfStatic src hmemBae).2.2 hcond.1
+          omega
+      simp only [hph, Array.any_empty, Bool.or_false, Bool.false_eq_true, ↓reduceIte,
+        huntilTurn, hhoneAny, Bool.and_false, beq_self_eq_true, ite_self, Id.run, bind, pure]
       have hif : ∀ (r : (Int × Int) × Array Layer7cDepEntry)
           (f : (Int × Int) × Array Layer7cDepEntry → Int × Int),
           r = ((0, 0), #[]) → (if r.2.isEmpty then r.1 else f r) = (0, 0) := by
         rintro r f rfl; rfl
       refine hif _ (fun _ => _) ?_
-      exact forIn_array_noop_id_l7 g.battlefieldAndEmblems
+      exact forIn_array_noop_id_l7 (g.boardStaticsCandidates staticHasModifyPT g.layerSummary)
         (((0 : Int), (0 : Int)), (#[] : Array Layer7cDepEntry)) _ (fun src hsrc => by
-          have ⟨hpr, hst, hhone⟩ := hnoBfStatic src hsrc
-          have hhoneFalse : (o.isOnBattlefield && !(src.zone == .command) &&
-              src.attachedTo == some o.id && src.status.hone > 0) = false := by
-            by_cases hatt : (src.attachedTo == some o.id) = true
-            · have hz := hhone hatt
-              simp [hz]
-            · simp [hatt]
-          simp only [hhoneFalse, Bool.false_eq_true, ↓reduceIte, hpr, hst, hnoCopy,
-            Array.any_empty, Bool.or_false, Bool.and_false, ite_self,
-            Array.isEmpty_empty, Bool.not_true]
+          have ⟨hpr, hst, _⟩ := hnoBfStatic src (boardStaticsCandidates_mem hsrc)
+          simp only [hpr, hst, hnoCopy, Array.any_empty, Bool.or_false, Bool.and_false,
+            Bool.false_eq_true, ↓reduceIte, ite_self, Array.isEmpty_empty, Bool.not_true]
           rfl)
   unfold snapshotPT snapshotPTAux
   simp only [hnotLki, Bool.false_eq_true, ↓reduceIte, Array.find?_empty, hchar, hart, hstat, addStats,

@@ -1660,6 +1660,7 @@ theorem snapshotPT_eotObjectPtOrSwitch_layer7c_7d (g : Game) (o : GameObject)
         · simp [hty]
       have hor0 : ∀ (a b : Bool), a = false → b = false → (a || b) = false := by
         intro a b ha hb; simp [ha, hb]
+      rw [anyBattlefield_eq_battlefield_any]
       exact hor0 _ _ hbf hcmd
   have hart : g.artifactCountPump o = (0, 0) := by
     unfold artifactCountPump

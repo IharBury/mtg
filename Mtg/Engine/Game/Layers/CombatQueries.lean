@@ -438,7 +438,7 @@ def cantBecomeTappedExceptAttacking (g : Game) (o : GameObject) : Bool :=
     match s with
     | .gameRule (.cantBecomeTappedExceptAttacking oid) d => oid == o.id && g.durationActive d
     | _ => false) ||
-  g.battlefieldAndEmblems.any fun src =>
+  (g.boardStaticsCandidates staticHasCantBecomeTappedExceptAttacking).any fun src =>
     let srcCtrl := g.controllerOf src |>.getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -894,7 +894,7 @@ private def spellMatchesManaSpentPred (g : Game)
 Rain of Riches granting cascade on the first Treasure-mana spell each turn). -/
 def staticSpellKeywordGrants (g : Game) (p : PlayerId) (spell : GameObject) : Array KeywordAbility := Id.run do
   let mut out : Array KeywordAbility := #[]
-  for src in g.battlefieldAndEmblems do
+  for src in g.boardStaticsCandidates staticHasGrantKeywordToSpells do
     let srcCtrl := g.controllerOf src |>.getD src.owner
     for ab in g.staticAbilities src do
       match ab with
@@ -978,7 +978,7 @@ BLC ruling 9668 for Zinnia, Valley's Voice). -/
 def staticSpellKeywordGrantsWithTs (g : Game) (p : PlayerId) (spell : GameObject) :
     Array (ObjectId × KeywordAbility × (Nat × Nat) × Bool) := Id.run do
   let mut out : Array (ObjectId × KeywordAbility × (Nat × Nat) × Bool) := #[]
-  for src in g.battlefieldAndEmblems do
+  for src in g.boardStaticsCandidates staticHasGrantKeywordToSpells do
     let srcCtrl := g.controllerOf src |>.getD src.owner
     for (ab, abTs) in (evalLayer6Aux g true .statics 2 src).staticsWithTs do
       match ab with
@@ -1209,7 +1209,7 @@ Distinguished Advokist: `"Your opponents can't play land cards from graveyards."
 player `p` from playing or casting `card` from its current zone (CR 101.2 / 305.1 / 601.2). -/
 def cantPlayCardFromZoneStatic (g : Game) (p : PlayerId) (card : GameObject) : Bool :=
   let evalCard := unmaskExiledForPlay card
-  g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+  g.anyBattlefieldStaticRuleMatching staticHasCantPlayFromZone fun src srcCtrl outerScope? r =>
     outerScope?.isNone &&
       match r with
       | .player (.cantPlayFromZone who blockedZ cardPred) =>
@@ -1235,16 +1235,23 @@ def cantPlayCardFromZoneByRule (g : Game) (p : PlayerId) (card : GameObject) : B
 from anywhere else."`), returns `some z` (CR 101.2 / 113.6c). -/
 def cardCastOnlyFromZone? (g : Game) (card : GameObject) : Option ZoneKind :=
   let evalCard := unmaskExiledForPlay card
-  let bc := g.baseCard evalCard
-  (g.staticAbilities evalCard ++ bc.staticAbilities).findSome? fun ab =>
-    match ab with
-    | .ruleModifying cond? rm =>
-      if cond?.all (fun c => g.evalStaticCondFull evalCard evalCard.owner c) then
-        rm.flatten.findSome? fun
-          | .play (.castOnlyFromZone z) => some z
-          | _ => none
-      else none
-    | _ => none
+  let ls := g.layerSummary
+  let bc := g.fastBaseCard ls.hasCopy evalCard
+  let mayHave :=
+    bc.staticAbilities.any (staticDirectlyOrTransitivelyMatches staticHasCastOnlyFromZone 3) ||
+      ls.hasGrantedStaticAbilities ||
+      g.hasPeerOrEmblemStaticLayer6 evalCard staticHasCastOnlyFromZone (some ls.hasCopy)
+  if !mayHave then none
+  else
+    (g.staticAbilities evalCard ++ bc.staticAbilities).findSome? fun ab =>
+      match ab with
+      | .ruleModifying cond? rm =>
+        if cond?.all (fun c => g.evalStaticCondFull evalCard evalCard.owner c) then
+          rm.flatten.findSome? fun
+            | .play (.castOnlyFromZone z) => some z
+            | _ => none
+        else none
+      | _ => none
 
 /-- Whether `p` is prevented by a card's own `castOnlyFromZone` restriction (CR 101.2 /
 113.6c, e.g. *Haakon, Stromgald Scourge*), a continuous `PlayerRule` (`cantCastOutsideZone`
@@ -1274,7 +1281,7 @@ def cantPlayLandCardFromZone (g : Game) (p : PlayerId) (card : GameObject) : Boo
 battlefield from its current zone. -/
 def cantEnterBattlefieldFromZone (g : Game) (card : GameObject) : Bool :=
   !card.printed.isToken &&
-    g.anyBattlefieldStaticRule fun src srcCtrl outerScope? r =>
+    g.anyBattlefieldStaticRuleMatching staticHasCantEnterFromZones fun src srcCtrl outerScope? r =>
       outerScope?.isNone &&
         match r with
         | .game (.cantEnterFromZones cardPred zones) =>
@@ -1289,7 +1296,7 @@ def cantBeTargetedBySource (g : Game) (target source : GameObject) (sourceCtrl :
     (!abOnly || isAbility) &&
       ctrl?.all (fun pf => g.matchStaticPlayerFilterFull holder holderCtrl pf sourceCtrl) &&
       g.evalStaticPredFull holder holderCtrl source srcPred
-  g.anyStaticRuleFor target fun src srcCtrl outerScope? r =>
+  g.anyStaticRuleForMatching target staticHasCantBeTargetedBy fun src srcCtrl outerScope? r =>
     match r with
     | .game (.cantBeTargetedBy rs sp cf? abOnly) =>
       g.ruleScopeMatches src srcCtrl target outerScope? rs && matchesRule src srcCtrl sp cf? abOnly
@@ -1781,7 +1788,7 @@ def permanentGrantsPlayerProtectionFrom (g : Game) (em : GameObject) (target : P
 /-- Whether `target` has protection from `src?` granted by any battlefield permanent
 or command-zone emblem's `.player (.protectionFrom ..)` static ability (CR 114.4 / 702.16b,e,j). -/
 def playerProtectedFromStatic (g : Game) (target : PlayerId) (src? : Option GameObject) : Bool :=
-  g.battlefieldAndEmblems.any fun em =>
+  (g.boardStaticsCandidates staticHasPlayerProtection).any fun em =>
     g.permanentGrantsPlayerProtectionFrom em target src?
 
 /-- Whether a `PlayerRule.protectionFrom q srcId? ctrl?` active effect on `target`
@@ -1923,7 +1930,7 @@ def playerCantPlayLands (g : Game) (p : PlayerId) : Bool :=
     match s with
     | .playerRule q .cantPlayLands d => q == p && g.durationActive d
     | _ => false) ||
-  g.battlefieldAndEmblems.any fun src =>
+  (g.boardStaticsCandidates staticHasCantPlayLands).any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -1947,7 +1954,7 @@ def playerCanSpendManaAsAnyColor (g : Game) (p : PlayerId)
           forSource?.any fun sid =>
             (g.findObject? sid).any fun so => g.evalStaticPredFull so q so pred)
     | _ => false) ||
-  g.battlefieldAndEmblems.any fun src =>
+  (g.boardStaticsCandidates staticHasSpendManaAsAnyColor).any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -1975,7 +1982,7 @@ def playerCanSpendManaAsAnyType (g : Game) (p : PlayerId)
           forSource?.any fun sid =>
             (g.findObject? sid).any fun so => g.evalStaticPredFull so q so pred)
     | _ => false) ||
-  g.battlefieldAndEmblems.any fun src =>
+  (g.boardStaticsCandidates staticHasSpendManaAsAnyColor).any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -2000,7 +2007,7 @@ def playerCanSpendAnyTypeManaForSpell (g : Game) (p : PlayerId) (card : GameObje
       q == p && g.durationActive d &&
         spellPred?.all (fun pred => g.evalStaticPredFull spellObj p spellObj pred)
     | _ => false) ||
-  g.battlefieldAndEmblems.any fun src =>
+  (g.boardStaticsCandidates staticHasSpendManaAsAnyColor).any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>
@@ -2017,7 +2024,7 @@ def playerCanPayLifeForColorlessAsManaAbility (g : Game) (p : PlayerId) : Bool :
     match s with
     | .playerRule q .payLifeForColorlessAsManaAbility d => q == p && g.durationActive d
     | _ => false) ||
-  g.battlefieldAndEmblems.any fun src =>
+  (g.boardStaticsCandidates staticHasPayLifeForColorless).any fun src =>
     let srcCtrl := (g.controllerOf src).getD src.owner
     (g.staticAbilities src).any fun ab =>
       ab.anyRule fun cond? r =>

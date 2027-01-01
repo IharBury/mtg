@@ -216,6 +216,60 @@ private def sosCardMain : Game :=
     gA1.hasTrample (namedPermanent gA1 "Grizzly Bears")
   lumaretOk && opusCopyOk && ancestralOk
 
+/-! ### `Great Hall of the Biblioplex` (`.objects`-scoped trigger grant + `Agent.choose` no-op guard) & `StateIndex` X-event flag -/
+
+#guard
+  -- 1. Animating Great Hall of the Biblioplex makes it a 2/4 Wizard creature land with an
+  --    `.objects`-scoped cast trigger that still fires on instant/sorcery spells (+1/+0).
+  -- 2. Once already a creature, `Agent.choose` must NOT re-activate its conditional
+  --    `{5}: If this land isn't a creature, ...` ability (preventing mana-burning stall loops).
+  let instantGain : CardDef := fromOracle ["Biblioplex Test Instant", "{U}", "Instant", "You gain 1 life."]
+  let g0 :=
+    withBlueMana
+      (addToHand (addPermanent sosCardMain greatHallOfTheBiblioplex ⟨0⟩ ⟨0⟩) instantGain ⟨0⟩)
+      ⟨0⟩ 6
+  let gh0 := namedPermanent g0 "Great Hall of the Biblioplex"
+  let animIdx := ((g0.activatedAbilitiesOf gh0).findIdx? (fun ab => !ab.isManaAbility)).getD 0
+  let gAnim := Idle.settle (mustApply (mustApply g0 ⟨0⟩ (.activate gh0.id animIdx)) ⟨0⟩ .pay) 40
+  let gh1 := namedPermanent gAnim "Great Hall of the Biblioplex"
+  let animOk :=
+    gAnim.isLand gh1 && gAnim.isCreature gh1 && gAnim.hasSubtype gh1 .wizard &&
+    gAnim.power gh1 == 2 && gAnim.toughness gh1 == 4
+  -- Casting an instant triggers the `.objects`-scoped Layer-6 granted +1/+0 trigger.
+  let instCard := handCardNamed gAnim ⟨0⟩ "Biblioplex Test Instant"
+  let gCast := Idle.settle (mustApply (mustApply gAnim ⟨0⟩ (.cast instCard.id)) ⟨0⟩ .pay) 40
+  let gh2 := namedPermanent gCast "Great Hall of the Biblioplex"
+  let triggerOk :=
+    gCast.power gh2 == 3 && gCast.toughness gh2 == 4 &&
+    (gCast.player ⟨0⟩).life == (gAnim.player ⟨0⟩).life + 1
+  -- With 6 untapped lands on an already-animated Great Hall board: Agent must NOT re-activate animIdx.
+  let gRichEmpty :=
+    addPermanent (addPermanent (addPermanent (addPermanent (addPermanent (addPermanent
+      gCast island ⟨0⟩ ⟨0⟩) island ⟨0⟩ ⟨0⟩) island ⟨0⟩ ⟨0⟩) island ⟨0⟩ ⟨0⟩) island ⟨0⟩ ⟨0⟩) island ⟨0⟩ ⟨0⟩
+  let actEmpty := Agent.choose gRichEmpty ⟨0⟩
+  let noLoopEmptyOk := match actEmpty with
+    | some (.activate id idx) => !(id == gh2.id && idx == animIdx)
+    | _ => true
+  let gRichSpell := addToHand (addPermanent (addPermanent gRichEmpty forest ⟨0⟩ ⟨0⟩) forest ⟨0⟩ ⟨0⟩) grizzlyBears ⟨0⟩
+  let actSpell := Agent.choose gRichSpell ⟨0⟩
+  let bearHand := handCardNamed gRichSpell ⟨0⟩ "Grizzly Bears"
+  let castsSpellInsteadOk := match actSpell with
+    | some (.cast id) => id == bearHand.id
+    | _ => false
+  -- 3. `StateIndex.hasChosenXEvent` fast path in `Game.chosenXOf?`:
+  --    clean game has `hasChosenXEvent = false` (`chosenXOf? = none`);
+  --    casting an X-spell sets `hasChosenXEvent = true` and `chosenXOf?` returns `some 3`.
+  let xSpell : CardDef := fromOracle ["Test X Gain", "{X}{U}", "Sorcery", "You gain X life."]
+  let cleanXOk := !sosCardMain.stateIndex.hasChosenXEvent && (sosCardMain.chosenXOf? ⟨999⟩).isNone
+  let gX0 := withBlueMana (addToHand sosCardMain xSpell ⟨0⟩) ⟨0⟩ 4
+  let xCard := handCardNamed gX0 ⟨0⟩ "Test X Gain"
+  let gX1 := mustApply (mustApply (mustApply gX0 ⟨0⟩ (.cast xCard.id)) ⟨0⟩ (.chooseX 3)) ⟨0⟩ .pay
+  let chosenXOk :=
+    match (gX1.zoneObjects .stack)[0]? with
+    | some stackSpell => gX1.stateIndex.hasChosenXEvent && gX1.chosenXOf? stackSpell.id == some 3
+    | none => false
+  animOk && triggerOk && noLoopEmptyOk && castsSpellInsteadOk && cleanXOk && chosenXOk
+
 end Mtg.Engine.Tests.SecretsOfStrixhaven
 end
 

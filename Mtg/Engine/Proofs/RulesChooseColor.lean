@@ -4937,7 +4937,7 @@ private theorem currentKeywords_clean_artifact_cc (g : Game) (o : GameObject)
     unfold evalLayer6Prepare evalLayer6PrepareCore
     simp only [hls, hbf, hcmd, hnoStackAb, hscan, hoTcs, hne, hneFull, heqKw, hfd, hsa, hself,
       isFaceDownMasked, Bool.false_and, Bool.and_false, Bool.or_false, Bool.false_or,
-      Bool.not_false, Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Array.foldl_empty,
+      Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Array.isEmpty_empty, Array.foldl_empty,
       and_self]
   rcases hprep_props with ⟨hpending, hmasked, htrack, htcs⟩
   unfold currentKeywords evalLayer6Aux evalLayer6Step evalLayer6FromPrepared
@@ -6323,7 +6323,6 @@ theorem concrete_pregame_chooseCommanderColor_witness :
       unfold concreteDocObj concreteDoctorCard CardDef.colors KeywordAbility.hasDevoid KeywordAbility.hasSimple
       simp [ManaCost.colors, CardDef.splitFaces, ManaSymbol.colorContribution, ColorSet.union,
         ColorSet.singleton, ColorSet.empty, ColorSet.ofList, ColorSet.insert]
-      rfl
     refine ⟨hmode2, hciEq,
       (colors_chooseColorCommander_all_zones gPostEff concreteClaraObj ⟨gPostCi.nextEffectId⟩ p0 .black
         rfl rfl rfl rfl rfl hrb1 heffList hnonOne hbfNoStat hcmdNoStat).1,

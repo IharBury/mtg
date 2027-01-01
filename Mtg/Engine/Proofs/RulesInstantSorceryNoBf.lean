@@ -273,7 +273,7 @@ theorem cardFaceIsInstantOrSorcery_false_of_nonSplit_subFaces (c : CardDef)
   cases h : c.subFaces.filter (fun sf => sf.kind == .split) with
   | mk l =>
     cases l with
-    | nil => rfl
+    | nil => simp
     | cons sf rest =>
       exfalso
       have hmem : sf ∈ c.subFaces.filter (fun sf => sf.kind == .split) := by

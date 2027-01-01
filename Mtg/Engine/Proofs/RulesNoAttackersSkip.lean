@@ -575,6 +575,7 @@ theorem currentCombatEventSlice_eq_extract_of_last_boundary (g : Game) (boundIdx
       isCombatPhaseBoundaryEvent g.turnNumber (g.events[j]'hj) = false) :
     g.currentCombatEventSlice = g.events.extract (boundIdx + 1) g.events.size := by
   unfold currentCombatEventSlice
+  simp only [findLastEventIdx_eq_range_reverse_find?]
   have hfind :
       ((List.range g.events.size).reverse.find? fun idx =>
         (g.events[idx]?).any (isCombatPhaseBoundaryEvent g.turnNumber)) = some boundIdx := by
@@ -596,6 +597,7 @@ theorem currentCombatEventSlice_of_no_boundary_last_stepBegan (g : Game) (startI
       isDeclareAttackersStepBeganEvent g.turnNumber (g.events[j]'hj) = false) :
     g.currentCombatEventSlice = g.events.extract (startIdx + 1) g.events.size := by
   unfold currentCombatEventSlice
+  simp only [findLastEventIdx_eq_range_reverse_find?]
   have hfind1 :
       ((List.range g.events.size).reverse.find? fun idx =>
         (g.events[idx]?).any (isCombatPhaseBoundaryEvent g.turnNumber)) = none := by
@@ -622,6 +624,7 @@ theorem currentCombatEventSlice_of_no_boundary_no_stepBegan (g : Game)
       isDeclareAttackersStepBeganEvent g.turnNumber (g.events[j]'hj) = false) :
     g.currentCombatEventSlice = g.events.filter (·.turn == g.turnNumber) := by
   unfold currentCombatEventSlice
+  simp only [findLastEventIdx_eq_range_reverse_find?]
   have hfind1 :
       ((List.range g.events.size).reverse.find? fun idx =>
         (g.events[idx]?).any (isCombatPhaseBoundaryEvent g.turnNumber)) = none := by
@@ -1692,6 +1695,7 @@ theorem CombatSlicePreserved.preserves_slice_any {g1 g2 : Game}
       rw [Array.getElem_extract, h.events_prefix (start + i) hlt]
       exact hpred
   unfold currentCombatEventSlice
+  simp only [findLastEventIdx_eq_range_reverse_find?]
   rw [hbFind]
   cases ((List.range g1.events.size).reverse.find? fun idx =>
       (g1.events[idx]?).any (isCombatPhaseBoundaryEvent g1.turnNumber)) with
@@ -2523,6 +2527,7 @@ private theorem currentCombatEventSlice_any_true_of_push_attackerEvent (g g' : G
     simp only [hevs, hidx, Array.getElem_push_eq]
     exact hatk
   unfold currentCombatEventSlice
+  simp only [findLastEventIdx_eq_range_reverse_find?]
   rw [hbFind]
   cases h1 : ((List.range g.events.size).reverse.find? fun idx =>
       (g.events[idx]?).any (isCombatPhaseBoundaryEvent g.turnNumber)) with
@@ -4266,6 +4271,7 @@ theorem CombatSliceTruePreserved.preserves_slice_any_true {g1 g2 : Game}
     rw [h.events_prefix (start + j) hj1]
     exact hpred
   unfold currentCombatEventSlice at hslice ⊢
+  simp only [findLastEventIdx_eq_range_reverse_find?] at hslice ⊢
   rw [hbFind]
   cases hb1 : ((List.range g1.events.size).reverse.find? fun idx =>
       (g1.events[idx]?).any (isCombatPhaseBoundaryEvent g1.turnNumber)) with

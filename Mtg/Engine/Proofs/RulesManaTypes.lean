@@ -2596,16 +2596,8 @@ theorem withSpendAsAnyColor_eq_self_of_no_effects (g : Game) (p : PlayerId)
     (spend : ManaSpend) (forSource? : Option ObjectId)
     (heff : g.activeEffects = #[]) (hbf : g.battlefieldAndEmblems = #[]) :
     g.withSpendAsAnyColor p spend forSource? = spend := by
-  have htype : g.playerCanSpendManaAsAnyType p forSource? = false := by
-    simp [playerCanSpendManaAsAnyType, heff, hbf]
-  have hcol : ∀ mc, g.playerCanSpendManaAsAnyColor p mc forSource? = false := by
-    intro mc
-    simp [playerCanSpendManaAsAnyColor, heff, hbf]
   unfold withSpendAsAnyColor
-  simp only [htype, hcol, Bool.false_eq_true, ↓reduceIte]
-  have hall : Color.all = [.white, .blue, .black, .red, .green] := rfl
-  rw [hall]
-  simp only [List.foldl_cons, List.foldl_nil]
+  simp [heff, hbf]
 
 theorem pay_activateManaAbilities_wrong_player_error (g : Game) (caster p : PlayerId)
     (hpending : g.pending = .activateManaAbilities caster) (hne : caster ≠ p) :

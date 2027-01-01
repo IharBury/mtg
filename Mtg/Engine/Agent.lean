@@ -1087,6 +1087,14 @@ private def chooseActivate (g : Game) (p : PlayerId) : Option Action :=
     (effAb.cost.payLife == 0 || (g.findPlayer? p).any (·.life > (effAb.cost.payLife : Int))) &&
     -- Don't spend mana re-equipping or re-fortifying an already-attached permanent.
     !((ab.isEquip || ab.isFortify) && o.attachedTo.isSome) &&
+    -- Don't activate a conditional no-op ability whose guard is already false
+    -- (e.g. Great Hall of the Biblioplex's `{5}: If this land isn't a creature, ...`
+    -- after it has already become a creature).
+    !(ab.allModes.size <= 1 &&
+      match ab.effect.body with
+      | .ifCond cond _ .noop =>
+        !EvalExpr.evalCondition g { controller := p, sourceId := some o.id } cond
+      | _ => false) &&
     -- Don't activate Aura swap unless a legal hand Aura has strictly higher mana value
     -- (prevents wasted mana and infinite back-and-forth swap loops between Auras).
     !(ab.isAuraSwap &&

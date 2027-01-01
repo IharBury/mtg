@@ -33,6 +33,7 @@ private theorem recordEventFlags_preserves_nonFlagFields (ix : StateIndex) (e : 
     (ix.recordEventFlags e).turnRanges = ix.turnRanges ∧
     (ix.recordEventFlags e).ObjectsValid = ix.ObjectsValid := by
   unfold recordEventFlags
+  dsimp only
   split
   · split
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -51,24 +52,39 @@ private theorem recordEventFlags_monotone (ix : StateIndex) (e : GameEvent) :
     (ix.hasDrawFromEmpty = true → (ix.recordEventFlags e).hasDrawFromEmpty = true) ∧
     (ix.hasPlayFromExilePerm = true → (ix.recordEventFlags e).hasPlayFromExilePerm = true) ∧
     (ix.hasFlashbackPerm = true → (ix.recordEventFlags e).hasFlashbackPerm = true) ∧
-    (ix.hasHarmonizePerm = true → (ix.recordEventFlags e).hasHarmonizePerm = true) := by
+    (ix.hasHarmonizePerm = true → (ix.recordEventFlags e).hasHarmonizePerm = true) ∧
+    (ix.hasChosenXEvent = true → (ix.recordEventFlags e).hasChosenXEvent = true) ∧
+    (ix.hasMonstrosityLkiEvent = true → (ix.recordEventFlags e).hasMonstrosityLkiEvent = true) ∧
+    (ix.hasPausedBatchEvent = true → (ix.recordEventFlags e).hasPausedBatchEvent = true) := by
   unfold recordEventFlags
+  dsimp only
   split
   · split
-    · exact ⟨fun _ => rfl, id, id, id, id, id, id⟩
+    · exact ⟨fun _ => rfl, id, id, id, id, id, id,
+        fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
     · split
-      · exact ⟨id, fun _ => rfl, id, id, id, id, id⟩
+      · exact ⟨id, fun _ => rfl, id, id, id, id, id,
+          fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
       · split
-        · exact ⟨id, id, fun _ => rfl, id, id, id, id⟩
-        · exact ⟨id, id, id, id, id, id, id⟩
-  · exact ⟨fun h => by simp [h], fun h => by simp [h], fun h => by simp [h], id, id, id, id⟩
-  · exact ⟨id, id, id, fun _ => rfl, id, id, id⟩
+        · exact ⟨id, id, fun _ => rfl, id, id, id, id,
+            fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+        · exact ⟨id, id, id, id, id, id, id,
+            fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+  · exact ⟨fun h => by simp [h], fun h => by simp [h], fun h => by simp [h], id, id, id, id,
+      fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+  · exact ⟨id, id, id, fun _ => rfl, id, id, id,
+      fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
   · split
-    · exact ⟨id, id, id, id, fun _ => rfl, id, id⟩
-    · exact ⟨id, id, id, id, id, fun _ => rfl, id⟩
-    · exact ⟨id, id, id, id, id, id, fun _ => rfl⟩
-    · exact ⟨id, id, id, id, id, id, id⟩
-  · exact ⟨id, id, id, id, id, id, id⟩
+    · exact ⟨id, id, id, id, fun _ => rfl, id, id,
+        fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+    · exact ⟨id, id, id, id, id, fun _ => rfl, id,
+        fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+    · exact ⟨id, id, id, id, id, id, fun _ => rfl,
+        fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+    · exact ⟨id, id, id, id, id, id, id,
+        fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+  · exact ⟨id, id, id, id, id, id, id,
+      fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
 
 private theorem recordEventFlags_sets (ix : StateIndex) (e : GameEvent) :
     (isEvokeCastEvent e = true → (ix.recordEventFlags e).hasEvokeCast = true) ∧
@@ -77,50 +93,149 @@ private theorem recordEventFlags_sets (ix : StateIndex) (e : GameEvent) :
     (isDrawFromEmptyEvent e = true → (ix.recordEventFlags e).hasDrawFromEmpty = true) ∧
     (isPlayFromExilePermEvent e = true → (ix.recordEventFlags e).hasPlayFromExilePerm = true) ∧
     (isFlashbackPermEvent e = true → (ix.recordEventFlags e).hasFlashbackPerm = true) ∧
-    (isHarmonizePermEvent e = true → (ix.recordEventFlags e).hasHarmonizePerm = true) := by
-  unfold recordEventFlags isEvokeCastEvent isBlitzCastEvent isDashCastEvent
-    isDrawFromEmptyEvent isPlayFromExilePermEvent isFlashbackPermEvent isHarmonizePermEvent
-  let bot := fun {P : Prop} (h : false = true) => Bool.noConfusion h (P := P)
-  cases hch : e.change with
-  | engine _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
-  | rules r =>
-    cases r with
-    | cast c =>
-      cases c with
-      | proposed _ _ _ way =>
-        cases way with
-        | alternative s =>
-          dsimp only
-          by_cases he : s = "evoke"
-          · subst he; exact ⟨fun _ => rfl, bot, bot, bot, bot, bot, bot⟩
-          · by_cases hb : s = "blitz"
-            · subst hb; exact ⟨bot, fun _ => rfl, bot, bot, bot, bot, bot⟩
-            · by_cases hd : s = "dash"
-              · subst hd; exact ⟨bot, bot, fun _ => rfl, bot, bot, bot, bot⟩
-              · exact ⟨fun h => by simp [he] at h, fun h => by simp [hb] at h,
-                  fun h => by simp [hd] at h, bot, bot, bot, bot⟩
-        | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
-      | announced _ _ _ costs =>
-        exact ⟨fun h => by simp [h], fun h => by simp [h], fun h => by simp [h], bot, bot, bot, bot⟩
-      | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
-    | player p =>
-      cases p with
-      | drawFromEmptyAttempted _ =>
-        exact ⟨bot, bot, bot, fun _ => rfl, bot, bot, bot⟩
-      | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
-    | continuousEffect ce =>
-      cases ce with
-      | created _ spec =>
-        cases spec with
-        | permission _ perm _ =>
-          cases perm with
-          | playFromExile _ _ => exact ⟨bot, bot, bot, bot, fun _ => rfl, bot, bot⟩
-          | flashback _ _ => exact ⟨bot, bot, bot, bot, bot, fun _ => rfl, bot⟩
-          | harmonize _ => exact ⟨bot, bot, bot, bot, bot, bot, fun _ => rfl⟩
-          | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
-        | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
-      | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
-    | _ => exact ⟨bot, bot, bot, bot, bot, bot, bot⟩
+    (isHarmonizePermEvent e = true → (ix.recordEventFlags e).hasHarmonizePerm = true) ∧
+    (isChosenXEvent e = true → (ix.recordEventFlags e).hasChosenXEvent = true) ∧
+    (isMonstrosityLkiEvent e = true → (ix.recordEventFlags e).hasMonstrosityLkiEvent = true) ∧
+    (isPausedBatchEvent e = true → (ix.recordEventFlags e).hasPausedBatchEvent = true) := by
+  have htail :
+      (isChosenXEvent e = true → (ix.recordEventFlags e).hasChosenXEvent = true) ∧
+      (isMonstrosityLkiEvent e = true → (ix.recordEventFlags e).hasMonstrosityLkiEvent = true) ∧
+      (isPausedBatchEvent e = true → (ix.recordEventFlags e).hasPausedBatchEvent = true) := by
+    unfold recordEventFlags
+    exact ⟨fun h => by simp [h], fun h => by simp [h], fun h => by simp [h]⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, htail.1, htail.2.1, htail.2.2⟩
+  · intro h
+    unfold isEvokeCastEvent at h
+    unfold recordEventFlags
+    cases hch : e.change with
+    | engine _ => simp [hch] at h
+    | rules r =>
+      cases r with
+      | cast c =>
+        cases c with
+        | proposed _ _ _ way =>
+          cases way with
+          | alternative s =>
+            simp only [hch] at h ⊢
+            by_cases hs : s = "evoke"
+            · subst hs; rfl
+            · simp [hs] at h
+          | _ => simp [hch] at h
+        | announced _ _ _ costs =>
+          simp only [hch] at h ⊢
+          simp [h]
+        | _ => simp [hch] at h
+      | _ => simp [hch] at h
+  · intro h
+    unfold isBlitzCastEvent at h
+    unfold recordEventFlags
+    cases hch : e.change with
+    | engine _ => simp [hch] at h
+    | rules r =>
+      cases r with
+      | cast c =>
+        cases c with
+        | proposed _ _ _ way =>
+          cases way with
+          | alternative s =>
+            simp only [hch] at h ⊢
+            by_cases hs : s = "blitz"
+            · subst hs; rfl
+            · simp [hs] at h
+          | _ => simp [hch] at h
+        | announced _ _ _ costs =>
+          simp only [hch] at h ⊢
+          simp [h]
+        | _ => simp [hch] at h
+      | _ => simp [hch] at h
+  · intro h
+    unfold isDashCastEvent at h
+    unfold recordEventFlags
+    cases hch : e.change with
+    | engine _ => simp [hch] at h
+    | rules r =>
+      cases r with
+      | cast c =>
+        cases c with
+        | proposed _ _ _ way =>
+          cases way with
+          | alternative s =>
+            simp only [hch] at h ⊢
+            by_cases hs : s = "dash"
+            · subst hs; rfl
+            · simp [hs] at h
+          | _ => simp [hch] at h
+        | announced _ _ _ costs =>
+          simp only [hch] at h ⊢
+          simp [h]
+        | _ => simp [hch] at h
+      | _ => simp [hch] at h
+  · intro h
+    unfold isDrawFromEmptyEvent at h
+    unfold recordEventFlags
+    cases hch : e.change with
+    | engine _ => simp [hch] at h
+    | rules r =>
+      cases r with
+      | player p =>
+        cases p with
+        | drawFromEmptyAttempted _ => simp
+        | _ => simp [hch] at h
+      | _ => simp [hch] at h
+  · intro h
+    unfold isPlayFromExilePermEvent at h
+    unfold recordEventFlags
+    cases hch : e.change with
+    | engine _ => simp [hch] at h
+    | rules r =>
+      cases r with
+      | continuousEffect ce =>
+        cases ce with
+        | created _ spec =>
+          cases spec with
+          | permission _ perm _ =>
+            cases perm with
+            | playFromExile _ _ => simp
+            | _ => simp [hch] at h
+          | _ => simp [hch] at h
+        | _ => simp [hch] at h
+      | _ => simp [hch] at h
+  · intro h
+    unfold isFlashbackPermEvent at h
+    unfold recordEventFlags
+    cases hch : e.change with
+    | engine _ => simp [hch] at h
+    | rules r =>
+      cases r with
+      | continuousEffect ce =>
+        cases ce with
+        | created _ spec =>
+          cases spec with
+          | permission _ perm _ =>
+            cases perm with
+            | flashback _ _ => simp
+            | _ => simp [hch] at h
+          | _ => simp [hch] at h
+        | _ => simp [hch] at h
+      | _ => simp [hch] at h
+  · intro h
+    unfold isHarmonizePermEvent at h
+    unfold recordEventFlags
+    cases hch : e.change with
+    | engine _ => simp [hch] at h
+    | rules r =>
+      cases r with
+      | continuousEffect ce =>
+        cases ce with
+        | created _ spec =>
+          cases spec with
+          | permission _ perm _ =>
+            cases perm with
+            | harmonize _ => simp
+            | _ => simp [hch] at h
+          | _ => simp [hch] at h
+        | _ => simp [hch] at h
+      | _ => simp [hch] at h
 
 private theorem recordEvent_flags_eq (ix : StateIndex) (e : GameEvent) (evIdx : Nat) :
     (ix.recordEvent e evIdx).hasEvokeCast = (ix.recordEventFlags e).hasEvokeCast ∧
@@ -129,7 +244,10 @@ private theorem recordEvent_flags_eq (ix : StateIndex) (e : GameEvent) (evIdx : 
     (ix.recordEvent e evIdx).hasDrawFromEmpty = (ix.recordEventFlags e).hasDrawFromEmpty ∧
     (ix.recordEvent e evIdx).hasPlayFromExilePerm = (ix.recordEventFlags e).hasPlayFromExilePerm ∧
     (ix.recordEvent e evIdx).hasFlashbackPerm = (ix.recordEventFlags e).hasFlashbackPerm ∧
-    (ix.recordEvent e evIdx).hasHarmonizePerm = (ix.recordEventFlags e).hasHarmonizePerm := by
+    (ix.recordEvent e evIdx).hasHarmonizePerm = (ix.recordEventFlags e).hasHarmonizePerm ∧
+    (ix.recordEvent e evIdx).hasChosenXEvent = (ix.recordEventFlags e).hasChosenXEvent ∧
+    (ix.recordEvent e evIdx).hasMonstrosityLkiEvent = (ix.recordEventFlags e).hasMonstrosityLkiEvent ∧
+    (ix.recordEvent e evIdx).hasPausedBatchEvent = (ix.recordEventFlags e).hasPausedBatchEvent := by
   unfold recordEvent
   let ix0 := ix.recordEventFlags e
   let ix1 :=
@@ -148,11 +266,14 @@ private theorem recordEvent_flags_eq (ix : StateIndex) (e : GameEvent) (evIdx : 
       ix1.hasDrawFromEmpty = ix0.hasDrawFromEmpty ∧
       ix1.hasPlayFromExilePerm = ix0.hasPlayFromExilePerm ∧
       ix1.hasFlashbackPerm = ix0.hasFlashbackPerm ∧
-      ix1.hasHarmonizePerm = ix0.hasHarmonizePerm := by
+      ix1.hasHarmonizePerm = ix0.hasHarmonizePerm ∧
+      ix1.hasChosenXEvent = ix0.hasChosenXEvent ∧
+      ix1.hasMonstrosityLkiEvent = ix0.hasMonstrosityLkiEvent ∧
+      ix1.hasPausedBatchEvent = ix0.hasPausedBatchEvent := by
     dsimp only [ix1]
     split
-    · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   dsimp only
   split
   · exact h1
@@ -656,16 +777,21 @@ theorem recordEvent_valid {ix : StateIndex} {evs : Array GameEvent} {e : GameEve
     by_cases hieq : i = evs.size
     · subst hieq
       simp only [Array.getElem_push_eq]
-      rw [hfeq.1, hfeq.2.1, hfeq.2.2.1, hfeq.2.2.2.1, hfeq.2.2.2.2.1, hfeq.2.2.2.2.2.1, hfeq.2.2.2.2.2.2]
+      rw [hfeq.1, hfeq.2.1, hfeq.2.2.1, hfeq.2.2.2.1, hfeq.2.2.2.2.1, hfeq.2.2.2.2.2.1,
+        hfeq.2.2.2.2.2.2.1, hfeq.2.2.2.2.2.2.2.1, hfeq.2.2.2.2.2.2.2.2.1, hfeq.2.2.2.2.2.2.2.2.2]
       exact hset
     · have hilt : i < evs.size := by omega
       simp only [Array.getElem_push_lt hilt]
       have hf := hflags i hilt
-      rw [hfeq.1, hfeq.2.1, hfeq.2.2.1, hfeq.2.2.2.1, hfeq.2.2.2.2.1, hfeq.2.2.2.2.2.1, hfeq.2.2.2.2.2.2]
+      rw [hfeq.1, hfeq.2.1, hfeq.2.2.1, hfeq.2.2.2.1, hfeq.2.2.2.2.1, hfeq.2.2.2.2.2.1,
+        hfeq.2.2.2.2.2.2.1, hfeq.2.2.2.2.2.2.2.1, hfeq.2.2.2.2.2.2.2.2.1, hfeq.2.2.2.2.2.2.2.2.2]
       exact ⟨fun h => hmon.1 (hf.1 h), fun h => hmon.2.1 (hf.2.1 h),
         fun h => hmon.2.2.1 (hf.2.2.1 h), fun h => hmon.2.2.2.1 (hf.2.2.2.1 h),
         fun h => hmon.2.2.2.2.1 (hf.2.2.2.2.1 h), fun h => hmon.2.2.2.2.2.1 (hf.2.2.2.2.2.1 h),
-        fun h => hmon.2.2.2.2.2.2 (hf.2.2.2.2.2.2 h)⟩
+        fun h => hmon.2.2.2.2.2.2.1 (hf.2.2.2.2.2.2.1 h),
+        fun h => hmon.2.2.2.2.2.2.2.1 (hf.2.2.2.2.2.2.2.1 h),
+        fun h => hmon.2.2.2.2.2.2.2.2.1 (hf.2.2.2.2.2.2.2.2.1 h),
+        fun h => hmon.2.2.2.2.2.2.2.2.2 (hf.2.2.2.2.2.2.2.2.2 h)⟩
 
 theorem recordEvent_preserves_objectsValid (ix : StateIndex) (e : GameEvent) (evIdx : Nat)
     (objs : Array GameObject) :

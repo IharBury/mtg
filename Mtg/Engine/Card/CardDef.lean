@@ -591,35 +591,35 @@ def withSubFace (c : CardDef) (sf : SubFace) : CardDef :=
 
 /-- Adventure sub-face on `c`, if any (CR 716). -/
 def adventure (c : CardDef) : Option SubFace :=
-  c.subFaces.find? (·.kind == .adventure)
+  if c.subFaces.isEmpty then none else c.subFaces.find? (·.kind == .adventure)
 
 /-- Prepare sub-face on `c`, if any (CR 723). -/
 def prepareFace (c : CardDef) : Option SubFace :=
-  c.subFaces.find? (·.kind == .prepare)
+  if c.subFaces.isEmpty then none else c.subFaces.find? (·.kind == .prepare)
 
 /-- All split-card secondary halves on `c` (CR 709; supports 2-way and 3-way split cards). -/
 def splitFaces (c : CardDef) : Array SubFace :=
-  c.subFaces.filter (·.kind == .split)
+  if c.subFaces.isEmpty then #[] else c.subFaces.filter (·.kind == .split)
 
 /-- Split-card second half on `c`, if any (CR 709). -/
 def splitFace (c : CardDef) : Option SubFace :=
-  c.subFaces.find? (·.kind == .split)
+  if c.subFaces.isEmpty then none else c.subFaces.find? (·.kind == .split)
 
 /-- Omen sub-face on `c`, if any (CR 721). -/
 def omenFace (c : CardDef) : Option SubFace :=
-  c.subFaces.find? (·.kind == .omen)
+  if c.subFaces.isEmpty then none else c.subFaces.find? (·.kind == .omen)
 
 /-- True when `c` has an Omen sub-face (CR 721). -/
 def hasOmen (c : CardDef) : Bool :=
-  c.omenFace.isSome
+  !c.subFaces.isEmpty && c.omenFace.isSome
 
 /-- True when `c` is a split card (CR 709). -/
 def isSplitCard (c : CardDef) : Bool :=
-  c.splitFace.isSome
+  !c.subFaces.isEmpty && c.splitFace.isSome
 
 /-- True when `c` is a Room split permanent card (CR 709.5). -/
 def isRoomCard (c : CardDef) : Bool :=
-  c.isSplitCard && c.subtypes.contains .room
+  !c.subFaces.isEmpty && c.isSplitCard && c.subtypes.contains .room
 
 /-- True when `c` is a split card with Fuse (CR 702.102). -/
 def hasFuse (c : CardDef) : Bool :=

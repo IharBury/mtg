@@ -1480,7 +1480,7 @@ private theorem hasActiveBasicLandSetEffect_false_of_no_statics (g : Game)
   have h1 : g.battlefield.any (fun src =>
       !src.status.faceDown &&
         let bc := g.fastBaseCard g.layerSummary.hasCopy src
-        !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsBasicLandSet 3)) = false := by
+        !bc.staticAbilities.isEmpty && bc.staticAbilities.any (staticIsExternalBasicLandSet 3)) = false := by
     rw [← Array.any_toList, List.any_eq_false]
     intro src hsrc
     rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfd | hst
@@ -1489,7 +1489,7 @@ private theorem hasActiveBasicLandSetEffect_false_of_no_statics (g : Game)
   have h2 : (g.zoneObjects .command).any (fun src =>
       !src.printed.staticAbilities.isEmpty &&
         Game.isCommandActiveCard src (if g.layerSummary.hasCopy then g.baseCard src else src.printed) &&
-        src.printed.staticAbilities.any (staticIsBasicLandSet 3)) = false := by
+        src.printed.staticAbilities.any (staticIsExternalBasicLandSet 3)) = false := by
     rw [← Array.any_toList, List.any_eq_false]
     intro src hsrc
     have hst := hcmdNoStat src (Array.mem_toList_iff.mp hsrc)
@@ -1655,7 +1655,7 @@ theorem types_eq_evalLayer4Full_of_livingMetal (g : Game) (o : GameObject)
   · rw [hl4]
   · split
     · rw [hl4]
-    · rw [hasAnyL4StaticMatching_livingMetal_true g o _ (by simp [ContinuousModification.flatten, KeywordAbility.livingMetalTypeMod]) hfd hlm ho]
+    · rw [hasAnyL4StaticMatching_livingMetal_true g o _ (by simp [modAnyLeaf, KeywordAbility.livingMetalTypeMod]) hfd hlm ho]
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
       rw [hl4]
 
@@ -2266,11 +2266,14 @@ theorem evalLayer4Full_livingMetal_eq_expandedStatic (g : Game) (o : GameObject)
     rfl
   have hnoAttCtrl : g.hasAttachedGainControlAura g.layerSummary o.id = false := by
     unfold hasAttachedGainControlAura
-    rw [hnoCopy, ← Array.any_toList, List.any_eq_false]
+    rw [anyBattlefield_eq_battlefield_any, hnoCopy, ← Array.any_toList, List.any_eq_false]
     intro src hsrc
-    rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
-    · simp [hfdS]
-    · simp [hstS]
+    cases src.attachedTo with
+    | none => simp
+    | some _ =>
+      rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
+      · simp [hfdS]
+      · simp [hstS]
   have hctrlExp : g.controllerOf oExp = g.controllerOf o := by
     unfold controllerOf effectiveController? effectiveControllerWithApplied
     simp only [hlki, hnoControl, hnoAttCtrl, Bool.false_eq_true, Bool.not_false, Bool.and_false,
@@ -2660,22 +2663,28 @@ theorem livingMetal_survives_layer6_removal (g : Game) (o : GameObject)
     simp [hfd, hnotRoom]
   have hnoAttCtrl : g.hasAttachedGainControlAura g.layerSummary o.id = false := by
     unfold hasAttachedGainControlAura
-    rw [hnoCopy, ← Array.any_toList, List.any_eq_false]
+    rw [anyBattlefield_eq_battlefield_any, hnoCopy, ← Array.any_toList, List.any_eq_false]
     intro src hsrc
-    rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
-    · simp [hfdS]
-    · simp [hstS]
+    cases src.attachedTo with
+    | none => simp
+    | some _ =>
+      rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
+      · simp [hfdS]
+      · simp [hstS]
   have hnoAttCtrl' : g'.hasAttachedGainControlAura g'.layerSummary o.id = false := by
     unfold hasAttachedGainControlAura
-    rw [hcopy', ← Array.any_toList, List.any_eq_false]
+    rw [anyBattlefield_eq_battlefield_any, hcopy', ← Array.any_toList, List.any_eq_false]
     intro src hsrc
-    have hfbEq : g'.fastBaseCard false src = g.fastBaseCard false src := by
-      unfold fastBaseCard baseCard copiableValues unmaskedCopiableValues
-      simp [hnoCopy, hcopy']
-    rw [hfbEq]
-    rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
-    · simp [hfdS]
-    · simp [hstS]
+    cases src.attachedTo with
+    | none => simp
+    | some _ =>
+      have hfbEq : g'.fastBaseCard false src = g.fastBaseCard false src := by
+        unfold fastBaseCard baseCard copiableValues unmaskedCopiableValues
+        simp [hnoCopy, hcopy']
+      rw [hfbEq]
+      rcases hbfNoStat src (Array.mem_toList_iff.mp hsrc) with hfdS | hstS
+      · simp [hfdS]
+      · simp [hstS]
   have hctrlEq : g'.controllerOf o = g.controllerOf o := by
     unfold controllerOf effectiveController? effectiveControllerWithApplied
     simp only [hlki, hnoControl, hctrl', hnoAttCtrl, hnoAttCtrl', Bool.false_eq_true,

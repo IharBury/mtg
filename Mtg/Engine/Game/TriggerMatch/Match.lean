@@ -853,10 +853,158 @@ reflexive sacrifice CR 603.12, and `post.delayedTriggers` CR 603.7). -/
               st := st.merge disjSt
   return (waiting, firedSources)
 
+/-- True when static ability `ab` can grant triggered abilities, trigger-expanding keywords,
+or nested static abilities (used as a sound over-approximation to avoid calling `evalLayer6`
+on objects that cannot have matching triggers). -/
+private def staticMayGrantTrigOrKw : StaticAbility → Bool
+  | .continuous _ _ mod =>
+    modAnyLeaf (fun
+      | .grantTriggered trs => !trs.isEmpty
+      | .grantKeywords ks _ => !ks.isEmpty
+      | .grantStatic sas => !sas.isEmpty
+      | .shareKeywordsFrom _ tags => !tags.isEmpty
+      | _ => false) mod
+  | _ => false
+
+/-- Summary of active Layer 1/6 trigger/keyword/static grants on a board, separating
+object-scoped grants (`grantedObjIds`, e.g. an animated Great Hall of the Biblioplex)
+from board-wide battlefield or non-battlefield grants so one object-scoped effect does
+not force `evalLayer6Fast` across every card in graveyards, exile, hands, and battlefield. -/
+private structure TriggerGrantSummary where
+  broadBf : Bool := false
+  broadNonBf : Bool := false
+  grantedObjIds : Array ObjectId := #[]
+
+private def TriggerGrantSummary.merge (a b : TriggerGrantSummary) : TriggerGrantSummary :=
+  { broadBf := a.broadBf || b.broadBf
+    broadNonBf := a.broadNonBf || b.broadNonBf
+    grantedObjIds :=
+      if a.grantedObjIds.isEmpty then b.grantedObjIds
+      else if b.grantedObjIds.isEmpty then a.grantedObjIds
+      else b.grantedObjIds.foldl (fun acc id => if acc.contains id then acc else acc.push id) a.grantedObjIds }
+
+private def TriggerGrantSummary.affectsNonBf (s : TriggerGrantSummary) (oid : ObjectId) : Bool :=
+  s.broadNonBf || s.grantedObjIds.contains oid
+
+private def TriggerGrantSummary.affectsBf (s : TriggerGrantSummary) (oid : ObjectId) : Bool :=
+  s.broadBf || s.grantedObjIds.contains oid
+
+private def staticMayGrantTrigOrKwNonBf : StaticAbility → Bool
+  | .continuous _ sc mod =>
+    (sc.zones.zones.any (· != .battlefield)) &&
+      modAnyLeaf (fun
+        | .grantTriggered trs => !trs.isEmpty
+        | .grantKeywords ks _ => !ks.isEmpty
+        | .grantStatic sas => !sas.isEmpty
+        | .shareKeywordsFrom _ tags => !tags.isEmpty
+        | _ => false) mod
+  | _ => false
+
+/-- Summarize active Layer 1 copy effects, Layer 6 trigger/keyword/static grants, and blitz casts
+on `board`, distinguishing object-scoped `.objects ids` effects from broad grants. -/
+private def summarizeTriggerGrants (board : Game) (ls : LayerSummary) : TriggerGrantSummary := Id.run do
+  if ls.hasCopy then
+    return { broadBf := true, broadNonBf := true }
+  let mut broadBf :=
+    board.stateIndex.indexedEventsSize != board.events.size || board.stateIndex.hasBlitzCast
+  let mut broadNonBf := false
+  let mut objIds : Array ObjectId := #[]
+  if ls.hasAbilities then
+    for (_, s) in board.activeEffects do
+      match s with
+      | .layered sc (.abilities add _) d =>
+        if (!add.triggeredAbilities.isEmpty || !add.keywords.isEmpty || !add.staticAbilities.isEmpty) &&
+            board.durationActive d then
+          match sc with
+          | .objects ids =>
+            for id in ids do
+              if !objIds.contains id then objIds := objIds.push id
+          | .creaturesControlledBy _ | .creaturesWithout _ | .permanentsOfSubtype _ _ =>
+            broadBf := true
+          | .chooseColorCommander _ =>
+            broadBf := true; broadNonBf := true
+      | _ => pure ()
+  if !broadBf || !broadNonBf then
+    let ix := board.stateIndex
+    let checkBfSrc (src : GameObject) (bBf bNonBf : Bool) : Bool × Bool :=
+      if src.status.faceDown || src.printed.staticAbilities.isEmpty then (bBf, bNonBf)
+      else
+        let bBf' := bBf || src.printed.staticAbilities.any staticMayGrantTrigOrKw
+        let bNonBf' := bNonBf || src.printed.staticAbilities.any staticMayGrantTrigOrKwNonBf
+        (bBf', bNonBf')
+    if ix.objCount == board.objects.size then
+      for id in ix.battlefieldIds do
+        if let some src := board.findObject? id then
+          if src.isOnBattlefield then
+            let (b1, b2) := checkBfSrc src broadBf broadNonBf
+            broadBf := b1; broadNonBf := b2
+            if broadBf && broadNonBf then break
+    else
+      for src in board.objects do
+        if src.isOnBattlefield then
+          let (b1, b2) := checkBfSrc src broadBf broadNonBf
+          broadBf := b1; broadNonBf := b2
+          if broadBf && broadNonBf then break
+  if !broadBf || !broadNonBf then
+    for emb in board.zoneObjects .command do
+      if !emb.printed.staticAbilities.isEmpty then
+        if !broadBf && emb.printed.staticAbilities.any staticMayGrantTrigOrKw then
+          broadBf := true
+        if !broadNonBf && emb.printed.staticAbilities.any staticMayGrantTrigOrKwNonBf then
+          broadNonBf := true
+  if !broadBf then
+    for pl in board.players do
+      if broadBf then break
+      for oid in pl.graveyard do
+        if let some gy := board.findObject? oid then
+          if !gy.printed.staticAbilities.isEmpty &&
+              gy.printed.staticAbilities.any (fun ab =>
+                isGraveyardActiveL6Static ab && staticMayGrantTrigOrKw ab) then
+            broadBf := true
+            break
+  return { broadBf := broadBf, broadNonBf := broadNonBf, grantedObjIds := objIds }
+
+/-- Sound O(1) pre-filter for non-battlefield objects when `!boardMayGrantTriggers board ls`:
+returns `false` only when `o` is guaranteed to have no triggered ability active in `zk`. -/
+private def nonBfMayHaveTriggerInZone (board : Game) (o : GameObject) (zk : ZoneKind) : Bool :=
+  if isFaceDownMasked o then false
+  else
+    let bc := board.fastBaseCard false o
+    bc.triggeredAbilities.any (·.activeZones.contains zk) ||
+      (!bc.keywords.isEmpty && (expandedKeywordTriggers bc.keywords).any (·.activeZones.contains zk)) ||
+      (!bc.staticAbilities.isEmpty && bc.staticAbilities.any staticMayGrantTrigOrKw) ||
+      o.status.counterCount .decayed > 0
+
+/-- Sound O(1) pre-filter for battlefield permanents when `!boardMayGrantTriggers board ls && !ls.hasText`:
+returns `false` only when no triggered ability on `src` could possibly match `(mask, lookBackPass)`. -/
+private def bfPermMayMatchTriggerMask (board : Game) (src : GameObject)
+    (mask : BatchEventMask) (lookBackPass : Bool) : Bool :=
+  if src.status.faceDown || !src.mergedUnder.isEmpty || src.status.counterCount .decayed > 0 then true
+  else if !lookBackPass && mask.hasZoneEnter &&
+      (board.stateIndex.indexedEventsSize != board.events.size || board.stateIndex.hasEvokeCast) then
+    true
+  else
+    let bc := board.fastBaseCard false src
+    if !bc.staticAbilities.isEmpty && bc.staticAbilities.any staticMayGrantTrigOrKw then true
+    else
+      let trigMatches (ab : TriggeredAbility) : Bool :=
+        !ab.isManaSpentCastScry &&
+          ab.pattern.flattenDisjuncts.any fun (atomicPat, _) =>
+            atomicPat.usesLookBack == lookBackPass && patternCouldMatchMask mask atomicPat
+      bc.triggeredAbilities.any trigMatches ||
+        (!bc.keywords.isEmpty && (
+          (!lookBackPass && mask.hasCast && bc.keywords.any (· == Keyword.prowess)) ||
+          (!lookBackPass && mask.hasZoneEnter && bc.keywords.any (fun
+            | .counted .backup _ | .offspring _ => true | _ => false)) ||
+          (!lookBackPass && mask.hasStep && bc.keywords.any (fun
+            | .impending .. => true | _ => false)) ||
+          (expandedKeywordTriggers bc.keywords).any trigMatches))
+
 /-- Collect candidate `(source, controller, boardForSrc, wasDiscardedFromHand)` tuples
 for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
 @[noinline] private def collectTriggerCandidates (pre : GameSnapshot) (post : Game)
-    (batch : Array GameEvent) (lookBackPass : Bool) :
+    (batch : Array GameEvent) (lookBackPass : Bool)
+    (grants : TriggerGrantSummary) :
     Array (GameObject × PlayerId × Game × Bool) := Id.run do
   let board : Game := if lookBackPass then pre else post
   let mut out : Array (GameObject × PlayerId × Game × Bool) := #[]
@@ -878,11 +1026,14 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
         let ctrl := (board.controllerOf o).getD o.owner
         let (o', s') := addCand o ctrl board false out seen
         out := o'; seen := s'
-      else if !o.status.faceDown && (board.triggeredAbilities o).any (·.activeZones.contains .command) then
+      else if !o.status.faceDown &&
+          (grants.affectsNonBf o.id || nonBfMayHaveTriggerInZone board o .command) &&
+          (board.triggeredAbilities o).any (·.activeZones.contains .command) then
         let (o', s') := addCand o o.owner board false out seen
         out := o'; seen := s'
     | .stack =>
-      if (board.triggeredAbilities o).any (·.activeZones.contains .stack) then
+      if (grants.affectsNonBf o.id || nonBfMayHaveTriggerInZone board o .stack) &&
+          (board.triggeredAbilities o).any (·.activeZones.contains .stack) then
         let ctrl :=
           (board.controllerOf o).orElse (fun _ =>
             (board.stackEntry? o.id).map (·.controller)) |>.orElse
@@ -890,16 +1041,19 @@ for one pass (`lookBackPass = true` on `pre`, `false` on `post`). -/
         let (o', s') := addCand o ctrl board false out seen
         out := o'; seen := s'
     | .graveyard p =>
-      if (board.triggeredAbilities o).any (·.activeZones.contains .graveyard) then
+      if (grants.affectsNonBf o.id || nonBfMayHaveTriggerInZone board o .graveyard) &&
+          (board.triggeredAbilities o).any (·.activeZones.contains .graveyard) then
         let (o', s') := addCand o p board false out seen
         out := o'; seen := s'
     | .exile =>
-      if (board.triggeredAbilities o).any (·.activeZones.contains .exile) then
+      if (grants.affectsNonBf o.id || nonBfMayHaveTriggerInZone board o .exile) &&
+          (board.triggeredAbilities o).any (·.activeZones.contains .exile) then
         let ctrl := o.controller.getD o.owner
         let (o', s') := addCand o ctrl board false out seen
         out := o'; seen := s'
     | .hand p =>
-      if (board.triggeredAbilities o).any (·.activeZones.contains .hand) then
+      if (grants.affectsNonBf o.id || nonBfMayHaveTriggerInZone board o .hand) &&
+          (board.triggeredAbilities o).any (·.activeZones.contains .hand) then
         let (o', s') := addCand o p board false out seen
         out := o'; seen := s'
     | .library _ | .ante | .outside _ => pure ()
@@ -1043,6 +1197,11 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
     let mut waiting : Array WaitingTrigger := #[]
     let mut firedSources : Array (ObjectId × Option ObjectId × TriggeredAbility) := #[]
     let mut dedupStates : Array ((ObjectId × Nat × TriggeredAbility) × TriggerDedupState) := #[]
+    let preLs := pre.layerSummary
+    let postLs := post.layerSummary
+    let preGrants := summarizeTriggerGrants pre preLs
+    let postGrants := summarizeTriggerGrants post postLs
+    let bothGrants := preGrants.merge postGrants
     let runPass (lookBackPass : Bool)
         (w0 : Array WaitingTrigger)
         (fs0 : Array (ObjectId × Option ObjectId × TriggeredAbility))
@@ -1052,8 +1211,15 @@ def matchTriggers (pre : GameSnapshot) (post : Game)
       let mut w := w0
       let mut fs := fs0
       let mut ds := ds0
+      let passGrants := if lookBackPass then preGrants else bothGrants
+      let passHasText := if lookBackPass then preLs.hasText else (preLs.hasText || postLs.hasText)
       let cands := collectTriggerCandidates pre post batch lookBackPass
+        (if lookBackPass then preGrants else postGrants)
       for (src, ctrl, srcBoard, fromDisc) in cands do
+        let skipEval : Bool :=
+          !fromDisc && src.isOnBattlefield && !passGrants.affectsBf src.id && !passHasText &&
+            !bfPermMayMatchTriggerMask srcBoard src mask lookBackPass
+        if skipEval then continue
         let baseAbs :=
           if fromDisc then
             srcBoard.triggeredAbilitiesWithMeta { src with zone := .hand ctrl }

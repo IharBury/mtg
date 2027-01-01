@@ -929,12 +929,15 @@ private theorem splitFaces_eq_empty_of_splitFace_none (c : CardDef) (h : c.split
     c.splitFaces = #[] := by
   unfold CardDef.splitFace at h
   unfold CardDef.splitFaces
-  apply Array.ext'
-  rw [Array.toList_filter]
-  simp only [List.filter_eq_nil_iff]
-  intro sf hmem
-  have hmemArr : sf ∈ c.subFaces := Array.mem_toList_iff.mp hmem
-  exact Array.find?_eq_none.mp h sf hmemArr
+  by_cases hemp : c.subFaces.isEmpty = true
+  · simp [hemp]
+  · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    apply Array.ext'
+    rw [Array.toList_filter]
+    simp only [List.filter_eq_nil_iff]
+    intro sf hmem
+    have hmemArr : sf ∈ c.subFaces := Array.mem_toList_iff.mp hmem
+    exact Array.find?_eq_none.mp h sf hmemArr
 
 /-- CR 702.114a / 604.3 / 202.2: Any non-split printed card (`c.lkiColors? = none`) with devoid
 (`KeywordAbility.hasDevoid c.keywords = true`) has `c.colors = ColorSet.empty`, regardless of
