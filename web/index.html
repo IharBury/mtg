@@ -147,8 +147,16 @@
         </div>
       </main>
 
+      <!-- Mobile Sidebar Backdrop -->
+      <div id="sidebar-backdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
+
       <!-- Right Sidebar: Card Inspector, Log, Console, Zones -->
       <aside id="sidebar" class="sidebar" aria-label="Inspector and Console">
+        <div class="sidebar-mobile-header">
+          <span class="sidebar-mobile-title">Inspector &amp; Log</span>
+          <button id="btn-close-sidebar" class="btn-close" type="button" aria-label="Close sidebar">×</button>
+        </div>
+
         <!-- Pinned Card Inspector -->
         <section id="inspector-panel" class="inspector-panel">
           <div class="inspector-empty">

@@ -636,7 +636,7 @@ private def attackDestinationOptions (g : Game) (p : PlayerId) : Array String :=
       if pl.id != p && g.stillInGame pl.id then
         out := out.push (rawObj #[
           ("label", rawStr pl.name),
-          ("arg", rawStr pl.name),
+          ("arg", rawStr s!"at {pl.name}"),
           ("kind", rawStr "player"),
           ("id", rawNat pl.id.idx)
         ])
@@ -656,6 +656,65 @@ private def attackDestinationOptions (g : Game) (p : PlayerId) : Array String :=
           ("id", rawNat o.id.raw)
         ])
     return out
+
+private def visibleCardNameSuggestions (g : Game) (viewer : Option PlayerId)
+    (nonlandOnly : Bool := false) : Array String :=
+  Id.run do
+    let mut names : Array String := #[]
+    let addCard (o : GameObject) (acc : Array String) : Array String :=
+      let face := g.baseCard o
+      if o.printed.isToken || o.status.faceDown then acc
+      else if nonlandOnly && face.isLand then acc
+      else if face.name.isEmpty || acc.contains face.name then acc
+      else acc.push face.name
+    for o in g.battlefield do
+      names := addCard o names
+    for e in g.stack do
+      if let some o := g.findObject? e.objectId then
+        names := addCard o names
+    for pl in g.players do
+      for id in pl.graveyard do
+        if let some o := g.findObject? id then
+          names := addCard o names
+      if canSeeZoneFaces viewer (.hand pl.id) || g.handRevealedThisTurn pl.id then
+        for id in pl.hand do
+          if let some o := g.findObject? id then
+            names := addCard o names
+      else
+        for id in pl.hand do
+          if g.isIndividuallyRevealedInHand id then
+            if let some o := g.findObject? id then
+              names := addCard o names
+    for o in g.zoneObjects .exile do
+      if !o.status.faceDown || canSeeExiledObject g o viewer then
+        names := addCard o names
+    return names
+
+private def visibleCreatureTypeSuggestions (g : Game) : Array String :=
+  Id.run do
+    let mut out : Array String := #[]
+    for o in g.battlefield do
+      for st in g.subtypes o do
+        if st.isCreatureType then
+          let nm := st.englishName
+          if !out.contains nm then
+            out := out.push nm
+    return out
+
+private def objectCounterSummary (o : GameObject) : String :=
+  let parts := o.status.toCounterBag.toList.map fun (k, n) => s!"{k.oracleName} ×{n}"
+  String.intercalate ", " parts
+
+private def playerCounterSummary (g : Game) (pl : Player) : String :=
+  Id.run do
+    let mut parts : List String := []
+    let pois := g.teamPoison pl.id
+    if pois > 0 then
+      parts := parts ++ [s!"poison ×{pois}"]
+    for (k, n) in pl.counters do
+      if n > 0 && k != .poison then
+        parts := parts ++ [s!"{k.oracleName} ×{n}"]
+    return String.intercalate ", " parts
 
 private def serializePrompt (st : WebSession) (g : Game) (viewer : Option PlayerId) : String :=
   Id.run do
@@ -1077,7 +1136,45 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
       ]
     | .chooseReplacement p choices =>
       let mut qacts : Array String := #[]
-      if humanTurn then
+      let mut title := s!"{g.playerName p}: Replacement effect choice (CR 616.1)"
+      let mut needsText := false
+      let mut textPrefix := "name"
+      let mut textPlaceholder := ""
+      let mut textKind := ""
+      let mut textSuggestions : Array String := #[]
+      let mut needsNumber := false
+      let mut numPrefix := "x"
+      if choices.any (fun c => c.kind == .asEntersChooseAnyCardNamePrompt) then
+        title := s!"{g.playerName p}: Name a card as it enters"
+        needsText := true
+        textPlaceholder := "Enter any card name (e.g. Swamp, Lightning Bolt)…"
+        textKind := "card_name"
+        textSuggestions := visibleCardNameSuggestions g viewer false
+      else if choices.any (fun c => c.kind == .asEntersChooseCardNamePrompt) then
+        title := s!"{g.playerName p}: Name a nonland card as it enters"
+        needsText := true
+        textPlaceholder := "Enter a nonland card name…"
+        textKind := "card_name"
+        textSuggestions := visibleCardNameSuggestions g viewer true
+      else if choices.any (fun c => c.kind == .asEntersChooseCreatureTypePrompt) then
+        title := s!"{g.playerName p}: Choose a creature type as it enters"
+        needsText := true
+        textPlaceholder := "Enter a creature type (e.g. Elf, Goblin, Human)…"
+        textKind := "creature_type"
+        textSuggestions := visibleCreatureTypeSuggestions g
+      else if choices.any (fun c => c.kind == .asEntersChoosePlaneswalkerTypePrompt) then
+        title := s!"{g.playerName p}: Choose a planeswalker type as it enters"
+        needsText := true
+        textPlaceholder := "Enter a planeswalker type (e.g. Jace, Chandra)…"
+        textKind := "planeswalker_type"
+      else if choices.any (fun c => c.kind == .asEntersPayLifePrompt) then
+        title := s!"{g.playerName p}: Choose life to pay as it enters"
+        needsNumber := true
+        numPrefix := "x"
+        if humanTurn then
+          for n in #[0, 1, 2, 3, 4] do
+            qacts := qacts.push (mkActionJson s!"Pay {n} life" s!"x {n}" "choice" (if n == 0 then "secondary" else "primary"))
+      if humanTurn && !needsText && !needsNumber then
         if (g.apply p .accept).isOk then
           qacts := qacts.push (mkActionJson "Accept" "accept" "choice" "primary")
         if (g.apply p .decline).isOk then
@@ -1088,9 +1185,16 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
               qacts := qacts.push (mkActionJson s!"Mode {i + 1}" s!"mode {i + 1}" "choice" "primary")
       rawObj #[
         ("kind", rawStr "replacement"),
-        ("title", rawStr s!"{g.playerName p}: Replacement effect choice (CR 616.1)"),
+        ("title", rawStr title),
         ("text", rawStr detailText),
         ("humanTurn", rawBool humanTurn),
+        ("needsText", rawBool needsText),
+        ("textCommandPrefix", rawStr textPrefix),
+        ("textPlaceholder", rawStr textPlaceholder),
+        ("textKind", rawStr textKind),
+        ("textSuggestions", rawArr (textSuggestions.map rawStr)),
+        ("needsNumber", rawBool needsNumber),
+        ("numberCommandPrefix", rawStr numPrefix),
         ("quickActions", rawArr qacts),
         ("candidates", rawArr #[])
       ]
@@ -1112,24 +1216,53 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
         ("candidates", rawArr #[])
       ]
     | .chooseProliferate p rem =>
-      let qacts := if humanTurn then #[mkActionJson "Done / None" "proliferate" "choice" "primary"] else #[]
+      let mut cands : Array String := #[]
+      if humanTurn then
+        for o in g.battlefield do
+          if o.status.hasCounters then
+            let arg := toString o.id
+            cands := cands.push (serializeCandidate (objectRef g o.id) s!"proliferate {arg}"
+              (some o.id) (objectCounterSummary o) (some arg))
+        for pl in g.players do
+          if g.stillInGame pl.id && (g.teamPoison pl.id > 0 || pl.counters.any (fun (_, c) => c > 0)) then
+            cands := cands.push (serializeCandidate pl.name s!"proliferate {pl.name}"
+              none (playerCounterSummary g pl) (some pl.name))
+      let qacts := if humanTurn then #[mkActionJson "Done / None" "proliferate" "choice" (if cands.isEmpty then "primary" else "secondary")] else #[]
       rawObj #[
         ("kind", rawStr "proliferate"),
         ("title", rawStr s!"{g.playerName p}: Proliferate ({rem} remaining, CR 701.34)"),
         ("text", rawStr detailText),
         ("humanTurn", rawBool humanTurn),
+        ("minSelect", rawNat 0),
+        ("maxSelect", rawNat cands.size),
+        ("commandPrefix", rawStr "proliferate"),
+        ("emptyCommand", rawStr "proliferate"),
         ("quickActions", rawArr qacts),
-        ("candidates", rawArr #[])
+        ("candidates", rawArr cands)
       ]
     | .chooseTimeTravel p rem =>
-      let qacts := if humanTurn then #[mkActionJson "Done / None" "timetravel" "choice" "primary"] else #[]
+      let mut cands : Array String := #[]
+      if humanTurn then
+        for id in g.timeTravelActionableIds p do
+          if let some o := g.findObject? id then
+            cands := cands.push (rawObj #[
+              ("id", rawNat o.id.raw),
+              ("ref", rawStr (toString o.id)),
+              ("name", rawStr (g.nameWithToken o)),
+              ("label", rawStr (objectRef g o.id)),
+              ("zone", rawStr (zoneLabel g o.zone)),
+              ("timeCounters", rawNat (o.status.counterCount .time)),
+              ("canAdd", rawBool (g.canTimeTravelAdd p o)),
+              ("canRemove", rawBool (g.canTimeTravelRemove p o))
+            ])
+      let qacts := if humanTurn then #[mkActionJson "Done / None" "timetravel" "choice" (if cands.isEmpty then "primary" else "secondary")] else #[]
       rawObj #[
         ("kind", rawStr "time_travel"),
         ("title", rawStr s!"{g.playerName p}: Time travel ({rem} remaining, CR 701.56)"),
         ("text", rawStr detailText),
         ("humanTurn", rawBool humanTurn),
         ("quickActions", rawArr qacts),
-        ("candidates", rawArr #[])
+        ("candidates", rawArr cands)
       ]
     | .resolveRandom req =>
       let mut qacts : Array String := #[]
@@ -1173,6 +1306,11 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
       let mut cmdPrefix := "choose"
       let mut minSel : Nat := 0
       let mut maxSel : Nat := 1
+      let mut needsText := false
+      let mut textPrefix := "name"
+      let mut textPlaceholder := ""
+      let mut textKind := ""
+      let mut textSuggestions : Array String := #[]
       match choice with
       | .chooseBool prompt cost? _ _ _ _ _ =>
         title := s!"{g.playerName p}: {prompt}"
@@ -1230,6 +1368,37 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
           if humanTurn then
             qacts := (List.finRange players.size).toArray.map fun i =>
               mkActionJson (g.playerName players[i.val]) s!"mode {i.val + 1}" "choice" "primary"
+        | .cardName _ prompt _ _ _ _ =>
+          kindStr := "name_card"
+          title := s!"{g.playerName p}: {prompt}"
+          needsText := true
+          textPlaceholder := "Enter a card name…"
+          textKind := "card_name"
+          textSuggestions := visibleCardNameSuggestions g viewer false
+        | .optionalChooseTypeBehold count =>
+          kindStr := "name_type"
+          title := s!"{g.playerName p}: Choose a creature type to behold {count} creature(s), or decline"
+          needsText := true
+          textPlaceholder := "Enter a creature type (e.g. Dragon, Elf)…"
+          textKind := "creature_type"
+          textSuggestions := visibleCreatureTypeSuggestions g
+          if humanTurn then
+            qacts := #[mkActionJson "Decline" "decline" "choice" "secondary"]
+        | .chooseNamedCopyCard _ options =>
+          title := s!"{g.playerName p}: Choose a card name to copy"
+          if humanTurn then
+            qacts := (List.finRange options.size).toArray.map fun i =>
+              mkActionJson options[i.val].toCardDef.name s!"mode {i.val + 1}" "choice" "primary"
+        | .chooseNamedAnchor options .. =>
+          title := s!"{g.playerName p}: Choose an option"
+          if humanTurn then
+            qacts := (List.finRange options.size).toArray.map fun i =>
+              mkActionJson options[i.val] s!"name {options[i.val]}" "choice" "primary"
+        | .subtype types _ prompt =>
+          title := s!"{g.playerName p}: {prompt}"
+          if humanTurn then
+            qacts := (List.finRange types.size).toArray.map fun i =>
+              mkActionJson types[i.val].englishName s!"mode {i.val + 1}" "choice" "primary"
         | _ =>
           title := s!"{g.playerName p}: Choose an option"
           if humanTurn then
@@ -1268,6 +1437,11 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
         ("minSelect", rawNat minSel),
         ("maxSelect", rawNat maxSel),
         ("commandPrefix", rawStr cmdPrefix),
+        ("needsText", rawBool needsText),
+        ("textCommandPrefix", rawStr textPrefix),
+        ("textPlaceholder", rawStr textPlaceholder),
+        ("textKind", rawStr textKind),
+        ("textSuggestions", rawArr (textSuggestions.map rawStr)),
         ("quickActions", rawArr qacts),
         ("candidates", rawArr cands)
       ]
@@ -1804,34 +1978,61 @@ private def executeCommandLine (st : WebSession) (rawLine : String)
               let st2 := if autoDrain then drainAutoSteps st1 else st1
               (st2, serializeSession st2 true none none)
 
-private def handleReplayStep (st : WebSession) (count : Nat := 1) : WebSession × String :=
+private def isWebCheckSkipCommand (cmd : String) : Bool :=
+  cmd == "help" || cmd == "state" || cmd == "visible"
+
+private def handleReplayStep (st : WebSession) (count : Nat := 1)
+    (requireComplete : Bool := false) : WebSession × String :=
   let rec go (cur : WebSession) (rem : Nat) (stepsDone : Nat) : WebSession × Option String × Nat :=
     match rem with
-    | 0 => (cur, none, stepsDone)
+    | 0 =>
+      if requireComplete then
+        (cur, some "Could not finish replay", stepsDone)
+      else
+        (cur, none, stepsDone)
     | k + 1 =>
       match cur.phase with
       | .playing g rng hrng =>
+        let (rng1, g) := resolveRngStep cur.norandom g rng hrng
         let goals := activePassUntilGoals g cur.passUntilGoals
-        let cur := { cur with passUntilGoals := goals }
-        if !g.over then
+        let cur := { cur with phase := .playing g rng1.1 rng1.2, passUntilGoals := goals }
+        if g.over then
+          match cur.pendingScript with
+          | [] => (cur, none, stepsDone)
+          | line :: rest =>
+            let cmd := (line.splitOn " ").headD ""
+            if isWebCheckSkipCommand cmd then
+              go { cur with pendingScript := rest } k (stepsDone + 1)
+            else
+              (cur, some s!"Unused command after the game ended: {line}", stepsDone)
+        else
           match resumablePassUntilGoal? g goals with
           | some goal =>
             match resumePassUntilGoal g goal with
             | .error e => (cur, some e, stepsDone)
             | .ok r =>
-              let (rng', g') := resolveRngStep cur.norandom r.game rng hrng
+              let (rng', g') := resolveRngStep cur.norandom r.game rng1.1 rng1.2
               go { cur with
                     phase := .playing g' rng'.1 rng'.2
                     recordedCommands := cur.recordedCommands ++ r.commands } k (stepsDone + 1)
           | none =>
             match cur.pendingScript with
-            | [] => (cur, none, stepsDone)
+            | [] =>
+              if requireComplete then
+                (cur, some "Game is not complete", stepsDone)
+              else
+                (cur, none, stepsDone)
             | line :: rest =>
               let curPop := { cur with pendingScript := rest }
               let parts := line.splitOn " "
               let cmd := parts.headD ""
-              if cmd == "help" || cmd == "state" || cmd == "visible" then
+              if isWebCheckSkipCommand cmd then
                 go curPop k (stepsDone + 1)
+              else if cmd == "quit" || cmd == "exit" then
+                if requireComplete then
+                  (cur, some "Game is not complete", stepsDone)
+                else
+                  (curPop, none, stepsDone)
               else
                 match actingPlayer g with
                 | .error e => (cur, some s!"Invalid command `{line}`: {e}", stepsDone)
@@ -1840,32 +2041,50 @@ private def handleReplayStep (st : WebSession) (count : Nat := 1) : WebSession �
                   match applyLoggedAction g cmd (parts.drop 1) line accept with
                   | .error e => (cur, some s!"Invalid command `{line}`: {e}", stepsDone)
                   | .ok (g', recorded) =>
-                    let (rng', g') := resolveRngStep cur.norandom g' rng hrng
+                    let (rng', g') := resolveRngStep cur.norandom g' rng1.1 rng1.2
                     let goals' := goalsAfterCommand g g' actor cmd (parts.drop 1) cur.passUntilGoals
                     go { curPop with
                           phase := .playing g' rng'.1 rng'.2
                           passUntilGoals := goals'
                           recordedCommands := curPop.recordedCommands ++ recorded } k (stepsDone + 1)
-        else
-          (cur, none, stepsDone)
       | .chooseDecider _ | .chooseFirst .. =>
         match cur.pendingScript with
-        | [] => (cur, none, stepsDone)
+        | [] =>
+          if requireComplete then
+            (cur, some "Game is not complete", stepsDone)
+          else
+            (cur, none, stepsDone)
         | line :: rest =>
           let curPop := { cur with pendingScript := rest }
-          let (next, _) := executeCommandLine curPop line false false
-          match next.phase with
-          | .chooseDecider _ | .chooseFirst .. =>
-            if next.recordedCommands.size == curPop.recordedCommands.size then
-              (cur, some s!"Failed pregame replay command: {line}", stepsDone)
+          let cmd := (line.splitOn " ").headD ""
+          if isWebCheckSkipCommand cmd then
+            go curPop k (stepsDone + 1)
+          else if cmd == "quit" || cmd == "exit" then
+            if requireComplete then
+              (cur, some "Game is not complete", stepsDone)
             else
-              go next k (stepsDone + 1)
-          | _ => go next k (stepsDone + 1)
+              (curPop, none, stepsDone)
+          else
+            let (next, _) := executeCommandLine curPop line false false
+            match next.phase with
+            | .chooseDecider _ | .chooseFirst .. =>
+              if next.recordedCommands.size == curPop.recordedCommands.size then
+                (cur, some s!"Failed pregame replay command: {line}", stepsDone)
+              else
+                go next k (stepsDone + 1)
+            | _ => go next k (stepsDone + 1)
       | .empty => (cur, some "No game loaded for replay.", stepsDone)
   let st0 := pushUndo st
-  let (st', err?, doneCount) := go st0 (max 1 (min count 5000)) 0
+  let fuel :=
+    if requireComplete then st.pendingScript.length * 8 + passUntilFuel + 1
+    else max 1 (min count 5000)
+  let (st', err?, doneCount) := go st0 fuel 0
   match err? with
-  | some e => (st, serializeSession st false (some e))
+  | some e =>
+    if requireComplete then
+      (st', serializeSession st' false (some e))
+    else
+      (st, serializeSession st false (some e))
   | none =>
     let msg :=
       if doneCount == 0 then "No remaining script commands."
@@ -1936,9 +2155,9 @@ def handleRequest (st : WebSession) (reqJson : String) : WebSession × String :=
       (st', serializeSession st' true none (if did then msg? else some "No automatic step pending."))
     | "replay_step" =>
       let count := (req.getNat? "count").getD 1
-      handleReplayStep st count
+      handleReplayStep st count false
     | "replay_all" =>
-      handleReplayStep st 5000
+      handleReplayStep st 0 true
     | "set_visible" =>
       let vis := (req.getBool? "visible").getD (!st.playerView)
       let st' := { st with playerView := vis }

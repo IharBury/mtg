@@ -121,4 +121,393 @@ private def startTestReq : String :=
     | none => false
   | none => false
 
+-- replay_all (--check) parity: rejects unfinished game, rejects leftover commands after game over,
+-- and accepts a complete game (ignoring trailing session-only commands)
+private def mkReplayStartReq (script : Array String) : String :=
+  rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool false),
+    ("norandom", rawBool false),
+    ("seed", rawStr "20260807"),
+    ("decides", rawNat 0),
+    ("script", rawArr (script.map rawStr)),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Chandra"),
+        ("deckId", rawStr "red"),
+        ("oracleCards", mkTestDeckJson mountainOracle 40)
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "green"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ]
+    ])
+  ]
+
+#guard
+  let (st1, _) := handleRequest initSession (mkReplayStartReq #["first Chandra", "keep"])
+  let (_, r) := handleRequest st1 "{\"type\":\"replay_all\"}"
+  let j := expectOkJson r
+  j.getBool? "ok" == some false &&
+    j.getBool? "over" == some false &&
+    j.getStr? "error" == some "Game is not complete"
+
+#guard
+  let (st1, _) := handleRequest initSession
+    (mkReplayStartReq #["first Chandra", "keep", "keep", "concede", "pass"])
+  let (_, r) := handleRequest st1 "{\"type\":\"replay_all\"}"
+  let j := expectOkJson r
+  j.getBool? "ok" == some false &&
+    j.getBool? "over" == some true &&
+    j.getNat? "pendingScriptCount" == some 1 &&
+    j.getStr? "error" == some "Unused command after the game ended: pass"
+
+#guard
+  let (st1, _) := handleRequest initSession
+    (mkReplayStartReq #["first Chandra", "keep", "keep", "concede", "state"])
+  let (_, r) := handleRequest st1 "{\"type\":\"replay_all\"}"
+  let j := expectOkJson r
+  j.getBool? "ok" == some true &&
+    j.getBool? "over" == some true &&
+    j.getNat? "pendingScriptCount" == some 0
+
+-- Pithing Needle ETB replacement prompt serializes text-name input & suggestions and accepts `name`
+private def swampOracle : String :=
+  "Swamp\nBasic Land — Swamp\n({T}: Add {B}.)"
+
+private def pithingNeedleOracle : String :=
+  "Pithing Needle\n{1}\nArtifact\nAs this permanent enters, choose any card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities."
+
+#guard
+  let req := rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool false),
+    ("norandom", rawBool true),
+    ("seed", rawStr "1"),
+    ("decides", rawNat 0),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Chandra"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", rawArr (Array.replicate 35 (rawStr swampOracle) ++ Array.replicate 5 (rawStr pithingNeedleOracle)))
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "green"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ]
+    ])
+  ]
+  let (s, _) := handleRequest initSession req
+  let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"first Chandra\",\"autoAdvance\":false}"
+  let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"shuffle\",\"autoAdvance\":false}"
+  let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"shuffle\",\"autoAdvance\":false}"
+  let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"keep\",\"autoAdvance\":false}"
+  let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"keep\",\"autoAdvance\":false}"
+  let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"pass\",\"autoAdvance\":false}"
+  let (s, rMain) := handleRequest s "{\"type\":\"command\",\"line\":\"pass\",\"autoAdvance\":false}"
+  let jMain := expectOkJson rMain
+  let hand := (jMain.getArr? "players").bind (fun ps => ps[0]?.bind (·.getArr? "hand")) |>.getD #[]
+  let swampId? := (hand.find? (fun c => c.getStr? "name" == some "Swamp")).bind (·.getNat? "id")
+  let needleId? := (hand.find? (fun c => c.getStr? "name" == some "Pithing Needle")).bind (·.getNat? "id")
+  match swampId?, needleId? with
+  | some sid, some nid =>
+    let (s, _) := handleRequest s (rawObj #[("type", rawStr "command"), ("line", rawStr s!"play #{sid}"), ("autoAdvance", rawBool false)])
+    let (s, _) := handleRequest s (rawObj #[("type", rawStr "command"), ("line", rawStr s!"cast #{nid}"), ("autoAdvance", rawBool false)])
+    let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"autopay\",\"autoAdvance\":false}"
+    let (s, _) := handleRequest s "{\"type\":\"command\",\"line\":\"pass\",\"autoAdvance\":false}"
+    let (s, rPrompt) := handleRequest s "{\"type\":\"command\",\"line\":\"pass\",\"autoAdvance\":false}"
+    let jPrompt := expectOkJson rPrompt
+    let pObj := jPrompt.field? "prompt"
+    let hasNameInput :=
+      (pObj.bind (·.getStr? "kind")) == some "replacement" &&
+      (pObj.bind (·.getBool? "needsText")) == some true &&
+      (pObj.bind (·.getStr? "textCommandPrefix")) == some "name" &&
+      (pObj.bind (·.getStr? "textKind")) == some "card_name" &&
+      ((pObj.bind (·.getArr? "textSuggestions")).map (fun arr => arr.any (fun x => x.asStr? == some "Swamp")) == some true)
+    let (_, rAfter) := handleRequest s "{\"type\":\"command\",\"line\":\"name Swamp\",\"autoAdvance\":false}"
+    let jAfter := expectOkJson rAfter
+    hasNameInput && jAfter.getBool? "ok" == some true &&
+      (jAfter.field? "prompt" |>.bind (·.getStr? "kind")) == some "priority"
+  | _, _ => false
+
+-- Proliferate and Time Travel prompts expose actionable candidates and accept tabletop commands
+private def fireplaceOracle : String :=
+  "Rotating Fireplace\n{3}\nArtifact\n{T}: Add the number of time counters on this permanent {C}.\n{4}, {T}: Time travel. Activate only as a sorcery.\nThis permanent enters tapped.\nThis permanent enters with a time counter on it."
+
+private def timeTravelSorceryOracle : String :=
+  "Wibbly-wobbly, Timey-wimey\n{1}{U}\nSorcery\nTime travel. Draw a card."
+
+private def islandOracle : String :=
+  "Island\nBasic Land — Island\n({T}: Add {U}.)"
+
+private def darkRitualOracle : String :=
+  "Dark Ritual\n{B}\nInstant\nAdd {B}{B}{B}."
+
+private def pyreticRitualOracle : String :=
+  "Pyretic Ritual\n{1}{R}\nInstant\nAdd {R}{R}{R}."
+
+private def simianSpiritGuideOracle : String :=
+  "Simian Spirit Guide\n{2}{R}\nCreature — Ape Spirit\n2/2\nExile this card from your hand: Add {R}."
+
+private def ichorRatsOracle : String :=
+  "Ichor Rats\n{1}{B}{B}\nCreature — Phyrexian Rat\n2/1\nInfect\nWhen this permanent enters, each player gets a poison counter."
+
+private def whisperOfTheDrossOracle : String :=
+  "Whisper of the Dross\n{B}\nInstant\nTarget creature gets -1/-1 until end of turn. Proliferate."
+
+private def webCmd (s : WebSession) (line : String) : WebSession × Json :=
+  let (s', r) := handleRequest s
+    (rawObj #[("type", rawStr "command"), ("line", rawStr line), ("autoAdvance", rawBool false)])
+  (s', expectOkJson r)
+
+private def findZoneId (s : WebSession) (playerIdx : Nat) (zone : String) (cardName : String) : Option Nat :=
+  let (_, r) := handleRequest s "{\"type\":\"state\"}"
+  let j := expectOkJson r
+  let cards := (j.getArr? "players").bind (fun ps => ps[playerIdx]?.bind (·.getArr? zone)) |>.getD #[]
+  (cards.find? (fun c => c.getStr? "name" == some cardName)).bind (·.getNat? "id")
+
+-- Proliferate prompt exposes both permanents with counters and poisoned players
+#guard
+  let deckCards : Array String :=
+    Array.replicate 33 swampOracle ++
+    #[swampOracle, darkRitualOracle, darkRitualOracle, darkRitualOracle,
+      fireplaceOracle, ichorRatsOracle, whisperOfTheDrossOracle]
+  let req := rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool false),
+    ("norandom", rawBool true),
+    ("seed", rawStr "1"),
+    ("decides", rawNat 0),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Chandra"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", rawArr (deckCards.map rawStr))
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ]
+    ])
+  ]
+  let castAndResolve2 (s : WebSession) (cardName : String) : WebSession :=
+    match findZoneId s 0 "hand" cardName with
+    | some id =>
+      let (s, _) := webCmd s s!"cast #{id}"
+      let (s, _) := webCmd s "autopay"
+      let (s, _) := webCmd s "pass"
+      (webCmd s "pass").1
+    | none => s
+  let (s, _) := handleRequest initSession req
+  let (s, _) := webCmd s "first Chandra"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "pass"
+  let (s, _) := webCmd s "pass"
+  -- Play Swamp, cast 3x Dark Ritual -> {B}{B}{B}{B}{B}{B}{B}
+  let s := match findZoneId s 0 "hand" "Swamp" with | some id => (webCmd s s!"play #{id}").1 | none => s
+  let s := castAndResolve2 s "Dark Ritual"
+  let s := castAndResolve2 s "Dark Ritual"
+  let s := castAndResolve2 s "Dark Ritual"
+  -- Cast Rotating Fireplace ({3}, enters with 1 time counter) and Ichor Rats ({1}{B}{B}, ETB poisons both players)
+  let s := castAndResolve2 s "Rotating Fireplace"
+  let s := castAndResolve2 s "Ichor Rats"
+  -- Resolve Ichor Rats ETB trigger (each player gets 1 poison counter)
+  let (s, _) := webCmd s "pass"
+  let (s, _) := webCmd s "pass"
+  -- Cast Whisper of the Dross ({B}) targeting Ichor Rats -> Proliferate prompt with Fireplace + Chandra + Nissa
+  match findZoneId s 0 "hand" "Whisper of the Dross", findZoneId s 0 "battlefield" "Ichor Rats" with
+  | some wId, some ratsId =>
+    let (s, _) := webCmd s s!"cast #{wId}"
+    let (s, _) := webCmd s s!"target #{ratsId}"
+    let (s, _) := webCmd s "autopay"
+    let (s, _) := webCmd s "pass"
+    let (s, jProlif) := webCmd s "pass"
+    let pProlif := jProlif.field? "prompt"
+    let cands := (pProlif.bind (·.getArr? "candidates")).getD #[]
+    let fpCand? := cands.find? (fun c => (c.getNat? "id").isSome && c.getStr? "detail" == some "time ×1")
+    let nissaCand? := cands.find? (fun c => c.getStr? "label" == some "Nissa" && c.getStr? "targetArg" == some "Nissa")
+    match fpCand?.bind (·.getStr? "targetArg"), nissaCand?.bind (·.getStr? "targetArg") with
+    | some fpArg, some plArg =>
+      let promptOk :=
+        (pProlif.bind (·.getStr? "kind")) == some "proliferate" &&
+        (pProlif.bind (·.getStr? "commandPrefix")) == some "proliferate" &&
+        (pProlif.bind (·.getStr? "emptyCommand")) == some "proliferate" &&
+        cands.size == 3
+      let (_, jAfter) := webCmd s s!"proliferate {fpArg} {plArg}"
+      let nissaPoison :=
+        (jAfter.getArr? "players").bind (fun ps => ps[1]?.bind (·.getNat? "poison"))
+      promptOk && jAfter.getBool? "ok" == some true && nissaPoison == some 2
+    | _, _ => false
+  | _, _ => false
+
+-- Time Travel prompt exposes actionable permanents with canAdd/canRemove and accepts `timetravel add/remove`
+#guard
+  let deckCards : Array String :=
+    Array.replicate 33 mountainOracle ++
+    #[islandOracle, simianSpiritGuideOracle, simianSpiritGuideOracle, simianSpiritGuideOracle,
+      pyreticRitualOracle, fireplaceOracle, timeTravelSorceryOracle]
+  let req := rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool false),
+    ("norandom", rawBool true),
+    ("seed", rawStr "1"),
+    ("decides", rawNat 0),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Chandra"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", rawArr (deckCards.map rawStr))
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ]
+    ])
+  ]
+  let castAndResolve2 (s : WebSession) (cardName : String) : WebSession :=
+    match findZoneId s 0 "hand" cardName with
+    | some id =>
+      let (s, _) := webCmd s s!"cast #{id}"
+      let (s, _) := webCmd s "autopay"
+      let (s, _) := webCmd s "pass"
+      (webCmd s "pass").1
+    | none => s
+  let (s, _) := handleRequest initSession req
+  let (s, _) := webCmd s "first Chandra"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "pass"
+  let (s, _) := webCmd s "pass"
+  let s := match findZoneId s 0 "hand" "Island" with | some id => (webCmd s s!"play #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with | some id => (webCmd s s!"activate #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with | some id => (webCmd s s!"activate #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with | some id => (webCmd s s!"activate #{id}").1 | none => s
+  let s := castAndResolve2 s "Pyretic Ritual"
+  let s := castAndResolve2 s "Rotating Fireplace"
+  match findZoneId s 0 "hand" "Wibbly-wobbly, Timey-wimey" with
+  | none => false
+  | some tt =>
+    let (s, _) := webCmd s s!"cast #{tt}"
+    let (s, _) := webCmd s "autopay"
+    let (s, _) := webCmd s "pass"
+    let (s, jTT) := webCmd s "pass"
+    let pTT := jTT.field? "prompt"
+    let cands := (pTT.bind (·.getArr? "candidates")).getD #[]
+    match cands[0]?.bind (·.getNat? "id") with
+    | none => false
+    | some oid =>
+      let promptOk :=
+        (pTT.bind (·.getStr? "kind")) == some "time_travel" &&
+        cands.size == 1 &&
+        (cands[0]?.bind (·.getBool? "canAdd")) == some true &&
+        (cands[0]?.bind (·.getBool? "canRemove")) == some true &&
+        (cands[0]?.bind (·.getNat? "timeCounters")) == some 1
+      let (_, jAfter) := webCmd s s!"timetravel add #{oid}"
+      promptOk && jAfter.getBool? "ok" == some true
+
+-- 3-player attack builder emits per-defender `at <player>` destinations and `exert #id`
+private def ahnCropCrasherOracle : String :=
+  "Ahn-Crop Crasher\n{2}{R}\nCreature — Minotaur Warrior\n3/2\nHaste\nYou may exert this creature as it attacks.\nWhenever you exert this permanent as it attacks, target creature can't block this turn."
+
+private def ragingGoblinOracle : String :=
+  "Raging Goblin\n{R}\nCreature — Goblin Berserker\n1/1\nHaste"
+
+#guard
+  let deckCards : Array String :=
+    Array.replicate 33 mountainOracle ++
+    #[mountainOracle, mountainOracle, simianSpiritGuideOracle, simianSpiritGuideOracle,
+      pyreticRitualOracle, ahnCropCrasherOracle, ragingGoblinOracle]
+  let req := rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool false),
+    ("norandom", rawBool true),
+    ("seed", rawStr "1"),
+    ("decides", rawNat 0),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Chandra"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", rawArr (deckCards.map rawStr))
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ],
+      rawObj #[
+        ("name", rawStr "Liliana"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", mkTestDeckJson swampOracle 40)
+      ]
+    ])
+  ]
+  let pass3 (s : WebSession) : WebSession × Json :=
+    let (s, _) := webCmd s "pass"
+    let (s, _) := webCmd s "pass"
+    webCmd s "pass"
+  let castAndResolve3 (s : WebSession) (cardName : String) : WebSession :=
+    match findZoneId s 0 "hand" cardName with
+    | some id =>
+      let (s, _) := webCmd s s!"cast #{id}"
+      let (s, _) := webCmd s "autopay"
+      (pass3 s).1
+    | none => s
+  let (s, _) := handleRequest initSession req
+  let (s, _) := webCmd s "first Chandra"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "keep"
+  -- Upkeep -> Draw -> Precombat Main (CR 103.8a: 3+ player games draw on Turn 1)
+  let (s, _) := pass3 s
+  let (s, _) := pass3 s
+  -- Play Mountain, exile 2x Simian Spirit Guide, cast Pyretic Ritual -> {R}{R}{R}{R}
+  let s := match findZoneId s 0 "hand" "Mountain" with | some id => (webCmd s s!"play #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with | some id => (webCmd s s!"activate #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with | some id => (webCmd s s!"activate #{id}").1 | none => s
+  let s := castAndResolve3 s "Pyretic Ritual"
+  -- Cast Ahn-Crop Crasher ({2}{R}, Haste) and Raging Goblin ({R}, Haste)
+  let s := castAndResolve3 s "Ahn-Crop Crasher"
+  let s := castAndResolve3 s "Raging Goblin"
+  -- Precombat Main -> Beginning of Combat -> Declare Attackers
+  let (s, _) := pass3 s
+  let (s, jAtk) := pass3 s
+  let pAtk := jAtk.field? "prompt"
+  let attackers := (pAtk.bind (·.getArr? "attackers")).getD #[]
+  let dests := (pAtk.bind (·.getArr? "destinations")).getD #[]
+  let crasherAtt? := attackers.find? (fun a => a.getStr? "name" == some "Ahn-Crop Crasher")
+  let goblinAtt? := attackers.find? (fun a => a.getStr? "name" == some "Raging Goblin")
+  let dest0? := dests[0]?.bind (·.getStr? "arg")
+  let dest1? := dests[1]?.bind (·.getStr? "arg")
+  match crasherAtt?.bind (·.getNat? "id"), goblinAtt?.bind (·.getNat? "id"), dest0?, dest1? with
+  | some caId, some gaId, some d0, some d1 =>
+    let hasMeta :=
+      (pAtk.bind (·.getStr? "kind")) == some "declare_attackers" &&
+      (crasherAtt?.bind (·.getBool? "canExert")) == some true &&
+      d0 == "at Nissa" && d1 == "at Liliana"
+    let (_, jDecl) := webCmd s s!"attack #{caId} {d0} #{gaId} {d1} exert #{caId}"
+    hasMeta && jDecl.getBool? "ok" == some true
+  | _, _, _, _ => false
+
 end Mtg.Demo.WebTests

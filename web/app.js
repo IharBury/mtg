@@ -34,6 +34,7 @@ let stagedBlockers = new Map();  // blockerId -> attackerId
 let activeBlockerId = null;
 let stagedSelection = [];        // array of { id, targetArg, label }
 let stagedPiles = new Map();     // cardId -> "top" | "second"
+let stagedTimeTravel = new Map(); // cardId -> "add" | "remove" | "skip"
 
 // Playback / AI stepping timer
 let autoTimer = null;
@@ -203,6 +204,8 @@ const dom = {
   playerBar: $("player-bar"),
   playerHand: $("player-hand-zone"),
   sidebar: $("sidebar"),
+  sidebarBackdrop: $("sidebar-backdrop"),
+  btnCloseSidebar: $("btn-close-sidebar"),
   inspectorPanel: $("inspector-panel"),
   logList: $("log-list"),
   consoleOutput: $("console-output"),
@@ -457,6 +460,7 @@ function clearStaging() {
   stagedSelection = [];
   stagedPiles.clear();
   stagedPileOrder = [];
+  stagedTimeTravel.clear();
 }
 
 /* ==========================================================================
@@ -584,6 +588,15 @@ async function sendCommand(line, fromConsole = false) {
   }
 }
 
+function reportSetupOrToastError(message) {
+  if (!message) return;
+  showToast(message, true);
+  if (dom.setupModal && !dom.setupModal.classList.contains("hidden") && dom.setupError) {
+    dom.setupError.textContent = message;
+    dom.setupError.classList.remove("hidden");
+  }
+}
+
 async function startConfiguredGame(config, scriptCommands = [], autoStartPlayback = false) {
   stopAutoLoop();
   try {
@@ -591,7 +604,7 @@ async function startConfiguredGame(config, scriptCommands = [], autoStartPlaybac
     for (const s of config.seats) {
       const res = await resolveSeatForStart(s);
       if (res.error) {
-        showToast(res.error, true);
+        reportSetupOrToastError(res.error);
         return false;
       }
       resolvedPlayers.push(res);
@@ -617,7 +630,7 @@ async function startConfiguredGame(config, scriptCommands = [], autoStartPlaybac
 
     const { data, elapsedMs } = await engineRequest(payload);
     if (!data.ok) {
-      showToast(data.error || "Failed to start game", true);
+      reportSetupOrToastError(data.error || "Failed to start game");
       return false;
     }
     appendConsole(`Started ${config.mode} game in ${elapsedMs} ms (WASM).`, "info");
@@ -627,7 +640,7 @@ async function startConfiguredGame(config, scriptCommands = [], autoStartPlaybac
     await applyStateResponse(data, false);
     return true;
   } catch (err) {
-    showToast(err.message, true);
+    reportSetupOrToastError(err && err.message ? err.message : String(err));
     return false;
   }
 }
@@ -804,9 +817,12 @@ function findCardInState(st, objId) {
 function renderPlayerHud(container, pl, isSelf) {
   const prompt = gameState.prompt || {};
   const isTargetable =
-    prompt.kind === "choose_targets" &&
+    (prompt.kind === "choose_targets" || prompt.kind === "proliferate") &&
     prompt.humanTurn &&
     (prompt.candidates || []).some((c) => c.id === null && c.label === pl.name);
+  const isSelectedPlayer =
+    prompt.kind === "proliferate" &&
+    stagedSelection.some((s) => s.id === null && s.label === pl.name);
 
   container.className = [
     "player-hud",
@@ -842,6 +858,13 @@ function renderPlayerHud(container, pl, isSelf) {
   }
 
   const exileCount = (gameState.exile || []).filter((e) => e.owner === pl.id).length;
+  const targetSub = isTargetable
+    ? prompt.kind === "proliferate"
+      ? isSelectedPlayer
+        ? " · Proliferating ✓"
+        : " · Click to proliferate"
+      : " · Click to target player"
+    : "";
 
   container.innerHTML = `
     <div class="hud-identity">
@@ -851,7 +874,7 @@ function renderPlayerHud(container, pl, isSelf) {
           <span class="hud-name">${escapeHtml(pl.name)}</span>
           ${badges.join("")}
         </div>
-        <span class="hud-sub">${escapeHtml(pl.deckId || "")}${isTargetable ? " · Click to target player" : ""}</span>
+        <span class="hud-sub">${escapeHtml(pl.deckId || "")}${targetSub}</span>
       </div>
     </div>
     <div class="hud-stats">
@@ -879,12 +902,19 @@ function getCardInteractiveState(card) {
   const result = { playable: false, selectable: false, selected: false, hint: "" };
   if (!prompt.humanTurn || card.hidden) return result;
 
-  if (prompt.kind === "choose_targets") {
+  if (prompt.kind === "choose_targets" || prompt.kind === "proliferate") {
     const match = (prompt.candidates || []).find((c) => c.id === card.id);
     if (match) {
       result.selectable = true;
       result.selected = stagedSelection.some((s) => s.targetArg === match.targetArg);
-      result.hint = result.selected ? "Targeted ✓" : "Click to target";
+      result.hint =
+        prompt.kind === "proliferate"
+          ? result.selected
+            ? "Proliferating ✓"
+            : "Click to proliferate"
+          : result.selected
+          ? "Targeted ✓"
+          : "Click to target";
     }
     return result;
   }
@@ -894,7 +924,14 @@ function getCardInteractiveState(card) {
     if (match) {
       result.selectable = true;
       result.selected = stagedAttackers.has(card.id);
-      result.hint = result.selected ? "Attacking ⚔" : match.mustAttack ? "Must attack" : "Click to attack";
+      const info = stagedAttackers.get(card.id);
+      result.hint = result.selected
+        ? info && info.exert
+          ? "Attacking + Exert ⚔"
+          : "Attacking ⚔"
+        : match.mustAttack
+        ? "Must attack"
+        : "Click to attack";
     }
     return result;
   }
@@ -1179,12 +1216,23 @@ function renderPromptPanel() {
     return;
   }
 
-  // Interactive Targets / Multi-Select Candidates
+  // Interactive Time Travel 3-way builder (+1 / Skip / -1 time counter)
+  if (prompt.kind === "time_travel" && prompt.humanTurn && (prompt.candidates || []).length > 0) {
+    renderTimeTravelControls(panel, prompt);
+    return;
+  }
+
+  // Interactive Targets / Proliferate / Multi-Select Candidates
   if (prompt.humanTurn && (prompt.candidates || []).length > 0) {
     renderCandidatePicker(panel, prompt);
   }
 
-  // Numeric entry (choose_x / repeatable_cost)
+  // Text entry (card name / creature type / planeswalker type prompts)
+  if (prompt.humanTurn && prompt.needsText) {
+    renderTextPromptForm(panel, prompt);
+  }
+
+  // Numeric entry (choose_x / repeatable_cost / as-enters pay life)
   if (prompt.humanTurn && prompt.needsNumber) {
     const numRow = document.createElement("div");
     numRow.className = "prompt-actions";
@@ -1216,7 +1264,7 @@ function renderPromptPanel() {
           ? "btn btn-sm btn-accent"
           : "btn btn-sm";
       btn.className = cls;
-      btn.textContent = act.label;
+      btn.innerHTML = renderOracleHtml(act.label);
       btn.onclick = () => sendCommand(act.command);
       row.appendChild(btn);
     }
@@ -1232,6 +1280,131 @@ function renderPromptPanel() {
   }
 }
 
+function renderTextPromptForm(panel, prompt) {
+  const prefix = prompt.textCommandPrefix || "name";
+  const placeholder = prompt.textPlaceholder || "Enter name…";
+  const suggestions = prompt.textSuggestions || [];
+  const datalistId = "prompt-name-datalist";
+
+  const form = document.createElement("form");
+  form.className = "prompt-text-form";
+  form.autocomplete = "off";
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = "prompt-text-input";
+  input.className = "input";
+  input.placeholder = placeholder;
+  input.setAttribute("list", datalistId);
+
+  const datalist = document.createElement("datalist");
+  datalist.id = datalistId;
+  const seenOpts = new Set();
+  const addOpt = (nm) => {
+    if (!nm || seenOpts.has(nm.toLowerCase())) return;
+    seenOpts.add(nm.toLowerCase());
+    const opt = document.createElement("option");
+    opt.value = nm;
+    datalist.appendChild(opt);
+  };
+  for (const s of suggestions) addOpt(s);
+  if (prompt.textKind === "card_name") {
+    for (const nm of Object.keys(builtinCards)) addOpt(nm);
+    if (fullCatalog) {
+      for (const c of fullCatalog.slice(0, 600)) addOpt(c.name);
+    }
+  }
+
+  const submitBtn = document.createElement("button");
+  submitBtn.type = "submit";
+  submitBtn.className = "btn btn-sm btn-primary";
+  submitBtn.textContent = `Submit ${prefix}`;
+
+  form.appendChild(input);
+  form.appendChild(datalist);
+  form.appendChild(submitBtn);
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const val = input.value.trim();
+    if (!val) {
+      showToast("Please enter a value before submitting.", true);
+      input.focus();
+      return;
+    }
+    sendCommand(`${prefix} ${val}`);
+  };
+  panel.appendChild(form);
+
+  if (suggestions.length > 0) {
+    const sugRow = document.createElement("div");
+    sugRow.className = "suggestion-row";
+    const lbl = document.createElement("span");
+    lbl.className = "suggestion-label";
+    lbl.textContent = "In game:";
+    sugRow.appendChild(lbl);
+    for (const nm of suggestions.slice(0, 12)) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "btn btn-xs";
+      chip.textContent = nm;
+      chip.onclick = () => sendCommand(`${prefix} ${nm}`);
+      sugRow.appendChild(chip);
+    }
+    panel.appendChild(sugRow);
+  }
+}
+
+function renderTimeTravelControls(panel, prompt) {
+  const cands = prompt.candidates || [];
+  for (const c of cands) {
+    if (!stagedTimeTravel.has(c.id)) stagedTimeTravel.set(c.id, "skip");
+  }
+
+  const grid = document.createElement("div");
+  grid.className = "time-travel-grid";
+  for (const c of cands) {
+    const choice = stagedTimeTravel.get(c.id) || "skip";
+    const box = document.createElement("div");
+    box.className = `tt-card ${choice === "add" ? "tt-add" : choice === "remove" ? "tt-remove" : ""}`;
+    box.innerHTML = `
+      <div class="pile-card-title">${escapeHtml(c.label || c.name)}</div>
+      <div class="tt-card-meta">${escapeHtml(c.zone)} · time ×${c.timeCounters}</div>
+      <div class="pile-toggle-row">
+        <button type="button" class="btn btn-xs ${choice === "remove" ? "btn-danger" : ""}" data-tt="remove" ${c.canRemove ? "" : "disabled"}>−1 Time</button>
+        <button type="button" class="btn btn-xs ${choice === "skip" ? "btn-primary" : ""}" data-tt="skip">Skip</button>
+        <button type="button" class="btn btn-xs ${choice === "add" ? "btn-primary" : ""}" data-tt="add" ${c.canAdd ? "" : "disabled"}>+1 Time</button>
+      </div>
+    `;
+    for (const btn of box.querySelectorAll("[data-tt]")) {
+      btn.onclick = () => {
+        stagedTimeTravel.set(c.id, btn.dataset.tt);
+        renderPromptPanel();
+      };
+    }
+    grid.appendChild(box);
+  }
+  panel.appendChild(grid);
+
+  const addIds = cands.filter((c) => stagedTimeTravel.get(c.id) === "add").map((c) => `#${c.id}`);
+  const remIds = cands.filter((c) => stagedTimeTravel.get(c.id) === "remove").map((c) => `#${c.id}`);
+  const changed = addIds.length + remIds.length;
+
+  const row = document.createElement("div");
+  row.className = "prompt-actions";
+  const submitBtn = document.createElement("button");
+  submitBtn.type = "button";
+  submitBtn.className = "btn btn-sm btn-primary";
+  submitBtn.textContent = changed > 0 ? `Confirm Time Travel (${changed})` : "Done / None";
+  submitBtn.onclick = () => {
+    const parts = ["timetravel"];
+    if (addIds.length) parts.push("add", ...addIds);
+    if (remIds.length) parts.push("remove", ...remIds);
+    sendCommand(parts.join(" "));
+  };
+  row.appendChild(submitBtn);
+  panel.appendChild(row);
+}
+
 function renderAttackersControls(panel, prompt) {
   const attackers = prompt.attackers || [];
   const dests = prompt.destinations || [];
@@ -1241,6 +1414,11 @@ function renderAttackersControls(panel, prompt) {
   picker.className = "prompt-picker";
   for (const att of attackers) {
     const isSel = stagedAttackers.has(att.id);
+    const info = stagedAttackers.get(att.id);
+
+    const group = document.createElement("div");
+    group.className = `attacker-chip-group ${isSel ? "selected" : ""}`;
+
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = `picker-chip ${isSel ? "selected" : ""}`;
@@ -1250,34 +1428,56 @@ function renderAttackersControls(panel, prompt) {
       else stagedAttackers.set(att.id, { destArg: defaultDest, exert: false });
       renderAll();
     };
-    picker.appendChild(chip);
+    group.appendChild(chip);
+
+    if (isSel && dests.length > 1) {
+      const sel = document.createElement("select");
+      sel.className = "select-xs";
+      sel.setAttribute("aria-label", `Attack destination for ${att.name}`);
+      for (const d of dests) {
+        const opt = document.createElement("option");
+        opt.value = d.arg;
+        opt.textContent = `→ ${d.label}`;
+        if ((info && info.destArg) === d.arg) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.onchange = () => {
+        const cur = stagedAttackers.get(att.id);
+        if (cur) cur.destArg = sel.value;
+      };
+      group.appendChild(sel);
+    }
+
+    if (isSel && att.canExert) {
+      const exBtn = document.createElement("button");
+      exBtn.type = "button";
+      exBtn.className = `btn btn-xs ${info && info.exert ? "btn-active" : ""}`;
+      exBtn.textContent = info && info.exert ? "Exert ✓" : "Exert";
+      exBtn.title = `Exert ${att.name} as it attacks`;
+      exBtn.onclick = () => {
+        const cur = stagedAttackers.get(att.id);
+        if (cur) {
+          cur.exert = !cur.exert;
+          renderAll();
+        }
+      };
+      group.appendChild(exBtn);
+    }
+
+    picker.appendChild(group);
   }
   panel.appendChild(picker);
 
   const row = document.createElement("div");
   row.className = "prompt-actions";
 
-  if (dests.length > 1 && stagedAttackers.size > 0) {
-    const sel = document.createElement("select");
-    sel.className = "select-sm";
-    for (const d of dests) {
-      const opt = document.createElement("option");
-      opt.value = d.arg;
-      opt.textContent = `Attack → ${d.label}`;
-      sel.appendChild(opt);
-    }
-    sel.onchange = () => {
-      for (const entry of stagedAttackers.values()) entry.destArg = sel.value;
-    };
-    row.appendChild(sel);
-  }
-
   const confirmBtn = document.createElement("button");
   confirmBtn.type = "button";
   confirmBtn.className = "btn btn-sm btn-primary";
+  const exertCount = [...stagedAttackers.values()].filter((v) => v.exert).length;
   confirmBtn.textContent =
     stagedAttackers.size > 0
-      ? `Attack with Selected (${stagedAttackers.size})`
+      ? `Attack with Selected (${stagedAttackers.size}${exertCount > 0 ? `, ${exertCount} exert` : ""})`
       : `Attack with All (${attackers.length})`;
   confirmBtn.onclick = () => {
     if (stagedAttackers.size === 0) {
@@ -1285,11 +1485,18 @@ function renderAttackersControls(panel, prompt) {
       return;
     }
     const tokens = ["attack"];
+    const exertIds = [];
     for (const [id, info] of stagedAttackers.entries()) {
       tokens.push(`#${id}`);
       if (dests.length > 1 && info.destArg) {
         tokens.push(info.destArg);
       }
+      if (info.exert) {
+        exertIds.push(`#${id}`);
+      }
+    }
+    if (exertIds.length > 0) {
+      tokens.push("exert", ...exertIds);
     }
     sendCommand(tokens.join(" "));
   };
@@ -1447,7 +1654,7 @@ function renderPileSorter(panel, prompt) {
 
 function renderCandidatePicker(panel, prompt) {
   const cands = prompt.candidates || [];
-  const maxSel = prompt.maxSelect || 1;
+  const maxSel = prompt.maxSelect ?? 1;
   const minSel = prompt.minSelect ?? 1;
   const isSingleImmediate =
     maxSel === 1 && !prompt.isDivided && (prompt.kind === "choose_targets" || prompt.kind === "choose_legend");
@@ -1490,11 +1697,14 @@ function renderCandidatePicker(panel, prompt) {
     confirmBtn.type = "button";
     confirmBtn.className = "btn btn-sm btn-primary";
     confirmBtn.disabled = stagedSelection.length < minSel;
-    confirmBtn.textContent = `Confirm Selection (${stagedSelection.length}${minSel === maxSel ? `/${maxSel}` : ""})`;
+    confirmBtn.textContent =
+      prompt.kind === "proliferate"
+        ? `Proliferate Selected (${stagedSelection.length})`
+        : `Confirm Selection (${stagedSelection.length}${minSel === maxSel ? `/${maxSel}` : ""})`;
     confirmBtn.onclick = () => {
       const prefix = prompt.commandPrefix || "choose";
       const args = stagedSelection.map((s) => s.targetArg || `#${s.id}`);
-      if (args.length === 0) sendCommand("decline");
+      if (args.length === 0) sendCommand(prompt.emptyCommand || "decline");
       else sendCommand(`${prefix} ${args.join(" ")}`);
     };
     row.appendChild(confirmBtn);
@@ -1507,8 +1717,8 @@ function renderCandidatePicker(panel, prompt) {
    ========================================================================== */
 function handleTargetCandidateClick(cand) {
   const prompt = gameState.prompt || {};
-  const maxSel = prompt.maxSelect || 1;
-  if (maxSel === 1 && !prompt.isDivided) {
+  const maxSel = prompt.maxSelect ?? 1;
+  if (prompt.kind === "choose_targets" && maxSel === 1 && !prompt.isDivided) {
     sendCommand(cand.command);
     return;
   }
@@ -1522,7 +1732,7 @@ function handleCardClick(card, cardEl, ev) {
   const prompt = gameState?.prompt || {};
   if (!prompt.humanTurn) return;
 
-  if (prompt.kind === "choose_targets") {
+  if (prompt.kind === "choose_targets" || prompt.kind === "proliferate") {
     const cand = (prompt.candidates || []).find((c) => c.id === card.id);
     if (cand) handleTargetCandidateClick(cand);
     return;
@@ -1906,6 +2116,17 @@ function closeAllModals() {
 /* ==========================================================================
    Event Wiring & Initialization
    ========================================================================== */
+const mobileSidebarQuery = window.matchMedia("(max-width: 820px)");
+
+function setSidebarOpen(open) {
+  dom.sidebar.classList.toggle("collapsed", !open);
+  const showBackdrop = open && mobileSidebarQuery.matches;
+  if (dom.sidebarBackdrop) {
+    dom.sidebarBackdrop.classList.toggle("hidden", !showBackdrop);
+  }
+  dom.btnToggleSidebar.setAttribute("aria-expanded", String(open));
+}
+
 function wireEvents() {
   document.addEventListener("click", (ev) => {
     if (!ev.target.closest("#action-popover")) hidePopover();
@@ -1934,7 +2155,7 @@ function wireEvents() {
   // Zone chips jump to Zones tab
   dom.gameBoard.addEventListener("click", (ev) => {
     if (ev.target.closest("[data-open-zones]")) {
-      dom.sidebar.classList.remove("collapsed");
+      setSidebarOpen(true);
       switchSidebarTab("zones");
     }
   });
@@ -1951,7 +2172,17 @@ function wireEvents() {
     const { data } = await engineRequest({ type: "undo" });
     await applyStateResponse(data, false);
   };
-  dom.btnToggleSidebar.onclick = () => dom.sidebar.classList.toggle("collapsed");
+  dom.btnToggleSidebar.onclick = () => setSidebarOpen(dom.sidebar.classList.contains("collapsed"));
+  if (dom.btnCloseSidebar) {
+    dom.btnCloseSidebar.onclick = () => setSidebarOpen(false);
+  }
+  if (dom.sidebarBackdrop) {
+    dom.sidebarBackdrop.onclick = () => setSidebarOpen(false);
+  }
+  mobileSidebarQuery.addEventListener("change", (ev) => {
+    if (ev.matches) setSidebarOpen(false);
+    else if (dom.sidebarBackdrop) dom.sidebarBackdrop.classList.add("hidden");
+  });
 
   // Playback controls
   dom.btnPlayPause.onclick = () => {
@@ -2094,11 +2325,12 @@ function wireEvents() {
     }
   };
 
-  // Close modals on Escape or backdrop click
+  // Close modals and mobile sidebar on Escape or backdrop click
   document.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") {
       hidePopover();
       closeAllModals();
+      if (mobileSidebarQuery.matches) setSidebarOpen(false);
     }
   });
   for (const modal of [dom.setupModal, dom.scriptModal, dom.oracleModal]) {
@@ -2109,6 +2341,9 @@ function wireEvents() {
 }
 
 async function bootstrap() {
+  if (mobileSidebarQuery.matches) {
+    setSidebarOpen(false);
+  }
   renderWelcomePresets();
   wireEvents();
   try {
