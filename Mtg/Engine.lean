@@ -1,4 +1,5 @@
 import Mtg.Engine.Agent
+import Mtg.Engine.Agent.Strategy
 import Mtg.Engine.Card
 import Mtg.Engine.Catalog
 import Mtg.Engine.Catalog.Hobbit

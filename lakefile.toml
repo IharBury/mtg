@@ -413,17 +413,20 @@ globs = [
 
 # Heuristic agent depends only on `Mtg.Engine.Game` (zero `Catalog`/`OracleData`
 # dependencies). Precompiling it as its own `-O0` shared library (`dynlib`) lets
-# every `#guard` suite calling `Agent.choose` run natively while keeping
-# `Game`-only consumers independent of `Agent` and dropping `Agent:c.o` off
-# `-O1`. `roots = []` with explicit `globs` keeps Lake classifying it as a
-# `dynlib` (not a `plugin`) so downstream multi-root `dynlib` libraries such as
-# `MtgDemoCore` load after `mtg_Mtg_Engine_Agent.dll` on Windows.
+# every `#guard` suite calling `Agent.choose` or `Agent.Strategy` run natively
+# while keeping `Game`-only consumers independent of `Agent` and dropping
+# `Agent:c.o` off `-O1`. Two explicit roots (`Mtg.Engine.Agent` and
+# `Mtg.Engine.Agent.Strategy`) keep Lake classifying it as a `dynlib` (not a
+# `plugin`) so downstream multi-root `dynlib` libraries such as `MtgDemoCore`
+# load after `mtg_Mtg_Engine_Agent.dll` on Windows.
 [[lean_lib]]
 name = "Mtg.Engine.Agent"
 precompileLibrary = true
 moreLeancArgs = ["-O0"]
-roots = []
-globs = ["Mtg.Engine.Agent"]
+roots = [
+  "Mtg.Engine.Agent",
+  "Mtg.Engine.Agent.Strategy",
+]
 
 # Opening hands and other reused test games. One leaf `plugin`, so `#guard`
 # reads the stored values instead of replaying start-of-game for every check.
@@ -438,8 +441,8 @@ moreLeancArgs = ["-O0"]
 globs = ["Mtg.Engine.Fixture"]
 
 # Precompiled `-O0` shared library (`dynlib`) for Catalog-free demo core modules (`Render`,
-# `Commands`, `Shortcuts`) above `Mtg.Engine.Game` and `Mtg.Engine.Agent` so
-# `RenderTests`, `CheckA`, and `CheckB` run them natively.
+# `Commands`, `Shortcuts`, `MatchupStrategy`) above `Mtg.Engine.Game` and
+# `Mtg.Engine.Agent` so `RenderTests`, `CheckA`, and `CheckB` run them natively.
 [[lean_lib]]
 name = "MtgDemoCore"
 precompileLibrary = true
@@ -448,6 +451,7 @@ roots = [
   "Mtg.Demo.Render",
   "Mtg.Demo.Commands",
   "Mtg.Demo.Shortcuts",
+  "Mtg.Demo.MatchupStrategy",
 ]
 
 # Remaining demo modules (`Cli`, `Loop`, `DeckList`, `WelcomeDecks`,

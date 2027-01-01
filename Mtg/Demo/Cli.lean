@@ -3,6 +3,7 @@ import Mtg.Engine.Game
 import Mtg.Engine.Rules
 import Mtg.Demo.Commands
 import Mtg.Demo.DeckList
+import Mtg.Demo.MatchupStrategy
 import Mtg.Demo.Render
 import Mtg.Demo.StandardDecks
 import Mtg.Demo.WelcomeDecks
@@ -135,6 +136,50 @@ def seatsFromPlayers (players : Array DemoPlayer) : Array Seat :=
 
 /-- Default seats: Chandra red, Nissa green. -/
 def demoSeats : Array Seat := seatsFromPlayers defaultDemoPlayers
+
+private def sortedDeckCardCounts (cards : Array CardDef) : Array (String × Nat) :=
+  (countNames cards).toArray.qsort fun a b => a.1 < b.1
+
+private def sameDeckMultiset (a b : Array CardDef) : Bool :=
+  a.size == b.size && sortedDeckCardCounts a == sortedDeckCardCounts b
+
+/-- Identify whether a demo player/seat is playing one of the built-in
+Azorius Momo or 4c Control Standard decks (either via its built-in `--deck` ID
+or via an identical 60-card `--deck FILE` mainboard). -/
+def seatAzoriusMomoCtrlSide? (player : DemoPlayer) (seat : Seat) :
+    Option AzoriusMomoCtrlSide :=
+  match player.deck with
+  | .standard .azoriusMomo | .standard .azoriusMomoVs4cControl => some .azoriusMomo
+  | .standard .fourColorControl | .standard .fourColorControlVsAzoriusMomo => some .fourColorControl
+  | .welcome _ => none
+  | .file _ =>
+    if sameDeckMultiset seat.deck azoriusMomoDeck ||
+        sameDeckMultiset seat.deck azoriusMomoVs4cControlDeck then
+      some .azoriusMomo
+    else if sameDeckMultiset seat.deck fourColorControlDeck ||
+        sameDeckMultiset seat.deck fourColorControlVsAzoriusMomoDeck then
+      some .fourColorControl
+    else none
+
+/-- Returns `some (momoSeat, ctrlSeat)` iff `players` / `seats` is a two-player
+game pitting an Azorius Momo deck directly against a 4c Control deck. -/
+def azoriusMomoVs4cControlSeats? (players : Array DemoPlayer) (seats : Array Seat) :
+    Option (PlayerId × PlayerId) :=
+  if h : players.size = 2 ∧ seats.size = 2 then
+    match seatAzoriusMomoCtrlSide? (players[0]'(by omega)) (seats[0]'(by omega)),
+          seatAzoriusMomoCtrlSide? (players[1]'(by omega)) (seats[1]'(by omega)) with
+    | some .azoriusMomo, some .fourColorControl => some (⟨0⟩, ⟨1⟩)
+    | some .fourColorControl, some .azoriusMomo => some (⟨1⟩, ⟨0⟩)
+    | _, _ => none
+  else none
+
+/-- Choose the agent strategy for the configured demo table. The Azorius Momo
+vs. 4c Control strategies are used only when those decks play against each
+other; every other table uses `Agent.defaultStrategy`. -/
+def demoStrategyFor (players : Array DemoPlayer) (seats : Array Seat) : Agent.Strategy :=
+  match azoriusMomoVs4cControlSeats? players seats with
+  | some (momoSeat, ctrlSeat) => azoriusMomoVs4cControlStrategy momoSeat ctrlSeat
+  | none => Agent.defaultStrategy
 
 /-- First listed player of the same name, ignoring case. -/
 def duplicatePlayerName? (players : Array DemoPlayer) : Option String :=

@@ -41,6 +41,13 @@ sideboard). FILE is a text deck list of supported catalog card
 names (optional `N` or `Nx` counts; `#` comments; `Sideboard` ignored).
 Default is Chandra (red) and Nissa (green). A game needs at least two players:
 
+`Azorius Momo` vs. `4c Control` games (using any pairing of `azorius-momo` /
+`azorius-momo-vs-4c-control` against `4c-control` / `4c-control-vs-azorius-momo`,
+or identical deck list files) automatically use dedicated matchup-specific
+playing strategies for agent-controlled players (`--auto` and the opponent seat
+in `--interactive`); all other decks, mirrors, and multiplayer tables use the
+default card-agnostic heuristic agent.
+
 ```sh
 lake exe mtg-demo
 lake exe mtg-demo -- --name Elspeth --deck white --name Jace --deck blue
@@ -129,7 +136,7 @@ player view. With `--interactive`, that player is the first named player; with
 | `Mtg/Engine/Catalog/` | Oracle cards used by the demo decks (engine remains card-agnostic). Follows official Gatherer Oracle text; when Scryfall does not match Gatherer, Gatherer is authoritative. |
 | `Mtg/Engine/Proofs.lean`, `Mtg/Engine/Proofs/` | Non-precompiled Tier-B kernel-checked formal proof suites covering primitives, subtypes, decks, mana, Card AST traversals, parser scanning, `StateIndex`, reducers/replay, CR 613 layers, replacement loops, `ManaSolver`, rules pipelines/trampoline, and Agent/Demo contracts. |
 | `Mtg/Engine/Tests/` | Compile-time engine smoke tests, card-model guards, test builders, and regression suites. |
-| `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck and built-in Standard deck lists, and deck-list file parsing. |
+| `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck and built-in Standard deck lists, deck-specific matchup strategies (`MatchupStrategy.lean`), and deck-list file parsing. |
 | `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS/SOC prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, `NamedCopyCard.all`, and `NamedMeldCard.all`. |
 
 ## Architecture documentation

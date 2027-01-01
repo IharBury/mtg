@@ -1,4 +1,5 @@
 import Mtg.Engine.Agent
+import Mtg.Engine.Agent.Strategy
 import Mtg.Demo.Shortcuts
 import Mtg.Demo.DeckList
 import Mtg.Demo.Cli
@@ -7,10 +8,13 @@ import Mtg.Demo.Cli
 # Heuristic Agent & Console Demo Contracts (`Mtg.Engine.Proofs.DemoAgent`)
 
 Non-precompiled Tier-B kernel-checked theorem suite for Phase 8 covering:
-- `Mtg.Engine.Agent`:
+- `Mtg.Engine.Agent` & `Mtg.Engine.Agent.Strategy`:
   - `Agent.choose_some_pre` (`Agent.choose g actor = some a → g.over = false ∧ g.actor = some actor`)
   - `Agent.playWithRng_zero_eq`, `Agent.play_zero_eq`
   - `Agent.playWithRng_over_eq`, `Agent.play_over_eq`
+  - `Agent.chooseWith_some_pre`, `Agent.chooseWith_defaultStrategy`, `Agent.bySeat_none_falls_back`
+  - `Agent.playWithStrategyAndRng_zero_eq`, `Agent.playWithStrategy_zero_eq`
+  - `Agent.playWithStrategyAndRng_over_eq`, `Agent.playWithStrategy_over_eq`
 - `Mtg.Demo` (`DeckList.lean`):
   - `parseDeckCountPrefix_name_nonempty`, `deckListEntry?_name_nonempty`, `findCardIn?_mem`
   - `parseDeckListWithSideboardIn_mem_catalog`, `parseDeckListWithSideboardIn_nonempty`
@@ -27,9 +31,14 @@ Non-precompiled Tier-B kernel-checked theorem suite for Phase 8 covering:
   - `applyPassUntilGoalSteps_named_nonempty`
   - `applyPassUntilGoalSteps_trace`, `applyPassUntilGoalSteps_empty_trace`
   - `PassUntilTrace.forall_cmd`, `applyPassUntilGoalSteps_cmds_sound`, `applyPassUntil_spec`
-- `Mtg.Demo.Cli`:
+- `Mtg.Demo.MatchupStrategy` & `Mtg.Demo.Cli`:
   - `playersFromFlags_ok_spec` (`2 ≤ players.size ∧ duplicatePlayerName? players = none`)
   - `parseStandardDeck_id_roundtrip`, `parseDemoDeck_standard_id_roundtrip`, `standardDeck_id_not_file`
+  - `chooseAzoriusMomoAction_some_pre`, `chooseFourColorControlAction_some_pre`
+  - `azoriusMomoVs4cControlStrategy_other_seat`
+  - `azoriusMomoVs4cControlSeats?_size_ne_two`, `azoriusMomoVs4cControlSeats?_distinct`
+  - `azoriusMomoVs4cControlSeats?_welcome`, `azoriusMomoVs4cControlSeats?_mirror_momo`,
+    `azoriusMomoVs4cControlSeats?_mirror_ctrl`
 -/
 
 namespace Mtg.Engine
@@ -91,6 +100,83 @@ theorem play_over_eq (g : Game) (n : Nat) (seed : UInt64)
       (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2 := by
   unfold Agent.play
   exact playWithRng_over_eq g n (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed) hover
+
+theorem chooseWith_some_pre (strategy : Strategy) (g : Game) (actor : PlayerId) (a : Action)
+    (h : Agent.chooseWith strategy g actor = some a) :
+    g.over = false ∧ g.actor = some actor := by
+  unfold Agent.chooseWith at h
+  cases hover : g.over with
+  | true => simp [hover] at h
+  | false =>
+    simp only [hover, Bool.false_eq_true, ↓reduceIte] at h
+    cases hact : (g.actor != some actor) with
+    | true => simp [hact] at h
+    | false =>
+      have hEq : g.actor = some actor := by
+        simp only [bne_eq_false_iff_eq] at hact
+        exact hact
+      exact ⟨rfl, hEq⟩
+
+theorem chooseWith_defaultStrategy (g : Game) (actor : PlayerId) :
+    Agent.chooseWith Agent.defaultStrategy g actor = Agent.choose g actor := by
+  unfold Agent.chooseWith Agent.defaultStrategy
+  cases hover : g.over with
+  | true =>
+    unfold Agent.choose
+    simp [hover]
+  | false =>
+    cases hact : (g.actor != some actor) with
+    | true =>
+      unfold Agent.choose
+      simp [hover, hact]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      cases Agent.choose g actor <;> rfl
+
+theorem bySeat_none_falls_back (policyFor : PlayerId → Option (Game → PlayerId → Option Action))
+    (g : Game) (actor : PlayerId) (hnone : policyFor actor = none) :
+    Agent.chooseWith (Strategy.bySeat policyFor) g actor = Agent.choose g actor := by
+  unfold Agent.chooseWith Strategy.bySeat
+  cases hover : g.over with
+  | true =>
+    unfold Agent.choose
+    simp [hover]
+  | false =>
+    cases hact : (g.actor != some actor) with
+    | true =>
+      unfold Agent.choose
+      simp [hover, hact]
+    | false =>
+      simp [hnone]
+
+theorem playWithStrategyAndRng_zero_eq (strategy : Strategy) (g : Game)
+    (rng : Rng) (hrng : rng.state ≠ 0) :
+    Agent.playWithStrategyAndRng strategy g 0 rng hrng =
+      (g.resolvePendingRandom rng hrng).2.logMsg "Stopped: action limit reached" := by
+  unfold Agent.playWithStrategyAndRng
+  rfl
+
+theorem playWithStrategy_zero_eq (strategy : Strategy) (g : Game) (seed : UInt64) :
+    Agent.playWithStrategy strategy g 0 seed =
+      (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2.logMsg
+        "Stopped: action limit reached" := by
+  unfold Agent.playWithStrategy
+  exact playWithStrategyAndRng_zero_eq strategy g (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)
+
+theorem playWithStrategyAndRng_over_eq (strategy : Strategy) (g : Game) (n : Nat)
+    (rng : Rng) (hrng : rng.state ≠ 0)
+    (hover : (g.resolvePendingRandom rng hrng).2.over = true) :
+    Agent.playWithStrategyAndRng strategy g (n + 1) rng hrng =
+      (g.resolvePendingRandom rng hrng).2 := by
+  unfold Agent.playWithStrategyAndRng
+  simp [hover]
+
+theorem playWithStrategy_over_eq (strategy : Strategy) (g : Game) (n : Nat) (seed : UInt64)
+    (hover : (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2.over = true) :
+    Agent.playWithStrategy strategy g (n + 1) seed =
+      (g.resolvePendingRandom (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed)).2 := by
+  unfold Agent.playWithStrategy
+  exact playWithStrategyAndRng_over_eq strategy g n (Rng.ofSeed seed) (Rng.ofSeed_ne_zero seed) hover
 
 end Agent
 
@@ -898,5 +984,93 @@ theorem standardDeck_id_not_file (d : Mtg.Demo.StandardDeck) :
     looksLikeDeckFile d.id = false := by
   unfold looksLikeDeckFile
   cases d <;> simp [Mtg.Demo.StandardDeck.id] <;> decide
+
+/-! ### 6. Azorius Momo vs. 4c Control Matchup Strategy Contracts -/
+
+private local instance instLawfulBEqPlayerIdDemo : LawfulBEq PlayerId where
+  eq_of_beq {a b} h := by
+    cases a; cases b
+    rename_i i1 i2
+    change (i1 == i2) = true at h
+    exact congrArg PlayerId.mk (beq_iff_eq.mp h)
+  rfl {a} := by
+    cases a with
+    | mk i => exact beq_self_eq_true i
+
+theorem chooseAzoriusMomoAction_some_pre (g : Game) (actor : PlayerId) (a : Action)
+    (h : Mtg.Demo.chooseAzoriusMomoAction g actor = some a) :
+    g.over = false ∧ g.actor = some actor := by
+  unfold Mtg.Demo.chooseAzoriusMomoAction at h
+  cases hover : g.over with
+  | true => simp [hover] at h
+  | false =>
+    simp only [hover, Bool.false_eq_true, ↓reduceIte] at h
+    cases hact : (g.actor != some actor) with
+    | true => simp [hact] at h
+    | false =>
+      have hEq : g.actor = some actor := by
+        simp only [bne_eq_false_iff_eq] at hact
+        exact hact
+      exact ⟨rfl, hEq⟩
+
+theorem chooseFourColorControlAction_some_pre (g : Game) (actor : PlayerId) (a : Action)
+    (h : Mtg.Demo.chooseFourColorControlAction g actor = some a) :
+    g.over = false ∧ g.actor = some actor := by
+  unfold Mtg.Demo.chooseFourColorControlAction at h
+  cases hover : g.over with
+  | true => simp [hover] at h
+  | false =>
+    simp only [hover, Bool.false_eq_true, ↓reduceIte] at h
+    cases hact : (g.actor != some actor) with
+    | true => simp [hact] at h
+    | false =>
+      have hEq : g.actor = some actor := by
+        simp only [bne_eq_false_iff_eq] at hact
+        exact hact
+      exact ⟨rfl, hEq⟩
+
+theorem azoriusMomoVs4cControlStrategy_other_seat (momoSeat ctrlSeat actor : PlayerId) (g : Game)
+    (hnm : actor ≠ momoSeat) (hnc : actor ≠ ctrlSeat) :
+    Agent.chooseWith (Mtg.Demo.azoriusMomoVs4cControlStrategy momoSeat ctrlSeat) g actor =
+      Agent.choose g actor := by
+  apply Agent.bySeat_none_falls_back
+  have h1 : (actor == momoSeat) = false := beq_eq_false_iff_ne.mpr hnm
+  have h2 : (actor == ctrlSeat) = false := beq_eq_false_iff_ne.mpr hnc
+  simp [h1, h2]
+
+theorem azoriusMomoVs4cControlSeats?_size_ne_two (players : Array DemoPlayer) (seats : Array Seat)
+    (h : players.size ≠ 2) :
+    azoriusMomoVs4cControlSeats? players seats = none := by
+  unfold azoriusMomoVs4cControlSeats?
+  have hnot : ¬(players.size = 2 ∧ seats.size = 2) := fun hc => h hc.1
+  simp [hnot]
+
+theorem azoriusMomoVs4cControlSeats?_distinct (players : Array DemoPlayer) (seats : Array Seat)
+    (m c : PlayerId) (h : azoriusMomoVs4cControlSeats? players seats = some (m, c)) :
+    m ≠ c := by
+  unfold azoriusMomoVs4cControlSeats? at h
+  split at h
+  · split at h <;> cases h <;> decide
+  · cases h
+
+theorem azoriusMomoVs4cControlSeats?_welcome (n0 n1 : String) (c0 c1 : Color) (s0 s1 : Seat) :
+    azoriusMomoVs4cControlSeats?
+      #[{ name := n0, deck := .welcome c0 }, { name := n1, deck := .welcome c1 }] #[s0, s1] =
+      none := by
+  rfl
+
+theorem azoriusMomoVs4cControlSeats?_mirror_momo (n0 n1 : String) (s0 s1 : Seat) :
+    azoriusMomoVs4cControlSeats?
+      #[{ name := n0, deck := .standard .azoriusMomo },
+        { name := n1, deck := .standard .azoriusMomoVs4cControl }] #[s0, s1] =
+      none := by
+  rfl
+
+theorem azoriusMomoVs4cControlSeats?_mirror_ctrl (n0 n1 : String) (s0 s1 : Seat) :
+    azoriusMomoVs4cControlSeats?
+      #[{ name := n0, deck := .standard .fourColorControl },
+        { name := n1, deck := .standard .fourColorControlVsAzoriusMomo }] #[s0, s1] =
+      none := by
+  rfl
 
 end Mtg.Engine.Proofs.DemoAgent
