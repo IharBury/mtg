@@ -3999,6 +3999,352 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
   ]
   (checks.filter (!·.2)).map (·.1) == #[]
 
+-- Upgraded Azorius Momo post-SB engine helpers & strategy checks:
+-- `stackObjectSourceName`, Layer-6 `targetWardManaValue`, `isStackObjectTargetedBy`,
+-- `chooseCombatAttackers` double-strike blocker math & go-wide guaranteed flying lethal
+-- (respecting opposing lifelink), Mistrise/uncounterable counterspell skipping,
+-- Spell Pierce open-mana tax discipline, contextual countering (Sear on Jace,
+-- skipping 1-dmg Fire Magic on lone 1/1 Momo, Spider-Sense countering live Thor
+-- trigger, refusing to Web-sling hardcast Riddler on unkicked Consult), Ward-aware
+-- Jace -2 (never bouncing Tablet, saving -2 for lethal vs Emeritus), Erode fizzling
+-- Inevitable Defeat ahead of Emeritus, Ward-aware Wondrous Wasp beginning-of-combat
+-- flash, blue-preserving mana tapping, shockland life conservation, Multiversal
+-- Passage double-blue selection, Springleaf Drum summoning-sick attacker release,
+-- and total-land anti-sweeper pacing against tapped-out Control.
+#guard
+  let p0 : PlayerId := ⟨0⟩
+  let p1 : PlayerId := ⟨1⟩
+  let gEmpty := Mtg.Engine.Tests.emptyHand (Mtg.Engine.Tests.emptyHand Mtg.Engine.Tests.afterDraw p0) p1
+  let addHand (g : Game) (p : PlayerId) (cards : Array CardDef) : Game :=
+    cards.foldl (fun acc c => Mtg.Engine.Tests.insertObject acc c p (.hand p)) g
+  let addPerms (g : Game) (p : PlayerId) (cards : Array CardDef) : Game :=
+    cards.foldl (fun acc c => Mtg.Engine.Tests.addPermanent acc c p p) g
+  -- 1. `targetWardManaValue`: Emeritus has Ward 2, Thor has Ward 0.
+  let gWard := addPerms gEmpty p1 #[Catalog.emeritusOfIdeation, Catalog.thorGodOfThunder]
+  let emObj := ((gWard.permanentsOf p1).find? (·.printed.name == "Emeritus of Ideation")).get!
+  let thObj := ((gWard.permanentsOf p1).find? (·.printed.name == "Thor, God of Thunder")).get!
+  let wardManaValOk :=
+    Agent.targetWardManaValue gWard emObj == 2 &&
+    Agent.targetWardManaValue gWard thObj == 0
+  -- 2. `chooseCombatAttackers`:
+  --    (a) 3/3 double-strike flier attacks into 5/5 Emeritus (`6 >= 5`), plain 3/3 flier does not;
+  --    (b) 3x 2/3 fliers swing for guaranteed unblocked lethal vs 1 Emeritus at 4 opponent life,
+  --        while an opposing lifelink flying blocker (`Sage of the Skies`) suppresses naive lethal.
+  let dsFlierDef : CardDef := {
+    name := "Test DS Flier"
+    manaCost := ManaCost.ofGeneric 3
+    types := #[.creature]
+    power := some (.fixed 3)
+    toughness := some (.fixed 3)
+    keywords := #[.simple .flying, .simple .doubleStrike]
+  }
+  let plainFlierDef : CardDef := { dsFlierDef with name := "Test Plain Flier", keywords := #[.simple .flying] }
+  let gDsBase := Mtg.Engine.skipToPending (addPerms gEmpty p0 #[dsFlierDef]) .declareAttackers 40
+  let gDsVsEm := addPerms gDsBase p1 #[Catalog.emeritusOfIdeation]
+  let dsId := ((gDsVsEm.permanentsOf p0).find? (·.printed.name == "Test DS Flier")).get!.id
+  let dsAttacksEmeritusOk :=
+    match Agent.chooseCombatAttackers gDsVsEm p0 with
+    | some (.declareAttackers ids _ _ _ _) => ids == #[dsId]
+    | _ => false
+  let gPlainBase := Mtg.Engine.skipToPending (addPerms gEmpty p0 #[plainFlierDef]) .declareAttackers 40
+  let gPlainVsEm := addPerms gPlainBase p1 #[Catalog.emeritusOfIdeation]
+  let plainHoldsVsEmOk :=
+    match Agent.chooseCombatAttackers gPlainVsEm p0 with
+    | some (.declareAttackers ids _ _ _ _) => ids.isEmpty
+    | _ => false
+  let gGoWideBase := Mtg.Engine.skipToPending
+    (addPerms gEmpty p0 #[Catalog.sageOfTheSkies, Catalog.sageOfTheSkies, Catalog.sageOfTheSkies])
+    .declareAttackers 40
+  let gGoWideLethal := addPerms (gGoWideBase.setLifeTotal p1 4) p1 #[Catalog.emeritusOfIdeation]
+  let goWideLethalOk :=
+    match Agent.chooseCombatAttackers gGoWideLethal p0 with
+    | some (.declareAttackers ids _ _ _ _) => ids.size == 3
+    | _ => false
+  let gLlBase := Mtg.Engine.skipToPending
+    (addPerms gEmpty p0 #[Catalog.momoFriendlyFlier, Catalog.momoFriendlyFlier, Catalog.momoFriendlyFlier])
+    .declareAttackers 40
+  let gLlBlocked := addPerms (gLlBase.setLifeTotal p1 2) p1 #[Catalog.sageOfTheSkies]
+  let lifelinkSuppressesLethalOk :=
+    match Agent.chooseCombatAttackers gLlBlocked p0 with
+    | some (.declareAttackers ids _ _ _ _) => ids.isEmpty
+    | _ => false
+  -- 3. Never waste counterspells into Mistrise Village uncounterable Day of Judgment,
+  --    and never throw a lone Spell Pierce into >= 2 open mana (cast Disdainful Stroke instead).
+  let gMistriseDoj0 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.dayOfJudgment]) p0
+      #[Catalog.mistriseVillage, Catalog.island, Catalog.plains, Catalog.plains, Catalog.island, Catalog.island])
+      p1 #[Catalog.spellPierce, Catalog.disdainfulStroke, Catalog.spiderSense]) p1
+      #[Catalog.island, Catalog.island, Catalog.momoFriendlyFlier]
+  let mvId := ((gMistriseDoj0.permanentsOf p0).find? (·.printed.name == "Mistrise Village")).get!.id
+  let gMv1 := Mtg.Engine.mustApply gMistriseDoj0 p0 (.activate mvId 1)
+  let gMvIsl := ((gMv1.permanentsOf p0).filter (·.printed.name == "Island"))[0]!.id
+  let gMv2 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gMv1 p0 (.tapForMana gMvIsl (.colored .blue))) p0 .pay
+  let gMvResolved := Mtg.Engine.passBoth gMv2
+  let gDoj1 := Mtg.Engine.mustApply gMvResolved p0 (.cast (gMvResolved.player p0).hand[0]!)
+  let untapLands := (gDoj1.permanentsOf p0).filter fun l => gDoj1.isLand l && !l.status.tapped
+  let gDoj2 := untapLands.foldl (fun acc l =>
+    let mt := if l.printed.name == "Plains" then ManaType.colored .white else ManaType.colored .blue
+    Mtg.Engine.mustApply acc p0 (.tapForMana l.id mt)) gDoj1
+  let gDojUncStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gDoj2 p0 .pay) p0 .pass
+  let skipUncounterableOk :=
+    match chooseAzoriusMomoAction gDojUncStack p1 with
+    | some .pass => true
+    | _ => false
+  -- Counterable Day of Judgment with 3 open Control mana: Momo prefers Disdainful Stroke over Spell Pierce,
+  -- and passes if holding only a lone Spell Pierce.
+  let gDojOpen0 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.dayOfJudgment]) p0
+      #[Catalog.plains, Catalog.plains, Catalog.island, Catalog.island, Catalog.island, Catalog.island, Catalog.island])
+      p1 #[Catalog.spellPierce, Catalog.disdainfulStroke]) p1
+      #[Catalog.island, Catalog.island, Catalog.momoFriendlyFlier]
+  let gDojOpen1 := Mtg.Engine.mustApply gDojOpen0 p0 (.cast (gDojOpen0.player p0).hand[0]!)
+  let openLands := (gDojOpen1.permanentsOf p0).filter gDojOpen1.isLand
+  let gDojOpen2 := (List.range 4).foldl (fun acc i =>
+    let l := openLands[i]!
+    let mt := if l.printed.name == "Plains" then ManaType.colored .white else ManaType.colored .blue
+    Mtg.Engine.mustApply acc p0 (.tapForMana l.id mt)) gDojOpen1
+  let gDojOpenStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gDojOpen2 p0 .pay) p0 .pass
+  let dsCardId := (gDojOpenStack.player p1).hand[1]!
+  let dojStackId := (Agent.topStackEntry? gDojOpenStack).get!.2.id
+  let gDsCast1 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gDojOpenStack p1 (.cast dsCardId)) p1 (.target (.card dojStackId))
+  let p1Isls := (gDsCast1.permanentsOf p1).filter (·.printed.name == "Island")
+  let gDsOnStack := Mtg.Engine.mustApply
+    (Mtg.Engine.mustApply (Mtg.Engine.mustApply gDsCast1 p1 (.tapForMana (p1Isls[0]!).id (.colored .blue)))
+      p1 (.tapForMana (p1Isls[1]!).id (.colored .blue))) p1 .pay
+  let stackTargetedByOk :=
+    !Agent.isStackObjectTargetedBy gDojOpenStack p1 dojStackId &&
+    Agent.isStackObjectTargetedBy gDsOnStack p1 dojStackId
+  let preferDsOverSpOk :=
+    match chooseAzoriusMomoAction gDojOpenStack p1 with
+    | some (.cast oid) => oid == dsCardId
+    | _ => false
+  let gDojSpOnly0 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.dayOfJudgment]) p0
+      #[Catalog.plains, Catalog.plains, Catalog.island, Catalog.island, Catalog.island, Catalog.island, Catalog.island])
+      p1 #[Catalog.spellPierce]) p1 #[Catalog.island, Catalog.momoFriendlyFlier]
+  let gDojSpOnly1 := Mtg.Engine.mustApply gDojSpOnly0 p0 (.cast (gDojSpOnly0.player p0).hand[0]!)
+  let spOnlyLands := (gDojSpOnly1.permanentsOf p0).filter gDojSpOnly1.isLand
+  let gDojSpOnly2 := (List.range 4).foldl (fun acc i =>
+    let l := spOnlyLands[i]!
+    let mt := if l.printed.name == "Plains" then ManaType.colored .white else ManaType.colored .blue
+    Mtg.Engine.mustApply acc p0 (.tapForMana l.id mt)) gDojSpOnly1
+  let gDojSpOnlyStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gDojSpOnly2 p0 .pay) p0 .pass
+  let skipLoneSpIntoOpenManaOk :=
+    match chooseAzoriusMomoAction gDojSpOnlyStack p1 with
+    | some .pass => true
+    | _ => false
+  -- 4. Contextual stack countering:
+  --    (a) Counter Sear targeting Jace Beleren with Spider-Sense;
+  --    (b) Skip 1-damage Fire Magic when only a lone 1/1 Momo would die;
+  --    (c) Counter live Thor noncreature-spell damage trigger with Spider-Sense (`stackObjectSourceName`).
+  let gSear0Raw :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.sear]) p0 #[Catalog.mountain, Catalog.mountain])
+      p1 #[Catalog.spiderSense]) p1 #[Catalog.island, Catalog.island, Catalog.theTheoristJaceBeleren]
+  let jaceTgtId := ((gSear0Raw.permanentsOf p1).find? (·.printed.name == "The Theorist, Jace Beleren")).get!.id
+  let gSear0 := gSear0Raw.recordPutCounters jaceTgtId .loyalty 3 (some p1)
+  let gSear1 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gSear0 p0 (.cast (gSear0.player p0).hand[0]!)) p0 (.target (.permanent jaceTgtId))
+  let sMtns := (gSear1.permanentsOf p0).filter gSear1.isLand
+  let gSear2 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gSear1 p0 (.tapForMana (sMtns[0]!).id (.colored .red))) p0 (.tapForMana (sMtns[1]!).id (.colored .red))
+  let gSearStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gSear2 p0 .pay) p0 .pass
+  let ssSearId := (gSearStack.player p1).hand[0]!
+  let counterSearOnJaceOk :=
+    match chooseAzoriusMomoAction gSearStack p1 with
+    | some (.cast oid) => oid == ssSearId
+    | _ => false
+  let gFm10 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.fireMagic]) p0 #[Catalog.mountain])
+      p1 #[Catalog.spiderSense]) p1 #[Catalog.island, Catalog.island, Catalog.momoFriendlyFlier]
+  let gFm11 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gFm10 p0 (.cast (gFm10.player p0).hand[0]!)) p0 (.chooseMode 0)
+  let fmMtn := ((gFm11.permanentsOf p0).filter gFm11.isLand)[0]!.id
+  let gFm1Stack := Mtg.Engine.mustApply (Mtg.Engine.mustApply (Mtg.Engine.mustApply gFm11 p0 (.tapForMana fmMtn (.colored .red))) p0 .pay) p0 .pass
+  let skipFireMagicMode0OnMomoOk :=
+    match chooseAzoriusMomoAction gFm1Stack p1 with
+    | some .pass => true
+    | _ => false
+  let gThorTrig0 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.consultTheStarCharts]) p0
+      #[Catalog.thorGodOfThunder, Catalog.island, Catalog.island])
+      p1 #[Catalog.spiderSense]) p1 #[Catalog.island, Catalog.island, Catalog.momoFriendlyFlier]
+  let gThorTrig1 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gThorTrig0 p0 (.cast (gThorTrig0.player p0).hand[0]!)) p0 (.announceKicker false)
+  let tIsls := (gThorTrig1.permanentsOf p0).filter (·.printed.name == "Island")
+  let gThorTrig2 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gThorTrig1 p0 (.tapForMana (tIsls[0]!).id (.colored .blue))) p0 (.tapForMana (tIsls[1]!).id (.colored .blue))
+  let gThorTrigTgt := Mtg.Engine.mustApply gThorTrig2 p0 .pay
+  let gThorTrigStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gThorTrigTgt p0 (.target (.player p1))) p0 .pass
+  let ssThorId := (gThorTrigStack.player p1).hand[0]!
+  let counterThorTriggerOk :=
+    (match Agent.topStackEntry? gThorTrigStack with
+     | some (_, so) => Agent.stackObjectSourceName gThorTrigStack so == "Thor, God of Thunder"
+     | none => false) &&
+    (match chooseAzoriusMomoAction gThorTrigStack p1 with
+     | some (.cast oid) => oid == ssThorId
+     | _ => false)
+  -- 5. Web-slinging Spider-Sense refuses to bounce a hardcast tapped 4/6 Quantum Riddler
+  --    just to counter an unkicked Consult the Star Charts.
+  let gWs0 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.consultTheStarCharts]) p0 #[Catalog.island, Catalog.island])
+      p1 #[Catalog.spiderSense]) p1 #[Catalog.island, Catalog.quantumRiddler]
+  let qrId := ((gWs0.permanentsOf p1).find? (·.printed.name == "Quantum Riddler")).get!.id
+  let gWsTapped := Mtg.Engine.Tests.setTapped gWs0 qrId true
+  let gWs1 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gWsTapped p0 (.cast (gWsTapped.player p0).hand[0]!)) p0 (.announceKicker false)
+  let wsIsls := (gWs1.permanentsOf p0).filter (·.printed.name == "Island")
+  let gWs2 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gWs1 p0 (.tapForMana (wsIsls[0]!).id (.colored .blue))) p0 (.tapForMana (wsIsls[1]!).id (.colored .blue))
+  let gWsStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gWs2 p0 .pay) p0 .pass
+  let noWebSlingRiddlerOnConsultOk :=
+    match chooseAzoriusMomoAction gWsStack p1 with
+    | some .pass => true
+    | _ => false
+  -- 6. Jace loyalty discipline: +1 Illusion when Control only has Tablet of Discovery
+  --    or has Emeritus at high Control life (not feeding free Ancestral Recalls),
+  --    and -2 bounce Emeritus when Momo has >= 2 open mana + lethal flyers.
+  let gJaceTabRaw := addPerms (addPerms gEmpty p0 #[Catalog.theTheoristJaceBeleren, Catalog.plains, Catalog.plains])
+    p1 #[Catalog.tabletOfDiscovery]
+  let jaceIdTab := ((gJaceTabRaw.permanentsOf p0).find? (·.printed.name == "The Theorist, Jace Beleren")).get!.id
+  let gJaceTab := gJaceTabRaw.recordPutCounters jaceIdTab .loyalty 3 (some p0)
+  let jaceNoBounceTabletOk :=
+    match chooseAzoriusMomoAction gJaceTab p0 with
+    | some (.activate oid 0) => oid == jaceIdTab
+    | _ => false
+  let gJaceLethalRaw :=
+    addPerms (addPerms (gEmpty.setLifeTotal p1 4) p0
+      #[Catalog.theTheoristJaceBeleren, Catalog.quantumRiddler, Catalog.plains, Catalog.plains])
+      p1 #[Catalog.emeritusOfIdeation]
+  let jaceIdLethal := ((gJaceLethalRaw.permanentsOf p0).find? (·.printed.name == "The Theorist, Jace Beleren")).get!.id
+  let gJaceLethal := gJaceLethalRaw.recordPutCounters jaceIdLethal .loyalty 3 (some p0)
+  let jaceBounceForLethalOk :=
+    match chooseAzoriusMomoAction gJaceLethal p0 with
+    | some (.activate oid 1) => oid == jaceIdLethal
+    | _ => false
+  -- 7. Erode in response to Inevitable Defeat targets Momo's threatened creature even when
+  --    Control also controls Emeritus of Ideation.
+  let gIdef0 :=
+    addPerms (addHand (addPerms (addHand gEmpty p0 #[Catalog.inevitableDefeat]) p0
+      #[Catalog.emeritusOfIdeation, Catalog.mountain, Catalog.plains, Catalog.godlessShrine, Catalog.island])
+      p1 #[Catalog.erode]) p1 #[Catalog.plains, Catalog.plains, Catalog.plains, Catalog.quantumRiddler]
+  let momoQrId := ((gIdef0.permanentsOf p1).find? (·.printed.name == "Quantum Riddler")).get!.id
+  let gIdef1 := Mtg.Engine.mustApply (Mtg.Engine.mustApply gIdef0 p0 (.cast (gIdef0.player p0).hand[0]!)) p0 (.target (.permanent momoQrId))
+  let idLands := (gIdef1.permanentsOf p0).filter gIdef1.isLand
+  let gIdef2 := idLands.foldl (fun acc l =>
+    let mt :=
+      if l.printed.name == "Mountain" then ManaType.colored .red
+      else if l.printed.name == "Plains" then ManaType.colored .white
+      else if l.printed.name == "Godless Shrine" then ManaType.colored .black
+      else ManaType.colored .blue
+    Mtg.Engine.mustApply acc p0 (.tapForMana l.id mt)) gIdef1
+  let gIdefStack := Mtg.Engine.mustApply (Mtg.Engine.mustApply gIdef2 p0 .pay) p0 .pass
+  let erodeId := (gIdefStack.player p1).hand[0]!
+  let gErodeTgt := Mtg.Engine.mustApply gIdefStack p1 (.cast erodeId)
+  let erodeFizzlesDefeatOk :=
+    match chooseAzoriusMomoAction gErodeTgt p1 with
+    | some (.target (.permanent oid)) => oid == momoQrId
+    | _ => false
+  -- 8. The Wondrous Wasp in Control's beginningOfCombat: flashes when Momo has 4 mana
+  --    (2 + Ward {2}) against non-summoning-sick Emeritus, holds back at 2 mana.
+  let gBocBase := Mtg.Engine.Tests.emptyHand (Mtg.Engine.Tests.emptyHand
+    (Mtg.Engine.skipTo Mtg.Engine.Tests.afterDraw .beginningOfCombat 40) p0) p1
+  let bocOpp := gBocBase.activePlayer
+  let bocMomo := gBocBase.opponent bocOpp
+  let gWasp4 := Mtg.Engine.mustApply
+    (addPerms (addHand (addPerms gBocBase bocOpp #[Catalog.emeritusOfIdeation]) bocMomo #[Catalog.theWondrousWasp])
+      bocMomo #[Catalog.island, Catalog.island, Catalog.plains, Catalog.plains]) bocOpp .pass
+  let wasp4Id := (gWasp4.player bocMomo).hand[0]!
+  let waspFlashesWithWardManaOk :=
+    match chooseAzoriusMomoAction gWasp4 bocMomo with
+    | some (.cast oid) => oid == wasp4Id
+    | _ => false
+  let gWasp2 := Mtg.Engine.mustApply
+    (addPerms (addHand (addPerms gBocBase bocOpp #[Catalog.emeritusOfIdeation]) bocMomo #[Catalog.theWondrousWasp])
+      bocMomo #[Catalog.island, Catalog.plains]) bocOpp .pass
+  let waspSkipsWithoutWardManaOk :=
+    match chooseAzoriusMomoAction gWasp2 bocMomo with
+    | some .pass => true
+    | _ => false
+  -- 9. Mana preservation, shockland conservation, Multiversal Passage double-blue,
+  --    Springleaf Drum summoning-sick release, and tapped-out total-land anti-sweeper pacing.
+  let gMomoPres0 :=
+    addPerms (addHand gEmpty p0 #[Catalog.sageOfTheSkies, Catalog.spellPierce]) p0
+      #[Catalog.island, Catalog.plains, Catalog.plains, Catalog.plains]
+  let gMomoPresProp := Mtg.Engine.mustApply gMomoPres0 p0 (.cast (gMomoPres0.player p0).hand[0]!)
+  let momoPreservesBlueOk :=
+    match chooseAzoriusMomoAction gMomoPresProp p0 with
+    | some (.tapForMana oid _) =>
+      (gMomoPresProp.findObject? oid).any (·.printed.name != "Island")
+    | _ => false
+  let gMomoShock6 :=
+    addPerms (addHand gEmpty p0 #[Catalog.hallowedFountain]) p0
+      #[Catalog.plains, Catalog.plains, Catalog.plains, Catalog.island, Catalog.plains, Catalog.plains]
+  let gMomoShockPlay := Mtg.Engine.mustApply gMomoShock6 p0 (.playLand (gMomoShock6.player p0).hand[0]!)
+  let momoShockSaveLifeOk :=
+    match chooseAzoriusMomoAction gMomoShockPlay p0 with
+    | some (.chooseReplacement rid) => rid.kind == .entersTappedDeclinePayLife
+    | _ => false
+  let gMomoMulti :=
+    addPerms (addHand gEmpty p0 #[Catalog.multiversalPassage, Catalog.theTheoristJaceBeleren]) p0
+      #[Catalog.island, Catalog.plains, Catalog.plains]
+  let gMomoMultiPlay := Mtg.Engine.mustApply gMomoMulti p0 (.playLand (gMomoMulti.player p0).hand[0]!)
+  let momoMultiDoubleBlueOk :=
+    match chooseAzoriusMomoAction gMomoMultiPlay p0 with
+    | some (.chooseReplacement rid) => rid.kind == .asEntersChooseBasicLandType .island
+    | _ => false
+  let gDrum0 :=
+    Mtg.Engine.Tests.addSickPermanent
+      (addPerms (addHand gEmpty p0 #[Catalog.spellPierce]) p0
+        #[Catalog.springleafDrum, Catalog.momoFriendlyFlier, Catalog.plains])
+      Catalog.sageOfTheSkies p0 p0
+  let gDrumAtk := Mtg.Engine.skipToPending gDrum0 .declareAttackers 40
+  let momoDrumId := ((gDrumAtk.permanentsOf p0).find? (·.printed.name == "Momo, Friendly Flier")).get!.id
+  let drumSickLetsMomoAttackOk :=
+    match chooseAzoriusMomoAction gDrumAtk p0 with
+    | some (.declareAttackers ids _ _ _ _) => ids == #[momoDrumId]
+    | _ => false
+  -- Tapped-out Control on 5 lands (oppOm = 0) vs Momo 2-turn flying clock (6 power, opp at 10 life):
+  -- Momo avoids dumping Steamcore Scholar into upcoming Day of Judgment, but will deploy Jace.
+  let gAntiWrathBase :=
+    addPerms (addPerms (gEmpty.setLifeTotal p1 10) p0
+      #[Catalog.quantumRiddler, Catalog.sageOfTheSkies,
+        Catalog.island, Catalog.island, Catalog.plains, Catalog.plains]) p1
+      #[Catalog.plains, Catalog.plains, Catalog.island, Catalog.mountain, Catalog.mountain]
+  let gAntiWrathTapped :=
+    ((gAntiWrathBase.permanentsOf p1).filter gAntiWrathBase.isLand).foldl
+      (fun acc l => Mtg.Engine.Tests.setTapped acc l.id true) gAntiWrathBase
+  let gAntiWrathScholar := addHand gAntiWrathTapped p0 #[Catalog.steamcoreScholar]
+  let antiWrathHoldsScholarOk :=
+    match chooseAzoriusMomoAction gAntiWrathScholar p0 with
+    | some .pass => true
+    | _ => false
+  let gAntiWrathJace := addHand gAntiWrathTapped p0 #[Catalog.theTheoristJaceBeleren]
+  let awJaceId := (gAntiWrathJace.player p0).hand[0]!
+  let antiWrathPlaysJaceOk :=
+    match chooseAzoriusMomoAction gAntiWrathJace p0 with
+    | some (.cast oid) => oid == awJaceId
+    | _ => false
+  let momoChecks : Array (String × Bool) := #[
+    ("wardManaValOk", wardManaValOk),
+    ("dsAttacksEmeritusOk", dsAttacksEmeritusOk),
+    ("plainHoldsVsEmOk", plainHoldsVsEmOk),
+    ("goWideLethalOk", goWideLethalOk),
+    ("lifelinkSuppressesLethalOk", lifelinkSuppressesLethalOk),
+    ("skipUncounterableOk", skipUncounterableOk),
+    ("stackTargetedByOk", stackTargetedByOk),
+    ("preferDsOverSpOk", preferDsOverSpOk),
+    ("skipLoneSpIntoOpenManaOk", skipLoneSpIntoOpenManaOk),
+    ("counterSearOnJaceOk", counterSearOnJaceOk),
+    ("skipFireMagicMode0OnMomoOk", skipFireMagicMode0OnMomoOk),
+    ("counterThorTriggerOk", counterThorTriggerOk),
+    ("noWebSlingRiddlerOnConsultOk", noWebSlingRiddlerOnConsultOk),
+    ("jaceNoBounceTabletOk", jaceNoBounceTabletOk),
+    ("jaceBounceForLethalOk", jaceBounceForLethalOk),
+    ("erodeFizzlesDefeatOk", erodeFizzlesDefeatOk),
+    ("waspFlashesWithWardManaOk", waspFlashesWithWardManaOk),
+    ("waspSkipsWithoutWardManaOk", waspSkipsWithoutWardManaOk),
+    ("momoPreservesBlueOk", momoPreservesBlueOk),
+    ("momoShockSaveLifeOk", momoShockSaveLifeOk),
+    ("momoMultiDoubleBlueOk", momoMultiDoubleBlueOk),
+    ("drumSickLetsMomoAttackOk", drumSickLetsMomoAttackOk),
+    ("antiWrathHoldsScholarOk", antiWrathHoldsScholarOk),
+    ("antiWrathPlaysJaceOk", antiWrathPlaysJaceOk)
+  ]
+  (momoChecks.filter (!·.2)).map (·.1) == #[]
+
 -- End-to-end game completion under `demoStrategyFor`: both Game 1 and reversed-seat
 -- post-sideboard tables play cleanly to completion with arbitrary player names.
 #guard
