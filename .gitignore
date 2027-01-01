@@ -2,3 +2,9 @@
 .lake/
 /.lake
 .lake-shard/
+
+# generated client-side WebAssembly bundle and exported catalog data
+web/wasm/mtg-demo.js
+web/wasm/mtg-demo.wasm
+web/data/
+

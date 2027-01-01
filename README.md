@@ -124,19 +124,63 @@ sees it (other players' hand sizes but not the cards themselves). `visible on`
 player view. With `--interactive`, that player is the first named player; with
 `--multiplayer`, the view follows whoever currently must act.
 
+## Browser Demo (Client-Side WebAssembly)
+
+The [`web/`](./web/) directory provides a fully client-side browser version of
+`Mtg.Demo`. It compiles the Lean 4 `Mtg.Engine`, compositional Oracle parser
+(`Mtg.Engine.OracleParser`), heuristic/matchup agent (`Mtg.Engine.Agent`,
+`Mtg.Demo.MatchupStrategy`), and pure-Lean session bridge (`Mtg.Demo.Web` /
+`Mtg.Demo.WebJson`) directly to single-threaded WebAssembly (`wasm32-emscripten`)
+running inside a dedicated browser Web Worker—with no backend server and no
+`SharedArrayBuffer` / COOP / COEP headers required.
+
+To keep browser startup fast without linking the set-catalog modules into
+WebAssembly, `scripts/export-web-data.lean` exports the built-in decks, official
+`examples/` replay scripts, and canonical Oracle card text from
+`supportedCatalogCards` into `web/data/`. Selected decks are parsed on demand in
+WebAssembly via `parseOracleCard`.
+
+### Prerequisites & Build
+
+In addition to `elan`/`lake`, building the WebAssembly bundle requires the
+[Emscripten SDK](https://emscripten.org/) (`emcc`, `em++`, `emar`), `python3`,
+and `git`:
+
+```sh
+bash scripts/build-web-demo.sh --export-data
+```
+
+Pass `--release` to optimize the WebAssembly binary for size (`-Os`), or
+`--wasm-only` to rebuild only `web/wasm/mtg-demo.{js,wasm}` when `web/data/` is
+already exported. Once built, serve `web/` with any static HTTP server:
+
+```sh
+python3 -m http.server --directory web 8080
+```
+
+The browser UI supports interactive play vs. AI (`--interactive`), hotseat /
+multiplayer control (`--multiplayer`), AI vs. AI watch mode (`--auto`) with
+play/pause/step/speed controls, player-view redaction (`--visible`), Limited and
+Constructed deck validation (`--constructed`), manual randomness (`--norandom`),
+custom seeds and CR 103.1 deciders (`--seed`, `--decides`), custom deck lists
+from `supportedCatalogCards`, official `examples/` replay and `--check`
+verification, session script export/import, undo, an interactive `mtg>` console,
+and a live Oracle Parser Lab.
+
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
 | `docs/` | Architecture documentation covering the system overview, card/ability AST, compositional Oracle parser, event-sourcing model, runtime evaluation, formal function contracts & proof suites, and a rule-by-rule Comprehensive Rules support matrix (`docs/comprehensive-rules.md`, `docs/comprehensive-rules/`). |
-| `lakefile.toml` | Lake package (`Mtg.Engine` top-level library; precompiled `dynlib`s `Mtg.Engine.OracleData`, `Mtg.Engine.CardBase`, `Mtg.Engine.CardModel`, `Mtg.Engine.CardPrint`, `Mtg.Engine.OracleParserCore`, `Mtg.Engine.OracleParser`, `Mtg.Engine.GameData`, `Mtg.Engine.GameCore`, `Mtg.Engine.GameReplay`, `Mtg.Engine.ManaFlow`, `Mtg.Engine.Game`, `Mtg.Engine.Agent`, and `MtgDemoCore`; leaf `plugin`s `Mtg.Engine.Catalog` and precompiled `Mtg.Engine.Fixture`; non-precompiled `Mtg.Engine.CardRepr` and `MtgDemo`; and the `mtg-demo` and `oracle-roundtrip` executables). |
+| `lakefile.toml` | Lake package (`Mtg.Engine` top-level library; precompiled `dynlib`s `Mtg.Engine.OracleData`, `Mtg.Engine.CardBase`, `Mtg.Engine.CardModel`, `Mtg.Engine.CardPrint`, `Mtg.Engine.OracleParserCore`, `Mtg.Engine.OracleParser`, `Mtg.Engine.GameData`, `Mtg.Engine.GameCore`, `Mtg.Engine.GameReplay`, `Mtg.Engine.ManaFlow`, `Mtg.Engine.Game`, `Mtg.Engine.Agent`, and `MtgDemoCore`; leaf `plugin`s `Mtg.Engine.Catalog` and precompiled `Mtg.Engine.Fixture`; non-precompiled `Mtg.Engine.CardRepr`, `MtgDemoWeb`, and `MtgDemo`; and the `mtg-demo` and `oracle-roundtrip` executables). |
 | `lean-toolchain` | Pinned Lean toolchain version. |
 | `Mtg/Engine.lean`, `Mtg/Engine/` | The `Mtg.Engine` library. |
 | `Mtg/Engine/Card/`, `Mtg/Engine/Card/Parser/` | Unified CR-aligned card, ability, expression, cost, keyword, and instruction ASTs, canonical `ToOracle` printer, and the 5-stage compositional Oracle parser. |
 | `Mtg/Engine/Catalog/` | Oracle cards used by the demo decks (engine remains card-agnostic). Follows official Gatherer Oracle text; when Scryfall does not match Gatherer, Gatherer is authoritative. |
 | `Mtg/Engine/Proofs.lean`, `Mtg/Engine/Proofs/` | Non-precompiled Tier-B kernel-checked formal proof suites covering primitives, subtypes, decks, mana, Card AST traversals, parser scanning, `StateIndex`, reducers/replay, CR 613 layers, replacement loops, `ManaSolver`, rules pipelines/trampoline, and Agent/Demo contracts. |
 | `Mtg/Engine/Tests/` | Compile-time engine smoke tests, card-model guards, test builders, and regression suites. |
-| `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck and built-in Standard deck lists, deck-specific matchup strategies (`MatchupStrategy.lean`), and deck-list file parsing. |
+| `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck and built-in Standard deck lists, deck-specific matchup strategies (`MatchupStrategy.lean`), deck-list file parsing, and the pure-Lean WebAssembly session bridge (`Web.lean`, `WebJson.lean`, `WebTests.lean`). |
+| `web/`, `scripts/build-web-demo.sh` | Client-side WebAssembly browser demo (`web/index.html`, `web/styles.css`, `web/app.js`, `web/worker.js`, `web/mana.js`, `web/wasm/bridge.c`), standalone WASM build pipeline (`scripts/build-web-demo.sh`, `scripts/extract-lean-spec-helpers.py`), and JSON catalog/deck/replay exporter (`scripts/export-web-data.lean`). |
 | `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS/SOC prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, `NamedCopyCard.all`, and `NamedMeldCard.all`. |
 
 ## Architecture documentation

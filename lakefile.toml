@@ -454,6 +454,17 @@ roots = [
   "Mtg.Demo.MatchupStrategy",
 ]
 
+# Non-precompiled `-O0` Catalog-free library for the client-side WebAssembly demo
+# JSON bridge (`WebJson`, `Web`) above `MtgDemoCore` and `Mtg.Engine.OracleParser`.
+[[lean_lib]]
+name = "MtgDemoWeb"
+moreLeancArgs = ["-O0"]
+roots = []
+globs = [
+  "Mtg.Demo.WebJson",
+  "Mtg.Demo.Web",
+]
+
 # Remaining demo modules (`Cli`, `Loop`, `DeckList`, `WelcomeDecks`,
 # `StandardDecks`) import `Catalog` so they stay non-precompiled; explicit
 # disjoint single-module globs prevent Lake's `leanLibs.findSomeRev?` from
@@ -466,6 +477,7 @@ roots = [
   "Mtg.Demo.StandardDecks",
   "Mtg.Demo.DeckList",
   "Mtg.Demo.RenderTests",
+  "Mtg.Demo.WebTests",
 ]
 globs = [
   "Mtg.Demo",
@@ -476,6 +488,7 @@ globs = [
   "Mtg.Demo.Loop",
   "Mtg.Demo.RenderTests",
   "Mtg.Demo.StandardDecks",
+  "Mtg.Demo.WebTests",
   "Mtg.Demo.WelcomeDecks",
 ]
 

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mtg.Engine — Client-Side Lean 4 Magic: The Gathering Demo</title>
+  <meta name="description" content="Play, watch, and replay Magic: The Gathering games powered by the Lean 4 Mtg.Engine rules engine compiled to WebAssembly, running 100% client-side in your browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23171d24'/%3E%3Cpath d='M16 4l9 12-9 12-9-12z' fill='none' stroke='%23d4a84f' stroke-width='2.4'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23d4a84f'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Startup Loading Overlay -->
+  <div id="loading-overlay" class="loading-overlay" role="status" aria-live="polite">
+    <div class="loading-card">
+      <div class="loading-crest" aria-hidden="true">
+        <span class="mana-pip mana-W">W</span>
+        <span class="mana-pip mana-U">U</span>
+        <span class="mana-pip mana-B">B</span>
+        <span class="mana-pip mana-R">R</span>
+        <span class="mana-pip mana-G">G</span>
+      </div>
+      <h1 class="loading-title">Mtg.Engine</h1>
+      <p class="loading-subtitle">Lean 4 Comprehensive Rules Engine · WebAssembly</p>
+      <div class="loading-bar"><div id="loading-progress" class="loading-bar-fill"></div></div>
+      <p id="loading-status" class="loading-status">Initializing client-side WebAssembly runtime…</p>
+    </div>
+  </div>
+
+  <!-- Application Shell -->
+  <div id="app" class="app-shell">
+    <!-- Top Command Bar -->
+    <header id="topbar" class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-mark" aria-hidden="true">◈</span>
+        <div class="brand-text">
+          <span class="brand-name">Mtg.Engine</span>
+          <span id="rules-badge" class="brand-meta">CR 2026-11-06 · WASM</span>
+        </div>
+      </div>
+
+      <!-- Turn & Phase Stepper -->
+      <nav id="phase-rail" class="phase-rail" aria-label="Turn steps">
+        <span id="turn-pill" class="turn-pill">Setup</span>
+        <div id="step-dots" class="step-dots">
+          <span class="step-pip" data-step="untap" title="Untap Step">Untap</span>
+          <span class="step-pip" data-step="upkeep" title="Upkeep Step">Upk</span>
+          <span class="step-pip" data-step="draw" title="Draw Step">Draw</span>
+          <span class="step-pip" data-step="precombatMain" title="Precombat Main Phase">Main 1</span>
+          <span class="step-pip step-combat" data-step="beginningOfCombat" title="Beginning of Combat">Beg</span>
+          <span class="step-pip step-combat" data-step="declareAttackers" title="Declare Attackers">Atk</span>
+          <span class="step-pip step-combat" data-step="declareBlockers" title="Declare Blockers">Blk</span>
+          <span class="step-pip step-combat" data-step="combatDamage" title="Combat Damage">Dmg</span>
+          <span class="step-pip step-combat" data-step="endOfCombat" title="End of Combat">EndC</span>
+          <span class="step-pip" data-step="postcombatMain" title="Postcombat Main Phase">Main 2</span>
+          <span class="step-pip" data-step="end" title="End Step">End</span>
+          <span class="step-pip" data-step="cleanup" title="Cleanup Step">Cln</span>
+        </div>
+      </nav>
+
+      <!-- Top Controls -->
+      <div class="topbar-actions">
+        <div id="playback-controls" class="playback-controls hidden">
+          <button id="btn-play-pause" class="btn btn-sm btn-primary" type="button" title="Play / Pause automatic stepping">▶ Play</button>
+          <button id="btn-step-one" class="btn btn-sm" type="button" title="Advance one step">Step 1</button>
+          <select id="speed-select" class="select-sm" aria-label="Playback speed">
+            <option value="700">Slow</option>
+            <option value="300" selected>Normal</option>
+            <option value="90">Fast</option>
+            <option value="0">Instant</option>
+          </select>
+        </div>
+
+        <button id="btn-new-game" class="btn btn-sm btn-primary" type="button">New Game</button>
+        <button id="btn-visible" class="btn btn-sm" type="button" title="Toggle player view (--visible)">👁 Full</button>
+        <button id="btn-undo" class="btn btn-sm" type="button" disabled title="Undo last action">↶ Undo</button>
+        <button id="btn-script" class="btn btn-sm" type="button" title="Export or load mtg-demo replay script">Script</button>
+        <button id="btn-oracle" class="btn btn-sm" type="button" title="Parse and test Oracle card text in Lean WASM">Oracle</button>
+        <button id="btn-toggle-sidebar" class="btn btn-sm btn-icon" type="button" title="Toggle Inspector &amp; Console">☰</button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div id="workspace" class="workspace">
+      <!-- Center Playmat -->
+      <main id="tabletop" class="tabletop">
+        <!-- Empty Welcome Landing (before first game starts) -->
+        <section id="welcome-view" class="welcome-view">
+          <div class="welcome-hero">
+            <p class="welcome-kicker">100% Client-Side WebAssembly · Zero Server</p>
+            <h2 class="welcome-heading">The Lean 4 Magic: The Gathering Rules Engine, Live in Your Browser</h2>
+            <p class="welcome-copy">
+              Every rule interaction, CR 613 layer evaluation, ManaSolver plan, compositional Oracle parser,
+              and matchup strategy runs directly inside your browser via compiled WebAssembly.
+            </p>
+            <div class="welcome-presets" id="welcome-presets"></div>
+            <div class="welcome-footer-actions">
+              <button id="btn-welcome-custom" class="btn btn-primary" type="button">Configure Custom Table &amp; Decks</button>
+              <button id="btn-welcome-replays" class="btn" type="button">Replay Official Example Games</button>
+              <button id="btn-welcome-oracle" class="btn" type="button">Test Oracle Card Parser</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Active Tabletop (shown during pregame & live game) -->
+        <div id="game-board" class="game-board hidden">
+          <!-- Opponent Seat Tabs (for 3+ players) -->
+          <div id="opponent-tabs" class="opponent-tabs hidden"></div>
+
+          <!-- Opponent HUD -->
+          <section id="opponent-bar" class="player-hud opponent-hud" aria-label="Opponent status"></section>
+
+          <!-- Opponent Hand -->
+          <section id="opponent-hand-zone" class="hand-strip opponent-hand" aria-label="Opponent hand"></section>
+
+          <!-- Opponent Battlefield -->
+          <section id="opponent-battlefield" class="battlefield opponent-battlefield" aria-label="Opponent battlefield">
+            <div id="opponent-lands" class="bf-row bf-lands"></div>
+            <div id="opponent-permanents" class="bf-row bf-permanents"></div>
+          </section>
+
+          <!-- Center Arena: Prompt / Action Strip + Stack -->
+          <section id="center-arena" class="center-arena" aria-label="Active prompt and stack">
+            <div id="prompt-panel" class="prompt-panel"></div>
+            <aside id="stack-panel" class="stack-panel hidden" aria-label="The Stack">
+              <div class="stack-header">
+                <span class="stack-title">The Stack</span>
+                <span id="stack-count" class="badge">0</span>
+              </div>
+              <div id="stack-items" class="stack-items"></div>
+            </aside>
+          </section>
+
+          <!-- Player Battlefield -->
+          <section id="player-battlefield" class="battlefield player-battlefield" aria-label="Your battlefield">
+            <div id="player-permanents" class="bf-row bf-permanents"></div>
+            <div id="player-lands" class="bf-row bf-lands"></div>
+          </section>
+
+          <!-- Player HUD -->
+          <section id="player-bar" class="player-hud self-hud" aria-label="Your status"></section>
+
+          <!-- Player Hand Dock -->
+          <section id="player-hand-zone" class="hand-strip self-hand" aria-label="Your hand"></section>
+        </div>
+      </main>
+
+      <!-- Right Sidebar: Card Inspector, Log, Console, Zones -->
+      <aside id="sidebar" class="sidebar" aria-label="Inspector and Console">
+        <!-- Pinned Card Inspector -->
+        <section id="inspector-panel" class="inspector-panel">
+          <div class="inspector-empty">
+            <span class="inspector-hint">Hover or click any card to inspect its Oracle text &amp; layer-evaluated stats</span>
+          </div>
+        </section>
+
+        <!-- Sidebar Tabs -->
+        <div class="sidebar-tabs" role="tablist">
+          <button id="tab-log" class="sidebar-tab active" type="button" role="tab" aria-selected="true" data-tab="log">Log</button>
+          <button id="tab-console" class="sidebar-tab" type="button" role="tab" aria-selected="false" data-tab="console">Console</button>
+          <button id="tab-zones" class="sidebar-tab" type="button" role="tab" aria-selected="false" data-tab="zones">Zones</button>
+        </div>
+
+        <!-- Log Pane -->
+        <section id="pane-log" class="sidebar-pane active">
+          <div id="log-list" class="log-list"></div>
+        </section>
+
+        <!-- Interactive Console Pane -->
+        <section id="pane-console" class="sidebar-pane">
+          <div id="console-output" class="console-output"></div>
+          <form id="console-form" class="console-form" autocomplete="off">
+            <span class="console-prompt">mtg&gt;</span>
+            <input id="console-input" class="console-input" type="text" placeholder="cast #12, pass, state, help…" spellcheck="false">
+            <button class="btn btn-sm btn-primary" type="submit">Run</button>
+          </form>
+        </section>
+
+        <!-- Zones Drawer Pane (Graveyards, Exile, Command) -->
+        <section id="pane-zones" class="sidebar-pane">
+          <div id="zones-content" class="zones-content"></div>
+        </section>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast" class="toast hidden" role="alert"></div>
+
+  <!-- Inline Card Action Popover -->
+  <div id="action-popover" class="action-popover hidden" role="menu"></div>
+
+  <!-- New Game / Setup Modal -->
+  <div id="setup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="setup-modal-title">
+    <div class="modal modal-lg">
+      <div class="modal-header">
+        <h2 id="setup-modal-title">Start a Game</h2>
+        <button id="btn-close-setup" class="btn-close" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-tabs">
+        <button id="setup-tab-custom" class="modal-tab active" type="button" data-setup-tab="custom">Table Setup</button>
+        <button id="setup-tab-replays" class="modal-tab" type="button" data-setup-tab="replays">Example Replays</button>
+        <button id="setup-tab-catalog" class="modal-tab" type="button" data-setup-tab="catalog">Card Catalog</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Custom Table Tab -->
+        <div id="setup-pane-custom" class="setup-pane active">
+          <div class="form-row-grid">
+            <div class="form-group">
+              <label for="opt-mode">Game Mode</label>
+              <select id="opt-mode" class="input">
+                <option value="interactive">Play vs. AI (--interactive)</option>
+                <option value="multiplayer">Hotseat / Control All (--multiplayer)</option>
+                <option value="auto">Watch AI vs. AI (--auto)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="opt-format">Format (CR 100.2)</label>
+              <select id="opt-format" class="input">
+                <option value="limited">Limited — 40+ cards (CR 100.2b)</option>
+                <option value="constructed">Constructed — 60+ cards, 4-of (CR 100.2a)</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="opt-seed">RNG Seed (--seed)</label>
+              <div class="input-with-btn">
+                <input id="opt-seed" class="input mono" type="text" value="20260807">
+                <button id="btn-random-seed" class="btn btn-sm" type="button" title="Random seed">🎲</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="opt-decides">First-Turn Chooser (--decides)</label>
+              <select id="opt-decides" class="input">
+                <option value="">Random (CR 103.1)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="checkbox-row">
+            <label class="checkbox-label">
+              <input id="opt-visible" type="checkbox" checked>
+              <span>Player view — hide opponent hands &amp; face-down zones (<code>--visible</code>)</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="opt-norandom" type="checkbox">
+              <span>Manual randomness — supply shuffles &amp; rolls (<code>--norandom</code>)</span>
+            </label>
+          </div>
+
+          <div class="seats-header">
+            <h3>Players &amp; Decks</h3>
+            <button id="btn-add-seat" class="btn btn-sm" type="button">+ Add Player</button>
+          </div>
+          <div id="seats-list" class="seats-list"></div>
+          <p id="setup-error" class="form-error hidden"></p>
+        </div>
+
+        <!-- Example Replays Tab -->
+        <div id="setup-pane-replays" class="setup-pane">
+          <p class="pane-intro">
+            Load any official scripted game from <code>examples/</code> and step through every action or validate the complete game (<code>--check</code>) directly in WebAssembly.
+          </p>
+          <div id="replays-list" class="replays-list"></div>
+        </div>
+
+        <!-- Full Card Catalog Tab -->
+        <div id="setup-pane-catalog" class="setup-pane">
+          <div class="catalog-search-bar">
+            <input id="catalog-search" class="input" type="search" placeholder="Search all supported catalog cards by name, type, or Oracle text…">
+            <span id="catalog-count" class="catalog-count">Loading catalog…</span>
+          </div>
+          <div id="catalog-results" class="catalog-results"></div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btn-cancel-setup" class="btn" type="button">Cancel</button>
+        <button id="btn-start-game" class="btn btn-primary" type="button">Start Game</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Replay / Export Script Modal -->
+  <div id="script-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="script-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="script-modal-title">Session Script (<code>--input</code> / <code>--output</code>)</h2>
+        <button id="btn-close-script" class="btn-close" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="pane-intro">
+          Every action you take is recorded in exact <code>mtg-demo</code> format. Copy or download this script to replay with <code>lake exe mtg-demo -- --input session.txt</code>, or paste any script below to load it in the browser.
+        </p>
+        <textarea id="script-textarea" class="code-textarea" rows="14" spellcheck="false"></textarea>
+        <p id="script-status" class="form-info hidden"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-copy-script" class="btn" type="button">Copy Script</button>
+        <button id="btn-download-script" class="btn" type="button">Download .txt</button>
+        <button id="btn-load-script" class="btn btn-primary" type="button">Load &amp; Replay Script</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Oracle Parser Lab Modal -->
+  <div id="oracle-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="oracle-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="oracle-modal-title">Oracle Parser Lab (Lean 4 WASM)</h2>
+        <button id="btn-close-oracle" class="btn-close" type="button" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="pane-intro">
+          Test the 5-stage compositional Oracle parser (<code>parseOracleCard</code> → <code>renderFullOracle</code>) live in WebAssembly.
+        </p>
+        <textarea id="oracle-input" class="code-textarea" rows="8" spellcheck="false">Lightning Bolt
+{R}
+Instant
+Lightning Bolt deals 3 damage to any target.</textarea>
+        <div class="oracle-actions-row">
+          <button id="btn-parse-oracle" class="btn btn-primary" type="button">Parse in Lean WASM</button>
+          <span id="oracle-timing" class="muted"></span>
+        </div>
+        <div id="oracle-result" class="oracle-result hidden"></div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
