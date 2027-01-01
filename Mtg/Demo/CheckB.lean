@@ -3325,6 +3325,83 @@ private def sampleDeckCatalog : Array CardDef := #[
 #guard (hobbitDeck .red).any (fun c => c.name == "Smaug, the Great Calamity")
 #guard (hobbitDeck .green).any (fun c => c.name == "Elvish Archdruid")
 
+/-! ### Built-in Standard decks (`Mtg/Demo/StandardDecks.lean`) & CLI IDs -/
+
+private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
+  (countNames cards).toArray.qsort (fun a b => a.1 < b.1)
+
+#guard StandardDeck.all.all fun s =>
+  s.deck.size == 60 &&
+  s.sideboard.size == 15 &&
+  isLegalDeck .constructed s.deck &&
+  isLegalDeck .limited s.deck &&
+  isLegalDeck .constructed (s.deck ++ s.sideboard) &&
+  s.deck.all (·.modellingError?.isNone) &&
+  s.sideboard.all (·.modellingError?.isNone)
+
+#guard sortedCardCounts (azoriusMomoDeck ++ azoriusMomoSideboard) ==
+  sortedCardCounts (azoriusMomoVs4cControlDeck ++ azoriusMomoVs4cControlSideboard)
+
+#guard sortedCardCounts (fourColorControlDeck ++ fourColorControlSideboard) ==
+  sortedCardCounts (fourColorControlVsAzoriusMomoDeck ++ fourColorControlVsAzoriusMomoSideboard)
+
+#guard
+  StandardDeck.all.all fun s =>
+    (match parseStandardDeck s.id with | .ok d => d == s | .error _ => false) &&
+    (match parseStandardDeck (s.id.map Char.toUpper) with | .ok d => d == s | .error _ => false) &&
+    (match parseDemoDeck s.id with | .ok d => d == .standard s | .error _ => false) &&
+    (match parseDemoDeck (s.id.map Char.toUpper) with | .ok d => d == .standard s | .error _ => false) &&
+    (usage.splitOn s.id).length > 1
+
+#guard
+  match parseArgs [
+      "--constructed",
+      "--name", "Momo", "--deck", "azorius-momo",
+      "--name", "Control", "--deck", "4c-control"] with
+  | .ok opt =>
+    opt.constructed &&
+    opt.players == #[
+      { name := "Momo", deck := .standard .azoriusMomo },
+      { name := "Control", deck := .standard .fourColorControl }
+    ] &&
+    deckAssignmentLine opt.players[0]! == "Momo uses the Azorius Momo deck (azorius-momo)." &&
+    deckAssignmentLine opt.players[1]! == "Control uses the 4c Control deck (4c-control)."
+  | _ => false
+
+#guard
+  match parseArgs [
+      "--constructed",
+      "--name", "Momo", "--deck", "azorius-momo-vs-4c-control",
+      "--name", "Control", "--deck", "4c-control-vs-azorius-momo"] with
+  | .ok opt =>
+    opt.constructed &&
+    opt.players == #[
+      { name := "Momo", deck := .standard .azoriusMomoVs4cControl },
+      { name := "Control", deck := .standard .fourColorControlVsAzoriusMomo }
+    ] &&
+    deckAssignmentLine opt.players[0]! ==
+      "Momo uses the Azorius Momo (vs. 4c Control) deck (azorius-momo-vs-4c-control)." &&
+    deckAssignmentLine opt.players[1]! ==
+      "Control uses the 4c Control (vs. Azorius Momo) deck (4c-control-vs-azorius-momo)."
+  | _ => false
+
+#guard
+  let g1Seats := seatsFromPlayers #[
+    { name := "Momo", deck := .standard .azoriusMomo },
+    { name := "Control", deck := .standard .fourColorControl }
+  ]
+  let sbSeats := seatsFromPlayers #[
+    { name := "Momo", deck := .standard .azoriusMomoVs4cControl },
+    { name := "Control", deck := .standard .fourColorControlVsAzoriusMomo }
+  ]
+  let g1Ok := match Start.start { seats := g1Seats, format := .constructed, seed := 42, startingPlayer := some 0 } with
+    | .ok g => g.players.size == 2 && (g.player ⟨0⟩).library.size == 53 && (g.player ⟨1⟩).library.size == 53
+    | .error _ => false
+  let sbOk := match Start.start { seats := sbSeats, format := .constructed, seed := 42, startingPlayer := some 0 } with
+    | .ok g => g.players.size == 2 && (g.player ⟨0⟩).library.size == 53 && (g.player ⟨1⟩).library.size == 53
+    | .error _ => false
+  g1Ok && sbOk
+
 /-! ### Auto-pass & auto-pay guards for Channel (`payLifeForColorless`) and Waterbend -/
 
 #guard

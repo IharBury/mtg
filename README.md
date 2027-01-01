@@ -30,16 +30,22 @@ lake build
 
 `Mtg.Demo` is a console application that starts a game using the
 [Hobbit Welcome Decks](https://magic.wizards.com/en/news/announcements/the-hobbit-welcome-decks)
-(40-card limited) and either runs a heuristic demonstration or lets you play
-interactively. Repeat `--name NAME` and `--deck COLOR` or `--deck FILE` once
-per player (paired in order). COLOR is white, blue, black, red, or green
-(also W, U, B, R, G). FILE is a text deck list of supported catalog card
+(40-card limited), built-in 60-card Standard constructed decks, or deck list
+files, and either runs a heuristic demonstration or lets you play
+interactively. Repeat `--name NAME` and `--deck COLOR`, `--deck ID`, or
+`--deck FILE` once per player (paired in order). COLOR is white, blue, black,
+red, or green (also W, U, B, R, G). ID is a built-in Standard deck ID
+(`azorius-momo`, `4c-control`, `azorius-momo-vs-4c-control`, or
+`4c-control-vs-azorius-momo`, each with a 60-card mainboard and 15-card
+sideboard). FILE is a text deck list of supported catalog card
 names (optional `N` or `Nx` counts; `#` comments; `Sideboard` ignored).
 Default is Chandra (red) and Nissa (green). A game needs at least two players:
 
 ```sh
 lake exe mtg-demo
 lake exe mtg-demo -- --name Elspeth --deck white --name Jace --deck blue
+lake exe mtg-demo -- --constructed --name Momo --deck azorius-momo --name Control --deck 4c-control
+lake exe mtg-demo -- --constructed --name Momo --deck azorius-momo-vs-4c-control --name Control --deck 4c-control-vs-azorius-momo
 lake exe mtg-demo -- --name Alice --deck alice.txt --name Bob --deck bob.txt
 lake exe mtg-demo -- --name Elspeth --deck white --name Jace --deck blue --name Liliana --deck black
 lake exe mtg-demo -- --name Liliana --deck black --name Chandra --deck red --interactive
@@ -123,7 +129,7 @@ player view. With `--interactive`, that player is the first named player; with
 | `Mtg/Engine/Catalog/` | Oracle cards used by the demo decks (engine remains card-agnostic). Follows official Gatherer Oracle text; when Scryfall does not match Gatherer, Gatherer is authoritative. |
 | `Mtg/Engine/Proofs.lean`, `Mtg/Engine/Proofs/` | Non-precompiled Tier-B kernel-checked formal proof suites covering primitives, subtypes, decks, mana, Card AST traversals, parser scanning, `StateIndex`, reducers/replay, CR 613 layers, replacement loops, `ManaSolver`, rules pipelines/trampoline, and Agent/Demo contracts. |
 | `Mtg/Engine/Tests/` | Compile-time engine smoke tests, card-model guards, test builders, and regression suites. |
-| `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck lists, and deck-list file parsing. |
+| `Mtg/Demo.lean`, `Mtg/Demo/` | Console demonstration, text rendering, Welcome Deck and built-in Standard deck lists, and deck-list file parsing. |
 | `Mtg/OracleRoundtrip.lean` | `lake exe oracle-roundtrip`: verifies full-catalog invariants, FRA/SOS/SOC prepare-face completeness, spot-check `Mtg.Demo.supportedCard?` lookups and `Mtg.Demo.parseDeckList` `hobbitRed` round-trip, catalog-to-ruling coverage, and 100% structural `BEq CardDef` round-trip (`renderFullOracle` → `parseOracleCard`) across all cards in `supportedCatalogCards`, `NamedConjuredCard.all`, `NamedCopyCard.all`, and `NamedMeldCard.all`. |
 
 ## Architecture documentation

@@ -4,6 +4,7 @@ import Mtg.Engine.Card.NamedCards
 import Mtg.Engine.Catalog.Supported
 import Mtg.Engine.OracleData
 import Mtg.Demo.DeckList
+import Mtg.Demo.StandardDecks
 import Mtg.Demo.WelcomeDecks
 
 /-!
@@ -1191,6 +1192,15 @@ def checkSpotChecksAndDeckList : IO Nat := do
     (match parseDeckList (hobbitRed.map (·.name)) with
       | .ok cards => cards.size == 40 && cards.map (·.name) == hobbitRed.map (·.name)
       | .error _ => false))
+  for sd in StandardDeck.all do
+    let lines := sd.deck.map (·.name) ++ #["Sideboard"] ++ sd.sideboard.map (·.name)
+    fails := fails + (← checkInvariant s!"parseDeckListWithSideboard {sd.id} round-trip"
+      (match parseDeckListWithSideboard lines with
+        | .ok (cards, side) =>
+          cards.size == 60 && side.size == 15 &&
+            cards.map (·.name) == sd.deck.map (·.name) &&
+            side.map (·.name) == sd.sideboard.map (·.name)
+        | .error _ => false))
 
   -- FRA and SOS prepare faces are fully parsed (no unmodeled prepare-face spellEffect)
   fails := fails + (← checkInvariant "FRA prepare faces have spellEffect"

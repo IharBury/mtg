@@ -1001,7 +1001,7 @@ Nissa (CR 506.3). -/
 #guard
   match parseDemoDeck "gold" with
   | .error msg =>
-    msg == "Unknown Welcome Deck: gold (white, blue, black, red, or green, or a deck list file)"
+    msg == "Unknown deck: gold (white, blue, black, red, green, azorius-momo, 4c-control, azorius-momo-vs-4c-control, 4c-control-vs-azorius-momo, or a deck list file)"
   | .ok _ => false
 
 
@@ -2706,7 +2706,7 @@ open Mtg.Demo.Render
 #guard
   match parseArgs ["--deck", "gold", "--name", "Elspeth", "--name", "Jace", "--deck", "blue"] with
   | .error msg =>
-    msg == "Unknown Welcome Deck: gold (white, blue, black, red, or green, or a deck list file)"
+    msg == "Unknown deck: gold (white, blue, black, red, green, azorius-momo, 4c-control, azorius-momo-vs-4c-control, 4c-control-vs-azorius-momo, or a deck list file)"
   | .ok _ => false
 
 
@@ -3864,7 +3864,7 @@ open Mtg.Demo.Render
 
 #guard
   match parseArgs ["--deck"] with
-  | .error msg => msg == "Missing Welcome Deck color or deck list file"
+  | .error msg => msg == "Missing deck color, built-in deck ID, or deck list file"
   | .ok _ => false
 
 
@@ -5529,7 +5529,7 @@ open Mtg.Demo.Render
 
 #guard
   match parseArgs ["--deck", "--seed", "1"] with
-  | .error msg => msg == "Missing Welcome Deck color or deck list file"
+  | .error msg => msg == "Missing deck color, built-in deck ID, or deck list file"
   | .ok _ => false
 
 
