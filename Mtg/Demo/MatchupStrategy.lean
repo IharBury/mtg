@@ -270,7 +270,11 @@ private def chooseTargetsAzoriusMomo (g : Game) (p : PlayerId) : Option Action :
   match g.objectAwaitingTargets with
   | none => none
   | some spell =>
-    let nm := spell.printed.name
+    let nm :=
+      if spell.triggeredAbility.isSome || spell.abilityEffect.isSome then
+        (spell.sourceId.bind g.findObject?).map (·.printed.name) |>.getD spell.printed.name
+      else
+        spell.printed.name
     let legal := g.legalProposedTargets p spell
     if legal.isEmpty then none
     else
@@ -1181,7 +1185,11 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
   match g.objectAwaitingTargets with
   | none => none
   | some spell =>
-    let nm := spell.printed.name
+    let nm :=
+      if spell.triggeredAbility.isSome || spell.abilityEffect.isSome then
+        (spell.sourceId.bind g.findObject?).map (·.printed.name) |>.getD spell.printed.name
+      else
+        spell.printed.name
     let legal := g.legalProposedTargets p spell
     if legal.isEmpty then none
     else
@@ -1318,7 +1326,7 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
         (bestCardTarget g legal sc).map .target
       else if nm == "Ancestral Recall" then
         if legal.contains (.player p) then some (.target (.player p)) else none
-      else if nm == "Thor, God of Thunder" then
+      else if nm == "Thor, God of Thunder" || nm == "Thor, God of Thunder's ability" then
         let sc (o : GameObject) : Int :=
           match o.printed.name with
           | "Jeskai Revelation" => 100

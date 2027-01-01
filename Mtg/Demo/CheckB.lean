@@ -3901,6 +3901,55 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
     match chooseFourColorControlAction gJrT2 p0 with
     | some (.target (.player pid)) => pid == p1
     | _ => false
+  -- 9b. Thor, God of Thunder live triggers ("Thor, God of Thunder's ability"):
+  --     (a) noncreature-spell damage trigger targets opposing creature (never own Emeritus/Thor),
+  --         falls back to opponent (never own creatures) when opponent has no creatures, and
+  --         burns opponent directly at <= 8 life;
+  --     (b) ETB graveyard trigger picks Jeskai Revelation over Twinned Vision.
+  let mkThorCastTrigger (oppLife : Int) (oppBoard : Array CardDef) : Game :=
+    let g0 :=
+      addPerms (addPerms (addHand (gEmpty.setLifeTotal p1 oppLife) p0 #[Catalog.consultTheStarCharts]) p0
+        #[Catalog.thorGodOfThunder, Catalog.emeritusOfIdeation, Catalog.island, Catalog.island]) p1 oppBoard
+    let g1 := Mtg.Engine.mustApply g0 p0 (.cast (g0.player p0).hand[0]!)
+    let g2 := Mtg.Engine.mustApply g1 p0 (.announceKicker false)
+    let islands := (g2.permanentsOf p0).filter (·.printed.name == "Island")
+    let g3 := Mtg.Engine.mustApply (Mtg.Engine.mustApply g2 p0
+      (.tapForMana (islands[0]!).id (.colored .blue))) p0
+      (.tapForMana (islands[1]!).id (.colored .blue))
+    Mtg.Engine.mustApply g3 p0 .pay
+  let gThorOppCr := mkThorCastTrigger 20 #[Catalog.momoFriendlyFlier]
+  let thorMomoId := ((gThorOppCr.permanentsOf p1).find? (·.printed.name == "Momo, Friendly Flier")).get!.id
+  let thorHitsOppCreatureOk :=
+    match chooseFourColorControlAction gThorOppCr p0 with
+    | some (.target (.permanent oid)) => oid == thorMomoId
+    | _ => false
+  let gThorEmptyOpp := mkThorCastTrigger 20 #[]
+  let thorNeverHitsOwnOk :=
+    match chooseFourColorControlAction gThorEmptyOpp p0 with
+    | some (.target (.player pid)) => pid == p1
+    | _ => false
+  let gThorLowLife := mkThorCastTrigger 6 #[Catalog.momoFriendlyFlier]
+  let thorBurnsLowLifeOk :=
+    match chooseFourColorControlAction gThorLowLife p0 with
+    | some (.target (.player pid)) => pid == p1
+    | _ => false
+  let gThorEtb0 :=
+    Mtg.Engine.Tests.insertObject
+      (Mtg.Engine.Tests.insertObject
+        (addPerms (addHand gEmpty p0 #[Catalog.thorGodOfThunder]) p0
+          #[Catalog.mountain, Catalog.mountain, Catalog.mountain, Catalog.mountain, Catalog.mountain])
+        Catalog.twinnedVision p0 (.graveyard p0))
+      Catalog.jeskaiRevelation p0 (.graveyard p0)
+  let jrGyId := (gThorEtb0.player p0).graveyard.back!
+  let gThorEtb1 := Mtg.Engine.mustApply gThorEtb0 p0 (.cast (gThorEtb0.player p0).hand[0]!)
+  let thorMtns := (gThorEtb1.permanentsOf p0).filter gThorEtb1.isLand
+  let gThorEtb2 := (List.range 5).foldl (fun acc i =>
+    Mtg.Engine.mustApply acc p0 (.tapForMana (thorMtns[i]!).id (.colored .red))) gThorEtb1
+  let gThorEtbTrig := Mtg.Engine.passBoth (Mtg.Engine.mustApply gThorEtb2 p0 .pay)
+  let thorEtbPicksJeskaiOk :=
+    match chooseFourColorControlAction gThorEtbTrig p0 with
+    | some (.target (.card oid)) => oid == jrGyId
+    | _ => false
   -- 10. Combat: (a) lethal-to-player override attacks opponent instead of Jace,
   --     (b) lone untapped 5/5 flying Emeritus holds back on defense against flying pressure
   --     when life is threatened, (c) Day of Judgment fires at low life vs lone lethal attacker.
@@ -3940,6 +3989,10 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
     ("upkeepCastOk", upkeepCastOk),
     ("defeatTargetsJaceOk", defeatTargetsJaceOk),
     ("jrLethalFaceOk", jrLethalFaceOk),
+    ("thorHitsOppCreatureOk", thorHitsOppCreatureOk),
+    ("thorNeverHitsOwnOk", thorNeverHitsOwnOk),
+    ("thorBurnsLowLifeOk", thorBurnsLowLifeOk),
+    ("thorEtbPicksJeskaiOk", thorEtbPicksJeskaiOk),
     ("lethalOverridesPwOk", lethalOverridesPwOk),
     ("holdBackWallOk", holdBackWallOk),
     ("lowLifeDojOk", lowLifeDojOk)
