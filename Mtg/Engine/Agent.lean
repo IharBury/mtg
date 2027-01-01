@@ -649,7 +649,7 @@ private def chooseAbilityMode (g : Game) (p : PlayerId) : Option Action :=
 
 /-- Proposals reversed for `p` since the last rules event, pass, stack change,
 or priority handoff (the current priority window, CR 117 / 734.1). -/
-private def reversedProposalsInWindow (g : Game) (p : PlayerId) : Array ReversedProposalKey := Id.run do
+def reversedProposalsInWindow (g : Game) (p : PlayerId) : Array ReversedProposalKey := Id.run do
   let mut out : Array ReversedProposalKey := #[]
   for h : rev in [0:g.events.size] do
     have hrev : rev < g.events.size := h.upper

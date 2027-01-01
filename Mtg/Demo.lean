@@ -57,6 +57,7 @@ def main (args : List String) : IO UInt32 := do
                     humanChoosesFirst opt.interactive opt.multiplayer decider
                   let atRandom := opt.decides.isNone
                   printFirstChooser opt.players decider atRandom (!humanChooses)
+                  let strategy := demoStrategyFor opt.players seats
                   if opt.interactive then
                     match (←
                       if humanChooses then
@@ -70,7 +71,7 @@ def main (args : List String) : IO UInt32 := do
                         opt.constructed
                       printOpening g (currentView g opt.playerView opt.multiplayer)
                       interactiveLoop g opt.playerView opt.multiplayer pending output sameFile
-                        opt.norandom rng.1 rng.2
+                        opt.norandom rng.1 rng.2 (strategy := strategy)
                       return 0
                   else
                     let (g, rng) ←
@@ -78,4 +79,5 @@ def main (args : List String) : IO UInt32 := do
                         (norandom := opt.norandom)
                         (constructed := opt.constructed)
                     runAuto g opt.fuel pending output sameFile opt.norandom rng.1 rng.2
+                      (strategy := strategy)
                     return 0

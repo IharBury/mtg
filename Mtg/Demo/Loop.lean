@@ -176,7 +176,7 @@ private structure InteractiveState where
   passUntilGoals : Array PassUntilGoal
 
 @[noinline] private partial def runInteractiveAgentTurns (norandom : Bool) (you : PlayerId)
-    (st : InteractiveState) : IO InteractiveState := do
+    (strategy : Agent.Strategy) (st : InteractiveState) : IO InteractiveState := do
   let mut g := st.g
   let mut rng := st.rng
   let mut seen := st.seen
@@ -194,17 +194,13 @@ private structure InteractiveState where
       match g.actor with
       | some p => p
       | none => you
-    let chosen :=
-      match g.actor with
-      | some p => Agent.choose g p
-      | none => none
-    if !isPassSequenceAction (chosen.getD .pass) then
-      passUntilGoals := interruptPassUntilGoals passUntilGoals actorId
-    match Agent.step g with
+    match Agent.stepWithAction strategy g with
     | .error e =>
       IO.println s!"{actorName} could not act: {e}"
       break
-    | .ok g' =>
+    | .ok (applied, g') =>
+      if !isPassSequenceAction applied then
+        passUntilGoals := interruptPassUntilGoals passUntilGoals actorId
       let (rng', g') := resolveRngStep norandom g' rng
       rng := rng'
       seen ← refreshAfterStep g g' seen (humanView st.playerView)
@@ -363,7 +359,8 @@ private structure InteractiveState where
 partial def interactiveLoop (g : Game) (startVisible : Bool)
     (controlAll : Bool) (pending : List String)
     (output : Option IO.FS.Handle) (sameFile : Bool)
-    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) :
+    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0)
+    (strategy : Agent.Strategy := Agent.defaultStrategy) :
     IO Unit := do
   let you : PlayerId := ⟨0⟩
   let youName := g.playerName you
@@ -385,7 +382,7 @@ partial def interactiveLoop (g : Game) (startVisible : Bool)
       continue
     -- Interactive: let the heuristic play every other seat until you must act.
     if !controlAll then
-      st ← runInteractiveAgentTurns norandom you st
+      st ← runInteractiveAgentTurns norandom you strategy st
     if st.g.over then break
     let (handled, st') ← tryInteractiveAutoSteps output sameFile controlAll norandom st
     st := st'
@@ -402,7 +399,8 @@ partial def runAuto (g : Game) (fuel : Nat)
     (pending : List String)
     (output : Option IO.FS.Handle)
     (sameFile : Bool)
-    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0) : IO Unit := do
+    (norandom : Bool) (rng : Rng) (hrng : rng.state ≠ 0)
+    (strategy : Agent.Strategy := Agent.defaultStrategy) : IO Unit := do
   let mut g := g
   let mut rng : { r : Rng // r.state ≠ 0 } := ⟨rng, hrng⟩
   let mut seen := g.log.size
@@ -441,7 +439,7 @@ partial def runAuto (g : Game) (fuel : Nat)
           g := g'
       continue
     remaining := remaining - 1
-    match Agent.step g with
+    match Agent.stepWith strategy g with
     | .error e =>
       IO.println s!"Agent stopped: {e}"
       break
