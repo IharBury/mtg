@@ -3606,11 +3606,17 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
     | some (.activate oid idx) => oid == hallId && idx == 2
     | _ => false
   -- Tablet of Discovery graveyard play permissions (via real Tablet resolution):
-  -- plays milled land from graveyard (preferring it over a hand land) and casts milled spell.
-  let resolveTabletWithTop (topCard : CardDef) (extraHand : Array CardDef) : Game × ObjectId :=
+  -- plays milled land from graveyard (preferring it over a hand land), casts
+  -- milled Stock Up, casts milled Inevitable Defeat before hand Stock Up when
+  -- opponent controls a nonland permanent, and skips milled Defeat (casting
+  -- hand Stock Up instead) when opponent controls no nonland permanents.
+  let resolveTabletWithTop (topCard : CardDef) (extraHand : Array CardDef)
+      (extraPerms : Array CardDef := #[]) (oppPerms : Array CardDef := #[]) : Game × ObjectId :=
     let g0 :=
-      addPerms (addHand gEmpty p0 (#[Catalog.tabletOfDiscovery] ++ extraHand)) p0
-        #[Catalog.mountain, Catalog.mountain, Catalog.mountain, Catalog.island, Catalog.plains]
+      addPerms
+        (addPerms (addHand gEmpty p0 (#[Catalog.tabletOfDiscovery] ++ extraHand)) p0
+          (#[Catalog.mountain, Catalog.mountain, Catalog.mountain, Catalog.island, Catalog.plains] ++ extraPerms))
+        p1 oppPerms
     let g1 := Mtg.Engine.Tests.insertObject g0 topCard p0 (.library p0)
     let tabId := (g1.player p0).hand[0]!
     let g2 := Mtg.Engine.mustApply g1 p0 (.cast tabId)
@@ -3630,6 +3636,21 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
   let tabletSpellOk :=
     match chooseFourColorControlAction gTabSpell p0 with
     | some (.cast oid) => oid == milledSpellId
+    | _ => false
+  let (gTabDefeatVsStockUp, milledDefeatId) :=
+    resolveTabletWithTop Catalog.inevitableDefeat #[Catalog.stockUp]
+      #[Catalog.gloomlakeVerge] #[Catalog.quantumRiddler]
+  let tabletDefeatBeforeStockUpOk :=
+    match chooseFourColorControlAction gTabDefeatVsStockUp p0 with
+    | some (.cast oid) => oid == milledDefeatId
+    | _ => false
+  let (gTabDefeatNoOpp, _) :=
+    resolveTabletWithTop Catalog.inevitableDefeat #[Catalog.stockUp]
+      #[Catalog.gloomlakeVerge] #[]
+  let stockUpHandId := (gTabDefeatNoOpp.player p0).hand[0]!
+  let tabletDefeatNoOppSkipsSelfOk :=
+    match chooseFourColorControlAction gTabDefeatNoOpp p0 with
+    | some (.cast oid) => oid == stockUpHandId
     | _ => false
   -- Game 1 Azorius Momo casts Seam Rip against an opposing MV <= 2 nonland permanent.
   let gSeamRip :=
@@ -3675,7 +3696,8 @@ private def sortedCardCounts (cards : Array CardDef) : Array (String × Nat) :=
     | _ => false
   momoMullOk && ctrlMullOk && shockTappedOk && shockPayOk && consultKickerOk &&
     practicedOffenseModeOk && mistriseOk && coriOk && hallAnimOk &&
-    tabletLandOk && tabletSpellOk && seamRipOk && emeritusRespOk
+    tabletLandOk && tabletSpellOk && tabletDefeatBeforeStockUpOk &&
+    tabletDefeatNoOppSkipsSelfOk && seamRipOk && emeritusRespOk
 
 -- End-to-end game completion under `demoStrategyFor`: both Game 1 and reversed-seat
 -- post-sideboard tables play cleanly to completion with arbitrary player names.

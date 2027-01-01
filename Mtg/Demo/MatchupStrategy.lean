@@ -1050,10 +1050,16 @@ private def chooseTargetsFourColorControl (g : Game) (p : PlayerId) : Option Act
               (g.findObject? oid).any (fun o => g.controllerOf o == some opp && !g.isLand o)
             | _ => false
           let oppPerm? := bestPermanentTarget g oppPermLegal (threatScoreForMatchup g)
-          match oppSpell?, oppPerm? with
-          | some st, _ => some (.target st)
-          | none, some pt => some (.target pt)
-          | none, none => none
+          let oppAnyLegal := legal.filter fun
+            | .permanent oid =>
+              (g.findObject? oid).any (fun o => g.controllerOf o == some opp)
+            | _ => false
+          let oppAny? := bestPermanentTarget g oppAnyLegal (threatScoreForMatchup g)
+          match oppSpell?, oppPerm?, oppAny? with
+          | some st, _, _ => some (.target st)
+          | none, some pt, _ => some (.target pt)
+          | none, none, some lt => some (.target lt)
+          | none, none, none => none
         else
           let bounced := already[0]?
           let oppLegal := legal.filter fun
@@ -1403,9 +1409,6 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
         if let some fb := findPlayableFront g p "Flashback" then
           return some (.cast fb.id)
 
-    let oppJaceCanBounce := (g.permanentsOf opp).any fun o =>
-      o.printed.name == "The Theorist, Jace Beleren" && o.status.loyaltyCounters >= 2
-
     -- 5. Strategic Betrayal ({1}{B}) on lone threat / Riddler / flashback graveyard.
     let oppGyHasFb := (graveyardObjects g opp).any fun c =>
       c.printed.name == "Daydream" || c.printed.name == "Practiced Offense"
@@ -1417,13 +1420,72 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
       if let some sb := findPlayableFront g p "Strategic Betrayal" then
         return some (.cast sb.id)
 
-    -- 6. Tablet of Discovery ({2}{R}).
+    -- 6. Play expiring cards from Tablet of Discovery (graveyard) or Cori Mountain
+    --    Monastery / Thor (exile) before spending mana on optional non-expiring
+    --    cards in hand (such as Stock Up, additional Tablets, or threats).
+    let oppHasNonland := (g.permanentsOf opp).any fun o => !g.isLand o
+    let oppHasTargetable := !oppCs.isEmpty || (g.permanentsOf opp).any g.isPlaneswalker
+    let oppJaceCanBounce := (g.permanentsOf opp).any fun o =>
+      o.printed.name == "The Theorist, Jace Beleren" && o.status.loyaltyCounters >= 2
+    for exo in temporaryZonePlayable g p do
+      if g.isLand exo || !canPayFrontSpellWithExtras g p exo then continue
+      match exo.printed.name with
+      | "Spell Snare" | "No More Lies" | "Negate" => continue
+      | "Inevitable Defeat" =>
+        if oppHasNonland then return some (.cast exo.id)
+      | "Sear" =>
+        if oppHasTargetable then return some (.cast exo.id)
+      | "Fire Magic" =>
+        let killsAny :=
+          oppCs.any (fun c => g.toughness c - c.status.damage <= 1) ||
+          (om >= 3 && oppCs.any (fun c => g.toughness c - c.status.damage <= 2)) ||
+          (om >= 6 && oppCs.any (fun c => g.toughness c - c.status.damage <= 3))
+        if killsAny then return some (.cast exo.id)
+      | "Day of Judgment" =>
+        if !oppCs.isEmpty && (myBigFlyers == 0 || oppPow >= playerLife g p || oppCs.size >= 3) then
+          if let some mAct := shouldUseMistrise g p 4 then return some mAct
+          return some (.cast exo.id)
+      | "Strategic Betrayal" =>
+        if !oppCs.isEmpty || !(graveyardObjects g opp).isEmpty then
+          return some (.cast exo.id)
+      | "Jeskai Revelation" =>
+        if !(g.permanentsOf opp).isEmpty then
+          if let some mAct := shouldUseMistrise g p 7 then return some mAct
+          return some (.cast exo.id)
+      | "Emeritus of Ideation" =>
+        let emSafe :=
+          !oppJaceCanBounce || estimatedOpenMana g p false >= 6 || oppPow >= playerLife g p
+        if emSafe && oppPow < playerLife g p + 4 then
+          if let some mAct := shouldUseMistrise g p 5 then return some mAct
+          return some (.cast exo.id)
+      | "Thor, God of Thunder" =>
+        if oppPow < playerLife g p + 4 then
+          if let some mAct := shouldUseMistrise g p 5 then return some mAct
+          return some (.cast exo.id)
+      | "Together as One" =>
+        if let some mAct := shouldUseMistrise g p 6 then return some mAct
+        return some (.cast exo.id)
+      | "Tablet of Discovery" =>
+        if !controlsNamed g opp "Clarion Conqueror" && oppPow < playerLife g p then
+          return some (.cast exo.id)
+      | "Flashback" =>
+        let gy := graveyardObjects g p
+        let goodFb :=
+          (om >= 8 && gy.any (·.printed.name == "Jeskai Revelation")) ||
+          (om >= 5 && (!oppCs.isEmpty || oppJace) && gy.any (·.printed.name == "Inevitable Defeat")) ||
+          (om >= 5 && oppCs.size >= 2 && gy.any (·.printed.name == "Day of Judgment")) ||
+          (om >= 4 && gy.any (·.printed.name == "Stock Up"))
+        if goodFb then return some (.cast exo.id)
+      | _ =>
+        return some (.cast exo.id)
+
+    -- 7. Tablet of Discovery ({2}{R}).
     if !controlsNamed g opp "Clarion Conqueror" then
       if let some tab := findPlayableFront g p "Tablet of Discovery" then
         if oppPow < playerLife g p then
           return some (.cast tab.id)
 
-    -- 7. Emeritus of Ideation ({3}{U}{U}) — wait for 6 mana against active Jace -2.
+    -- 8. Emeritus of Ideation ({3}{U}{U}) — wait for 6 mana against active Jace -2.
     if let some em := findPlayableFront g p "Emeritus of Ideation" then
       let emSafe :=
         !oppJaceCanBounce || estimatedOpenMana g p false >= 6 || oppPow >= playerLife g p
@@ -1431,18 +1493,18 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
         if let some mAct := shouldUseMistrise g p 5 then return some mAct
         return some (.cast em.id)
 
-    -- 8. Thor, God of Thunder ({3}{R}{R}).
+    -- 9. Thor, God of Thunder ({3}{R}{R}).
     if let some thor := findPlayableFront g p "Thor, God of Thunder" then
       if oppPow < playerLife g p + 4 then
         if let some mAct := shouldUseMistrise g p 5 then return some mAct
         return some (.cast thor.id)
 
-    -- 9. Together as One ({6}, Converge).
+    -- 10. Together as One ({6}, Converge).
     if let some tao := findPlayableFront g p "Together as One" then
       if let some mAct := shouldUseMistrise g p 6 then return some mAct
       return some (.cast tao.id)
 
-    -- 10. Stock Up ({2}{U}).
+    -- 11. Stock Up ({2}{U}).
     let hasInstantShield :=
       handHasNamed g p "No More Lies" || handHasNamed g p "Sear" ||
       handHasNamed g p "Fire Magic" || handHasNamed g p "Inevitable Defeat"
@@ -1453,14 +1515,6 @@ private def choosePriorityFourColorControl (g : Game) (p : PlayerId) : Option Ac
     if (oppPow <= 3 || needDig || om >= 5) && (oppPow < playerLife g p || !hasInstantShield) then
       if let some su := findPlayableFront g p "Stock Up" then
         return some (.cast su.id)
-
-    -- 11. Play other expiring cards from Tablet of Discovery (graveyard) or
-    --     Cori Mountain Monastery / Thor (exile) before they expire.
-    for exo in temporaryZonePlayable g p do
-      if !g.isLand exo && exo.printed.name != "Spell Snare" &&
-          exo.printed.name != "No More Lies" && exo.printed.name != "Negate" then
-        if canPayFrontSpellWithExtras g p exo then
-          return some (.cast exo.id)
 
     -- 12. Late-game Flashback Stock Up when ahead.
     if oppCs.isEmpty && om >= 6 && (graveyardObjects g p).any (·.printed.name == "Stock Up") then
