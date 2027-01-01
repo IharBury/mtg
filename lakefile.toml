@@ -450,14 +450,16 @@ roots = [
   "Mtg.Demo.Shortcuts",
 ]
 
-# Remaining demo modules (`Cli`, `Loop`, `DeckList`, `WelcomeDecks`) import
-# `Catalog` so they stay non-precompiled; explicit disjoint single-module globs
-# prevent Lake's `leanLibs.findSomeRev?` from shadowing `MtgDemoCore`.
+# Remaining demo modules (`Cli`, `Loop`, `DeckList`, `WelcomeDecks`,
+# `StandardDecks`) import `Catalog` so they stay non-precompiled; explicit
+# disjoint single-module globs prevent Lake's `leanLibs.findSomeRev?` from
+# shadowing `MtgDemoCore`.
 [[lean_lib]]
 name = "MtgDemo"
 moreLeancArgs = ["-O0"]
 roots = [
   "Mtg.Demo.WelcomeDecks",
+  "Mtg.Demo.StandardDecks",
   "Mtg.Demo.DeckList",
   "Mtg.Demo.RenderTests",
 ]
@@ -469,6 +471,7 @@ globs = [
   "Mtg.Demo.DeckList",
   "Mtg.Demo.Loop",
   "Mtg.Demo.RenderTests",
+  "Mtg.Demo.StandardDecks",
   "Mtg.Demo.WelcomeDecks",
 ]
 

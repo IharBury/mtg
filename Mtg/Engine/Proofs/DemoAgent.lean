@@ -29,6 +29,7 @@ Non-precompiled Tier-B kernel-checked theorem suite for Phase 8 covering:
   - `PassUntilTrace.forall_cmd`, `applyPassUntilGoalSteps_cmds_sound`, `applyPassUntil_spec`
 - `Mtg.Demo.Cli`:
   - `playersFromFlags_ok_spec` (`2 ≤ players.size ∧ duplicatePlayerName? players = none`)
+  - `parseStandardDeck_id_roundtrip`, `parseDemoDeck_standard_id_roundtrip`, `standardDeck_id_not_file`
 -/
 
 namespace Mtg.Engine
@@ -876,5 +877,26 @@ theorem playersFromFlags_ok_spec (names : Array String) (decks : Array DemoDeck)
           refine ⟨?_, hdup⟩
           simp only [Array.size_map, Array.size_zip, hEq, Nat.min_self]
           omega
+
+private theorem standardDeck_id_lower (d : Mtg.Demo.StandardDeck) :
+    d.id.map Char.toLower = d.id := by
+  cases d <;> exact String.toList_inj.mp (by rw [String.toList_map]; decide)
+
+theorem parseStandardDeck_id_roundtrip (d : Mtg.Demo.StandardDeck) :
+    Mtg.Demo.parseStandardDeck d.id = .ok d := by
+  unfold Mtg.Demo.parseStandardDeck
+  rw [standardDeck_id_lower d]
+  cases d <;> rfl
+
+theorem parseDemoDeck_standard_id_roundtrip (d : Mtg.Demo.StandardDeck) :
+    parseDemoDeck d.id = .ok (.standard d) := by
+  unfold parseDemoDeck parseWelcomeDeck
+  rw [standardDeck_id_lower d, parseStandardDeck_id_roundtrip d]
+  cases d <;> rfl
+
+theorem standardDeck_id_not_file (d : Mtg.Demo.StandardDeck) :
+    looksLikeDeckFile d.id = false := by
+  unfold looksLikeDeckFile
+  cases d <;> simp [Mtg.Demo.StandardDeck.id] <;> decide
 
 end Mtg.Engine.Proofs.DemoAgent

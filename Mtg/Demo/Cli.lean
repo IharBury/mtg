@@ -4,6 +4,7 @@ import Mtg.Engine.Rules
 import Mtg.Demo.Commands
 import Mtg.Demo.DeckList
 import Mtg.Demo.Render
+import Mtg.Demo.StandardDecks
 import Mtg.Demo.WelcomeDecks
 
 /-!
@@ -26,7 +27,7 @@ Usage:
   lake exe mtg-demo [--auto | --interactive | --multiplayer] [--visible]
                     [--norandom] [--constructed] [--decides NAME]
                     [--input FILE] [--output FILE] [--check] [--seed N] [--fuel N]
-                    [--name NAME --deck COLOR|FILE]...
+                    [--name NAME --deck COLOR|ID|FILE]...
 
 Options:
   --auto          Run a heuristic game (default)
@@ -66,10 +67,13 @@ Options:
   --fuel N        Maximum heuristic actions (default 800)
   --name NAME     Player name (repeat once per player)
   --deck COLOR    That player's Hobbit Welcome Deck (repeat once per player)
+  --deck ID       Built-in Standard deck ID (repeat once per player)
   --deck FILE     Deck list of supported catalog cards (repeat once per player)
   --help          Show this help
 
-COLOR is white, blue, black, red, or green (also W, U, B, R, G). FILE is a
+COLOR is white, blue, black, red, or green (also W, U, B, R, G). ID is a
+built-in 60-card Standard deck (with 15-card sideboard): azorius-momo,
+4c-control, azorius-momo-vs-4c-control, or 4c-control-vs-azorius-momo. FILE is a
 text file of card names from the supported catalog (optional `N` or `Nx`
 counts; `#` comments; `Sideboard` lines ignored). Repeat `--name` and
 `--deck` the same number of times; they pair in order. Default is Chandra
@@ -92,9 +96,10 @@ the deciding player chooses with `first <name>`. In --auto, the
 deciding player (heuristic) chooses to go first.
 "
 
-/-- A Welcome Deck color or a path to a text deck list. -/
+/-- A Welcome Deck color, a built-in Standard deck ID, or a path to a text deck list. -/
 inductive DemoDeck where
   | welcome (color : Color)
+  | standard (deck : StandardDeck)
   | file (path : String)
 deriving Repr, Inhabited, DecidableEq
 
@@ -110,15 +115,23 @@ def defaultDemoPlayers : Array DemoPlayer := #[
   { name := "Nissa", deck := .welcome .green }
 ]
 
-/-- Cards for a Welcome Deck. File decks are empty until `loadSeats`. -/
+/-- Mainboard cards for a built-in deck. File decks are empty until `loadSeats`. -/
 def cardsFor (d : DemoDeck) : Array CardDef :=
   match d with
   | .welcome c => hobbitDeck c
+  | .standard s => s.deck
+  | .file _ => #[]
+
+/-- Sideboard cards for a built-in deck. File decks are empty until `loadSeats`. -/
+def sideboardFor (d : DemoDeck) : Array CardDef :=
+  match d with
+  | .welcome _ => #[]
+  | .standard s => s.sideboard
   | .file _ => #[]
 
 /-- Seat list from named players. File decks resolve later via `loadSeats`. -/
 def seatsFromPlayers (players : Array DemoPlayer) : Array Seat :=
-  players.map (fun p => { name := p.name, deck := cardsFor p.deck })
+  players.map (fun p => { name := p.name, deck := cardsFor p.deck, sideboard := sideboardFor p.deck })
 
 /-- Default seats: Chandra red, Nissa green. -/
 def demoSeats : Array Seat := seatsFromPlayers defaultDemoPlayers
@@ -418,6 +431,7 @@ def printEngineBanner : IO Unit := do
 def deckAssignmentLine (p : DemoPlayer) : String :=
   match p.deck with
   | .welcome c => s!"{p.name} uses the {c.englishName} Hobbit Welcome Deck."
+  | .standard s => s!"{p.name} uses the {s.displayName} deck ({s.id})."
   | .file path => s!"{p.name} uses the deck list {path}."
 
 def printDeckAssignments (players : Array DemoPlayer) : IO Unit := do
@@ -425,13 +439,15 @@ def printDeckAssignments (players : Array DemoPlayer) : IO Unit := do
     IO.println (deckAssignmentLine p)
   IO.println ""
 
-/-- Load Welcome Decks and any `--deck` files into seats. -/
+/-- Load built-in decks and any `--deck` files into seats. -/
 def loadSeats (players : Array DemoPlayer) : IO (Except String (Array Seat)) := do
   let mut seats : Array Seat := #[]
   for p in players do
     match p.deck with
     | .welcome c =>
       seats := seats.push { name := p.name, deck := hobbitDeck c }
+    | .standard s =>
+      seats := seats.push { name := p.name, deck := s.deck, sideboard := s.sideboard }
     | .file path =>
       match (← loadDeckListFile path) with
       | .error e => return .error e
@@ -755,14 +771,17 @@ def parseWelcomeDeck (token : String) : Except String Color :=
 def looksLikeDeckFile (token : String) : Bool :=
   token.contains '.' || token.contains '/' || token.contains '\\'
 
-/-- A Welcome Deck color, or a deck list file path. -/
+/-- A Welcome Deck color, a built-in Standard deck ID, or a deck list file path. -/
 def parseDemoDeck (token : String) : Except String DemoDeck :=
   match parseWelcomeDeck token with
   | .ok c => .ok (.welcome c)
   | .error _ =>
-    if looksLikeDeckFile token then .ok (.file token)
-    else
-      .error s!"Unknown Welcome Deck: {token} (white, blue, black, red, or green, or a deck list file)"
+    match parseStandardDeck token with
+    | .ok s => .ok (.standard s)
+    | .error _ =>
+      if looksLikeDeckFile token then .ok (.file token)
+      else
+        .error s!"Unknown deck: {token} (white, blue, black, red, green, azorius-momo, 4c-control, azorius-momo-vs-4c-control, 4c-control-vs-azorius-momo, or a deck list file)"
 
 structure DemoOptions where
   interactive : Bool
@@ -865,12 +884,12 @@ private def defaultFlagValues : DemoFlagValues :=
   | "--name" :: [] => .error "Missing player name"
   | "--deck" :: token :: xs =>
     if token.startsWith "--" then
-      .error "Missing Welcome Deck color or deck list file"
+      .error "Missing deck color, built-in deck ID, or deck list file"
     else
       match parseDemoDeck token with
       | .error e => .error e
       | .ok d => .ok ({ v with decks := v.decks.push d }, xs)
-  | "--deck" :: [] => .error "Missing Welcome Deck color or deck list file"
+  | "--deck" :: [] => .error "Missing deck color, built-in deck ID, or deck list file"
   | x :: _ => .error s!"Unknown argument: {x}"
   | [] => .ok (v, [])
 
