@@ -510,4 +510,99 @@ private def ragingGoblinOracle : String :=
     hasMeta && jDecl.getBool? "ok" == some true
   | _, _, _, _ => false
 
+-- Graveyard Flashback: Daydream exposes `Flashback {2}{W}` when castable and `cannotCastReason` when no target exists
+private def plainsOracle : String :=
+  "Plains\nBasic Land — Plains\n({T}: Add {W}.)"
+
+private def memniteOracle : String :=
+  "Memnite\n{0}\nArtifact Creature — Construct\n1/1"
+
+private def lightningBoltOracle : String :=
+  "Lightning Bolt\n{R}\nInstant\nThis spell deals 3 damage to any target."
+
+private def daydreamOracle : String :=
+  "Daydream\n{W}\nSorcery\nFlashback {2}{W}\nExile target creature you control. Return those cards onto the battlefield under its owner's control with a +1/+1 counter on it."
+
+#guard
+  let deckCards : Array String :=
+    Array.replicate 33 plainsOracle ++
+    #[plainsOracle, memniteOracle, daydreamOracle, simianSpiritGuideOracle,
+      lightningBoltOracle, plainsOracle, plainsOracle]
+  let req := rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool false),
+    ("norandom", rawBool true),
+    ("seed", rawStr "1"),
+    ("decides", rawNat 0),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Elspeth"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", rawArr (deckCards.map rawStr))
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ]
+    ])
+  ]
+  let (s, _) := handleRequest initSession req
+  let (s, _) := webCmd s "first Elspeth"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "pass"
+  let (s, _) := webCmd s "pass"
+  -- Play Plains, cast Memnite ({0}), cast Daydream ({W}) targeting Memnite -> Daydream resolves to GY
+  let s := match findZoneId s 0 "hand" "Plains" with | some id => (webCmd s s!"play #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Memnite" with
+    | some id =>
+      let (s, _) := webCmd s s!"cast #{id}"
+      let (s, _) := webCmd s "autopay"
+      let (s, _) := webCmd s "pass"
+      (webCmd s "pass").1
+    | none => s
+  match findZoneId s 0 "hand" "Daydream", findZoneId s 0 "battlefield" "Memnite" with
+  | some ddHand, some memId =>
+    let (s, _) := webCmd s s!"cast #{ddHand}"
+    let (s, _) := webCmd s s!"target #{memId}"
+    let (s, _) := webCmd s "autopay"
+    let (s, _) := webCmd s "pass"
+    let (s, jAfterDd) := webCmd s "pass"
+    let gy1 := (jAfterDd.getArr? "players").bind (fun ps => ps[0]?.bind (·.getArr? "graveyard")) |>.getD #[]
+    let ddGy1? := gy1.find? (fun c => c.getStr? "name" == some "Daydream")
+    let acts1 := (ddGy1?.bind (·.getArr? "actions")).getD #[]
+    let castCmd? := acts1[0]?.bind (·.getStr? "command")
+    let castableOk :=
+      acts1.size == 1 &&
+      (acts1[0]?.bind (·.getStr? "label")) == some "Flashback {2}{W}" &&
+      (ddGy1?.bind (·.getStr? "cannotCastReason")).isNone &&
+      match castCmd? with
+      | some c => (webCmd s c).2.getBool? "ok" == some true
+      | none => false
+    -- Now remove Memnite via Simian Spirit Guide + Lightning Bolt -> Daydream has no legal target
+    let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with
+      | some id => (webCmd s s!"activate #{id}").1
+      | none => s
+    match findZoneId s 0 "hand" "Lightning Bolt", findZoneId s 0 "battlefield" "Memnite" with
+    | some boltId, some memId2 =>
+      let (s, _) := webCmd s s!"cast #{boltId}"
+      let (s, _) := webCmd s s!"target #{memId2}"
+      let (s, _) := webCmd s "autopay"
+      let (s, _) := webCmd s "pass"
+      let (_, jNoCrea) := webCmd s "pass"
+      let gy2 := (jNoCrea.getArr? "players").bind (fun ps => ps[0]?.bind (·.getArr? "graveyard")) |>.getD #[]
+      let ddGy2? := gy2.find? (fun c => c.getStr? "name" == some "Daydream")
+      let acts2 := (ddGy2?.bind (·.getArr? "actions")).getD #[]
+      let blockedOk :=
+        acts2.isEmpty &&
+        (ddGy2?.bind (·.getStr? "cannotCastReason")) == some "Daydream requires a target"
+      castableOk && blockedOk
+    | _, _ => false
+  | _, _ => false
+
 end Mtg.Demo.WebTests

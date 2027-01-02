@@ -311,7 +311,22 @@ private def legalPlayCardActions (g : Game) (p : PlayerId) (o : GameObject) : Ar
     if (g.apply p (.playBackFaceLand o.id)).isOk then
       acts := acts.push (mkActionJson "Play Back Land" s!"play {o.id} back" "play" "primary")
     if (g.apply p (.cast o.id)).isOk then
-      acts := acts.push (mkActionJson "Cast" s!"cast {o.id}" "cast" "primary")
+      let castLabel :=
+        if o.zone == .graveyard o.owner then
+          let face := g.baseCard o
+          let fbCosts := g.playableFlashbackCosts o face (g.flashbackUntilEot o)
+          if let some cs := fbCosts[0]? then
+            let mc := cs.manaCost
+            if mc.symbols.isEmpty then "Flashback" else s!"Flashback {mc}"
+          else if !(g.playableEscapeCosts p o face).isEmpty then "Escape"
+          else if !(g.playableHarmonizeCosts o face (g.harmonizeUntilEot o)).isEmpty then "Harmonize"
+          else if g.hasJumpStartInGraveyardForFace p o face then "Jump-Start"
+          else "Cast from GY"
+        else if o.zone == .exile then
+          "Cast from Exile"
+        else
+          "Cast"
+      acts := acts.push (mkActionJson castLabel s!"cast {o.id}" "cast" "primary")
     if (g.apply p (.castAdventure o.id)).isOk then
       let advName := (o.printed.adventure.map (·.name)).getD "Adventure"
       acts := acts.push (mkActionJson s!"Cast {shortenLabel advName 24}" s!"cast {o.id} adventure" "cast" "accent")
@@ -486,6 +501,29 @@ private def serializeCardObject (g : Game) (o : GameObject) (actor? : Option Pla
       if isBf then some (o.status.counterCount .defense)
       else face.defense
     else none
+  let cannotCastReason? : Option String :=
+    match actor? with
+    | some p =>
+      if actions.isEmpty && g.pending == .none && (zoneKind == "graveyard" || zoneKind == "exile") then
+        let hasAltZonePlay :=
+          if zoneKind == "graveyard" then
+            o.owner == p && (
+              !(g.playableFlashbackCosts o face (g.flashbackUntilEot o)).isEmpty ||
+              !(g.playableEscapeCosts p o face).isEmpty ||
+              !(g.playableHarmonizeCosts o face (g.harmonizeUntilEot o)).isEmpty ||
+              g.hasJumpStartInGraveyardForFace p o face ||
+              !(g.legalGraveyardCastOptions p o face).isEmpty
+            )
+          else
+            !(g.allPlayPermissionsFor p o).isEmpty || g.mayCastExiledBySource p o ||
+              g.hasSelfStaticPlayFromZone p o face .exile
+        if hasAltZonePlay then
+          match g.apply p (.cast o.id) with
+          | .error e => some e
+          | .ok _ => none
+        else none
+      else none
+    | none => none
   rawObj #[
     ("id", rawNat o.id.raw),
     ("ref", rawStr (toString o.id)),
@@ -527,6 +565,7 @@ private def serializeCardObject (g : Game) (o : GameObject) (actor? : Option Pla
     ("exileUntilLeaves", rawStr (if zoneKind == "exile" then exileUntilLeavesClause g o else "")),
     ("summaryLine", rawStr summaryLine),
     ("oracleText", rawStr oracleText),
+    ("cannotCastReason", rawOptStr cannotCastReason?),
     ("actions", rawArr actions)
   ]
 

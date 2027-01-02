@@ -857,7 +857,12 @@ function renderPlayerHud(container, pl, isSelf) {
     if (n > 8) manaPips.push(`<span class="mono">+${n - 8}</span>`);
   }
 
-  const exileCount = (gameState.exile || []).filter((e) => e.owner === pl.id).length;
+  const ownedExile = (gameState.exile || []).filter((e) => e.owner === pl.id);
+  const exileCount = ownedExile.length;
+  const gyPlayableCount =
+    prompt.humanTurn ? (pl.graveyard || []).filter((c) => (c.actions || []).length > 0).length : 0;
+  const exilePlayableCount =
+    prompt.humanTurn ? ownedExile.filter((c) => (c.actions || []).length > 0).length : 0;
   const targetSub = isTargetable
     ? prompt.kind === "proliferate"
       ? isSelectedPlayer
@@ -881,8 +886,8 @@ function renderPlayerHud(container, pl, isSelf) {
       ${manaPips.length ? `<div class="mana-pool-display" title="Mana Pool">${manaPips.join("")}</div>` : ""}
       <button type="button" class="zone-chip" data-open-zones="true" title="Library">Lib <strong>${pl.libraryCount}</strong></button>
       <button type="button" class="zone-chip" data-open-zones="true" title="Hand">Hand <strong>${pl.handCount}</strong></button>
-      <button type="button" class="zone-chip" data-open-zones="true" title="Inspect Graveyard">GY <strong>${pl.graveyardCount}</strong></button>
-      ${exileCount > 0 ? `<button type="button" class="zone-chip" data-open-zones="true" title="Inspect Exile">Exile <strong>${exileCount}</strong></button>` : ""}
+      <button type="button" class="zone-chip ${gyPlayableCount > 0 ? "has-playable" : ""}" data-open-zones="true" title="${gyPlayableCount > 0 ? `${gyPlayableCount} playable card(s) in Graveyard` : "Inspect Graveyard"}">GY <strong>${pl.graveyardCount}</strong>${gyPlayableCount > 0 ? " ★" : ""}</button>
+      ${exileCount > 0 ? `<button type="button" class="zone-chip ${exilePlayableCount > 0 ? "has-playable" : ""}" data-open-zones="true" title="${exilePlayableCount > 0 ? `${exilePlayableCount} playable card(s) in Exile` : "Inspect Exile"}">Exile <strong>${exileCount}</strong>${exilePlayableCount > 0 ? " ★" : ""}</button>` : ""}
     </div>
   `;
 
@@ -1245,6 +1250,46 @@ function renderPromptPanel() {
       const val = numRow.querySelector("#prompt-num-input").value.trim();
       sendCommand(`${prompt.numberCommandPrefix} ${val}`);
     };
+  }
+
+  // Playable Graveyard / Exile / Command Zone actions right on the tabletop (e.g. Flashback, Foretell, Plot, Warp)
+  if (prompt.kind === "priority" && prompt.humanTurn) {
+    const altItems = [];
+    for (const pl of gameState.players || []) {
+      for (const c of pl.graveyard || []) {
+        for (const act of c.actions || []) {
+          altItems.push({ zoneTag: "GY", card: c, act });
+        }
+      }
+    }
+    for (const c of gameState.exile || []) {
+      for (const act of c.actions || []) {
+        altItems.push({ zoneTag: "Exile", card: c, act });
+      }
+    }
+    for (const c of gameState.command || []) {
+      for (const act of c.actions || []) {
+        altItems.push({ zoneTag: "Cmd", card: c, act });
+      }
+    }
+    if (altItems.length > 0) {
+      const altRow = document.createElement("div");
+      altRow.className = "alt-zone-actions";
+      for (const item of altItems) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-sm btn-accent";
+        btn.innerHTML = `<span class="alt-zone-tag">${escapeHtml(item.zoneTag)}</span> ${renderOracleHtml(item.act.label)} · <strong>${escapeHtml(item.card.name)}</strong>`;
+        btn.addEventListener("mouseenter", () => renderInspector(item.card));
+        btn.onclick = () => {
+          pinnedCard = item.card;
+          renderInspector(item.card);
+          sendCommand(item.act.command);
+        };
+        altRow.appendChild(btn);
+      }
+      panel.appendChild(altRow);
+    }
   }
 
   // Quick action buttons
@@ -1798,13 +1843,18 @@ function handleCardClick(card, cardEl, ev) {
 
   const actions = card.actions || [];
   if (actions.length === 1) {
+    if (mobileSidebarQuery.matches && cardEl && cardEl.closest("#sidebar")) {
+      setSidebarOpen(false);
+    }
     sendCommand(actions[0].command);
   } else if (actions.length > 1) {
-    showActionPopover(card, actions, ev.clientX, ev.clientY);
+    showActionPopover(card, actions, ev.clientX, ev.clientY, !!(cardEl && cardEl.closest("#sidebar")));
+  } else if (card.cannotCastReason) {
+    showToast(card.cannotCastReason, true);
   }
 }
 
-function showActionPopover(card, actions, x, y) {
+function showActionPopover(card, actions, x, y, closeMobileSidebar = false) {
   const pop = dom.actionPopover;
   pop.innerHTML = `<div class="action-popover-title">${escapeHtml(card.name)} <span class="mono muted">${escapeHtml(card.ref)}</span></div>`;
   for (const act of actions) {
@@ -1814,6 +1864,9 @@ function showActionPopover(card, actions, x, y) {
     btn.innerHTML = renderOracleHtml(act.label);
     btn.onclick = () => {
       hidePopover();
+      if (closeMobileSidebar && mobileSidebarQuery.matches) {
+        setSidebarOpen(false);
+      }
       sendCommand(act.command);
     };
     pop.appendChild(btn);
@@ -1885,6 +1938,7 @@ function renderZonesTab() {
     sections.push({ title: `Command Zone (${gameState.command.length})`, cards: gameState.command });
   }
 
+  const prompt = gameState.prompt || {};
   dom.zonesContent.innerHTML = "";
   for (const sec of sections) {
     const wrap = document.createElement("div");
@@ -1895,18 +1949,42 @@ function renderZonesTab() {
       list.innerHTML = `<span class="muted" style="font-size:12px">Empty</span>`;
     } else {
       for (const c of sec.cards) {
+        const acts = prompt.humanTurn ? c.actions || [] : [];
         const row = document.createElement("div");
-        row.className = "zone-row";
+        row.className = `zone-row ${acts.length > 0 ? "playable" : ""}`;
         row.innerHTML = `
-          <div>
-            <strong>${escapeHtml(c.name)}</strong>
-            <span class="mono muted" style="font-size:11px;margin-left:4px">${escapeHtml(c.ref || "")}</span>
-            ${c.exilePlayClause ? `<div class="muted" style="font-size:11px">${escapeHtml(c.exilePlayClause)}</div>` : ""}
+          <div class="zone-row-main">
+            <div>
+              <strong>${escapeHtml(c.name)}</strong>
+              <span class="mono muted" style="font-size:11px;margin-left:4px">${escapeHtml(c.ref || "")}</span>
+              ${c.exilePlayClause ? `<div class="muted" style="font-size:11px">${escapeHtml(c.exilePlayClause)}</div>` : ""}
+              ${acts.length === 0 && c.cannotCastReason ? `<div class="zone-row-reason">${escapeHtml(c.cannotCastReason)}</div>` : ""}
+            </div>
+            <div class="card-cost">${renderManaCost(c.manaCost)}</div>
           </div>
-          <div class="card-cost">${renderManaCost(c.manaCost)}</div>
         `;
+        if (acts.length > 0) {
+          const actBar = document.createElement("div");
+          actBar.className = "zone-row-actions";
+          for (const act of acts) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = act.style === "primary" ? "btn btn-xs btn-primary" : "btn btn-xs btn-accent";
+            btn.innerHTML = renderOracleHtml(act.label);
+            btn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              pinnedCard = c;
+              renderInspector(c);
+              if (mobileSidebarQuery.matches) setSidebarOpen(false);
+              sendCommand(act.command);
+            });
+            actBar.appendChild(btn);
+          }
+          row.appendChild(actBar);
+        }
         row.addEventListener("mouseenter", () => renderInspector(c));
         row.addEventListener("click", (ev) => {
+          ev.stopPropagation();
           pinnedCard = c;
           renderInspector(c);
           handleCardClick(c, row, ev);

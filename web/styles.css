@@ -1262,13 +1262,13 @@ code {
 .inspector-panel {
   padding: 12px 14px;
   border-bottom: 1px solid var(--border-subtle);
-  min-height: 185px;
-  max-height: 44%;
+  height: 225px;
+  flex-shrink: 0;
   overflow-y: auto;
   background: linear-gradient(180deg, hsl(215, 22%, 15%), hsl(215, 22%, 13%));
 }
 .inspector-empty {
-  height: 155px;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1451,13 +1451,55 @@ code {
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+.zone-row-main {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  cursor: pointer;
+}
+.zone-row.playable {
+  border-color: var(--accent-brass);
+  background: hsla(41, 34%, 18%, 0.22);
 }
 .zone-row:hover {
   border-color: var(--accent-brass);
+}
+.zone-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.zone-row-reason {
+  font-size: 11px;
+  color: hsl(26, 70%, 68%);
+  margin-top: 2px;
+}
+.zone-chip.has-playable {
+  border-color: var(--accent-brass);
+  color: hsl(41, 88%, 74%);
+  background: hsla(41, 46%, 22%, 0.32);
+}
+.alt-zone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+.alt-zone-tag {
+  display: inline-block;
+  padding: 0 5px;
+  margin-right: 3px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: hsla(41, 60%, 54%, 0.22);
+  color: hsl(41, 90%, 76%);
 }
 
 /* ==========================================================================
@@ -1939,6 +1981,10 @@ code {
     z-index: 60;
     width: min(360px, 92vw);
     box-shadow: var(--shadow-float);
+  }
+  .inspector-panel {
+    height: 165px;
+    padding: 9px 12px;
   }
   .center-arena {
     flex-direction: column;
