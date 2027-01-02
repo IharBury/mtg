@@ -510,4 +510,226 @@ private def ragingGoblinOracle : String :=
     hasMeta && jDecl.getBool? "ok" == some true
   | _, _, _, _ => false
 
+-- Graveyard Flashback: Daydream exposes `Flashback {2}{W}` when castable and `cannotCastReason` when no target exists
+private def plainsOracle : String :=
+  "Plains\nBasic Land — Plains\n({T}: Add {W}.)"
+
+private def memniteOracle : String :=
+  "Memnite\n{0}\nArtifact Creature — Construct\n1/1"
+
+private def lightningBoltOracle : String :=
+  "Lightning Bolt\n{R}\nInstant\nThis spell deals 3 damage to any target."
+
+private def daydreamOracle : String :=
+  "Daydream\n{W}\nSorcery\nFlashback {2}{W}\nExile target creature you control. Return those cards onto the battlefield under its owner's control with a +1/+1 counter on it."
+
+#guard
+  let deckCards : Array String :=
+    Array.replicate 33 plainsOracle ++
+    #[plainsOracle, memniteOracle, daydreamOracle, simianSpiritGuideOracle,
+      lightningBoltOracle, plainsOracle, plainsOracle]
+  let req := rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool false),
+    ("norandom", rawBool true),
+    ("seed", rawStr "1"),
+    ("decides", rawNat 0),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Elspeth"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", rawArr (deckCards.map rawStr))
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ]
+    ])
+  ]
+  let (s, _) := handleRequest initSession req
+  let (s, _) := webCmd s "first Elspeth"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "pass"
+  let (s, _) := webCmd s "pass"
+  -- Play Plains, cast Memnite ({0}), cast Daydream ({W}) targeting Memnite -> Daydream resolves to GY
+  let s := match findZoneId s 0 "hand" "Plains" with | some id => (webCmd s s!"play #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Memnite" with
+    | some id =>
+      let (s, _) := webCmd s s!"cast #{id}"
+      let (s, _) := webCmd s "autopay"
+      let (s, _) := webCmd s "pass"
+      (webCmd s "pass").1
+    | none => s
+  match findZoneId s 0 "hand" "Daydream", findZoneId s 0 "battlefield" "Memnite" with
+  | some ddHand, some memId =>
+    let (s, _) := webCmd s s!"cast #{ddHand}"
+    let (s, _) := webCmd s s!"target #{memId}"
+    let (s, _) := webCmd s "autopay"
+    let (s, _) := webCmd s "pass"
+    let (s, jAfterDd) := webCmd s "pass"
+    let gy1 := (jAfterDd.getArr? "players").bind (fun ps => ps[0]?.bind (·.getArr? "graveyard")) |>.getD #[]
+    let ddGy1? := gy1.find? (fun c => c.getStr? "name" == some "Daydream")
+    let acts1 := (ddGy1?.bind (·.getArr? "actions")).getD #[]
+    let castCmd? := acts1[0]?.bind (·.getStr? "command")
+    let castableOk :=
+      acts1.size == 1 &&
+      (acts1[0]?.bind (·.getStr? "label")) == some "Flashback {2}{W}" &&
+      (ddGy1?.bind (·.getStr? "cannotCastReason")).isNone &&
+      match castCmd? with
+      | some c => (webCmd s c).2.getBool? "ok" == some true
+      | none => false
+    -- Now remove Memnite via Simian Spirit Guide + Lightning Bolt -> Daydream has no legal target
+    let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with
+      | some id => (webCmd s s!"activate #{id}").1
+      | none => s
+    match findZoneId s 0 "hand" "Lightning Bolt", findZoneId s 0 "battlefield" "Memnite" with
+    | some boltId, some memId2 =>
+      let (s, _) := webCmd s s!"cast #{boltId}"
+      let (s, _) := webCmd s s!"target #{memId2}"
+      let (s, _) := webCmd s "autopay"
+      let (s, _) := webCmd s "pass"
+      let (_, jNoCrea) := webCmd s "pass"
+      let gy2 := (jNoCrea.getArr? "players").bind (fun ps => ps[0]?.bind (·.getArr? "graveyard")) |>.getD #[]
+      let ddGy2? := gy2.find? (fun c => c.getStr? "name" == some "Daydream")
+      let acts2 := (ddGy2?.bind (·.getArr? "actions")).getD #[]
+      let blockedOk :=
+        acts2.isEmpty &&
+        (ddGy2?.bind (·.getStr? "cannotCastReason")) == some "Daydream requires a target"
+      castableOk && blockedOk
+    | _, _ => false
+  | _, _ => false
+
+-- Foretell in exile (CR 702.143a): foretelling player sees printed identity on Turn 1 and later turns,
+-- opponent sees a hidden face-down card in player view, and later-turn exile exposes cannotCastReason
+-- without a legal target and `Cast from Exile` once a legal target exists.
+private def ravenformOracle : String :=
+  "Ravenform\n{2}{U}\nSorcery\nExile target artifact or creature. Its controller creates a 1/1 blue Bird creature token with flying.\nForetell {U} (During your turn, you may pay {2} and exile this card from your hand face down. Cast it on a later turn for its foretell cost.)"
+
+private def advanceToTurn3Main (s : WebSession) (lastJson : Json) : Nat → WebSession × Json
+  | 0 => (s, lastJson)
+  | fuel + 1 =>
+    let atTarget :=
+      lastJson.getNat? "turnNumber" == some 3 &&
+      lastJson.getStr? "step" == some "precombatMain" &&
+      lastJson.getNat? "priorityPlayer" == some 0 &&
+      (lastJson.field? "prompt" |>.bind (·.getStr? "kind")) == some "priority"
+    if atTarget then (s, lastJson)
+    else
+      let cmd :=
+        if (lastJson.field? "prompt" |>.bind (·.getStr? "kind")) == some "declare_attackers" then
+          "noattack"
+        else "pass"
+      let (s', j') := webCmd s cmd
+      advanceToTurn3Main s' j' fuel
+
+private def findFaceDownExile (j : Json) : Option Json :=
+  ((j.getArr? "exile").getD #[]).find? (fun c => c.getBool? "faceDown" == some true)
+
+#guard
+  let deckCards : Array String :=
+    Array.replicate 33 islandOracle ++
+    #[islandOracle, islandOracle, islandOracle, memniteOracle,
+      simianSpiritGuideOracle, simianSpiritGuideOracle, ravenformOracle]
+  let req := rawObj #[
+    ("type", rawStr "start"),
+    ("mode", rawStr "multiplayer"),
+    ("constructed", rawBool false),
+    ("visible", rawBool true),
+    ("norandom", rawBool true),
+    ("seed", rawStr "1"),
+    ("decides", rawNat 0),
+    ("players", rawArr #[
+      rawObj #[
+        ("name", rawStr "Elspeth"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", rawArr (deckCards.map rawStr))
+      ],
+      rawObj #[
+        ("name", rawStr "Nissa"),
+        ("deckId", rawStr "custom"),
+        ("oracleCards", mkTestDeckJson forestOracle 40)
+      ]
+    ])
+  ]
+  let (s, _) := handleRequest initSession req
+  let (s, _) := webCmd s "first Elspeth"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "shuffle"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "keep"
+  let (s, _) := webCmd s "pass"
+  let (s, _) := webCmd s "pass"
+  -- Play Island, exile 2x Simian Spirit Guide -> {R}{R}, foretell Ravenform
+  let s := match findZoneId s 0 "hand" "Island" with | some id => (webCmd s s!"play #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with | some id => (webCmd s s!"activate #{id}").1 | none => s
+  let s := match findZoneId s 0 "hand" "Simian Spirit Guide" with | some id => (webCmd s s!"activate #{id}").1 | none => s
+  match findZoneId s 0 "hand" "Ravenform" with
+  | some rfHand =>
+    let (s, jForetold) := webCmd s s!"foretell #{rfHand}"
+    let rf1? := findFaceDownExile jForetold
+    let hasPrintedIdentity (c? : Option Json) : Bool :=
+      (c?.bind (·.getStr? "name")) == some "Ravenform" &&
+      (c?.bind (·.getBool? "faceDown")) == some true &&
+      (c?.bind (·.getBool? "hidden")) == some false &&
+      (c?.bind (·.getStr? "manaCost")) == some "{2}{U}" &&
+      (c?.bind (·.getStr? "typeLine")) == some "Sorcery" &&
+      match c?.bind (·.getStr? "oracleText") with
+      | some txt => (txt.splitOn "Exile target artifact or creature").length > 1 && (txt.splitOn "Emblem").length == 1
+      | none => false
+    let turn1OwnerOk :=
+      jForetold.getBool? "ok" == some true &&
+      hasPrintedIdentity rf1? &&
+      ((rf1?.bind (·.getArr? "actions")).getD #[]).isEmpty
+    -- Pass priority to Nissa -> player view switches to Nissa, who must see a hidden face-down exiled card
+    let (s, jOpp) := webCmd s "pass"
+    let oppRf? := findFaceDownExile jOpp
+    let oppHiddenOk :=
+      (oppRf?.bind (·.getStr? "name")) == some "Face-down Exiled Card" &&
+      (oppRf?.bind (·.getBool? "faceDown")) == some true &&
+      (oppRf?.bind (·.getBool? "hidden")) == some true &&
+      ((oppRf?.bind (·.getArr? "actions")).getD #[]).isEmpty &&
+      (oppRf?.bind (·.getStr? "cannotCastReason")).isNone
+    -- Advance to Turn 3 Elspeth Precombat Main (no creatures/artifacts on battlefield)
+    let (s, jTurn3) := advanceToTurn3Main s jOpp 60
+    let rfNoTarget? := findFaceDownExile jTurn3
+    let laterNoTargetOk :=
+      jTurn3.getNat? "turnNumber" == some 3 &&
+      jTurn3.getStr? "step" == some "precombatMain" &&
+      hasPrintedIdentity rfNoTarget? &&
+      ((rfNoTarget?.bind (·.getArr? "actions")).getD #[]).isEmpty &&
+      (rfNoTarget?.bind (·.getStr? "cannotCastReason")) == some "Ravenform requires a target"
+    -- Cast Memnite ({0}) so Ravenform has a legal target on the battlefield
+    match findZoneId s 0 "hand" "Memnite" with
+    | some memHand =>
+      let (s, _) := webCmd s s!"cast #{memHand}"
+      let (s, _) := webCmd s "autopay"
+      let (s, _) := webCmd s "pass"
+      let (s, jWithTarget) := webCmd s "pass"
+      let rfWithTarget? := findFaceDownExile jWithTarget
+      let acts := (rfWithTarget?.bind (·.getArr? "actions")).getD #[]
+      let castCmd? := acts[0]?.bind (·.getStr? "command")
+      let laterCastableOk :=
+        hasPrintedIdentity rfWithTarget? &&
+        acts.size == 1 &&
+        (acts[0]?.bind (·.getStr? "label")) == some "Cast from Exile" &&
+        (rfWithTarget?.bind (·.getStr? "cannotCastReason")).isNone &&
+        match castCmd?, findZoneId s 0 "battlefield" "Memnite" with
+        | some c, some memBf =>
+          let (s1, jCast) := webCmd s c
+          let (s2, jTgt) := webCmd s1 s!"target #{memBf}"
+          let (_, jPay) := webCmd s2 "autopay"
+          jCast.getBool? "ok" == some true &&
+          jTgt.getBool? "ok" == some true &&
+          jPay.getBool? "ok" == some true
+        | _, _ => false
+      turn1OwnerOk && oppHiddenOk && laterNoTargetOk && laterCastableOk
+    | none => false
+  | none => false
+
 end Mtg.Demo.WebTests
