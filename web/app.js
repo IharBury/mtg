@@ -72,8 +72,8 @@ const PRESETS = [
   {
     id: "momo-vs-control",
     title: "Azorius Momo vs. 4c Control",
-    tag: "Standard · Matchup AI",
-    desc: "60-card Standard constructed clash with dedicated matchup-aware AI strategies.",
+    tag: "Standard · Post-SB",
+    desc: "Pilot sideboarded Azorius Momo (Spell Pierce, Spider-Sense, Jace) against matchup-tuned 4c Control AI.",
     pips: ["W", "U", "B", "R"],
     config: {
       mode: "interactive",
@@ -82,16 +82,16 @@ const PRESETS = [
       norandom: false,
       seed: "20260807",
       seats: [
-        { name: "Momo", deckId: "azorius-momo" },
-        { name: "Control", deckId: "4c-control" },
+        { name: "Momo", deckId: "azorius-momo-vs-4c-control" },
+        { name: "Control", deckId: "4c-control-vs-azorius-momo" },
       ],
     },
   },
   {
-    id: "momo-vs-control-sb",
-    title: "Post-SB Standard Matchup",
-    tag: "Standard · Game 2/3",
-    desc: "Sideboarded Azorius Momo vs. 4c Control with Spell Pierce, Spider-Sense, and Day of Judgment.",
+    id: "control-vs-momo",
+    title: "4c Control vs. Azorius Momo",
+    tag: "Standard · Post-SB",
+    desc: "Pilot sideboarded 4c Control (Day of Judgment, Negate, Strategic Betrayal) against matchup-tuned Momo AI.",
     pips: ["W", "U", "B", "R"],
     config: {
       mode: "interactive",
@@ -100,8 +100,8 @@ const PRESETS = [
       norandom: false,
       seed: "42",
       seats: [
-        { name: "Momo", deckId: "azorius-momo-vs-4c-control" },
         { name: "Control", deckId: "4c-control-vs-azorius-momo" },
+        { name: "Momo", deckId: "azorius-momo-vs-4c-control" },
       ],
     },
   },
@@ -145,9 +145,9 @@ const PRESETS = [
   {
     id: "watch-auto",
     title: "Watch AI vs. AI",
-    tag: "Auto Demo · Standard",
-    desc: "Sit back and watch the Lean 4 engine play Azorius Momo vs. 4c Control live in WASM.",
-    pips: ["W", "U", "R"],
+    tag: "Auto Demo · Post-SB",
+    desc: "Sit back and watch the Lean 4 engine play sideboarded Azorius Momo vs. 4c Control live in WASM.",
+    pips: ["W", "U", "B", "R"],
     config: {
       mode: "auto",
       constructed: true,
@@ -155,8 +155,8 @@ const PRESETS = [
       norandom: false,
       seed: "20260807",
       seats: [
-        { name: "Momo", deckId: "azorius-momo" },
-        { name: "Control", deckId: "4c-control" },
+        { name: "Momo", deckId: "azorius-momo-vs-4c-control" },
+        { name: "Control", deckId: "4c-control-vs-azorius-momo" },
       ],
     },
   },
