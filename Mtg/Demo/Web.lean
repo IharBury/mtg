@@ -422,9 +422,23 @@ private def serializeManaPool (mp : ManaPool) : String :=
     ("text", rawStr (toString mp))
   ]
 
+private def visibleCardFace (g : Game) (o : GameObject) (viewer : Option PlayerId) : CardDef :=
+  if o.zone == .exile && o.status.faceDown && canSeeExiledObject g o viewer then
+    g.playBaseCard o
+  else g.baseCard o
+
+private def visibleCardName (g : Game) (o : GameObject) (viewer : Option PlayerId) : String :=
+  if o.zone == .exile && o.status.faceDown && canSeeExiledObject g o viewer then
+    let face := g.playBaseCard o
+    if o.printed.isToken then s!"{face.name} (token)" else face.name
+  else g.nameWithToken o
+
+private def visibleObjectRef (g : Game) (o : GameObject) (viewer : Option PlayerId) : String :=
+  s!"{o.id} {visibleCardName g o viewer}"
+
 private def serializeCardObject (g : Game) (o : GameObject) (actor? : Option PlayerId)
     (zoneKind : String) (viewer : Option PlayerId) : String :=
-  let face := g.baseCard o
+  let face := visibleCardFace g o viewer
   let isBf := o.isOnBattlefield
   let isCr := if isBf then g.isCreature o else face.isCreature
   let isLnd := if isBf then g.isLand o else face.isLand
@@ -518,7 +532,14 @@ private def serializeCardObject (g : Game) (o : GameObject) (actor? : Option Pla
             !(g.allPlayPermissionsFor p o).isEmpty || g.mayCastExiledBySource p o ||
               g.hasSelfStaticPlayFromZone p o face .exile
         if hasAltZonePlay then
-          match g.apply p (.cast o.id) with
+          let checkRes :=
+            if zoneKind == "exile" && face.isLand then
+              if (g.allPlayPermissionsFor p o).any (·.landsAllowed) then
+                g.apply p (.playLand o.id)
+              else .ok g
+            else
+              g.apply p (.cast o.id)
+          match checkRes with
           | .error e => some e
           | .ok _ => none
         else none
@@ -527,7 +548,7 @@ private def serializeCardObject (g : Game) (o : GameObject) (actor? : Option Pla
   rawObj #[
     ("id", rawNat o.id.raw),
     ("ref", rawStr (toString o.id)),
-    ("name", rawStr (g.nameWithToken o)),
+    ("name", rawStr (visibleCardName g o viewer)),
     ("owner", rawNat o.owner.idx),
     ("controller", rawOptNat ((g.controllerOf o).map (·.idx))),
     ("zone", rawStr zoneKind),
@@ -701,8 +722,9 @@ private def visibleCardNameSuggestions (g : Game) (viewer : Option PlayerId)
   Id.run do
     let mut names : Array String := #[]
     let addCard (o : GameObject) (acc : Array String) : Array String :=
-      let face := g.baseCard o
-      if o.printed.isToken || o.status.faceDown then acc
+      let canSeeFaceDownExile := o.zone == .exile && o.status.faceDown && canSeeExiledObject g o viewer
+      let face := if canSeeFaceDownExile then g.playBaseCard o else g.baseCard o
+      if o.printed.isToken || (o.status.faceDown && !canSeeFaceDownExile) then acc
       else if nonlandOnly && face.isLand then acc
       else if face.name.isEmpty || acc.contains face.name then acc
       else acc.push face.name
@@ -1369,7 +1391,7 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
         if humanTurn then
           cands := live.filterMap fun id =>
             (g.findObject? id).map fun o =>
-              serializeCandidate (objectRef g o.id) s!"choose {o.id}" (some o.id) (g.baseCard o).typeLine
+              serializeCandidate (visibleObjectRef g o viewer) s!"choose {o.id}" (some o.id) (visibleCardFace g o viewer).typeLine
           maxSel := live.size
           if objectChoiceCanDecline spec then
             qacts := qacts.push (mkActionJson "Decline / None" "decline" "choice" "secondary")
@@ -1379,7 +1401,7 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
         if humanTurn then
           cands := ids.filterMap fun id =>
             (g.findObject? id).map fun o =>
-              serializeCandidate (objectRef g o.id) s!"choose {o.id}" (some o.id) (g.baseCard o).typeLine
+              serializeCandidate (visibleObjectRef g o viewer) s!"choose {o.id}" (some o.id) (visibleCardFace g o viewer).typeLine
           minSel := cands.size
           maxSel := cands.size
       | .castDuringResolution spec =>
@@ -1388,7 +1410,7 @@ private def serializePrompt (st : WebSession) (g : Game) (viewer : Option Player
           cands := spec.eligible.filterMap fun id =>
             (g.findObject? id).map fun o =>
               let cmd := if (g.apply p (.cast o.id)).isOk then s!"cast {o.id}" else s!"choose {o.id}"
-              serializeCandidate (objectRef g o.id) cmd (some o.id) (g.baseCard o).typeLine
+              serializeCandidate (visibleObjectRef g o viewer) cmd (some o.id) (visibleCardFace g o viewer).typeLine
           if (g.apply p .decline).isOk then
             qacts := qacts.push (mkActionJson "Decline" "decline" "choice" "secondary")
       | .chooseOption optKind =>

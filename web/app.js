@@ -1279,7 +1279,8 @@ function renderPromptPanel() {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn btn-sm btn-accent";
-        btn.innerHTML = `<span class="alt-zone-tag">${escapeHtml(item.zoneTag)}</span> ${renderOracleHtml(item.act.label)} · <strong>${escapeHtml(item.card.name)}</strong>`;
+        const cardTitle = item.card.name || item.card.ref || "Card";
+        btn.innerHTML = `<span class="alt-zone-tag">${escapeHtml(item.zoneTag)}</span> ${renderOracleHtml(item.act.label)} · <strong>${escapeHtml(cardTitle)}</strong>`;
         btn.addEventListener("mouseenter", () => renderInspector(item.card));
         btn.onclick = () => {
           pinnedCard = item.card;
@@ -1898,10 +1899,13 @@ function renderInspector(card) {
   if (card.defense !== null && card.defense !== undefined) metaParts.push(`Defense ${card.defense}`);
   if (card.tapped) metaParts.push("Tapped");
   if (card.summoningSickness) metaParts.push("Summoning sickness");
+  if (card.faceDown && !card.hidden) {
+    metaParts.push(card.zone === "exile" ? "Face-down in exile (visible to you)" : "Face-down");
+  }
 
   dom.inspectorPanel.innerHTML = `
     <div class="insp-card-header">
-      <div class="insp-card-name">${escapeHtml(card.name)}</div>
+      <div class="insp-card-name">${escapeHtml(card.name || card.ref || "Card")}</div>
       <div class="card-cost">${renderManaCost(card.manaCost)}</div>
     </div>
     <div class="insp-card-type">${escapeHtml(card.typeLine || "")}</div>
@@ -1952,11 +1956,15 @@ function renderZonesTab() {
         const acts = prompt.humanTurn ? c.actions || [] : [];
         const row = document.createElement("div");
         row.className = `zone-row ${acts.length > 0 ? "playable" : ""}`;
+        const rowName = c.name || c.ref || "Card";
+        const faceDownTag = c.faceDown && !c.hidden
+          ? `<span class="card-tag" style="margin-left:4px">Face-down</span>`
+          : "";
         row.innerHTML = `
           <div class="zone-row-main">
             <div>
-              <strong>${escapeHtml(c.name)}</strong>
-              <span class="mono muted" style="font-size:11px;margin-left:4px">${escapeHtml(c.ref || "")}</span>
+              <strong>${escapeHtml(rowName)}</strong>
+              <span class="mono muted" style="font-size:11px;margin-left:4px">${escapeHtml(c.ref || "")}</span>${faceDownTag}
               ${c.exilePlayClause ? `<div class="muted" style="font-size:11px">${escapeHtml(c.exilePlayClause)}</div>` : ""}
               ${acts.length === 0 && c.cannotCastReason ? `<div class="zone-row-reason">${escapeHtml(c.cannotCastReason)}</div>` : ""}
             </div>
